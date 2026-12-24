@@ -36,6 +36,12 @@ object Feedback {
     /** The most characters of a report: more is a document, and a service has to cap it anyway. */
     const val TEXT_LIMIT = 8000
 
+    // The most characters of a sender's address, whatever they typed.
+    private const val CONTACT_LIMIT = 200
+
+    // This machine and nothing that only begins like it.
+    private val LOCAL = Regex("^http://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/|$)")
+
     /** Opens an address in the platform's browser; the tests record it. */
     var open: (String) -> Unit = {}
 
@@ -48,7 +54,7 @@ object Feedback {
     /** The platform and its version, as the report names them: "Android 17 (SM-S928B)". */
     var platform: String = "unknown"
 
-    /** kpui's version, which the host sets from its build ("0.3.0-SNAPSHOT"); "unknown" until then. */
+    /** kpui's version, which the host sets from its build ("0.3.0-SNAPSHOT", or "0.3.0 (dev.kpui.clock 1.2.0)" in a released app); "unknown" until then. */
     var version: String = "unknown"
 
     /**
@@ -70,8 +76,7 @@ object Feedback {
     /** Whether [address] can be the feedback service's. */
     fun usableServer(address: String?): Boolean {
         if (address.isNullOrBlank()) return false
-        return address.startsWith("https://") && address.length > 8 ||
-            address.startsWith("http://localhost") || address.startsWith("http://127.0.0.1")
+        return address.startsWith("https://") && address.length > 8 || LOCAL.containsMatchIn(address)
     }
 
     /** A report's subject: "[Notes] Bug: " and its first line, cut where it is long. */
@@ -119,7 +124,9 @@ object Feedback {
             append(",\"kpui\":").append(quote(version))
             append(",\"platform\":").append(quote(platform))
         }
-        if (contact.isNotBlank()) append(",\"contact\":").append(quote(contact.trim().take(200)))
+        // One line, as the service wants it: a tab that was pasted along must not cost the report.
+        val line = contact.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(CONTACT_LIMIT)
+        if (line.isNotEmpty()) append(",\"contact\":").append(quote(line))
         append('}')
     }
 
@@ -253,11 +260,18 @@ class FeedbackButton(
     var problem: String? by state(null)
         private set
 
+    /** Whether the report lies written in the mail app: the form says that sending it is still to be done there. */
+    var mailed by state(false)
+        private set
+
     // The way the form's main button takes: the service's, until it failed once for this report.
     private var mailInstead by state(false)
 
     // Whether no mail app took the report: the address and a copy are all there is to offer.
     private var noMailApp by state(false)
+
+    // Whether [problem] is about the words of the report: it goes with the next change of them.
+    private var insulting by state(false)
 
     private val way: FeedbackWay get() = if (mailInstead) FeedbackWay.Mail else Feedback.way
 
@@ -274,7 +288,7 @@ class FeedbackButton(
         // Beside the button, not in it: a tap in the form must not reach the button.
         dialog(open, onClose = { close() }, title = "Feedback on $app") {
             id("feedback-form")
-            if (sent) thanks() else form()
+            if (sent) thanks() else if (mailed) sendItThere() else form()
         }
     }
 
@@ -287,12 +301,23 @@ class FeedbackButton(
         }
     }
 
+    // A form that just closed looked as if the report was on its way, and the mail stayed a draft.
+    private fun Div.sendItThere() {
+        text("Now press send in your mail app.")
+        caption("Your report is written there as an e-mail, but nothing is sent until you send it. If no mail app opened, write to ${Feedback.MAIL}.")
+        div {
+            row(); gap(8.px); justifyEnd(); wrap()
+            button("Open it again") { id("feedback-again"); onClick { mail() } }
+            button("Done", ButtonVariant.Primary) { id("feedback-done"); onClick { close() } }
+        }
+    }
+
     private fun Div.form() {
         val by = way
         caption(
             when (by) {
-                FeedbackWay.Server -> "Wishes, bugs, anything. It goes straight to the people who make kpui. No account needed."
-                else -> "Wishes, bugs, anything. It opens as an e-mail in your mail app, which you look over and send. No account needed."
+                FeedbackWay.Server -> "Wishes, bugs, anything. It goes straight to the people who make kpui, without your name or e-mail address. No account needed."
+                else -> "Wishes, bugs, anything. It opens as an e-mail in your mail app, which you look over and send. No account needed, but we will see your e-mail address."
             },
         )
         div {
@@ -308,10 +333,18 @@ class FeedbackButton(
                 }
             }
         }
-        textArea(text, placeholder = placeholder(kind), minLines = 4, enabled = !sending) { text = it.take(Feedback.TEXT_LIMIT) }
+        // Phone keyboards compose every word until a space ends it: with one word written the
+        // button would wait for that space.
+        textArea(text, placeholder = placeholder(kind), minLines = 4, enabled = !sending, style = { id("feedback-text"); includeComposition() }) {
+            text = it.take(Feedback.TEXT_LIMIT)
+            if (insulting) {
+                insulting = false
+                problem = null
+            }
+        }
         if (by == FeedbackWay.Server) {
             // A mail carries its sender's address anyway; the service knows nobody.
-            textField(contact, placeholder = "Your e-mail for an answer (optional)", enabled = !sending, style = { id("feedback-contact"); w(100.percent) }) { contact = it }
+            textField(contact, placeholder = "Your e-mail for an answer (optional)", enabled = !sending, style = { id("feedback-contact"); includeComposition(); w(100.percent) }) { contact = it }
         }
         checkbox(details, "Add the app, kpui's version and the platform (${Feedback.platform})") { details = it }
         problem?.let { said ->
@@ -343,11 +376,12 @@ class FeedbackButton(
 
     /**
      * Sends the report the way the form's main button says: to the service, which answers in
-     * the form, or to the mail app, after which the form closes, emptied for the next one.
+     * the form, or to the mail app, after which the form says that the mail is to be sent there.
      */
     fun send() {
         if (text.isBlank() || sending) return
         problem = null
+        if (!isDecent()) return
         if (way == FeedbackWay.Server) {
             val json = Feedback.report(app, kind, text, details, contact)
             sending = true
@@ -365,12 +399,18 @@ class FeedbackButton(
             }
             return
         }
+        mail()
+    }
+
+    // Writes the report in the mail app; it is kept here until the form closes, for another try.
+    private fun mail() {
         val address = Feedback.mailAddress(app, kind, text, details)
         val opener = Feedback.openMail
         val taken = if (opener != null) opener(address) else { Feedback.open(address); true }
         if (taken) {
-            finish()
+            mailed = true
         } else {
+            mailed = false
             noMailApp = true
             problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; \"Copy my text\" takes what you wrote along."
         }
@@ -378,9 +418,21 @@ class FeedbackButton(
 
     /** Opens the report as a new issue of the project in the browser, and closes the form. */
     fun sendToGitHub() {
-        if (text.isBlank() || sending) return
+        if (text.isBlank() || sending || !isDecent()) return
         Feedback.open(Feedback.issueAddress(app, kind, text, details))
         finish()
+    }
+
+    // Whether the report can go as it is; insults keep it in the form, which names them. They are
+    // looked for only now: a form that watches every word would scold someone still writing.
+    private fun isDecent(): Boolean {
+        val insults = Insults.find(text)
+        insulting = insults.isNotEmpty()
+        if (insulting) {
+            val named = insults.take(3).joinToString(", ") { "\"$it\"" }
+            problem = "Please say it without insults or threats: $named. Nothing was sent, your text is still here."
+        }
+        return !insulting
     }
 
     // The report is in other hands: the form closes, emptied for the next one.
@@ -390,11 +442,15 @@ class FeedbackButton(
     }
 
     private fun close() {
+        // Handed to the mail app: the next report starts empty.
+        if (mailed) text = ""
+        mailed = false
         open = false
         sent = false
         problem = null
         mailInstead = false
         noMailApp = false
+        insulting = false
     }
 
     private fun placeholder(kind: FeedbackKind) = when (kind) {

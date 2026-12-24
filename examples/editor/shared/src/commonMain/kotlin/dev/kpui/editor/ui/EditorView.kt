@@ -1,21 +1,37 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.ConflictSide
+import dev.kpui.editor.model.Edit
+import dev.kpui.editor.model.FileMark
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.lineEdits
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** How long after the last change a file saves itself ([EditorView.autoSave]), in milliseconds. */
+const val AUTO_SAVE_DELAY = 1000L
+
+// How long to wait before the disk is read once more, where it could not be followed yet.
+private const val FOLLOW_AGAIN = 200L
 
 /**
  * The editor of stage E1: one file under a bar with its name, whether it has unsaved changes,
@@ -72,7 +88,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val carets = document.selections.size
         return when {
             loading -> "Opening…"
-            saving -> "Saving…"
+            saving > 0 -> "Saving…"
             problem != null && !problem.startsWith("Not saved") -> ""
             name == null -> ""
             else -> {
@@ -109,12 +125,60 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Shows [text] as the content of a file named [name]; its extension picks the highlighting. */
     fun show(name: String, text: String) = show(name, Rope.of(text), null)
 
+    /** Makes the commit that a merge waits for, once no conflict is left in the text; `null` offers nothing. */
+    internal var onSolved: (() -> Unit)? by state(null)
+
+    /** Which commit the project last asked Git about for [CodeView.committed], and by what name; `null` for none. */
+    internal var comparedWith: String? = null
+
+    /** Whether the user wants to see who wrote the lines ([CodeView.authors]). */
+    internal var annotated: Boolean = false
+
+    /** Asks Git for that. */
+    internal var annotating: Job? = null
+
     private var opened = 0
     private var filePath: String? = null
-    private var saving by state(false)
 
-    /** Whether [save] is still writing the file. */
-    val isSaving: Boolean get() = saving
+    // How many saves are still writing: all of them, and those somebody asked for, which the
+    // bar mentions. One that comes by itself every few words would only flicker there.
+    private var writes = 0
+    private var saving by state(0)
+
+    /** Whether the file is still being written. */
+    val isSaving: Boolean get() = writes > 0
+
+    /**
+     * Whether changes are written back by themselves, [AUTO_SAVE_DELAY] after the last one. A
+     * file that changed on disk meanwhile is left alone, see [changedOnDisk].
+     */
+    var autoSave: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) saveSoon() else unschedule()
+        }
+
+    /**
+     * Whether the file was left unsaved because another program changed it since it was read:
+     * [save] writes over that, [reload] takes it. The IDE's status bar offers both.
+     */
+    var changedOnDisk: Boolean by state(false)
+        private set
+
+    private var scheduled: Job? = null
+
+    // What the file held when it was last read or written, `null` before it was read. A save's
+    // number keeps an older one that comes late from undoing a newer one. Both belong to
+    // whoever holds the lock.
+    private val writing = Mutex()
+    private var onDisk: FileMark? = null
+    private var written = 0
+    private var saves = 0
+
+    // Text that was read with characters missing (a file that is not UTF-8) is not written back
+    // unasked: every one of them would be lost in the file.
+    private var damaged = false
     private var revealOnOpen: LspRange? = null
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
@@ -129,6 +193,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         fileName = name
         code.accessibilityName = name
         error = null
+        changedOnDisk = false
         loading = false
         closeFind()
         connect(from)
@@ -227,7 +292,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             try {
                 name = files.displayName(path)
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
-                val rope = withContext(Dispatchers.Default) { Rope.of(files.read(path)) }
+                val rope = withContext(Dispatchers.Default) {
+                    val text = files.read(path)
+                    writing.withLock { onDisk = FileMark.of(text) }
+                    damaged = '\uFFFD' in text
+                    Rope.of(text)
+                }
                 show(name, rope, path)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -240,32 +310,203 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /**
+     * Follows the file to its new path [to] after it was renamed: the text with its unsaved
+     * changes, the caret and the undo history stay, and the name decides anew how it is
+     * coloured and which language server it goes to.
+     */
+    fun moved(to: String) {
+        val name = PathText.name(to)
+        fileName = name
+        if (filePath == null) return
+        filePath = to
+        code.filePath = to
+        code.accessibilityName = name
+        code.tokenizer = Tokenizer.forFile(name)
+        connect(to)
+        code.refresh()
+        // What was to be saved under the old name is under the new one.
+        saveSoon()
+    }
+
+    /** Lets nothing be written any more unasked, as for a file that was just deleted. */
+    fun giveUp() {
+        unschedule()
+        following?.cancel()
+    }
+
+    /**
      * Writes the text back to the file it was opened from, as Ctrl+S does; text that was only
      * [show]n has nowhere to go and stays as it is.
      */
-    fun save() {
+    fun save() = startSave(asked = true)
+
+    /** Saves as [autoSave] does, but now, where there are changes: when the file is being left. */
+    fun saveUnasked() {
+        if (code.document.isModified) startSave(asked = false)
+    }
+
+    private fun startSave(asked: Boolean) {
+        if (fs == null || filePath == null) return
+        // Counted before the coroutine starts, for who waits for [isSaving] right after this.
+        writes++
+        if (asked) saving++
+        launch {
+            try {
+                write(asked)
+            } finally {
+                writes--
+                if (asked) saving--
+                code.refresh()
+            }
+        }
+    }
+
+    private suspend fun write(asked: Boolean) {
         val files = fs ?: return
         val target = filePath ?: return
         val document = code.document
         val rope = document.rope
-        saving = true
-        launch {
-            try {
-                val text = withContext(Dispatchers.Default) { rope.toString() }
-                files.write(target, text)
-                // Only what was written counts as saved: typing while it was written stays modified.
-                if (document.rope === rope) document.markSaved()
-                language?.saved()
-                error = null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error = "Not saved: " + (failure.message ?: failure::class.simpleName)
-            } finally {
-                saving = false
-                code.refresh()
+        val number = ++saves
+        unschedule()
+        try {
+            withContext(Dispatchers.Default) {
+                val text = rope.toString()
+                writing.withLock {
+                    if (number < written) return@withLock
+                    if (!asked) {
+                        if (damaged) throw IllegalStateException("the file is not UTF-8, and characters would be lost. Ctrl+S saves it all the same")
+                        // Reading it also fails where it was deleted: it does not come back unasked.
+                        if (onDisk != FileMark.of(files.read(target))) throw ChangedOnDisk()
+                    }
+                    files.write(target, text)
+                    onDisk = FileMark.of(text)
+                    written = number
+                }
             }
+            // Only what was written counts as saved: typing while it was written stays modified.
+            if (document.rope === rope) document.markSaved(composing = !asked)
+            if (asked) damaged = false
+            language?.saved()
+            changedOnDisk = false
+            error = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            changedOnDisk = failure is ChangedOnDisk
+            error = "Not saved: " + (failure.message ?: failure::class.simpleName)
         }
+    }
+
+    private class ChangedOnDisk : Exception("the file changed on disk")
+
+    /** Reads the file again and drops the changes made here; the caret stays on its line. */
+    fun reload() {
+        val path = filePath ?: return
+        unschedule()
+        val document = code.document
+        val at = LspPosition(document.rope.lineOf(document.primary.head), 0)
+        open(path)
+        reveal(LspRange(at, at))
+    }
+
+    private var following: Job? = null
+
+    /**
+     * Takes over what another program wrote to the file, as IntelliJ does: the caret, the folds
+     * and the place it is scrolled to stay with their text, and undo brings the old text back.
+     * Where there are changes here as well both stay as they are, and the user is asked
+     * ([changedOnDisk]). A file that is gone stays open.
+     */
+    fun followDisk() {
+        if (fs == null || filePath == null || loading) return
+        following?.cancel()
+        following = launch {
+            // A word that is being composed is finished first; so is typing during the reading.
+            while (!follow()) delay(FOLLOW_AGAIN)
+        }
+    }
+
+    // Holding the lock all the while, so that no save writes over what was just read. False when
+    // it has to be tried again.
+    private suspend fun follow(): Boolean = writing.withLock {
+        val files = fs ?: return@withLock true
+        val path = filePath ?: return@withLock true
+        val document = code.document
+        val rope = document.rope
+        val modified = document.isModified
+        val found = withContext(Dispatchers.Default) {
+            var text = readOrNull(files, path) ?: return@withContext null
+            // As after every save of its own, of which the disk's watcher tells too.
+            if (FileMark.of(text) == onDisk) return@withContext Found(FileMark.of(text), null, false)
+            val here = rope.toString()
+            // Many programs empty a file and then fill it: the first part of what was there is
+            // more likely half a file than a change.
+            if (text.length < here.length && here.startsWith(text)) {
+                delay(FOLLOW_AGAIN)
+                text = readOrNull(files, path) ?: return@withContext null
+            }
+            val mark = FileMark.of(text)
+            // Typed and taken back, or typed there and here alike, is no change to ask about.
+            val asks = modified && text != here && FileMark.of(here) != onDisk
+            val edits = if (asks) null else lineEdits(here, text)
+            Found(mark, edits, '\uFFFD' in text)
+        } ?: return@withLock true
+        if (filePath != path || loading) return@withLock true
+        if (found.mark == onDisk) {
+            // The other program took its change back.
+            if (changedOnDisk) {
+                changedOnDisk = false
+                error = null
+                saveSoon()
+            }
+            return@withLock true
+        }
+        if (document.rope !== rope || document.isComposing) return@withLock false
+        if (found.edits == null) {
+            unschedule()
+            changedOnDisk = true
+            error = "Not saved: " + ChangedOnDisk().message
+            return@withLock true
+        }
+        code.takeOver(found.edits)
+        onDisk = found.mark
+        // A save that waits for the lock has the old text.
+        written = ++saves
+        damaged = found.damaged
+        changedOnDisk = false
+        error = null
+        language?.saved()
+        true
+    }
+
+    private suspend fun readOrNull(files: ProjectFs, path: String): String? = try {
+        files.read(path)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
+
+    private class Found(val mark: FileMark, val edits: List<Edit>?, val damaged: Boolean)
+
+    // Each change puts the save off again, so that it comes when the typing pauses.
+    private fun saveSoon() {
+        unschedule()
+        if (!autoSave || fs == null || filePath == null || !code.document.isModified) return
+        scheduled = launch {
+            delay(AUTO_SAVE_DELAY)
+            scheduled = null
+            saveUnasked()
+        }
+    }
+
+    private fun unschedule() {
+        scheduled?.cancel()
+        scheduled = null
+    }
+
+    init {
+        code.onTextChanged = { saveSoon() }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -383,12 +624,55 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     button("Open a file", ButtonVariant.Primary) { onClick { pick() } }
                 }
             } else {
+                if (code.inConflict) conflictBar(this)
                 child(code)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
             }
         }
         return root
+    }
+
+    // How many places both sides of a merge changed, and what is to stay of the one at the caret.
+    private fun conflictBar(box: Div) {
+        val palette = theme.palette
+        val colors = CodeColors.forTheme(theme)
+        val all = code.conflicts()
+        val here = code.conflictAtCaret()
+        val phone = windowSizeClass() == SizeClass.Compact
+        val high = if (phone) 44.px else 24.px
+        box.div {
+            id("conflicts")
+            row(); itemsCenter(); gap(if (phone) 2.px else 6.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0()
+            bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
+            fun act(key: String, name: String, says: String, enabled: Boolean = true, press: () -> Unit) = button(name, ButtonVariant.Ghost) {
+                id(key); h(high); shrink0(); enabled(enabled); label(says); tooltip(says); keepFocus()
+                if (phone) px(8.px)
+                onClick { press() }
+            }
+            val done = onSolved
+            text(
+                when {
+                    all.isEmpty() -> "No conflict left in this file"
+                    here != null -> if (phone) "${all.indexOf(here) + 1} of ${all.size}" else "Conflict ${all.indexOf(here) + 1} of ${all.size}"
+                    else -> if (all.size == 1) "1 conflict" else "${all.size} conflicts"
+                },
+            ) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px); if (all.isNotEmpty()) textColor(colors.warning) }
+            if (all.isEmpty()) {
+                if (done != null) act("commitMerge", "Commit merge…", "Show what the merge commits") { done() }
+                return@div
+            }
+            act("previousConflict", "↑", "Previous conflict") { code.goToConflict(forward = false) }
+            act("nextConflict", "↓", "Next conflict") { code.goToConflict() }
+            // The colour of each side's lines in the text.
+            fun side(key: String, name: String, says: String, color: Color?, side: ConflictSide) {
+                if (color != null) div { size(8.px); shrink0(); rounded(2.px); bg(color) }
+                act(key, if (phone) name else "Keep ${name.lowercase()}", says, enabled = here != null) { code.resolveConflict(side) }
+            }
+            side("keepMine", "Mine", "Keep the lines of this branch" + here?.mine?.takeIf { it != "HEAD" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
+            side("keepTheirs", "Theirs", "Keep the lines that come in" + here?.theirs?.takeIf { it.isNotEmpty() }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
+            side("keepBoth", "Both", "Keep both, mine first", null, ConflictSide.Both)
+        }
     }
 
     private fun findBar(box: Div) {

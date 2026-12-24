@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -69,10 +70,16 @@ layers, as in Qt: the palette, style rules per component, and the single instanc
 
 <h2 id="components">The components</h2>
 <p><code>button</code>, <code>checkbox</code>, <code>radio</code>, <code>switch</code>,
-<code>slider</code>, <code>textField</code>, <code>progressBar</code>, <code>card</code>,
-<code>divider</code>, <code>heading</code>, <code>caption</code> and <code>surface</code>, and
-on popovers <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>,
-<code>commandPalette</code>, <code>tooltip</code>, <code>dialog</code> and <code>sheet</code>.
+<code>chip</code>, <code>segmentedButton</code>, <code>select</code>, <code>slider</code>,
+<code>timePicker</code> and <code>datePicker</code> for choices; <code>textField</code>,
+<code>searchField</code> and <code>textArea</code> for text; <code>surface</code>,
+<code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code>,
+<code>badge</code>, <code>progressBar</code> and <code>progressCircle</code> to show things;
+<code>topBar</code>, <code>navigationBar</code>, <code>navHost</code>, <code>drawer</code>,
+<code>tabBar</code>, <code>splitPane</code> and <code>tree</code> to hold an app together; and
+over the rest <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>,
+<code>commandPalette</code>, <code>tooltip</code>, <code>dialog</code>, <code>sheet</code> and
+<code>snackbar</code>.
 Inputs are controlled: you pass the value and get the new one in <code>onChange</code>. Each has a page with a live demo among the <a href="../components/">components</a>.</p>
 <pre class="code"><code class="language-kotlin">class Settings : View() {
     private var name by state(&quot;&quot;)
@@ -113,6 +120,26 @@ single instance can be changed without a new component.</p>
     return Themes(light = brand)
 }</code></pre>
 
+<h2 id="shape">Shape and Material 3</h2>
+<p><code>CornerStyle</code> gives everything with corners another shape at once: <code>Round</code>
+(the default), <code>Drop</code> (one corner nearly square), <code>Pill</code>,
+<code>Square</code> and <code>Leaf</code>. A surface of your own takes part with
+<code>corners(8.px)</code> instead of <code>rounded(8.px)</code>. And
+<code>material3Theme(…)</code> is the whole set in the style of Google's Material 3, its
+colours made out of the one you give it. These are still kpui's components, with their behaviour
+and cost; Google's own run on Jetpack Compose only.</p>
+<pre class="code"><code class="language-kotlin">fun leafThemes() = Themes(
+    light = Theme.light().withCorners(CornerStyle.Leaf, radius = 10.px),
+    dark = Theme.dark().withCorners(CornerStyle.Leaf, radius = 10.px),
+)
+
+fun materialThemes(color: Color) = Themes(
+    light = material3Theme(seed = color),
+    dark = material3Theme(seed = color, dark = true),
+)</code></pre>
+<p>A colour the user picks can be any hue: <code>color.withTone(40f)</code> is that hue as dark
+as white text needs, <code>color.withTone(80f)</code> as light as dark text needs.</p>
+
 <h2 id="motion">Motion</h2>
 <p>Nothing that pops up just appears or vanishes: menus, tooltips, dialogs, sheets and drawers
 come in and go out with short motion, and <code>theme.motion</code> says how. A menu fades
@@ -146,6 +173,8 @@ choice is followed by default. A window can have its own
         }
     }
 }</code></pre>
+<p>Text in a <code>themed</code> part has that theme's text colour until you set another one.
+The part has no background of its own, so give it one that goes with it.</p>
 <p>Inside <code>render</code>, <code>theme</code> is the theme in effect at that place. A view
 that reads it renders again when the theme changes; others do not.</p>
 

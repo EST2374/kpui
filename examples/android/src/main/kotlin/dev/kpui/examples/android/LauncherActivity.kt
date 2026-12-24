@@ -6,6 +6,7 @@ import android.app.ActivityOptions
 import android.app.SearchManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentUris
@@ -19,6 +20,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect as Pixels
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -35,6 +37,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.WindowInsets
+import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.Rect
@@ -43,12 +46,16 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.AppShortcut
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
@@ -92,7 +99,6 @@ class LauncherActivity : Activity() {
     private var inFront = false
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
-    private var lightTop: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +107,7 @@ class LauncherActivity : Activity() {
         lateinit var view: KpuiView
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
-            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view },
+            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
         )
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
@@ -117,19 +123,18 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
-        // With three-button navigation Android puts a scrim behind the buttons for contrast; a
-        // home screen shows the wallpaper there instead. Only after the content is set: building
-        // the window's decor reads the theme's value and would overwrite this one.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
-            readWallpaperTop()
+            readWallpaper()
         }
         BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
-        getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
+        val main = Handler(Looper.getMainLooper())
+        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        // Not in the way of the first frame.
+        main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
     }
 
     /**
@@ -141,61 +146,79 @@ class LauncherActivity : Activity() {
         val hidden = bar != null && !bar.covering
         if (barHidden != hidden) {
             barHidden = hidden
+            model.ownStatusBar = hidden
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
-        val light = if (model.drawerOpen) false else lightTop ?: model.darkSigns
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(light) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
     }
 
     /**
-     * Looks how bright the wallpaper is behind the bar itself. Android tells an app only about
-     * the picture as a whole, which can be dark below a white sky, and shows the picture to
-     * those that may manage all files, as kpui's file manager asks to; without that the
-     * whole picture's tone has to do.
+     * Looks how bright the wallpaper is behind each bar. Android tells an app only about the
+     * picture as a whole, which can be dark below a white sky, and shows the picture to those
+     * that may manage all files, as kpui's file manager asks to; without that the whole
+     * picture's tone has to do.
      */
-    private fun readWallpaperTop() {
+    private fun readWallpaper() {
         if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) return
-        val size = resources.displayMetrics.let { it.widthPixels to it.heightPixels }
-        thread(name = "wallpaper-top") {
-            val light = try {
+        val screen = getSystemService(WindowManager::class.java).currentWindowMetrics
+        val bars = screen.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        val width = screen.bounds.width()
+        val height = screen.bounds.height()
+        val top = Pixels(0, 0, width, bars.top)
+        // Turned, the three buttons are at a side.
+        val buttons = when {
+            bars.bottom > 0 -> Pixels(0, height - bars.bottom, width, height)
+            bars.right > 0 -> Pixels(width - bars.right, 0, width, height)
+            else -> Pixels(0, 0, bars.left, height)
+        }
+        thread(name = "wallpaper") {
+            val grounds = try {
                 val manager = WallpaperManager.getInstance(applicationContext)
                 // A live one has a picture too, but not the one that is seen.
                 if (manager.wallpaperInfo != null) null
-                else (manager.drawable as? BitmapDrawable)?.bitmap?.let { isTopLight(it, size.first, size.second) }
+                else (manager.drawable as? BitmapDrawable)?.bitmap?.let { hardware ->
+                    // A hardware bitmap has no pixels to read.
+                    val picture = if (hardware.config == Bitmap.Config.HARDWARE) hardware.copy(Bitmap.Config.ARGB_8888, false) else hardware
+                    groundOf(picture, top, width, height) to groundOf(picture, buttons, width, height)
+                }
             } catch (e: Exception) {
                 null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                lightTop = light
+                model.behindStatusBar = grounds?.first
+                model.behindButtons = grounds?.second
                 placeStatusBar()
             }
         }
     }
 
-    /** Whether the strip of [picture] behind the status bar is light, filled to a screen of [width] by [height]. */
-    private fun isTopLight(picture: Bitmap, width: Int, height: Int): Boolean {
+    /** What [picture] has at [bar] when it fills a screen of [width] by [height]; `null` for a bar that is not there. */
+    private fun groundOf(picture: Bitmap, bar: Pixels, width: Int, height: Int): BarGround? {
+        if (bar.isEmpty) return null
         val scale = maxOf(width / picture.width.toFloat(), height / picture.height.toFloat())
-        val shown = (width / scale).toInt().coerceIn(1, picture.width)
-        val left = (picture.width - shown) / 2
-        val top = ((picture.height - height / scale) / 2).toInt().coerceAtLeast(0)
-        val strip = (height * BAR_SHARE / scale).toInt().coerceIn(1, picture.height - top)
-        // The hardware bitmap has no pixels to read; one small copy averages them.
-        val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
-        val part = Bitmap.createBitmap(readable, left, top, shown, strip)
-        val small = Bitmap.createScaledBitmap(part, 16, 2, true)
-        // Each end by itself: dark signs on a dark half cannot be read, while white ones have a
-        // shade behind them.
-        return listOf(0 until 8, 8 until 16).all { half ->
-            half.sumOf { x -> (0 until 2).sumOf { y -> Color.luminance(small.getPixel(x, y)).toDouble() } } / 16 > LIGHT_LUMINANCE
-        }
+        val left = ((picture.width - width / scale) / 2 + bar.left / scale).toInt().coerceIn(0, picture.width - 1)
+        val top = ((picture.height - height / scale) / 2 + bar.top / scale).toInt().coerceIn(0, picture.height - 1)
+        val part = Bitmap.createBitmap(
+            picture, left, top,
+            (bar.width() / scale).toInt().coerceIn(1, picture.width - left),
+            (bar.height() / scale).toInt().coerceIn(1, picture.height - top),
+        )
+        // One small copy averages the pixels.
+        val upright = bar.height() > bar.width()
+        val small = Bitmap.createScaledBitmap(part, if (upright) 2 else 16, if (upright) 16 else 2, true)
+        fun half(from: Int) = (0 until 16).sumOf { i ->
+            val along = from + i / 2
+            Color.luminance(if (upright) small.getPixel(i % 2, along) else small.getPixel(along, i % 2)).toDouble()
+        } / 16
+        return BarGround.of(half(0), half(8))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Turned, another strip of the wallpaper is behind the bar.
-        readWallpaperTop()
+        readWallpaper()
     }
 
     override fun onPause() {
@@ -275,11 +298,8 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
-        /** The status bar's part of the screen's height, about. */
-        private const val BAR_SHARE = 0.045f
-
-        /** From here on black is easier to read on a colour than white, by WCAG's contrast (0.18), and a bit. */
-        private const val LIGHT_LUMINANCE = 0.3
+        /** How long after the start the launcher looks whether the steps are counted. */
+        private const val STEPS_AFTER_MILLIS = 1_500L
 
         /**
          * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
@@ -329,17 +349,31 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
     }
 }
 
+/** The request code of the question which app is the home app; its answer is looked up, not read. */
+private const val REQUEST_HOME = 0x6B74
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val user = Process.myUserHandle()
     private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
+
+    // As large as the menu of an app draws them.
+    private val shortcutSide = (24 * context.resources.displayMetrics.density).toInt()
     private val icons = HashMap<String, Image>()
 
-    override fun apps(): List<LauncherApp> =
+    // As last read, for the page "Your apps", which asks for each job.
+    private var listed: List<LauncherApp> = emptyList()
+
+    private val jobs = JobApps(context, { listed }) { info -> info.loadIcon(context.packageManager).toImage(iconSide) }
+
+    override fun apps(): List<LauncherApp> = readApps().also { listed = it }
+
+    private fun readApps(): List<LauncherApp> =
         launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing.
-            .filter { it.name != LauncherActivity::class.java.name }
+            // Not the launcher itself: starting it from itself would do nothing. The one in another
+            // APK (the development build's beside the released app) is an app like any other.
+            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
             .map { info ->
                 val id = info.componentName.flattenToString()
                 LauncherApp(
@@ -378,8 +412,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             }
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
-            // SecurityException, IllegalStateException for a shortcut): the tap does nothing,
-            // and the home screen stays.
+            // SecurityException, IllegalStateException for a shortcut): the home screen stays.
+            tell(context, "${app.label} cannot be opened. It may have been removed or turned off")
         }
     }
 
@@ -393,7 +427,32 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } else {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
-        start(intent)
+        start(intent, NO_NOTIFICATION_ACCESS_PAGE)
+    }
+
+    override fun isHomeApp(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        // Without a choice made this is the system's chooser, which is not this app either.
+        return context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }
+
+    // Whether the system's question was asked: after "Don't ask again" it answers no by itself,
+    // without showing anything, so a second tap goes to the settings.
+    private var askedForHome = false
+
+    override fun requestHomeApp() {
+        val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java) else null
+        if (Build.VERSION.SDK_INT >= 29 && !askedForHome && context is Activity && roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+            askedForHome = true
+            // For a result, although onResume looks by itself: the system wants to know who asks.
+            try {
+                context.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), REQUEST_HOME)
+                return
+            } catch (e: ActivityNotFoundException) {
+                // No such question on this system: its settings, then.
+            }
+        }
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for \"default apps\" in its settings")
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -467,7 +526,12 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return found
             .filter { it.isEnabled }
             .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
-            .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+            // No more than are shown: every icon is drawn while the menu opens.
+            .take(LauncherModel.MAX_SHORTCUTS)
+            .map { info ->
+                val icon = runCatching { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }.getOrNull()
+                AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon?.toImage(shortcutSide))
+            }
     }
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
@@ -478,6 +542,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
+            tell(context, "\"${shortcut.label}\" cannot be opened. ${app.label} may have taken it away")
         }
     }
 
@@ -492,15 +557,33 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }
 
-    // kpui's own clock (W1), which the APK carries: the system would ask which clock to open,
-    // since Samsung's answers the same intent.
-    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(context, ClockActivity::class.java))
+    override fun appsFor(job: AppJob): List<LauncherApp> = jobs.appsFor(job)
+    override fun isKpui(app: LauncherApp): Boolean = jobs.isKpui(app)
+    override fun systemChoice(job: AppJob): String? = jobs.systemChoice(job)
+    override fun canAskFor(job: AppJob, app: LauncherApp): Boolean = jobs.canAskFor(job, app)
+    override fun openSystemChoice(job: AppJob) = jobs.openSystemChoice(job)
+    override fun chose(apps: Map<String, String>) = ChosenApps.keep(apps)
 
-    // The user's calendar app as it opens from its icon, which shows today. Viewing the calendar's
-    // `time/<millis>` URI would need READ_CALENDAR: without it Android cannot tell which app
-    // the URI belongs to and asks the user to choose.
-    override fun showCalendar() =
-        start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
+    // The clock the user chose ("Your apps"). Without one, kpui's own (W1), where the APK carries
+    // it or it is installed as an app of its own: the system would ask which clock to open,
+    // since Samsung's answers the same intent.
+    override fun showClock(app: LauncherApp?) {
+        val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        if (app != null && jobs.open(app, alarms)) return
+        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+        if (!opened) tell(context, "This device has no clock app")
+    }
+
+    // The calendar the user chose; without one kpui's own (W12), and without that, as in the
+    // released launcher, the phone's.
+    override fun showCalendar(app: LauncherApp?) {
+        if (app != null && jobs.open(app)) return
+        val opened = startFirst(
+            context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        )
+        if (!opened) tell(context, "This device has no calendar app")
+    }
 
     // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
     // that set wallpapers where there are several.
@@ -531,37 +614,35 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showContact(contact: Contact) =
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
-    override fun openSettings(page: SettingsPage) = start(Intent(page.id))
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
 
-    override fun searchWeb(query: String) {
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
         try {
             context.startActivity(search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         } catch (e: ActivityNotFoundException) {
-            // No app answers web searches (some browsers do not): the browser gets the search.
+            // No app answers web searches (some browsers do not): the browser gets the search,
+            // with the engine the launcher starts out with.
         } catch (e: SecurityException) {
         }
-        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+        LauncherSettings().searchEngine.address(query)?.let { start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
     }
 
-    /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
-    private fun start(intent: Intent) {
-        try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: ActivityNotFoundException) {
-            // No clock or calendar app installed: the tap does nothing, as on other launchers.
-        } catch (e: SecurityException) {
-            // The app wants a permission this launcher lacks (Samsung's clock wants SET_ALARM,
-            // which the manifest asks for); a tap must never end the home screen.
-        }
+    /**
+     * Starts [intent] in a task of its own, or says [otherwise] when no app answers it or the one
+     * that does wants a permission this launcher lacks: a tap must never end the home screen.
+     */
+    private fun start(intent: Intent, otherwise: String = NO_APP) {
+        startOrTell(context, otherwise, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun uninstall(app: LauncherApp) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         // The system asks the user; the launcher hears of the result when it is resumed.
         val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", component.packageName, null))
-        context.startActivity(intent)
+        startOrTell(context, "${app.label} cannot be uninstalled from here. Try it in the phone's settings, under Apps", intent)
     }
 
     /** The apps that answer a call, a message, a web page and a photo, as the phone's own launcher does. */

@@ -111,7 +111,7 @@ class ToolboxTest {
         model.query = "ca"
         // Names that start with what was typed come first; "Phone" has "calls" among its words.
         // The weather's "forecast" and the logs' "logcat" only hold the letters.
-        assertEquals(listOf("camera", "calculator", "phone"), model.shown.map { it.id })
+        assertEquals(listOf("camera", "calculator", "calendar", "phone"), model.shown.map { it.id })
         model.query = "SQLite"
         assertEquals(listOf("database"), model.shown.map { it.id })
         // Every word typed must be found, in any order.
@@ -160,8 +160,8 @@ class ToolboxTest {
         val window = window(model)
         window.clickText("Maps")
         window.renderPng()
-        assertEquals("Maps did not start: no window for maps", model.failure)
-        assertTrue(window.shows("Maps did not start: no window for maps"))
+        assertEquals("Maps did not start. Something unexpected went wrong (no window for maps).", model.failure)
+        assertTrue(window.shows("Maps did not start. Something unexpected went wrong (no window for maps)."))
         assertFalse(model.isRunning(model.apps.first { it.id == "maps" }))
         window.clickText("OK")
         window.renderPng()

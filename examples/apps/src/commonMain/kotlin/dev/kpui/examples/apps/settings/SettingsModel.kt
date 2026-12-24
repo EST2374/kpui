@@ -73,11 +73,14 @@ sealed interface SettingsScreen {
 
     /** One of kpui's Do not disturb schedules, by its [QuietSchedule.id]; empty for a new one. */
     data class Schedule(val id: String) : SettingsScreen
+
+    /** The shape and the colour of the kpui apps ([dev.kpui.examples.apps.AppLook]). */
+    data object Look : SettingsScreen
 }
 
-/** What a search found: the system's settings, the roles and the apps' switches that match. */
-class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>) {
-    val isEmpty: Boolean get() = settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
+/** What a search found: the system's settings, the roles, the apps' switches and their [look] that match. */
+class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>, val look: Boolean = false) {
+    val isEmpty: Boolean get() = !look && settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
 }
 
 /**
@@ -319,6 +322,7 @@ class SettingsModel(
             is SettingsScreen.Schedule -> if (draft == null) launch {
                 schedules = platform.schedules()
                 draft = schedules?.firstOrNull { it.id == top.id } ?: QuietSchedule()
+                draftBefore = draft
             }
             else -> {}
         }
@@ -372,6 +376,7 @@ class SettingsModel(
     fun openSchedule(schedule: QuietSchedule?) {
         val shown = schedule ?: QuietSchedule()
         draft = shown
+        draftBefore = shown
         draftEnd = false
         draftPart = TimePart.Hours
         scheduleRefused = false
@@ -389,6 +394,12 @@ class SettingsModel(
         scheduleRefused = false
         nav.reset(listOf(SettingsScreen.List, SettingsScreen.Page(PhoneSetting.DoNotDisturb), SettingsScreen.Schedule(id)))
     }
+
+    // The schedule as its screen opened on it.
+    private var draftBefore: QuietSchedule? = null
+
+    /** Whether something was changed on the schedule screen: leaving it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
 
     /** Leaves the schedule screen without keeping what was changed there. */
     fun closeSchedule() {
@@ -458,6 +469,8 @@ class SettingsModel(
         refreshing?.cancel()
         refreshing = launch {
             delay(REFRESH_DELAY_MILLIS)
+            // Shizuku comes and goes while kpui shows.
+            grants = platform.grants()
             phone = platform.state()
             // The networks, devices and kinds of notification change with what changed
             // elsewhere (the Wi-Fi turned on, a device paired); the apps and the permissions
@@ -682,6 +695,19 @@ class SettingsModel(
         platform.unlock(grant)
     }
 
+    /** Whether the last [unlockSecureSettings] did not go through. */
+    var unlockFailed: Boolean by state(false)
+        private set
+
+    /** Gives kpui what else only a computer gives, through the shell it already has. */
+    fun unlockSecureSettings() {
+        unlockFailed = false
+        launch {
+            unlockFailed = platform.unlockSecureSettings() != Change.Done
+            grants = platform.grants()
+        }
+    }
+
     /** Whether [switch] is on. */
     fun isOn(switch: AppSwitch): Boolean = values[switch] ?: switch.default
 
@@ -715,6 +741,7 @@ class SettingsModel(
             PhoneSetting.entries.filter { found(it.title, it.words, it.group.title) },
             roles.filter { found(it.title, it.app, it.words) },
             switches.filter { found(it.title, it.app, it.detail) },
+            look = found("Shape and colour", "look theme design accent button color corners drop material kpui"),
         )
     }
 
@@ -737,11 +764,13 @@ class SettingsModel(
                 is SettingsScreen.App -> "app:${screen.id}"
                 is SettingsScreen.Tones -> "tones:${screen.kind.name}"
                 is SettingsScreen.Schedule -> "schedule:${screen.id}"
+                SettingsScreen.Look -> "look"
             }
         },
         decode = { text ->
             when {
                 text == "list" -> SettingsScreen.List
+                text == "look" -> SettingsScreen.Look
                 text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))

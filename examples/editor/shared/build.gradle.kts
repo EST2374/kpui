@@ -28,6 +28,15 @@ kotlin {
     linuxX64()
     linuxArm64()
 
+    // The editor as a web page (examples/editor/web).
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            // As in kpui-core: a headless Chrome without its sandbox.
+            testTask { useKarma { useChromeHeadlessNoSandbox() } }
+        }
+    }
+
     // What the desktop and Android share on the JVM: sockets for remote projects (EM4).
     applyDefaultHierarchyTemplate {
         common {
@@ -47,6 +56,8 @@ kotlin {
             // runTest for the model's suspending calls; already in the catalog for kpui-web.
             implementation(libs.coroutines.test)
         }
+        // Real shells at a terminal: the desktop program tests its own way to them with the same file.
+        getByName("linuxTest").kotlin.srcDir("src/shellTest/kotlin")
         getByName("desktopTest").dependencies {
             implementation(skikoRuntime)
         }

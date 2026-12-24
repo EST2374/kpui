@@ -2,16 +2,23 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
-// Isle, the showcase launcher, as a web page with the example apps that run in a browser
-// (kpui-web's BrowserWindow on a canvas). A program of its own beside examples/web, so that the
+// The example apps that run in a browser as a web page (kpui-web's BrowserWindow on a canvas): each
+// on its own, and in Isle, the showcase launcher, and the kpui launcher. A program of its own beside examples/web, so that the
 // site's pages, which load the gallery's program for their demos, do not carry the apps.
 // Serve it with ./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun, or build it into
 // build/dist/wasmJs/productionExecutable with ./gradlew :examples:isle-web:wasmJsBrowserDistribution.
 
-// What of examples/apps the page is made of: Isle and the apps it starts.
+// What of examples/apps the page is made of: the launchers and the apps.
 val appSources = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
-    "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**", "files/Sizes.kt",
+    "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
+    "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
+    "maps/**", "health/**", "steps/**",
+)
+
+// Of these apps, what keeps contacts, calendars and notes in step with a server, and contacts with a phone's.
+val jvmSources = listOf(
+    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
 )
 
 kotlin {
@@ -33,8 +40,10 @@ kotlin {
             // the few classes of Java's library they use in src/commonMain/kotlin/java, and in
             // their packages what the JVM brings into a file unasked (JavaLang.kt).
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
-            kotlin.include("java/**", "kotlinx/**")
+            kotlin.include("java/**", "kotlinx/**", "dev/kpui/backend/**", "dev/kpui/examples/apps/sync/FolderStore.kt", "dev/kpui/examples/apps/sync/JavaLang.kt")
             kotlin.include(appSources.map { "dev/kpui/examples/apps/$it" })
+            // What needs the JVM's files and sockets; No*.kt stand in for what the views name of it.
+            kotlin.exclude(jvmSources.map { "dev/kpui/examples/apps/$it" })
             dependencies {
                 implementation(project(":kpui-components"))
                 implementation(libs.coroutines.core)
@@ -48,6 +57,7 @@ kotlin {
         }
         wasmJsTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
         }
     }
 }
@@ -61,3 +71,24 @@ extra["kpuiShownSources"] = rootProject.layout.projectDirectory.dir("examples/ga
 apply(from = rootProject.file("gradle/web-fonts.gradle.kts"))
 
 kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("collectFonts")) }
+
+// What the animation viewer shows without a file, as in the desktop's; the scripts that made them lie beside them.
+tasks.named<ProcessResources>("wasmJsProcessResources") {
+    from(rootProject.file("examples/desktop/viewer-samples")) {
+        into("viewer-samples")
+        exclude("*.py", "*.webp")
+    }
+}
+
+// `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names (karma.config.d/firefox.js).
+val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
+val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
+val pageResources = layout.projectDirectory.dir("src/wasmJsMain/resources")
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+    environment("KPUI_WEB_BROWSER", webBrowser.get())
+    // For OfflineTest, whose small site hands out the page's real service worker (karma.config.d/offline.js).
+    environment("KPUI_ISLE_RESOURCES", pageResources.asFile.path)
+    inputs.dir(pageResources)
+    firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
+    inputs.property("kpui.webBrowser", webBrowser)
+}

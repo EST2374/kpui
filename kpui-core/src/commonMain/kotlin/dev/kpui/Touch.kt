@@ -1,6 +1,8 @@
 package dev.kpui
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sqrt
@@ -11,10 +13,75 @@ enum class PointerKind { Mouse, Touch, Pen }
 /** Where a gesture of several events stands: its first event, one of the middle, its last. */
 enum class GesturePhase { Start, Move, End }
 
+/** Which way a drag has to begin for [Div.onDrag] to take it. */
+enum class DragAxis {
+    /** Any way. */
+    Both,
+
+    /** More to the side than up or down: a swipe between pages, a row pushed aside. */
+    Horizontal,
+
+    /** More up or down than to the side: a sheet, a value pulled up. */
+    Vertical;
+
+    /** Whether a pointer that moved by ([dx], [dy]) since its press went this way. */
+    internal fun fits(dx: Float, dy: Float): Boolean = when (this) {
+        Both -> true
+        Horizontal -> abs(dx) > abs(dy)
+        Vertical -> abs(dy) > abs(dx)
+    }
+}
+
 /**
- * Two fingers moving on the screen, for [Div.onPinch]: zoom and pan in one. Each event is the
- * step since the last one, so a handler multiplies its zoom by [scale] and moves by [panX] and
- * [panY]. [position] is the point between the fingers, about which the content zooms.
+ * A finger, or the mouse with its left button down, dragging an element: what [Div.onDrag]
+ * hears, from the start to the end of the drag. All distances are in logical pixels, positive to
+ * the right and downwards; for an element painted turned ([rotate]), along its own axes.
+ */
+class DragEvent internal constructor(
+    /**
+     * Where the drag stands. Every drag that sent [GesturePhase.Start] sends one
+     * [GesturePhase.End] as its last event, unless its element has left the window meanwhile.
+     */
+    val phase: GesturePhase,
+    /** Where the pointer is, in window coordinates; for [GesturePhase.Start], where it was pressed. */
+    val position: Point,
+    /** How far the pointer moved since the event before this one. */
+    val deltaX: Float,
+    /** See [deltaX]. */
+    val deltaY: Float,
+    /** How far the pointer is from where it was pressed. */
+    val movedX: Float,
+    /** See [movedX]. */
+    val movedY: Float,
+    /**
+     * How fast a finger moved when it lifted, in logical pixels a second, on
+     * [GesturePhase.End]: what decides whether a short flick counts, as [MouseEvent.velocityX]
+     * says. It is 0 for a mouse and for a drag that was [cancelled].
+     */
+    val velocityX: Float,
+    /** See [velocityX]. */
+    val velocityY: Float,
+    /**
+     * `true` on the [GesturePhase.End] of a drag that nobody finished: a second finger made it a
+     * pinch, or the system took the touch. What was dragged goes back to where it was.
+     */
+    val cancelled: Boolean,
+    /** What drags: a finger or the mouse. */
+    val pointer: PointerKind,
+    val modifiers: Modifiers,
+) : InputEvent() {
+    /** Where the pointer was pressed, in window coordinates. */
+    val start: Point get() = Point(position.x - movedX, position.y - movedY)
+
+    /** Where the pointer is, relative to the top-left corner of the element as it is painted now. */
+    val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+}
+
+/**
+ * Two fingers moving on the screen, for [Div.onPinch]: zoom, pan and turn in one. Each event is
+ * the step since the last one, so a handler multiplies its zoom by [scale], moves by [panX] and
+ * [panY] and, if it can, turns by [turn]. [position] is the point between the fingers, about
+ * which the content zooms and turns.
  */
 class PinchEvent(
     position: Point,
@@ -23,6 +90,12 @@ class PinchEvent(
     panX: Float,
     panY: Float,
     val phase: GesturePhase,
+    /**
+     * How far the line between the fingers turned since the last event, in degrees, clockwise.
+     * Two fingers that only zoom turn a little too: what turns its content waits for a dozen
+     * degrees in all first, so that a zoom leaves it upright.
+     */
+    val turn: Float = 0f,
 ) : InputEvent() {
     /** The point between the fingers; for an element painted turned ([rotate]), where it is before the turn. */
     var position: Point = position
@@ -133,6 +206,7 @@ internal class TouchRecognizer(private val window: Window) {
     private var secondX = 0f
     private var secondY = 0f
     private var pinchSpan = 0f
+    private var pinchAngle = 0f
     private var pinchX = 0f
     private var pinchY = 0f
     private var pinchChain: List<Hitbox> = emptyList()
@@ -210,6 +284,7 @@ internal class TouchRecognizer(private val window: Window) {
                     window.touchBecameScroll()
                     Mode.Scroll
                 } else {
+                    window.touchBecameDrag()
                     Mode.Drag
                 }
             }
@@ -243,7 +318,10 @@ internal class TouchRecognizer(private val window: Window) {
                 return
             }
         }
-        sample(time, x, y)
+        // A busy app gets the last part of the way with the lift alone, or all of it: without this
+        // a page let go of past its middle went back, and a quick swipe was a tap. The end of an
+        // element's drag says itself where it is.
+        if ((x != lastX || y != lastY) && !window.isDragging) move(id, x, y, time) else sample(time, x, y)
         // Whatever the touch became, a lift closes the popovers it landed outside of; a scroll
         // has no mouseUp to do it.
         window.touchLifted()
@@ -298,7 +376,9 @@ internal class TouchRecognizer(private val window: Window) {
             val left = longPressDeadline - window.nowNanos()
             if (left <= 0) {
                 longPressDeadline = -1L
-                if (window.dispatchLongPress(downX, downY)) {
+                var taken = false
+                window.asTouch { taken = window.dispatchLongPress(downX, downY) }
+                if (taken) {
                     // Felt as on the rest of the phone: the press was taken.
                     window.performHaptic(Haptic.LongPress)
                     mode = Mode.LongPressed
@@ -328,6 +408,7 @@ internal class TouchRecognizer(private val window: Window) {
         secondX = x; secondY = y
         pinchChain = chain
         pinchSpan = hypot(x - lastX, y - lastY)
+        pinchAngle = pinchDegrees()
         pinchX = fx; pinchY = fy
         mode = Mode.Pinch
         window.dispatchPinch(pinchChain, PinchEvent(Point(fx, fy), 1f, 0f, 0f, GesturePhase.Start))
@@ -338,11 +419,21 @@ internal class TouchRecognizer(private val window: Window) {
         val fy = (lastY + secondY) / 2
         val span = hypot(secondX - lastX, secondY - lastY)
         val scale = if (phase == GesturePhase.Move && pinchSpan > 0f && span > 0f) span / pinchSpan else 1f
-        val event = PinchEvent(Point(fx, fy), scale, if (phase == GesturePhase.Move) fx - pinchX else 0f, if (phase == GesturePhase.Move) fy - pinchY else 0f, phase)
+        val moved = phase == GesturePhase.Move
+        // Two fingers on one point have no direction: the one of before stands.
+        val angle = if (span > 0f) pinchDegrees() else pinchAngle
+        // The nearer way round: from 179 to -179 degrees are two.
+        var turn = if (moved) angle - pinchAngle else 0f
+        if (turn > 180f) turn -= 360f else if (turn < -180f) turn += 360f
+        val event = PinchEvent(Point(fx, fy), scale, if (moved) fx - pinchX else 0f, if (moved) fy - pinchY else 0f, phase, turn)
         if (span > 0f) pinchSpan = span
+        pinchAngle = angle
         pinchX = fx; pinchY = fy
         window.dispatchPinch(pinchChain, event)
     }
+
+    // Which way the second finger lies from the first, in degrees, clockwise from the right.
+    private fun pinchDegrees(): Float = atan2(secondY - lastY, secondX - lastX) * (180f / PI.toFloat())
 
     private fun sample(time: Long, x: Float, y: Float) {
         sampleT[sampleNext] = time

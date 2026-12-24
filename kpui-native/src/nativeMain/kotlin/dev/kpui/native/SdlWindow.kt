@@ -2,12 +2,14 @@ package dev.kpui.native
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesAnswer
 import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
+import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
@@ -52,13 +54,18 @@ class SdlWindow internal constructor(
     resizable: Boolean,
     private val background: Color,
     root: View,
+    private val role: SurfaceRole? = null,
 ) : WindowHost {
     override val textSystem = NativeTextSystem()
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window
 
     private val sdl: CPointer<cnames.structs.SDL_Window>
+
+    /** The window's place in the desktop, for one that is a layer of it; null for an ordinary window. */
+    private val layer: LayerSurface?
     internal val id: UInt
 
     /** The GPU's way to the window, or null where frames are drawn on the CPU. */
@@ -99,6 +106,18 @@ class SdlWindow internal constructor(
     private var closed = false
     private var textInput = false
 
+    /** Called once the window is closed, by [close] or by the desktop, as when a [layer][LayerOptions]'s screen was unplugged. */
+    var onClosed: (() -> Unit)? = null
+
+    /**
+     * Called when Control, Shift, Alt or Super went down or up, with those held now. They reach no
+     * element by themselves; this is for what lasts as long as one is held, as a window switcher.
+     */
+    var onModifiers: ((Modifiers) -> Unit)? = null
+
+    /** The modifier keys held now, as far as the desktop told this program. */
+    val heldModifiers: Modifiers get() = modifiers()
+
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
@@ -106,16 +125,29 @@ class SdlWindow internal constructor(
     internal val accessibility: WindowAccessibility?
 
     init {
-        val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
-        sdl = SDL_CreateWindow(title, width, height, flags) ?: error("SDL could not open a window: ${sdlError()}")
+        sdl = if (role == null) {
+            val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
+            SDL_CreateWindow(title, width, height, flags)
+        } else {
+            createBareWindow(title, width, height)
+        } ?: error("SDL could not open a window: ${sdlError()}")
+        // Shown first: SDL commits an empty surface to show it, which would take a layer down again.
+        if (role != null) SDL_ShowWindow(sdl)
+        layer = role?.let {
+            it.take(sdl) ?: run {
+                SDL_DestroyWindow(sdl)
+                error(it.refused)
+            }
+        }
+        layer?.let { it.takeResize(); SDL_SetWindowSize(sdl, it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
         // SDL counts the size in the screen's coordinates, which on X11 are pixels; a window of
         // 960 logical pixels on a screen scaled by 2 is 1920 of them there.
         val factor = SDL_GetWindowDisplayScale(sdl).takeIf { it > 0f }?.div(density()) ?: 1f
-        if (abs(factor - 1f) > 0.01f) {
+        if (layer == null && abs(factor - 1f) > 0.01f) {
             SDL_SetWindowSize(sdl, (width * factor).roundToInt(), (height * factor).roundToInt())
             SDL_SetWindowPosition(sdl, SDL_WINDOWPOS_CENTERED.toInt(), SDL_WINDOWPOS_CENTERED.toInt())
         }
-        gpu = if (getenv("KPUI_RENDERER")?.toKString() == "cpu") null else WgpuWindowSurface.create(sdl, atlas, images)
+        gpu = if (getenv("KPUI_RENDERER")?.toKString() == "cpu") null else WgpuWindowSurface.create(sdl, atlas, images, transparent = background.alpha < 255)
         renderer = if (gpu != null) {
             null
         } else {
@@ -129,11 +161,13 @@ class SdlWindow internal constructor(
         loop.register(this)
         accessibility = windowAccessibility(this, loop.accessibilityType)
         // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
-        SDL_ShowWindow(sdl)
+        if (layer == null) SDL_ShowWindow(sdl)
         drawIfWanted(nowMillis())
     }
 
-    /** Closes the window; the application ends with its last one. */
+    override fun closeWindow() = close()
+
+    /** Closes the window, without asking its views; the application ends with its last one. */
     fun close() {
         if (closed) return
         closed = true
@@ -144,7 +178,64 @@ class SdlWindow internal constructor(
         gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
         renderer?.let { SDL_DestroyRenderer(it) }
+        layer?.close()
         SDL_DestroyWindow(sdl)
+        onClosed?.invoke()
+    }
+
+    // SDL leaves the surface without a role, which [role] gives it.
+    private fun createBareWindow(title: String, width: Int, height: Int): CPointer<cnames.structs.SDL_Window>? {
+        val properties = SDL_CreateProperties()
+        SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title)
+        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width.toLong())
+        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height.toLong())
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true)
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, background.alpha < 255)
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, true)
+        return SDL_CreateWindowWithProperties(properties).also { SDL_DestroyProperties(properties) }
+    }
+
+    /**
+     * Asks the desktop for another size of a [layer][LayerOptions]; 0 is as wide or high as the
+     * edges it is anchored to. The room it keeps free ([LayerOptions.reserve]) stays as it was,
+     * so a bar can grow over the windows below it while a menu is open. Does nothing for an
+     * ordinary window.
+     */
+    @ExperimentalKpuiApi
+    fun resizeLayer(width: Int, height: Int) {
+        val layer = layer ?: return
+        layer.setSize(width, height)
+        requestFrame()
+    }
+
+    /**
+     * The part of a [layer][LayerOptions] that takes the pointer; what is outside [bounds] goes to
+     * the windows below, and null takes all of it. With this a bar can always be as high as the
+     * screen and open its menus without a new size, at which compositors tend to flicker. Does
+     * nothing for an ordinary window.
+     */
+    @ExperimentalKpuiApi
+    fun setLayerInput(bounds: Rect?) {
+        val layer = layer ?: return
+        layer.setInput(bounds)
+        requestFrame()
+    }
+
+    /** Changes when a [layer][LayerOptions] gets the keyboard. Does nothing for an ordinary window. */
+    @ExperimentalKpuiApi
+    fun setLayerKeyboard(keyboard: LayerKeyboard) {
+        val layer = layer ?: return
+        layer.setKeyboard(keyboard)
+        requestFrame()
+    }
+
+    /** Takes over the size the compositor gave the layer; the loop calls it after each turn's events. */
+    internal fun followLayer() {
+        val layer = layer ?: return
+        if (layer.closed) return close()
+        if (!layer.takeResize()) return
+        SDL_SetWindowSize(sdl, layer.width.coerceAtLeast(1), layer.height.coerceAtLeast(1))
+        requestFrame()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -270,10 +361,16 @@ class SdlWindow internal constructor(
             deadline = Long.MAX_VALUE
             frameRequested = true
         }
-        if (!frameRequested) return
+        if (!frameRequested || now < layerWaitsUntil()) return
         frameRequested = false
+        layer?.let { it.waiting = true; sentAt = now }
         draw()
     }
+
+    private var sentAt = 0L
+
+    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. It may forget to ask. */
+    internal fun layerWaitsUntil(): Long = if (layer?.waiting == true) sentAt + LAYER_WAIT_MILLIS else 0L
 
     private fun draw() = memScoped {
         val w = alloc<IntVar>()
@@ -287,7 +384,10 @@ class SdlWindow internal constructor(
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         gpu?.let {
             // A surface that lost its size gives no texture; it is set up anew and drawn again.
-            if (!it.present(frame, clear)) requestFrame()
+            if (!it.present(frame, clear)) {
+                layer?.waiting = false
+                requestFrame()
+            }
             return@memScoped
         }
         if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
@@ -409,7 +509,7 @@ class SdlWindow internal constructor(
     internal fun handle(event: SDL_Event) {
         val toLogical = density() / scale()
         when (event.type) {
-            SDL_EVENT_WINDOW_CLOSE_REQUESTED -> close()
+            SDL_EVENT_WINDOW_CLOSE_REQUESTED -> if (window.closeRequested()) close()
             SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
             SDL_EVENT_WINDOW_RESIZED -> {
                 requestFrame()
@@ -465,11 +565,14 @@ class SdlWindow internal constructor(
                 window.touchCancel()
             }
             SDL_EVENT_KEY_DOWN -> {
-                val key = keyName(event.key.key) ?: return
-                window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
+                val modifiers = modifiers(event.key.mod.toUInt())
+                // The key's name leaves its modifiers out; asked with them, SDL says what it types.
+                val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
+                window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
-                val key = keyName(event.key.key) ?: return
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
                 window.keyUp(key, modifiers(event.key.mod.toUInt()))
             }
             // While an input method composes, SDL sends what it shows; what it commits comes as
@@ -483,8 +586,30 @@ class SdlWindow internal constructor(
                 val start = event.edit.start
                 window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
+            // SDL tells of what is let go over the window one file at a time, between a begin
+            // and a complete; the window hears of all of them at once, where the pointer was. A
+            // drag that leaves ends with a complete too, without a file. What is dragged SDL
+            // does not say before the drop: a text looks like files until then.
+            SDL_EVENT_DROP_BEGIN -> droppedFiles.clear()
+            SDL_EVENT_DROP_POSITION -> window.dragFiles(event.drop.x * toLogical, event.drop.y * toLogical)
+            SDL_EVENT_DROP_FILE -> event.drop.data?.toKString()?.let { droppedFiles.add(it) }
+            SDL_EVENT_DROP_COMPLETE -> {
+                val paths = droppedFiles.toList()
+                droppedFiles.clear()
+                if (paths.isEmpty()) window.dragFilesExit()
+                else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
+            }
         }
     }
+
+    private fun tellModifiers(event: SDL_KeyboardEvent) {
+        when (event.key) {
+            SDLK_LCTRL, SDLK_RCTRL, SDLK_LSHIFT, SDLK_RSHIFT, SDLK_LALT, SDLK_RALT, SDLK_LGUI, SDLK_RGUI -> onModifiers?.invoke(modifiers(event.mod.toUInt()))
+        }
+    }
+
+    /** The files of the drop that SDL is telling of, until it says that these were all. */
+    private val droppedFiles = ArrayList<String>()
 
     /** kpui's pointer ids of the fingers on the screen, by SDL's finger id: small, reused numbers. */
     private val fingers = HashMap<ULong, Int>()
@@ -528,6 +653,9 @@ class SdlWindow internal constructor(
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
         const val WHEEL_STEP = 48f
 
+        /** Longer than any screen's frame, short enough not to look stuck. */
+        const val LAYER_WAIT_MILLIS = 200L
+
         /** `SDL_TOUCH_MOUSEID`: the mouse events SDL makes of a finger. A cast macro, which cinterop leaves out. */
         val TOUCH_MOUSE_ID = UInt.MAX_VALUE
 
@@ -547,6 +675,9 @@ class SdlWindow internal constructor(
         }
     }
 }
+
+/** What a window is instead of an ordinary one: [take] gives its surface the role, or null, of which [refused] says why. */
+internal class SurfaceRole(val refused: String, val take: (CPointer<cnames.structs.SDL_Window>) -> LayerSurface?)
 
 /**
  * Where the [codePoints]th character of [text] starts, in the UTF-16 units Kotlin strings count:
@@ -586,6 +717,13 @@ internal fun keyName(key: UInt): String? = when (key) {
         key < 0x10000u -> key.toInt().toChar().lowercaseChar().toString()
         else -> null
     }
+}
+
+/** What a key types that is [typed] with its modifiers down; null for a named key and for a shortcut. */
+internal fun typedBy(typed: UInt, modifiers: Modifiers): String? = when {
+    typed and SDLK_SCANCODE_MASK != 0u || typed < 32u || typed == SDLK_DELETE || typed >= 0x10000u -> null
+    modifiers.control || modifiers.meta -> null
+    else -> typed.toInt().toChar().toString()
 }
 
 /** What the SDL dialog's callback needs after it runs: the loop the answer goes to, what to free, the answer. */
