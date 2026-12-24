@@ -2189,6 +2189,11 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
   platforms lie further than 150 m from its name on the map shows only a part of its lines;
   the tap on a departure, which could show the line's way and its stops.
+- **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
+  app's cache of images; the names, which lie over them, belonged to the screen. Closed and
+  opened again in the same process, as the launcher's is, the map stood there without a name
+  and without a stop to tap on, until it was moved to tiles not seen yet. The names and the
+  server's credit are now kept beside the pictures (`TileNames`). A case in `DeparturesTest`.
 - **Back closes what lies over the map.** The system's back left the app with a route open: a
   `navHost` asks its `back` only while a screen lies below the one shown, and the map is the
   first (FEEDBACK 235). The map has its own `onBack` now, while a journey, the directions, the

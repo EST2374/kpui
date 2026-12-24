@@ -312,6 +312,20 @@ class DeparturesTest {
     }
 
     @Test
+    fun aMapOpenedAgainStillKnowsItsNamesAndStops() {
+        open()
+        assertTrue(host!!.shows("Element Avenue 1"))
+        host?.dispose()
+        // The app was closed and opened once more: its tiles' pictures are still in memory.
+        val again = open()
+        assertTrue(again.window.shows("Element Avenue 1"))
+        assertTrue(again.window.shows("Sample map"), "whose map it is")
+        assertEquals(emptyList(), again.server.asked, "nothing is fetched for it")
+        again.tapAt(300.0, 0.0)
+        assertEquals("Element Avenue 1", again.model.place?.name)
+    }
+
+    @Test
     fun aTapOnAStopShowsWhatLeavesIt() {
         val opened = open()
         assertTrue(opened.window.shows("Element Avenue 1"))
