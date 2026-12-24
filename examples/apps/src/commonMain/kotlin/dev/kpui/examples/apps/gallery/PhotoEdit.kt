@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.gallery
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * A picture as ARGB pixels, row by row: what the editor turns, crops and colours. kpui has no
@@ -71,10 +75,14 @@ data class CropBox(val left: Float = 0f, val top: Float = 0f, val right: Float =
 /** The adjustments the editor's sliders change, each from −1 to 1, 0 leaving the picture alone. */
 enum class Adjustment(val label: String) { Brightness("Brightness"), Contrast("Contrast"), Saturation("Saturation") }
 
+/** How far the editor straightens a photo to either side, in degrees: more is a quarter turn's business. */
+const val MAX_TILT = 30f
+
 /**
  * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
- * [mirrored] left to right, then cropped to [crop] (in the turned picture), then coloured.
- * Nothing changes the original; [apply] makes new pixels.
+ * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
+ * (in the turned picture), then coloured. Straightening keeps the picture's size and enlarges it
+ * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
  */
 data class PhotoEdit(
     val quarterTurns: Int = 0,
@@ -84,10 +92,11 @@ data class PhotoEdit(
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
+    val tilt: Float = 0f,
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
-        get() = quarterTurns % 4 == 0 && !mirrored && crop.isWhole && !hasColour
+        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour
 
     /** Whether one of the sliders moved. */
     val hasColour: Boolean get() = brightness != 0f || contrast != 0f || saturation != 0f
@@ -110,10 +119,17 @@ data class PhotoEdit(
     }
 
     /** Turned a quarter clockwise more; the crop and its aspect turn with the picture. */
-    fun turned(): PhotoEdit = copy(quarterTurns = (quarterTurns + 1) % 4, crop = crop.turnedClockwise(), aspect = aspect.turned)
+    fun turned(): PhotoEdit {
+        // The mirror comes after the turns, so what is seen in it turns the other way.
+        val turns = if (mirrored) quarterTurns + 3 else quarterTurns + 1
+        return copy(quarterTurns = turns % 4, crop = crop.turnedClockwise(), aspect = aspect.turned)
+    }
 
-    /** Mirrored left to right; the crop keeps the same part of the picture. */
-    fun flipped(): PhotoEdit = copy(mirrored = !mirrored, crop = crop.mirrored())
+    /** Mirrored left to right; the crop keeps the same part of the picture, which leans the other way now. */
+    fun flipped(): PhotoEdit = copy(mirrored = !mirrored, crop = crop.mirrored(), tilt = if (tilt == 0f) 0f else -tilt)
+
+    /** Straightened by [degrees] clockwise, up to [MAX_TILT] to either side. */
+    fun tilted(degrees: Float): PhotoEdit = copy(tilt = degrees.coerceIn(-MAX_TILT, MAX_TILT))
 
     /** The size of a [w] × [h] picture once turned (before cropping). */
     fun turnedSize(w: Int, h: Int): Pair<Int, Int> = if (quarterTurns % 2 == 1) h to w else w to h
@@ -122,7 +138,8 @@ data class PhotoEdit(
     fun apply(source: Pixels, cropped: Boolean = true): Pixels {
         var out = turn(source, quarterTurns)
         if (mirrored) out = mirror(out)
-        if (cropped && !crop.isWhole) out = cut(out, crop)
+        val kept = if (cropped) crop else CropBox()
+        if (tilt != 0f) out = straighten(out, tilt, kept) else if (!kept.isWhole) out = cut(out, kept)
         if (hasColour) out = colour(out)
         return out
     }
@@ -203,11 +220,68 @@ data class PhotoEdit(
             return Pixels(w, p.height, out)
         }
 
+        // The part [box] of [p] once it is turned by [degrees] clockwise around its middle and
+        // enlarged to fill its old size. Only that part is made: a whole picture more would not
+        // always fit in a phone's memory.
+        fun straighten(p: Pixels, degrees: Float, box: CropBox): Pixels {
+            val w = p.width
+            val h = p.height
+            val x0 = box.x0(w)
+            val y0 = box.y0(h)
+            val outW = box.x1(w) - x0
+            val outH = box.y1(h) - y0
+            val radians = degrees * PI / 180
+            val c = cos(radians)
+            val s = sin(radians)
+            // How much larger it must be for its turned sides to reach the old corners.
+            val scale = maxOf((w * c + h * abs(s)) / w, (w * abs(s) + h * c) / h)
+            val stepX = (c / scale).toFloat()
+            val stepY = (s / scale).toFloat()
+            val src = p.argb
+            val out = IntArray(outW * outH)
+            for (y in 0 until outH) {
+                // Back from where a pixel's middle is to where it was: turned the other way, smaller.
+                val dx = x0 + 0.5f - w / 2f
+                val dy = y0 + y + 0.5f - h / 2f
+                var fromX = stepX * dx + stepY * dy + w / 2f - 0.5f
+                var fromY = -stepY * dx + stepX * dy + h / 2f - 0.5f
+                for (x in 0 until outW) {
+                    val sx = fromX.coerceIn(0f, w - 1f)
+                    val sy = fromY.coerceIn(0f, h - 1f)
+                    val left = sx.toInt()
+                    val top = sy.toInt()
+                    val right = if (left < w - 1) 1 else 0
+                    val below = if (top < h - 1) w else 0
+                    val at = top * w + left
+                    // The two shares in 256ths.
+                    val fx = ((sx - left) * 256f).toInt()
+                    val fy = ((sy - top) * 256f).toInt()
+                    out[y * outW + x] = mix(mix(src[at], src[at + right], fx), mix(src[at + below], src[at + below + right], fx), fy)
+                    fromX += stepX
+                    fromY -= stepY
+                }
+            }
+            return Pixels(outW, outH, out)
+        }
+
+        // [a] with [share] 256ths of [b], two channels at a time.
+        private fun mix(a: Int, b: Int, share: Int): Int {
+            val rest = 256 - share
+            val redBlue = ((a and 0xFF00FF) * rest + (b and 0xFF00FF) * share + 0x800080) ushr 8 and 0xFF00FF
+            val alphaGreen = ((a ushr 8 and 0xFF00FF) * rest + (b ushr 8 and 0xFF00FF) * share + 0x800080) and 0xFF00FF00.toInt()
+            return redBlue or alphaGreen
+        }
+
+        private fun CropBox.x0(w: Int) = (left * w).roundToInt().coerceIn(0, w - 1)
+        private fun CropBox.y0(h: Int) = (top * h).roundToInt().coerceIn(0, h - 1)
+        private fun CropBox.x1(w: Int) = (right * w).roundToInt().coerceIn(x0(w) + 1, w)
+        private fun CropBox.y1(h: Int) = (bottom * h).roundToInt().coerceIn(y0(h) + 1, h)
+
         fun cut(p: Pixels, box: CropBox): Pixels {
-            val x0 = (box.left * p.width).roundToInt().coerceIn(0, p.width - 1)
-            val y0 = (box.top * p.height).roundToInt().coerceIn(0, p.height - 1)
-            val x1 = (box.right * p.width).roundToInt().coerceIn(x0 + 1, p.width)
-            val y1 = (box.bottom * p.height).roundToInt().coerceIn(y0 + 1, p.height)
+            val x0 = box.x0(p.width)
+            val y0 = box.y0(p.height)
+            val x1 = box.x1(p.width)
+            val y1 = box.y1(p.height)
             val w = x1 - x0
             val out = IntArray(w * (y1 - y0))
             for (y in y0 until y1) p.argb.copyInto(out, (y - y0) * w, y * p.width + x0, y * p.width + x1)

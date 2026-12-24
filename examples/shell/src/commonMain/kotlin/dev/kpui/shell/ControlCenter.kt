@@ -7,6 +7,9 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
     /** The Wi-Fi a password is being typed for. */
     private var asking by state<String?>(null)
     private var password by state("")
+
+    /** The network (its name) or the device (its path) whose row asks whether to forget it. */
+    private var forgetting by state<String?>(null)
     private var openField by state<String?>(null)
     private var place by state("")
     private var hourly by state(false)
@@ -15,6 +18,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         observe(model) {
             if (it.panel != Panel.Control) {
                 if (asking != null) { asking = null; password = "" }
+                if (forgetting != null) forgetting = null
                 if (openField != null) openField = null
             } else if (it.page == Page.Notifications) it.looked()
         }
@@ -316,10 +320,17 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             div {
                 col(); flex1(); minW(0.px)
                 text(wifi.name) { ellipsis() }
-                muted(listOfNotNull(if (wifi.active) "Connected" else if (wifi.saved != null) "Saved" else null, "${wifi.strength}%").joinToString(" · ")) { size(11.px) }
+                muted(
+                    if (forgetting == wifi.name) if (wifi.secured) "You need its password to connect again" else "It no longer connects by itself"
+                    else listOfNotNull(if (wifi.active) "Connected" else if (wifi.saved != null) "Saved" else null, "${wifi.strength}%").joinToString(" · "),
+                ) { size(11.px) }
+            }
+            if (forgetting == wifi.name) {
+                askToForget { model.system.forget(wifi) }
+                return@div
             }
             if (wifi.secured) icon(ShellIcons.Lock) { size(13.px); stroke(1.8f); color(palette.textMuted) }
-            if (wifi.saved != null) iconButton(ShellIcons.Trash, "Forget") { id("forget wifi"); onClick { model.system.forget(wifi) } }
+            if (wifi.saved != null) iconButton(ShellIcons.Trash, "Forget") { id("forget wifi"); onClick { forgetting = wifi.name } }
             when {
                 model.connecting == wifi.name -> muted("Connecting…")
                 wifi.active -> button("Disconnect") { id("leave"); onClick { model.system.disconnect(model.network) } }
@@ -335,6 +346,12 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             textField(password, placeholder = "Password", style = { id("password"); flex1(); password(); autoFocus(); onSubmit { send() } }) { password = it }
             button("Join", ButtonVariant.Primary, enabled = password.length >= 8) { id("join"); onClick { send() } }
         }
+    }
+
+    /** In the place of a row's buttons, once its trash was clicked: a stray click there forgets nothing. */
+    private fun Div.askToForget(forget: () -> Unit) {
+        button("Keep") { id("keep"); onClick { forgetting = null } }
+        button("Forget", ButtonVariant.Danger) { id("forget for good"); onClick { forgetting = null; forget() } }
     }
 
     private fun Div.bluetooth() {
@@ -369,9 +386,14 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         div {
             col(); flex1(); minW(0.px)
             text(device.name) { ellipsis() }
-            if (device.connected) muted(listOfNotNull("Connected", device.battery?.let { "$it% battery" }).joinToString(" · ")) { size(11.px) }
+            if (forgetting == device.path) muted("You have to pair it again to use it") { size(11.px) }
+            else if (device.connected) muted(listOfNotNull("Connected", device.battery?.let { "$it% battery" }).joinToString(" · ")) { size(11.px) }
         }
-        if (device.paired) iconButton(ShellIcons.Trash, "Forget") { id("forget device"); onClick { model.system.forget(device) } }
+        if (forgetting == device.path) {
+            askToForget { model.system.forget(device) }
+            return@div
+        }
+        if (device.paired) iconButton(ShellIcons.Trash, "Forget") { id("forget device"); onClick { forgetting = device.path } }
         if (model.connecting == device.path) muted("Connecting…")
         else button(if (!device.paired) "Pair" else if (device.connected) "Disconnect" else "Connect") { id("connect device"); onClick { model.connect(device) } }
     }

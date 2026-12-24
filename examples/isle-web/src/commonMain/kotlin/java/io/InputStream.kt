@@ -10,6 +10,9 @@ abstract class InputStream : AutoCloseable {
     /** Everything here is in memory already. */
     fun buffered(): InputStream = this
 
+    /** All that is left. */
+    fun readBytes(): ByteArray = ByteArrayOutputStream().also { copyTo(it) }.toByteArray()
+
     fun copyTo(out: OutputStream): Long {
         val buffer = ByteArray(1 shl 16)
         var copied = 0L

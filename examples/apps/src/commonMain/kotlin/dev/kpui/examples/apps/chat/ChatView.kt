@@ -1,56 +1,19 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppThemes
-import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.avatar
-
-/** The colours of the chat app, for light and dark. The rest comes from [theme]. */
-private class ChatColors(
-    val panel: Color,
-    val bar: Color,
-    val wallpaper: Color,
-    val pattern: Color,
-    val outgoing: Color,
-    val incoming: Color,
-    val selectedRow: Color,
-    val hoverRow: Color,
-    val read: Color,
-    val day: Color,
-    /** The time and the ticks on an outgoing bubble, readable on [outgoing] (4.5:1 or more). */
-    val outgoingMeta: Color,
-) {
-    companion object {
-        val Light = ChatColors(
-            panel = rgb(0xFFFFFF), bar = rgb(0xF2F3F5), wallpaper = rgb(0xECE6DC), pattern = rgb(0xDDD5C8),
-            outgoing = rgb(0xD6F5CF), incoming = rgb(0xFFFFFF), selectedRow = rgb(0xEBEDEF), hoverRow = rgb(0xF5F6F7),
-            read = rgb(0x1869AA), day = rgb(0xFFFFFF), outgoingMeta = rgb(0x4A6352),
-        )
-        val Dark = ChatColors(
-            panel = rgb(0x121A20), bar = rgb(0x1E2A31), wallpaper = rgb(0x0C1317), pattern = rgb(0x141D22),
-            outgoing = rgb(0x0B5A4A), incoming = rgb(0x1E2A31), selectedRow = rgb(0x26343C), hoverRow = rgb(0x1A252B),
-            read = rgb(0x7FD4FF), day = rgb(0x1E2A31), outgoingMeta = rgb(0x9FE0CE),
-        )
-    }
-}
+import dev.kpui.examples.apps.drop
 
 /**
- * The chat app's light and dark theme, with its calm green accent, starting in [mode]. The green
- * is darker on light pages and lighter on dark ones, with white or near-black on it, so that
- * both the accent as text and the text on it reach 4.5:1 (docs/DESIGN-STANDARDS.md).
- */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(rgb(0x0C7D5E), onAccent = Color.White),
-    dark = Theme.dark().withAccent(rgb(0x23C498), onAccent = rgb(0x06231B)),
-    mode = mode,
-)
-
-/**
- * A messenger in the style of the well-known desktop and phone apps: a list of chats with
- * search and unread counts, and a conversation with bubbles, ticks and a composer.
+ * A messenger: the chats with search and unread counts, the people to write to, the user's
+ * own page, and a conversation with bubbles, answers, reactions, pictures, voice messages and
+ * polls. What a phone shows one after the other, a wide window shows side by side: the list
+ * with its tabs at the left, the conversation or a page at the right.
  *
- * In a compact window (a phone held upright) it shows the list or the conversation, not both.
+ * The look is described in docs/MESSENGER-ROADMAP.md ("The look"); the conversation is in
+ * ChatConversation.kt, the pages in ChatPages.kt and the first start in ChatStart.kt.
  */
 class ChatView(
     val model: ChatModel = ChatModel(),
@@ -58,282 +21,217 @@ class ChatView(
     val themes: Themes = chatThemes(),
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
-    private val feedback = FeedbackButton("Chat")
+    private val feedback = FeedbackButton("Chat") { textColor(theme.palette.textMuted) }
+
+    private val conversation = ConversationView(model)
+    private val people = PeopleView(model)
+    private val you = YouView(model)
+    private val pages = PageView(model)
+    private val start = StartView(model)
+
+    private var menuOpen by state(false)
 
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
-    /** The open conversation's messages, so that sending can scroll to the new message. */
-    private val messages = ScrollHandle()
-
     override fun render(): Element = surface(themes) {
-        val colors = if (theme.isDark) ChatColors.Dark else ChatColors.Light
-        row()
-        bg(colors.panel)
-        val open = model.selected ?: if (compact) null else model.chats.firstOrNull()
-        // On a phone back closes the conversation, and only then the app.
-        if (compact && open != null) onBack { model.closeChat() }
-        if (compact) {
-            if (open == null) chatList(colors, null) { flex1() } else conversation(colors, open)
-        } else {
-            chatList(colors, open?.id) { w(Fraction(0.34f)); minW(300.px); maxW(420.px); borderR(1.px); borderColor(theme.palette.border) }
-            if (open != null) conversation(colors, open) else div { flex1(); bg(colors.wallpaper) }
+        if (!model.signedIn || model.keepingKey) {
+            col(); child(start)
+            return@surface
+        }
+        // A wide window always has a conversation open beside the list.
+        val open = if (compact) model.selected else model.shown
+        val page = model.page
+        row(); relative()
+        when {
+            // Back leaves a page, then the conversation, then the other tabs, and only then the app.
+            page != null -> onBack { model.closePage() }
+            compact && open != null -> onBack { model.closeChat() }
+            model.tab != ChatTab.Chats -> onBack { model.show(ChatTab.Chats) }
+            else -> Unit
+        }
+        if (!compact || (page == null && open == null)) {
+            div {
+                id("main"); col(); flexNone()
+                if (compact) flex1() else { w(Fraction(0.34f)); minW(300.px); maxW(380.px); borderR(1.px); borderColor(theme.palette.text.withAlpha(0.10f)) }
+                when (model.tab) {
+                    ChatTab.Chats -> chatsPage(if (compact || (page != null && page != ChatPage.Info)) null else open?.id)
+                    ChatTab.People -> div { id("people"); col(); flex1(); minH(0.px); child(people) }
+                    ChatTab.You -> div { id("you"); col(); flex1(); minH(0.px); child(you) }
+                }
+                tabs()
+            }
+        }
+        if (page != null) {
+            div { id("page-$page"); col(); flex1(); minW(0.px); if (compact) comesIn(); child(pages) }
+        } else if (open != null) {
+            div { id("open-${open.id}"); col(); flex1(); minW(0.px); if (compact) comesIn(); child(conversation) }
+        } else if (!compact) {
+            div { flex1() }
+        }
+        model.said?.let { said ->
+            snackbar(said, style = {
+                val bar = SystemAppearance.safeArea.bottom
+                bottom((bar + if (compact) 84f else 24f).px)
+                if (!compact) { left(24.px); right(24.px); mxAuto(); maxW(420.px) }
+            })
         }
     }
 
     // -----------------------------------------------------------------------------------------
-    // The list
+    // The chats
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.chatList(colors: ChatColors, selected: Int?, sizing: Div.() -> Unit) = div {
-        col(); flexNone()
-        sizing()
-        bg(colors.panel)
-        div {
-            row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone()
-            bg(colors.bar)
-            text("Chats") { size(20.px); weight(FontWeight.Bold) }
-            spacer()
+    private fun Div.tabs() {
+        navigationBar(style = { h(64.px); px(12.px) }) {
+            for (tab in ChatTab.entries) {
+                navigationItem(tab.label, iconOf(tab), selected = tab == model.tab) { model.show(tab) }
+            }
+        }
+    }
+
+    private fun iconOf(tab: ChatTab): String = when (tab) {
+        ChatTab.Chats -> AppIcons.Chat
+        ChatTab.People -> ChatIcons.People
+        ChatTab.You -> AppIcons.Contacts
+    }
+
+    private fun Div.chatsPage(selected: Int?) {
+        val forwarding = model.forwarding
+        if (forwarding != null) onBack { model.cancelForwarding() }
+        topBar("Chats") {
             child(feedback)
-            iconButton(AppIcons.Chat, "New chat", stroke = true) {}
-            iconButton(AppIcons.MoreVertical, "More", stroke = false) {}
+            tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
+            val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
+            more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                item("Mark all as read", enabled = model.chats.any { it.unread > 0 }) { model.markAllRead() }
+                item("Bring old chats along") { model.open(ChatPage.Import) }
+            }
         }
         div {
-            row(); itemsCenter(); h(SEARCH_HEIGHT.px); p(0.px, 12.px); flexNone()
-            // A pill with the field inside it: the icon says what it is, the cross empties it.
+            px(12.px); pb(10.px); flexNone(); row()
+            searchField(
+                model.search, placeholder = "Search chats and messages",
+                field = { includeComposition() }, style = { flex1(); minW(0.px) },
+            ) { model.search = it }
+        }
+        if (forwarding != null) {
             div {
-                row(); itemsCenter(); gap(8.px); flex1(); h(36.px); px(12.px); roundedFull(); bg(colors.bar)
-                icon(AppIcons.Search) { size(18.px); stroke(2f); flexNone(); color(theme.palette.textMuted) }
-                textField(model.search, placeholder = "Search or start a new chat", style = {
-                    includeComposition(); flex1(); minW(0.px); h(36.px); px(0.px)
-                    bg(Color.Transparent); borderColor(Color.Transparent)
-                }) { model.search = it }
-                if (model.search.isNotEmpty()) {
-                    add(dev.kpui.iconButton(AppIcons.Close, "Clear search", filled = false) {
-                        id("clear-search")
-                        size(28.px); p(6.px); flexNone(); keepFocus(); textColor(theme.palette.textMuted)
-                        onClick { model.search = "" }
-                    })
+                id("forwarding")
+                row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(18.px); pr(6.px); py(8.px); flexNone(); drop(18f)
+                bg(ChatColors.of(theme).mine)
+                div {
+                    col(); flex1(); minW(0.px); gap(2.px)
+                    text("Forward to…") { size(15.px); weight(FontWeight.Medium) }
+                    text(forwarding.summary) { size(13.px); color(ChatColors.of(theme).mineMeta); ellipsis() }
+                }
+                button("Cancel", ButtonVariant.Ghost) { id("cancel-forwarding"); onClick { model.cancelForwarding() } }
+            }
+        } else {
+            div {
+                row(); gap(8.px); px(12.px); pb(8.px); flexNone()
+                for (filter in ChatFilter.entries) {
+                    chip(filter.label, selected = filter == model.filter) { id("filter-${filter.name}"); onClick { model.filter = filter } }
                 }
             }
         }
         div {
-            col(); flex1(); overflowYScroll()
+            id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
+            // Somebody who wants to write stands first, and only where the user looks for chats.
+            if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (person in model.invites) invite(person)
             val chats = model.visibleChats
             if (chats.isEmpty()) {
-                div { p(24.px); justifyCenter(); row(); caption("No chats match “${model.search.trim()}”.") }
+                div {
+                    p(24.px); row(); justifyCenter(); flexNone()
+                    val query = model.search.trim()
+                    text(if (query.isNotEmpty()) "No chats match “$query”." else "No chats here.") { size(14.px); color(theme.palette.textMuted); textCenter() }
+                }
             }
-            for ((index, chat) in chats.withIndex()) {
-                // No line under the last row, nor at either edge of the chosen one, whose own
-                // colour already sets it apart.
-                val next = chats.getOrNull(index + 1)
-                val divider = next != null && chat.id != selected && next.id != selected
-                chatRow(colors, chat, chat.id == selected, divider)
-            }
+            for (chat in chats) chatRow(chat, chat.id == selected)
         }
     }
 
-    private fun ParentElement.chatRow(colors: ChatColors, chat: Chat, selected: Boolean, divider: Boolean) = div {
+    private fun ParentElement.invite(person: Person) = div {
+        id("invite-${person.address}")
+        row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        avatar(person.name, person.hue, 40.px)
+        div {
+            col(); flex1(); minW(0.px); gap(1.px)
+            text(person.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text("wants to write to you") { size(13.px); color(theme.palette.textMuted); ellipsis() }
+        }
+        tool(AppIcons.Close, "Decline ${person.name}", "decline") { model.decline(person) }
+        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(person) } }
+    }
+
+    private fun ParentElement.chatRow(chat: Chat, selected: Boolean) = div {
+        val palette = theme.palette
         id("chat-${chat.id}")
-        row(); itemsCenter(); gap(12.px); h(ROW_HEIGHT.px); p(0.px, 14.px); flexNone()
+        row(); itemsCenter(); gap(14.px); h(ROW_HEIGHT.px); mx(8.px); px(12.px); flexNone(); drop(18f)
         cursorPointer()
-        if (selected) bg(colors.selectedRow) else hover { bg(colors.hoverRow) }
-        onClick { model.select(chat.id) }
+        if (selected) bg(palette.surface) else hover { bg(palette.text.withAlpha(0.04f)) }
+        active { bg(palette.text.withAlpha(0.07f)) }
+        onClick { if (model.forwarding != null) model.forwardTo(chat.id) else model.select(chat.id) }
+        val unread = chat.unread > 0
         avatar(chat.name, chat.hue, 48.px)
         div {
-            col(); flex1(); minW(0.px); gap(3.px); py(12.px); h(Fraction(1f))
-            if (divider) { borderB(1.px); borderColor(theme.palette.border.withAlpha(0.5f)) }
-            div {
-                row(); itemsCenter(); gap(8.px)
-                text(chat.name) { flex1(); ellipsis(); weight(FontWeight.Medium); size(15.px) }
-                val last = chat.last
-                if (last != null) {
-                    caption(last.time) { if (chat.unread > 0) color(theme.palette.accent) }
-                }
-            }
+            col(); flex1(); minW(0.px); gap(3.px)
             div {
                 row(); itemsCenter(); gap(6.px)
-                val last = chat.last
-                when {
-                    chat.typing -> text("typing…") { flex1(); size(13.px); color(theme.palette.accent) }
-                    last != null -> {
-                        if (last.mine) ticks(last, colors)
-                        caption(last.text) { flex1(); ellipsis(); size(13.px) }
-                    }
-                    else -> spacer()
-                }
-                if (chat.unread > 0) {
-                    div {
-                        row(); center(); h(20.px); minW(20.px); p(0.px, 6.px); roundedFull(); flexNone()
-                        bg(if (chat.muted) theme.palette.textMuted else theme.palette.accent)
-                        text("${chat.unread}") { size(11.px); weight(FontWeight.SemiBold); color(theme.palette.onAccent) }
-                    }
-                }
-            }
-        }
-    }
-
-    // -----------------------------------------------------------------------------------------
-    // The conversation
-    // -----------------------------------------------------------------------------------------
-
-    private fun ParentElement.conversation(colors: ChatColors, chat: Chat) = div {
-        col(); flex1(); minW(0.px)
-        div {
-            row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone()
-            bg(colors.bar)
-            if (compact) iconButton(AppIcons.Back, "Back", stroke = true, key = "back") { model.closeChat() }
-            avatar(chat.name, chat.hue, 40.px)
-            div {
-                col(); flex1(); minW(0.px)
-                text(chat.name) { weight(FontWeight.Medium); ellipsis() }
-                val status = when {
-                    chat.typing -> "typing…"
-                    chat.group -> "tap here for group info"
-                    else -> "online"
-                }
-                caption(status) { ellipsis(); if (chat.typing) color(theme.palette.accent) }
-            }
-            iconButton(AppIcons.Search, "Search", stroke = true) {}
-            iconButton(AppIcons.MoreVertical, "More", stroke = false) {}
-        }
-        div {
-            flex1(); relative(); minW(0.px)
-            bg(colors.wallpaper)
-            wallpaper(colors)
-            div {
-                // Its own scroll position per chat; a new one starts at the newest message, and
-                // the list stays there as messages arrive or the soft keyboard opens.
-                id("messages-${chat.id}")
-                absolute(); inset(0.px); overflowYScroll(); stickToBottom(); trackScroll(messages)
-                col(); gap(2.px); p(12.px, if (compact) 10.px else 48.px)
-                // Pushes a short conversation to the bottom, where messages arrive.
+                text(chat.name) { size(16.px); weight(FontWeight.Medium); ellipsis() }
+                if (chat.muted) icon(ChatIcons.BellOff) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 spacer()
-                var day: String? = null
-                var previousMine: Boolean? = null
-                for (message in chat.messages) {
-                    if (message.day != day) {
-                        day = message.day
-                        previousMine = null
-                        daySeparator(colors, message.day)
-                    }
-                    bubble(colors, message, first = message.mine != previousMine)
-                    previousMine = message.mine
+                chat.last?.let { last ->
+                    text(last.time) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
                 }
             }
-        }
-        composer(colors, chat)
-    }
-
-    /** A sparse pattern of dots, so the background reads as wallpaper rather than a flat panel. */
-    private fun Div.wallpaper(colors: ChatColors) {
-        // Small and faint: a texture, not a pattern that competes with the bubbles.
-        val dot = colors.pattern.withAlpha(if (theme.isDark) 0.70f else 0.85f)
-        canvas({ absolute(); inset(0.px) }) {
-            val step = 28f
-            var row = 0
-            var y = 10f
-            while (y < height) {
-                var x = if (row % 2 == 0) 10f else 10f + step / 2f
-                while (x < width) {
-                    quad(dev.kpui.Rect(x, y, 2.4f, 2.4f), dot, radius = 1.2f)
-                    x += step
-                }
-                y += step / 2f
-                row++
-            }
-        }
-    }
-
-    private fun ParentElement.daySeparator(colors: ChatColors, day: String) = div {
-        row(); justifyCenter(); py(8.px); flexNone()
-        div {
-            p(5.px, 12.px); rounded(8.px); bg(colors.day); shadowSm()
-            // In the dark the shadow vanishes into the wallpaper; a faint edge keeps the label apart.
-            if (theme.isDark) border(1.px, Color.White.withAlpha(0.06f))
-            caption(day.uppercase()) { size(11.px); weight(FontWeight.Medium) }
-        }
-    }
-
-    private fun ParentElement.bubble(colors: ChatColors, message: Message, first: Boolean) = div {
-        id(message.id)
-        row(); flexNone()
-        if (message.mine) justifyEnd()
-        if (first) mt(6.px)
-        // A short single line keeps its time beside it instead of on a line of its own.
-        val short = '\n' !in message.text && message.text.length <= 28
-        div {
-            if (short) { row(); itemsEnd(); gap(8.px) } else { col(); gap(2.px) }
-            maxW(Fraction(if (compact) 0.82f else 0.65f)); p(6.px, 9.px)
-            // The first bubble of a run points at its sender with a nearly square corner.
-            when {
-                first && message.mine -> rounded(10.px, 2.px, 10.px, 10.px)
-                first -> rounded(2.px, 10.px, 10.px, 10.px)
-                else -> rounded(10.px)
-            }
-            shadowSm()
-            bg(if (message.mine) colors.outgoing else colors.incoming)
-            text(message.text) { size(14.5f.px) }
             div {
-                row(); itemsCenter(); justifyEnd(); gap(3.px); flexNone()
-                caption(message.time) { size(11.px); if (message.mine) color(colors.outgoingMeta) }
-                if (message.mine) ticks(message, colors, unread = colors.outgoingMeta)
+                row(); itemsCenter(); gap(6.px); h(20.px)
+                preview(chat, unread)
+                if (unread) {
+                    div {
+                        row(); center(); h(20.px); minW(20.px); px(6.px); roundedFull(); flexNone()
+                        bg(if (chat.muted) palette.textMuted else palette.accent)
+                        text("${chat.unread}") { size(11.px); weight(FontWeight.SemiBold); color(if (chat.muted) palette.window else palette.onAccent) }
+                    }
+                }
             }
         }
     }
 
-    /** One tick when sent, two coloured ones once read; [unread] is the colour of the first. */
-    private fun ParentElement.ticks(message: Message, colors: ChatColors, unread: Color = theme.palette.textMuted) {
-        icon(if (message.read) AppIcons.DoubleCheck else AppIcons.Check) {
-            size(16.px); stroke(2f); flexNone()
-            color(if (message.read) colors.read else unread)
-        }
-    }
-
-    private fun ParentElement.composer(colors: ChatColors, chat: Chat) = div {
-        row(); itemsEnd(); gap(8.px); p(8.px, 12.px); flexNone()
-        bg(colors.bar)
+    /** The second line of a chat's row: what is being typed there or here, or the last message. */
+    private fun Div.preview(chat: Chat, unread: Boolean) {
+        val palette = theme.palette
+        val last = chat.last
         val draft = model.draft(chat.id)
-        if (!compact) iconButton(AppIcons.Smile, "Emoji", stroke = true) {}
-        iconButton(AppIcons.Attach, "Attach", stroke = true) {}
-        textField(draft, placeholder = "Type a message", style = {
-            id("composer-${chat.id}")
-            flex1(); h(40.px); rounded(20.px); px(14.px)
-            bg(if (theme.isDark) colors.incoming.lighten(0.04f) else Color.White)
-            borderColor(Color.Transparent)
-            onSubmit { send(chat.id) }
-        }) { model.setDraft(chat.id, it) }
-        div {
-            id("send")
-            size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-            bg(theme.palette.accent)
-            // Towards more contrast with the page: darker on a light one, lighter on a dark one.
-            hover { bg(if (theme.isDark) theme.palette.accent.lighten(0.1f) else theme.palette.accent.darken(0.1f)) }
-            onClick { send(chat.id) }
-            icon(AppIcons.Send) { size(20.px); color(theme.palette.onAccent) }
+        when {
+            chat.typing -> text("typing…") { flex1(); size(14.px); color(palette.accent) }
+            // Not of the open chat: its draft stands in the composer.
+            draft.isNotBlank() && chat.id != model.selectedId -> text {
+                flex1(); size(14.px); color(palette.textMuted); ellipsis()
+                span("Draft: ") { textColor(palette.accent) }
+                append(draft.replace('\n', ' '))
+            }
+            last != null -> {
+                if (last.mine && !last.deleted) ticks(last, palette.textMuted)
+                if (last.voice != null) icon(AppIcons.Mic) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                if (last.picture != null) icon(AppIcons.Photo) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
+                text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
+            }
+            else -> text("Nothing written yet") { flex1(); size(14.px); color(palette.textMuted) }
         }
     }
-
-    /** Sends the draft and shows it, even when the conversation was scrolled up. */
-    private fun send(chatId: Int) {
-        model.send(chatId)
-        messages.scrollToBottom()
-    }
-
-    // -----------------------------------------------------------------------------------------
-
-    /** A round button with an icon; [key] names it for tests, as it has no label to find it by. */
-    // The components' icon button, 40 pixels with a 22 pixel icon in the muted colour.
-    private fun ParentElement.iconButton(path: String, label: String, stroke: Boolean, key: String? = null, action: () -> Unit): Div =
-        add(dev.kpui.iconButton(path, label, filled = !stroke) {
-            if (key != null) id(key)
-            size(40.px); p(9.px); keepFocus(); textColor(theme.palette.textMuted)
-            onClick { action() }
-        })
 
     private companion object {
-        const val HEADER_HEIGHT = 60
-        const val SEARCH_HEIGHT = 52
         const val ROW_HEIGHT = 72
+    }
+}
+
+/** One tick when sent, two once read, in green. */
+internal fun ParentElement.ticks(message: Message, sent: Color, read: Color = theme.palette.accent) {
+    icon(if (message.read) AppIcons.DoubleCheck else AppIcons.Check) {
+        size(16.px); stroke(1.8f); flexNone()
+        color(if (message.read) read else sent)
     }
 }
