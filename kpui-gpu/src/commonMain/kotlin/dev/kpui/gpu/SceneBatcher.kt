@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
@@ -145,6 +146,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         while (layerDepth > 0) walker.popLayer()
         frame = null
         finish(into)
+        images?.endFrame()
     }
 
     /** What the scene is replayed into; it writes instances and commands. */
@@ -522,8 +524,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         /**
          * Whether [path] can reach into the frame and the clip, before it is drawn into the
-         * atlas: the box of its points, which holds its curves too, widened by half its outline
-         * and the pixel its smooth edge takes.
+         * atlas: the box of its points, which holds its curves too, widened by half its outline,
+         * its blur and the pixel its smooth edge takes.
          */
         private fun pathVisible(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, outline: Float): Boolean {
             fun p(i: Int) = path.coordinate(i)
@@ -542,7 +544,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                 i += 2
             }
             val s = scale
-            val reach = outline / 2f * max(abs(scaleX), abs(scaleY)) * s + 2f
+            // Three sigmas of a soft edge, and a sigma is half the blur.
+            val reach = (outline / 2f + 1.5f * path.blur) * max(abs(scaleX), abs(scaleY)) * s + 2f
             val left = (x + min(x0 * scaleX, x1 * scaleX)) * s - reach
             val right = (x + max(x0 * scaleX, x1 * scaleX)) * s + reach
             val top = (y + min(y0 * scaleY, y1 * scaleY)) * s - reach
@@ -894,7 +897,16 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) =
             pushLayer(opacity, scale, originX, originY, 0f)
 
-        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
+            pushLayer(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+        // Only a layer can be read back while the frame is drawn, the target itself cannot.
+        override fun pushLayer(opacity: Float, blend: BlendMode) {
+            val alone = layerDepth == 0
+            pushLayer(if (alone && blend == BlendMode.Mask) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
+        }
+
+        private fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
             opacities[begin] = opacity
             val data = GpuFrame.LAYER_DATA * begin
@@ -902,6 +914,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             growths[data + 1] = originX * this@SceneBatcher.scale
             growths[data + 2] = originY * this@SceneBatcher.scale
             growths[data + 3] = rotation
+            growths[data + 12] = blend.ordinal.toFloat()
             val turned = rotation != 0f
             if (turned) {
                 // The clips around a turned layer lie as the window does, not as what is in the
@@ -945,7 +958,9 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
             // What is drawn at another size or turned is a picture of what is in the layer: that
             // needs one.
-            val plain = growths[GpuFrame.LAYER_DATA * begin] == 1f && growths[GpuFrame.LAYER_DATA * begin + 3] == 0f
+            // What mixes with what is under it needs the two apart.
+            val data = GpuFrame.LAYER_DATA * begin
+            val plain = growths[data] == 1f && growths[data + 3] == 0f && growths[data + 12] == 0f
             if (plain && !nested && !overlaps(at)) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
