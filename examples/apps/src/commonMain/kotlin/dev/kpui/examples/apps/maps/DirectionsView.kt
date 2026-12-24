@@ -47,19 +47,41 @@ internal fun LegMode.icon(): String = when (this) {
 }
 
 /** A line's badge: its kind's icon and its short name, in its own colours; [large] for a journey's card. */
-internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false) = lineBadge(leg.mode, leg.line, leg.color, leg.textColor, large)
+internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false, widest: Float = if (large) LARGE_BADGE else BADGE) =
+    lineBadge(leg.mode, leg.line, leg.color, leg.textColor, large, widest)
 
-/** The badge of [line], of the kind [mode], in [color] with type in [ink]. */
-internal fun Div.lineBadge(mode: LegMode, line: String?, color: Color, ink: Color, large: Boolean = false) = div {
+/**
+ * The badge of [line], of the kind [mode], in [color] with type in [ink]. Some lines are called
+ * "Hammersmith & City" or "IC 17106/7 Lubuszanin": a badge ends such a name in dots at
+ * [widest] rather than take the room of the destination beside it.
+ */
+internal fun Div.lineBadge(
+    mode: LegMode,
+    line: String?,
+    color: Color,
+    ink: Color,
+    large: Boolean = false,
+    widest: Float = if (large) LARGE_BADGE else BADGE,
+) = div {
     row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(color)
+    maxW(widest.px)
     if (large) {
         px(9.px); py(5.px)
     } else {
         px(6.px); py(2.px)
     }
-    icon(mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); color(ink) }
-    text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); color(ink) }
+    icon(mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); flexNone(); color(ink) }
+    text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); minW(0.px); ellipsis(); color(ink) }
 }
+
+/** The widest a line's badge gets: on a phone's row the destination keeps as much again. */
+private const val BADGE = 132f
+
+/** The same for the badge beside a journey's headline. */
+private const val LARGE_BADGE = 150f
+
+/** In a route's details, the one place that says a line's name in full if it can. */
+private const val DETAIL_BADGE = 168f
 
 // -------------------------------------------------------------------------------------------------
 // The route on the map
@@ -641,7 +663,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 col(); flex1(); minW(0.px); gap(4.px); py(8.px)
                 div {
                     row(); itemsCenter(); gap(6.px)
-                    lineBadge(leg)
+                    lineBadge(leg, widest = DETAIL_BADGE)
                     leg.headsign?.let { text("→ $it") { size(13.px); ellipsis(); flex1(); minW(0.px) } }
                 }
                 leg.agency?.let { text(it) { size(11.px); color(palette.textMuted); ellipsis() } }

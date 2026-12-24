@@ -123,7 +123,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
     private fun Div.departureRow(index: Int, departure: Departure, place: MapPlace) = div {
         val palette = theme.palette
         id("departure-$index"); row(); itemsCenter(); gap(10.px); px(16.px); py(8.px); flexNone()
-        div { w(BADGE_WIDTH.px); flexNone(); row(); lineBadge(departure.mode, departure.line, departure.color, departure.textColor) }
+        div { minW(BADGE_WIDTH.px); flexNone(); row(); lineBadge(departure.mode, departure.line, departure.color, departure.textColor) }
         div {
             col(); flex1(); minW(0.px)
             text(departure.headsign.ifEmpty { departure.mode.label }) {
@@ -163,7 +163,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         // How far the header is dragged down for the card to go.
         const val AWAY = 80f
 
-        // The badges stand in a column; a train's longer name is as wide as it is.
+        // The badges stand in a column; a longer name makes its own wider and the destination begins after it.
         const val BADGE_WIDTH = 64f
     }
 }

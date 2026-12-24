@@ -132,6 +132,21 @@ class DeparturesTest {
     }
 
     @Test
+    fun aLineIsCalledWhatTheStopsSignsCallIt() {
+        fun line(display: String, short: String = "") = Transitous.readDepartures(
+            "{\"stopTimes\":[{\"mode\":\"REGIONAL_RAIL\",\"displayName\":\"$display\",\"routeShortName\":\"$short\"," +
+                "\"place\":{\"name\":\"A\",\"lat\":1.0,\"lon\":2.0,\"departure\":\"2026-12-23T12:00:00Z\"}}]}",
+        ).departures.single().line
+        // Berlin's, Prague's and Warsaw's trains on 24 December 2026.
+        assertEquals("RB14", line("RB14 (18623)", "RB14"))
+        assertEquals("S61", line("S61 (Os 28251)", "S61"))
+        assertEquals("IC 17106/7 Lubuszanin", line("IC 17106/7 Lubuszanin (Px04)", "IC"))
+        // A number that is no aside stays: it is how one finds the train.
+        assertEquals("ICE 129", line("ICE 129", "ICE"))
+        assertEquals("(12)", line("(12)"))
+    }
+
+    @Test
     fun theSameStopIsAskedForOnceAMinute(): Unit = runBlocking {
         val asked = ArrayList<String>()
         var status = 200
@@ -338,6 +353,21 @@ class DeparturesTest {
         opened.tapAt(350.0, 250.0)
         assertEquals("Canvas Museum", opened.model.place?.name)
         assertEquals("Underground station", opened.model.place?.detail)
+    }
+
+    @Test
+    fun aLongLineNameLeavesTheDestinationItsRoom() {
+        val opened = open()
+        val window = opened.window
+        opened.server.lineNames = mapOf("1" to "Hammersmith & City")
+        opened.tapAt(300.0, 0.0)
+        val names = window.find { it.isVisible && it.text.orEmpty().startsWith("Hammersmith") }
+        val destinations = window.find { it.isVisible && (it.text == "Lighthouse" || it.text == "West Beach") }
+        assertTrue(names.isNotEmpty() && names.size == destinations.size, "${names.size} names, ${destinations.size} destinations: ${window.find { it.isVisible && it.text != null }.map { it.text }}")
+        for ((name, destination) in names zip destinations) {
+            assertTrue(name.bounds.right < destination.bounds.x, "${name.bounds} covers ${destination.bounds}")
+            assertTrue(destination.bounds.width > 60f, "the destination is cut to ${destination.bounds.width}")
+        }
     }
 
     @Test
