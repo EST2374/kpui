@@ -28,6 +28,8 @@ class Departure(
     val cancelled: Boolean = false,
     /** What the operator says about the line and the stop, at any time. */
     val alerts: List<ServiceAlert> = emptyList(),
+    /** The server's name for the run of the vehicle on that day, to ask for its way ([RouteSource.trip]). */
+    val trip: String? = null,
     lineColor: Color? = null,
     lineText: Color? = null,
 ) {
@@ -55,7 +57,7 @@ class DepartureBoard(val departures: List<Departure>, val later: String? = null)
  * the minutes until they go, on the stop's card. The timetable comes from [MapsModel.routes]
  * (Transitous unless the settings say otherwise), and only when the user asks: by opening a
  * stop, by "Refresh" and by "Later". In between, the minutes count down by the clock alone,
- * and what has left drops off the list.
+ * and what has left drops off the list. A tap on a departure asks for its way ([follow]).
  */
 class Departures internal constructor(
     private val maps: MapsModel,
@@ -83,6 +85,26 @@ class Departures internal constructor(
         private set
     var openedNotices: Set<String> by state(emptySet())
         private set
+
+    /** The departure whose way the card and the map show instead of the list; `null` for the list. */
+    var followed: Departure? by state(null)
+        private set
+
+    /** Whether the way of [followed] is on its way, and why there is none, or no newer one. */
+    var wayLoading: Boolean by state(false)
+        private set
+    var wayNote: String? by state(null)
+        private set
+
+    /** Whether the stops before this one are listed as well. */
+    var earlierOpen: Boolean by state(false)
+        private set
+
+    private var run: LineRun? by state(null)
+    private var following: Job? = null
+
+    /** The run of [followed], for as long as its stop is on the card. */
+    val way: LineRun? get() = run.takeIf { followed != null && maps.place == stop }
 
     private var all: List<Departure> by state(emptyList())
     private var later: String? by state(null)
@@ -132,13 +154,83 @@ class Departures internal constructor(
             noticesOpen = false
             openedNotices = emptySet()
         }
+        list()
         stop = place
         load(null)
         tick()
     }
 
-    /** Asks again: what has left goes, and live data is as it is now. */
-    fun refresh() = load(null)
+    /** Asks again: what has left goes, and live data is as it is now. With a way shown, that is asked for. */
+    fun refresh() {
+        val departure = followed
+        if (departure == null) load(null) else ask(departure)
+    }
+
+    /**
+     * Shows the way of [departure]: its stops on the card, and on the map the line, moved so
+     * that all of the way still ahead is in sight. Nothing happens for one whose run the server
+     * did not name.
+     */
+    fun follow(departure: Departure) {
+        if (departure.trip == null || stop == null) return
+        run = null
+        earlierOpen = false
+        followed = departure
+        ask(departure)
+    }
+
+    /** Back to the list, and the map to where it was; whether there was a way shown. */
+    fun unfollow(): Boolean {
+        if (followed == null || maps.place != stop) return false
+        val moved = run != null
+        list()
+        if (moved) maps.leaveWay()
+        return true
+    }
+
+    /** Lists the stops before this one, or hides them. */
+    fun toggleEarlier() {
+        earlierOpen = !earlierOpen
+    }
+
+    private fun list() {
+        following?.cancel()
+        following = null
+        followed = null
+        run = null
+        wayLoading = false
+        wayNote = null
+    }
+
+    private fun ask(departure: Departure) {
+        val place = stop ?: return
+        val source = maps.routes ?: return
+        val trip = departure.trip ?: return
+        following?.cancel()
+        wayLoading = true
+        wayNote = null
+        following = launch {
+            try {
+                val leg = source.trip(trip)
+                if (leg == null) {
+                    wayNote = "The timetable does not say which way this one goes."
+                } else {
+                    val first = run == null
+                    val found = LineRun(leg, departure, place.point)
+                    run = found
+                    // Only once: asked again, the map stays where the user has moved it.
+                    if (first && way != null) maps.showWay(found.ahead)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RouteException) {
+                wayNote = e.message
+            } catch (e: IOException) {
+                wayNote = "The timetable did not answer. Is there a connection?"
+            }
+            wayLoading = false
+        }
+    }
 
     /** Asks for the departures after the last one listed. */
     fun more() {

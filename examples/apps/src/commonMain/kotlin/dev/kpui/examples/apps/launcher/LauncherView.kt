@@ -57,9 +57,6 @@ private const val PULL_TURN = 0.2f
  */
 private const val PULL_FLING = 500f
 
-/** The shortest glide of the drawer or a page after a flick, so that it is still seen to move. */
-private const val MIN_GLIDE_MILLIS = 100
-
 /** How far the drawer slides as it glides in or out. */
 private const val DRAWER_SHIFT = 72f
 
@@ -163,6 +160,9 @@ private abstract class PageStrip : View() {
     // The strip's left side while a finger holds it; otherwise it is, or glides, where its page shows.
     private var held by state<Float?>(null)
 
+    // How fast the finger that let go of it was, in pixels a second.
+    private var speed by state(0f)
+
     // Where the last frame drew the strip, and where the finger took hold of it, as if it had not
     // been past an end.
     private var shown = 0f
@@ -188,26 +188,20 @@ private abstract class PageStrip : View() {
         }
     }
 
-    /**
-     * The finger is gone, at [velocityX] pixels a second: the strip glides to page [page], for as
-     * many milliseconds as this returns and the caller tells the model.
-     */
-    fun letGo(page: Int, velocityX: Float): Int {
+    /** The finger is gone, at [velocityX] pixels a second: the strip goes on to the page that shows. */
+    fun letGo(velocityX: Float) {
+        // Past an end it moved a third as fast as the finger.
+        speed = if (shown > 0f || shown < end) velocityX / OVERSCROLL else velocityX
         held = null
-        val way = -page * width - shown
-        return settleMillis(abs(way), if (way < 0f) -velocityX else velocityX, LauncherModel.PAGE_MILLIS)
     }
 
-    /** Puts the strip where the finger holds it, or lets it glide to [page] in [millis]. */
-    protected fun Div.slide(page: Int, millis: Int) {
+    /** Puts the strip where the finger holds it, or lets it go to [page]. */
+    protected fun Div.slide(page: Int) {
         // Absolute, because `left` moves nothing that is laid out in the flow (FEEDBACK.md,
         // launcher 10).
         absolute(); top(0.px); bottom(0.px); row(); w((width * count).px)
         val at = held
-        // The glide starts as if it had begun a frame ago: from rest, the frame after the finger
-        // lifted would show the pages where they were, a hitch in the middle of the motion.
-        val lead = LEAD_MILLIS / millis
-        animate(at ?: (-page * width), if (at == null) millis else 0, { t -> Easing.EaseOut.transform(lead + (1f - lead) * t) }) {
+        animate(at ?: (-page * width), LauncherModel.PAGE_SPRING, held = at != null, velocity = speed) {
             shown = it
             left(it.px)
         }
@@ -217,20 +211,8 @@ private abstract class PageStrip : View() {
 
     private companion object {
         const val OVERSCROLL = 3f
-
-        /** A frame at 120 Hz. */
-        const val LEAD_MILLIS = 8f
     }
 }
-
-/**
- * How long something a finger let go of glides over the [distance] left, in pixels, when the
- * finger moved it there at [speed] pixels a second (H12): it goes on as fast as the finger, so
- * that it does not slow down as it is let go, but never takes longer than [longest]. The glide
- * eases out, starting at three times its mean speed.
- */
-private fun settleMillis(distance: Float, speed: Float, longest: Int): Int =
-    if (speed <= 0f) longest else (3000f * distance / speed).toInt().coerceIn(MIN_GLIDE_MILLIS, longest)
 
 /** A number that views read to be built again when it changes. */
 private class Counter : Entity() {
@@ -479,7 +461,7 @@ class LauncherView(
      * that a tap turns on or off.
      */
     private fun ParentElement.kidsSetup() = div {
-        id("kids-setup")
+        id("kids-setup"); modal()
         val safe = SystemAppearance.safeArea
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
@@ -523,7 +505,7 @@ class LauncherView(
 
     /** The PIN pad over everything: dots for the digits typed, a line for what went wrong, the keys. */
     private fun ParentElement.pinPad() = div {
-        id("pin-pad")
+        id("pin-pad"); modal()
         val kids = model.kids
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); itemsCenter(); justifyCenter(); p(24.px)
@@ -584,7 +566,7 @@ class LauncherView(
 
     /** Asks before a minus takes something off the home screen. */
     private fun ParentElement.removalQuestion(removal: Removal) = div {
-        id("removal")
+        id("removal"); modal()
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); itemsCenter(); justifyCenter(); p(24.px)
         bg(Color.Black.withAlpha(0.45f))
@@ -638,7 +620,7 @@ class LauncherView(
         id("home")
         // The home screen fades out in the first part of the drawer's way, the drawer's apps
         // come in the rest, so that the icons of the two never show through each other.
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t -> fade(1f - t / CROSSFADE) }
+        animateDrawer { t -> fade(1f - t / CROSSFADE) }
         // The keyboard (a folder's name being edited) covers the pages and the dock as the
         // wallpaper does: they keep the height they have without it, instead of being squeezed
         // into what is left above it.
@@ -716,7 +698,7 @@ class LauncherView(
             // Keyed by the visits, so that the first page shows at once when the launcher comes
             // back, instead of gliding there from where the user left.
             id("strip-${model.visits}")
-            slide(model.page, model.pageGlideMillis)
+            slide(model.page)
             for (i in 0 until count) child(i, { HomePage(i) }) {
                 it.width = width
                 it.ink = ink
@@ -1398,7 +1380,7 @@ class LauncherView(
         id("drawer-shade")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         if (!shown) hidden()
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
+        animateDrawer { t ->
             bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
         }
     }
@@ -1416,6 +1398,8 @@ class LauncherView(
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
+        // On its way out it is only seen: a tap must not open an app that is already fading.
+        inert(!model.drawerOpen && pull < 0f)
         textColor(Color.White)
         if (!shown) hidden()
         val safe = SystemAppearance.safeArea
@@ -1425,7 +1409,7 @@ class LauncherView(
             pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
             // Its apps only once the home screen's are gone: the two grids never show through
             // each other.
-            animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
+            animateDrawer { t ->
                 fade((t - CROSSFADE) / (1f - CROSSFADE))
                 val shift = (1f - t) * DRAWER_SHIFT
                 top(shift.px); bottom((-shift).px)
@@ -1438,14 +1422,13 @@ class LauncherView(
     private inner class DrawerContent : View() {
         override fun render(): Element = div {
             flex1(); col(); minH(0.px); relative()
-            val safe = SystemAppearance.safeArea
-            val size = windowSize()
+            val room = contentSize()
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
             val results = model.searchResults
             if (!bottomSearch) searchBar()
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
-            drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight)
+            drawerPager(room.width, room.height - resultsHeight)
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
             model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
@@ -1486,10 +1469,13 @@ class LauncherView(
     private fun drawerTarget(): Float = if (pull >= 0f) pull else if (model.drawerOpen) 1f else 0f
 
     /**
-     * A finger moves the drawer at once, and so does leaving the launcher; otherwise it glides,
-     * as fast as the finger left it.
+     * Moves part of the drawer's way in and out, from 0, closed, to 1. A finger moves the drawer
+     * at once, and so does leaving the launcher; otherwise it goes on as fast as the finger left it.
      */
-    private fun drawerMillis(): Int = if (pull >= 0f || !model.drawerMoving) 0 else model.drawerGlideMillis
+    private fun Div.animateDrawer(apply: StyleScope.(Float) -> Unit) = animate(
+        drawerTarget(), LauncherModel.DRAWER_SPRING,
+        held = pull >= 0f || !model.drawerMoving, velocity = model.drawerSpeed, apply = apply,
+    )
 
     private fun ParentElement.searchBar() = div {
         id("search")
@@ -1589,7 +1575,7 @@ class LauncherView(
         override fun render(): Element = div {
             id("drawer-strip-${model.visits}")
             val current = model.drawerPage.coerceAtMost(count - 1)
-            slide(current, model.drawerPageGlideMillis)
+            slide(current)
             for (p in 0 until count) {
                 // Only the page shown and its neighbours, which a swipe brings into sight:
                 // the frame that opens the drawer builds a fraction of the apps.
@@ -1738,7 +1724,7 @@ class LauncherView(
             }
         }
         val apps = model.widgetApps
-        if (apps.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        if (apps.isEmpty()) text("No widgets to add. They come with apps: install one that has a widget, and it shows up here.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
         div {
             // A new list for every app opened, so it starts at its top and not where the last one
             // was scrolled to; the list of apps keeps its place.
@@ -1933,7 +1919,7 @@ class LauncherView(
      * beside it or back closes it; a long press lifts an app out of it.
      */
     private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
-        id("folder-open")
+        id("folder-open"); modal()
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
@@ -1956,6 +1942,7 @@ class LauncherView(
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
             role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
+            onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
@@ -2131,7 +2118,7 @@ class LauncherView(
     }
 
     private fun startDrag(p: Press, app: LauncherApp, at: Point) {
-        p.window.holdPress()
+        p.window.claimPress()
         p.gesture = Gesture.Drag
         swallowClick = true
         model.startDrag(app, p.source ?: DragSource.Home, at)
@@ -2167,7 +2154,7 @@ class LauncherView(
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
                     p.widget != null && (p.longPressed || model.editing) -> {
-                        p.window.holdPress()
+                        p.window.claimPress()
                         p.gesture = Gesture.WidgetDrag
                         model.startWidgetDrag(at, p.widget)
                     }
@@ -2193,7 +2180,7 @@ class LauncherView(
                 }
                 // A swipe or a pull is the launcher's: an Android widget under the finger lets go
                 // of the press (K2), so that its buttons do not take the release.
-                if (p.gesture != Gesture.Ignored) p.window.holdPress()
+                if (p.gesture != Gesture.Ignored) p.window.claimPress()
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
             }
         }
@@ -2229,13 +2216,15 @@ class LauncherView(
             Gesture.PageSwipe -> {
                 val before = model.page
                 val page = if (cancelled) before else pageAfter(before, homeStrip.count, dx, velocityX)
-                model.showPage(page, homeStrip.letGo(page, velocityX))
+                homeStrip.letGo(velocityX)
+                model.showPage(page)
                 // The launcher turns its pages itself, not with a pager: the snap ticks here.
                 if (model.page != before) p.window.performHaptic(Haptic.Tick)
             }
             Gesture.DrawerSwipe -> {
                 val page = if (cancelled) drawerPage else pageAfter(drawerPage, drawerPages, dx, velocityX)
-                model.showDrawerPage(page, drawerStrip.letGo(page, velocityX))
+                drawerStrip.letGo(velocityX)
+                model.showDrawerPage(page)
             }
             Gesture.PullUp, Gesture.PullDown -> {
                 // A flick decides by its direction, whichever way the pull started; a slow lift
@@ -2248,21 +2237,17 @@ class LauncherView(
                     p.gesture == Gesture.PullUp -> pull > PULL_TURN
                     else -> pull >= 1f - PULL_TURN
                 }
-                val millis = glideMillis(if (open) 1f - pull else pull, if (open) -velocityY else velocityY)
+                val speed = -velocityY / (windowHeight * PULL_HEIGHT).coerceAtLeast(1f)
                 when {
-                    open == model.drawerOpen -> model.settleDrawer(millis)
-                    open -> model.openDrawer(millis)
-                    else -> model.closeDrawer(millis)
+                    open == model.drawerOpen -> model.settleDrawer(speed)
+                    open -> model.openDrawer(speed)
+                    else -> model.closeDrawer(speed)
                 }
                 pull = -1f
             }
             else -> {}
         }
     }
-
-    /** How long the drawer glides over [remaining] of its way (0 to 1), let go of at [speed] towards where it goes. */
-    private fun glideMillis(remaining: Float, speed: Float): Int =
-        settleMillis(remaining * windowHeight * PULL_HEIGHT, speed, LauncherModel.DRAWER_MILLIS)
 
     /**
      * The page of [count] to show when a finger that swiped [dx] sideways over page [page] lifts at

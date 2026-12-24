@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.HolidayCalendar
+import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
@@ -135,7 +137,9 @@ internal val webApps: List<WebApp> = listOf(
     },
     WebApp(entry("calendar", "Calendar", "Month, week, day and list, kept in this browser", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
         val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
-        val model = CalendarModel(keptCalendars(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
+        val settings = Kpui.settings("calendar")
+        val holidays = HolidayCalendar(settings)
+        val model = CalendarModel(JoinedCalendars.withHolidays(keptCalendars(today), holidays), host.asker, BrowserTime, settings, CalendarLink, holidays = holidays)
         RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("maps", "Maps", "OpenStreetMap with search and public transport", ToolboxIcons.Maps, "osm", "route", "navigation"), "Tools", 155f, wide = true) { host ->
