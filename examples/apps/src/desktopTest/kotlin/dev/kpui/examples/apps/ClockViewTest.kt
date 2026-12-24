@@ -181,4 +181,21 @@ class ClockViewTest {
         assertNull(model.ringing)
         assertEquals(time.millis + ClockModel.SNOOZE_MINUTES * 60_000L, platform.alarmAt)
     }
+
+    @Test
+    fun theLongestTimeRingsOnOneLine() {
+        // Noon by a 12-hour clock, on a small phone.
+        val noon = SetClockTime(SampleDates.DEC_6_2026_NOON + 43 * 60_000L, TimeZone.getTimeZone("UTC"), is24Hour = false)
+        val model = ClockModel(SettingsStore.inMemory(), noon, platform, RecordedNotifications())
+        model.requestAlarm(12, 44, label = "Tea", skipUi = true)
+        noon.millis += 60_000L
+        model.fire()
+        val window = HeadlessWindow(320, 640, clock = VirtualClock()) { RingingView(model) }.also { host = it }
+        window.advance(0)
+        val time = window.find { it.text == "12:44" }.single().bounds
+        val half = window.find { it.text == "PM" }.single().bounds
+        assertTrue(time.x >= 24f && half.x > time.x + time.width && half.x + half.width <= 320f - 24f, "$time $half")
+        assertTrue(half.y > time.y && half.y + half.height <= time.y + time.height, "on one line: $time $half")
+        model.release()
+    }
 }

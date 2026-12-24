@@ -2,12 +2,14 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
+import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.PathPicker
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RecentProjects
+import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
@@ -33,8 +35,8 @@ import kotlinx.coroutines.delay
  * ([openDropped]), and a window that is closed with unsaved files asks about them first
  * ([closing]).
  *
- * With a [store] the projects opened are remembered across starts, and each project's open
- * files with their carets, which come back when it is opened again. [home] is the user's
+ * With a [store] the settings and the projects opened are remembered across starts, and each
+ * project's open files with their carets, which come back when it is opened again. [home] is the user's
  * folder, written `~` in paths; [exists] says whether a path is there, for finding a file's
  * project. Paths are the system's own, as [PathText] reads them.
  */
@@ -51,6 +53,9 @@ class Workbench(
      */
     var doubleShift: Boolean = false
 
+    /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
+    var shells: Shells? = null
+
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
         if (picker == null && asking == null) ide?.openSearchEverywhere()
@@ -62,6 +67,10 @@ class Workbench(
 
     /** The projects opened lately, the latest first. */
     val recent: RecentProjects = RecentProjects.decode(store?.read(EditorStore.RECENT).orEmpty())
+
+    /** The settings, of every project opened here: those of the last start, where the [store] has them. */
+    var settings: EditorSettings by state(EditorSettings.decode(store?.read(EditorStore.SETTINGS).orEmpty()))
+        private set
 
     /** What could not be opened or saved, shown until it is dismissed; `null` for nothing. */
     var notice: String? by state(null)
@@ -341,8 +350,13 @@ class Workbench(
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
-        // The look and the font size are the editor's, not the project's.
-        before?.let { view.changeSettings(it.settings) }
+        view.shells = shells
+        // The settings are the editor's, not the project's.
+        view.changeSettings(settings)
+        view.onSettingsChange = { changed ->
+            settings = changed
+            store?.write(EditorStore.SETTINGS, changed.encode())
+        }
         ide = view
         recent.touch(root)
         store?.write(EditorStore.RECENT, recent.encode())
@@ -426,8 +440,8 @@ class Workbench(
             for (one in work) launch { one() }
         }
         val current = ide
-        // The dialogs follow the look chosen in the IDE's settings, as the IDE itself does.
-        val box = when (current?.settings?.appearance ?: Appearance.System) {
+        // The start screen and the dialogs follow the look chosen in the settings, as the IDE does.
+        val box = when (settings.appearance) {
             Appearance.System -> Div()
             Appearance.Dark -> themed(Theme.dark())
             Appearance.Light -> themed(Theme.light())
