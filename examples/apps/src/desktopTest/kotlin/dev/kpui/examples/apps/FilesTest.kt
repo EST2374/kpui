@@ -14,12 +14,14 @@ import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.examples.apps.files.formatSize
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -242,7 +244,7 @@ class FilesTest {
         // A name that is taken is said, not overwritten.
         model.makeFolder("Documents", "Taxes")
         window.settle()
-        assertEquals("\"Taxes\" is there already", model.message)
+        assertEquals("\"Taxes\" is there already.", model.message)
     }
 
     @Test
@@ -256,7 +258,7 @@ class FilesTest {
         window.click("delete")
         window.settle()
         assertTrue(window.shows("Move 2 items to the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.settle()
         assertFalse(File(root, "Download/train-tickets.pdf").exists())
         assertTrue(window.shows("2 items moved to trash"))
@@ -291,7 +293,7 @@ class FilesTest {
         window.settle()
         window.click("empty-trash")
         window.settle()
-        window.click("confirm-empty")
+        window.click("confirm-action")
         window.settle()
         assertTrue(model.trash.isEmpty())
         assertEquals(emptyList<String>(), File(root, DiskFiles.TRASH).list()!!.toList())
@@ -328,7 +330,7 @@ class FilesTest {
         window.settle()
         window.click("paste")
         window.settle()
-        assertEquals("A folder cannot go into itself", model.message)
+        assertEquals("A folder cannot go into itself.", model.message)
         assertTrue(File(root, "Documents/Notes/garden.md").isFile)
     }
 
@@ -358,7 +360,7 @@ class FilesTest {
         window.click("row-Download/holiday-photos.zip")
         window.settle()
         assertEquals(listOf("Download/train-tickets.pdf", "Download/holiday-photos.zip"), opened)
-        assertTrue(window.shows("No app opens archives like this"))
+        assertTrue(window.shows("No app on this device can open"))
         model.toggle("Download/train-tickets.pdf")
         model.toggle("Download/kpui-gallery.apk")
         window.settle()
@@ -490,5 +492,37 @@ class FilesTest {
         window.settle()
         assertTrue(model.message!!.contains("no zip file"))
         assertFalse(File(root, "Download/holiday-photos").exists())
+    }
+
+    @Test
+    fun aFolderThatCannotBeReadSaysWhyInsteadOfEmpty() {
+        val (window, model) = open()
+        model.goTo("Documents")
+        window.settle()
+        assertFalse(window.shows("This folder is no longer there."))
+        assertTrue(File(root, "Documents").deleteRecursively())
+        model.refresh()
+        window.settle()
+        assertTrue(window.shows("This folder is no longer there."))
+        assertFalse(window.shows("This folder is empty."))
+        // Made anew it is empty, and says that.
+        assertTrue(File(root, "Documents").mkdir())
+        model.refresh()
+        window.settle()
+        assertTrue(window.shows("This folder is empty."))
+    }
+
+    @Test
+    fun aCopyThatFailsLeavesNoHalfBehind() {
+        root.mkdirs()
+        val from = File(root, "trip").apply { mkdir() }
+        File(from, "a.txt").writeText("a")
+        // A link to nothing cannot be copied, as a file cannot for which the room ran out.
+        Files.createSymbolicLink(File(from, "b.txt").toPath(), File(root, "gone").toPath())
+        File(root, "into").mkdir()
+        val source = DiskFiles(root)
+        assertFails { runBlocking { source.transfer("trip", "into", move = false) } }
+        assertEquals(emptyList(), File(root, "into").list()!!.toList())
+        assertTrue(File(from, "a.txt").exists(), "what was to be copied stays")
     }
 }

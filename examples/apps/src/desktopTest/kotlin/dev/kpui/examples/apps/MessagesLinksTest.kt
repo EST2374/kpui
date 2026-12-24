@@ -101,6 +101,9 @@ class MessagesLinksTest {
         assertNull(pageAbout("<title>"))
         assertNull(pageAbout("<meta property='og:title' content='"))
         assertEquals("a".repeat(160) + "…", pageAbout("<title>${"a".repeat(5000)}</title>")?.title)
+        // A name ends within ten characters or is none, however far away the next semicolon is.
+        assertEquals(PageAbout("&; & &amp &abcdefghij; <", "", null), pageAbout("<title>&; &amp; &amp &abcdefghij; &lt;</title>"))
+        assertEquals("&".repeat(160) + "…", pageAbout("<title>${"&".repeat(200_000)}</title>")?.title)
     }
 
     // The addresses asked for, in their order, and what each answers.

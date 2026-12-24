@@ -78,7 +78,7 @@ class LauncherGuideTest {
 
     @Test
     fun everyStepCanBeGoneThrough() {
-        for (step in GuideStep.entries) {
+        for (step in model.guide.steps) {
             assertEquals(step, model.guide.step)
             window.click("guide-next")
             settle()

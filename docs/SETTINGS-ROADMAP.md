@@ -1,11 +1,12 @@
 # Settings roadmap
 
 kpui Settings (W9 in [APPS-ROADMAP.md](APPS-ROADMAP.md)) lists the phone's settings with their
-state, but a tap on almost any of them leaves kpui: `AndroidPhoneSettings.open` starts the
-system's page, which on the S24 is Samsung's settings app. Only the kpui apps' own switches
-(U2) are changed inside kpui. The maintainer wants this to end (2026-12-20): a setting should
-be changed where it is shown, and a jump into Samsung's settings should become the exception
-that the row announces, not the rule.
+state. When this was planned (2026-12-20), a tap on almost any of them left kpui for the system's
+page, which on the S24 is Samsung's settings app. The maintainer wanted that to end: a setting
+should be changed where it is shown, and a jump into Samsung's settings should be the exception
+that the row announces, not the rule. That is how it is now for everything the tiers A and B
+below allow (SE1 to SE4, SE6); left are the check of every page on the S24 (SE0) and the
+decision about Shizuku (SE5).
 
 An app cannot simply become Android's settings: most switches of the system are guarded by
 permissions that only the system's own apps hold. This roadmap therefore sorts every page that
@@ -110,16 +111,16 @@ leaves kpui. Today 21 of 21.
 
 ## Steps
 
-- [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
+- [ ] SE0 Measure on the S24 · Depends on: — · the pages, SIM cards and ten keys measured on the S24; the entries the script does not write are open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
 - [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
 - [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
-- [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
+- [x] SE5 A shell: Shizuku (B2) · Depends on: SE4 · decided and built 2026-12-23, checked on the S24 2026-12-24; the rest of its list open
 - [x] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow, "More in Android's settings", the narrowest pages and the rows of what stays Android's
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
-SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in with SE2.
+SE4. SE5 waited for the maintainer's decision on Shizuku (below). SE6 can go in with SE2.
 
 ### SE0 · Measure on the S24
 
@@ -151,8 +152,18 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   `MANAGE_ALL_SIM_PROFILES_SETTINGS` with `telephonyui/.netsettings.NoPermissionSimCardMgrActivity`,
   whose name says it may refuse an app; if it does, SIM cards should try the operator's page
   first on Samsung. The keys read as expected (brightness 42 in adaptive mode, the night mode
-  on, location on). The writes (`--write`) are still open: they change the phone and need the
-  maintainer's yes for that run.
+  on, location on).
+- **On the S24, writing (2026-12-24, with the maintainer's yes for the run):** ten keys written
+  once and put back; adaptive brightness was left out. The system follows six at once:
+  `screen_brightness` (the display went from 0.16 to 0.66), `screen_off_timeout`,
+  `accelerometer_rotation`, `font_scale`, `location_mode` and `low_power`. `time_12_24`,
+  `auto_time` and `auto_time_zone` keep the value; the script has nothing to watch for them.
+  `ui_night_mode` is kept but not followed, as on the emulator, so dark mode needs the shell on
+  One UI too. Two keys changed along with the written ones and did not go back by themselves:
+  `screen_auto_brightness_adj` (a brightness set in adaptive mode moves the adaptive curve) and
+  `low_power_sticky`. They were put back by hand, and the script does it now. SIM cards,
+  tapped in kpui Settings the same day, opens Samsung's SIM manager with everything on it: the
+  page refuses nobody, whatever its name says, so the row stays as it is.
 - **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
   SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
   settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
@@ -339,7 +350,7 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 
 - Shizuku runs a process with the shell's rights, started on the phone itself through
   wireless debugging (no computer after the first pairing). kpui would call it through the
-  Shizuku API (a library, Apache 2.0: a new dependency, stated in the PR) and offer it only
+  Shizuku API (a library, MIT: a new dependency, stated in the PR) and offer it only
   when Shizuku is installed and running.
 - It unlocks the rest: Wi-Fi on and off and joining networks, Bluetooth off, mobile data,
   airplane mode, NFC, dark mode, the system's languages, roles for other apps, force stop,
@@ -348,8 +359,35 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   does not survive one), wireless debugging switched on for that, and the shell's rights in
   one app. The alternative without Shizuku is kpui speaking the adb protocol to the phone's
   own wireless debugging itself, as Shizuku's starter does: no extra app, but much more work.
-- **Open question for the maintainer:** Shizuku yes or no. Without it, Wi-Fi, mobile data,
-  airplane mode, NFC and the system's language stay jumps (Wi-Fi and NFC as sheets).
+- **Decided (2026-12-23):** the maintainer said yes to Shizuku.
+- **Built (2026-12-23).** `Grant.Shell` and five knobs that need it: Wi-Fi, mobile data, airplane
+  mode, NFC and dark mode, each a switch in its row and on its page. With the shell Bluetooth
+  also turns off here, and on without the system's dialog. The rows change only where the
+  Shizuku app is installed; without it they stay the jumps they were, and nothing advertises
+  it. Installed but stopped, or not allowed yet, the page says "Needs Shizuku, running" and
+  leads to Shizuku's own question or to its app. Location, power saving and the automatic time
+  no longer need a computer: with Shizuku running, "Unlock with Shizuku" on their page has the
+  shell run the same `pm grant`, which then stays without Shizuku.
+- **How:** the libraries `dev.rikka.shizuku:api` and `:provider` 13.1.5 (MIT, Maven Central) in
+  the Android example only. Shizuku starts `ShellService` in a process with the shell's rights;
+  it takes one call, a command with its arguments and no `sh` in between, and ends with kpui.
+  The commands are Android's own: `svc wifi|data|nfc|bluetooth enable|disable`,
+  `cmd connectivity airplane-mode` (Android 11), `cmd uimode night` (Android 10).
+- **Checked on the emulator (Android 17) with Shizuku 13.6.0:** it starts, asks, and kpui follows
+  at once; Wi-Fi, mobile data, airplane mode, Bluetooth and dark mode went off and on from
+  their rows, and the unlock without a computer went through. Stopping Shizuku while kpui shows
+  takes the switches away; after starting it again they are back when kpui next comes to the
+  front. Shizuku was started over adb there and on the S24, not over wireless debugging.
+- **Checked on the S24 (Android 17, One UI 9.0, 2026-12-24):** Shizuku's question, then Wi-Fi,
+  mobile data, airplane mode, Bluetooth, NFC and dark mode on and off from their rows, each
+  followed by the system at once. `svc nfc` does not work there: it calls itself the package
+  "android", and the NFC service refuses that of the shell with a SecurityException. kpui then
+  uses `cmd nfc enable-nfc` and `disable-nfc persist`.
+- **Expect one question of Android's:** while wireless debugging is on, which Shizuku starts
+  through, Android asks "Allow wireless debugging on this network?" when Wi-Fi comes back, also
+  after kpui's own switch. "Always allow on this network" should end it (untried).
+- **Left of the list above:** joining networks, the system's languages, roles for other apps,
+  force stop, clearing and disabling apps, the display size.
 
 ### SE6 · What stays a jump, shown honestly
 

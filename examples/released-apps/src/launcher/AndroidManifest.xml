@@ -28,6 +28,14 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Other home screens and keyboards, which need no icon: "Your apps" lists them. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
         <!-- Apps with widgets, for the names of the apps in the widget picker. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -61,6 +69,7 @@
         <!-- Asks the user before a shortcut that an app wants to pin goes on the home screen. -->
         <activity
             android:name="dev.kpui.examples.android.PinShortcutActivity"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity=""
@@ -76,6 +85,7 @@
         <!-- Which apps have notifications, for the badges; the user allows it in the system's settings. -->
         <service
             android:name="dev.kpui.examples.android.BadgeListener"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -88,6 +98,7 @@
              turns it on in the accessibility settings. -->
         <service
             android:name="dev.kpui.examples.android.LockService"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

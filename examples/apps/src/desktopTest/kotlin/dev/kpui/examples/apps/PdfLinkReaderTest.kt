@@ -85,6 +85,40 @@ class PdfLinkReaderTest {
     }
 
     @Test
+    fun aTreeOfNamesThatLeadsBackToItselfIsReadOnce() {
+        // A file made to hold a reader up: the root of the names' tree lists itself twice among
+        // its kids, which is 2^64 nodes before the limit of the depth ends it. The first link's
+        // name is in none of them, so every one is looked at.
+        val document = linksDocument()
+        document.objects[6] = "<< /Kids [7 0 R 8 0 R 6 0 R 6 0 R] >>"
+        document.objects[70] = link(0, "/Dest (nowhere)")
+        // Without a cycle too: 40 levels that each name the next one twice.
+        val shared = linksDocument()
+        for (level in 0 until 40) shared.objects[100 + level] = "<< /Kids [${101 + level} 0 R ${101 + level} 0 R] >>"
+        shared.objects[140] = "<< /Names [(elsewhere) [${pageRef(2)} /Fit]] >>"
+        shared.objects[6] = "<< /Kids [7 0 R 8 0 R 100 0 R] >>"
+        shared.objects[70] = link(0, "/Dest (nowhere)")
+        shared.objects[71] = link(1, "/Dest (elsewhere)")
+        // On a thread of its own, which may be left behind: a reader that is held up never ends.
+        val done = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "pdf-names").apply { isDaemon = true } }
+        try {
+            val read = done.submit<List<List<PdfLink>>> {
+                listOf(document, shared).flatMap { file -> listOf(false, true).map { reader(file.write(it)).links(0)!! } }
+            }
+            val links = try {
+                read.get(20, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (late: java.util.concurrent.TimeoutException) {
+                throw AssertionError("The tree of names is still being read after 20 seconds")
+            }
+            // The link that leads nowhere is left out and the others are as they were; in the
+            // second file the name below the shared nodes is found and leads to the third page.
+            for (found in links) assertEquals((2..FORMS.size).toList(), found.filterIsInstance<PdfLink.ToPage>().map { it.page })
+        } finally {
+            done.shutdownNow()
+        }
+    }
+
+    @Test
     fun theReaderFollowsALinkReadFromTheFile() {
         val reader = reader(linksDocument().write(compressed = true))
         val document = object : PdfDocument {

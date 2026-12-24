@@ -41,6 +41,23 @@ class BrowserFontsTest {
     }
 
     @Test
+    fun monospaceIsTheFontOfFixedWidth() = runTest(timeout = 5.minutes) {
+        val list = fetchFontList().await<JsAny>()
+        val fonts = oneFontOnly()
+        val latin = fonts.families.single()
+        // Noto Color Emoji calls itself of fixed width as well, and has no letters.
+        for (i in 0 until jsLength(list)) if (fontFile(list, i).endsWith("/NotoColorEmoji.ttf")) fonts.load(fontListUrl(list, i), fontListIndex(list, i))
+        fun monospace() = fonts.face(fonts.font("monospace", FontWeight.Normal, false)).family
+        assertEquals(latin, monospace(), "the page's first font without one of fixed width")
+
+        val plain = (0 until jsLength(list)).first { fontFile(list, it).let { file -> "/Inter-Regular." in file || "/NotoSans-Regular." in file } }
+        fonts.register(fixedWidthCopy(fontListUrl(list, plain)).await<JsAny>())
+        val fixed = fonts.families.single { it.startsWith("Z") }
+        assertEquals(fixed, monospace())
+        assertEquals(latin, fonts.face(fonts.font(null, FontWeight.Normal, false)).family, "text that names no family keeps the page's font")
+    }
+
+    @Test
     fun charactersNoFontHasComeFromTheBrowser() = runTest(timeout = 5.minutes) {
         val fonts = oneFontOnly()
         val inter = fonts.font(null, FontWeight.Normal, false)
@@ -181,6 +198,26 @@ class BrowserFontsTest {
         }
     }
 }
+
+// The font file at [url] as another family of fixed width: `isFixedPitch` set in its `post` table, and a Z for
+// the first letter of every name that starts with the family's.
+private fun fixedWidthCopy(url: String): Promise<JsAny> = js(
+    """fetch(url).then(r => r.arrayBuffer()).then(buffer => {
+        const data = new DataView(buffer);
+        for (let i = 0; i < data.getUint16(4); i++) {
+            const entry = 12 + 16 * i, tag = data.getUint32(entry), table = data.getUint32(entry + 8);
+            if (tag === 0x706f7374) data.setUint32(table + 12, 1);
+            if (tag !== 0x6e616d65) continue;
+            const strings = table + data.getUint16(table + 4);
+            for (let n = 0; n < data.getUint16(table + 2); n++) {
+                const record = table + 6 + 12 * n, id = data.getUint16(record + 6);
+                if (data.getUint16(record) !== 3 || (id !== 1 && id !== 16)) continue;
+                data.setUint16(strings + data.getUint16(record + 10), 90);
+            }
+        }
+        return new Uint8Array(buffer);
+    })""",
+)
 
 private fun fetchFontList(): Promise<JsAny> = js("fetch('/kpui/fonts').then(r => r.json())")
 
