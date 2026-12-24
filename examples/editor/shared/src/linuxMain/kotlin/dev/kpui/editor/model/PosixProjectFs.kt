@@ -275,13 +275,13 @@ object PosixProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram { arguments ->
-        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { printedBy(listOf(it) + arguments) } }
+    override val git: Git = GitProgram { arguments, complaints ->
+        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(listOf(it) + arguments, complaints) } }
     }
 
-    // What the program prints, or null when it fails. It reads nothing, and what it complains
-    // about goes nowhere.
-    private fun printedBy(command: List<String>): String? = memScoped {
+    // How the program ends and what it prints, or null when it does not start. It reads nothing;
+    // what it complains about goes in between with [complaints], else nowhere.
+    private fun answerOf(command: List<String>, complaints: Boolean): GitAnswer? = memScoped {
         val fds = allocArray<IntVar>(2)
         if (pipe(fds) != 0) return null
         val from = fds[0]
@@ -293,7 +293,8 @@ object PosixProjectFs : ProjectFs {
         posix_spawn_file_actions_init(actions.ptr)
         posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
         posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
-        posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
+        if (complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
+        else posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
         val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
         val child = alloc<IntVar>()
         val started = posix_spawn(child.ptr, command.first(), actions.ptr, null, argv, __environ)
@@ -315,7 +316,7 @@ object PosixProjectFs : ProjectFs {
         close(from)
         val status = alloc<IntVar>()
         while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
-        if (status.value == 0) bytes.decodeToString(0, size) else null
+        GitAnswer(status.value == 0, bytes.decodeToString(0, size))
     }
 
     private inline fun update(change: (Map<Int, Watch>) -> Map<Int, Watch>) {

@@ -73,6 +73,9 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     /** Called with the tests of [RunTarget] when they are done. */
     var onTestsDone: (target: RunTarget, results: List<TestResult>) -> Unit = { _, _ -> }
 
+    /** Called when the program that a [RunTarget] is has ended. */
+    var onEnded: (target: RunTarget) -> Unit = {}
+
     /** Called to go to the code of one of the tests of a [RunTarget]. */
     var onOpenTest: (target: RunTarget, test: TestResult) -> Unit = { _, _ -> }
 
@@ -163,6 +166,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
             } finally {
                 running = running - tab
             }
+            onEnded(target)
         }
     }
 

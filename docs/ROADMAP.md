@@ -3151,7 +3151,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when the editor comes back to the front. Only the lines that differ are replaced, so the
     caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
     back. A file that has unsaved changes here as well is asked about, as before.
-  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+  - [x] What changed since the last commit, asked of the `git` program: a
     strip beside new and changed lines and a wedge where lines are gone, following the typing;
     a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
     way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
@@ -3187,6 +3187,18 @@ renderer. It is where the input track and M7's Android part get their acceptance
     shows the command to change it, for arguments or variables; the arrow uses the changed one
     from then on. What ran last is kept with the project's open files. Not done: tests shown
     while they run, a debugger. Pictures `run-*`.
+  - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
+    ticks take the place of the tree, over the message and the button; new files are not ticked
+    by themselves. The file that is selected shows what changed in it, over the editors: gone
+    and new lines one under the other, code coloured, far lines behind a row that opens
+    (`FileDiff`, `DiffView`), with Rollback for the whole file. The `git` program commits
+    exactly the ticked files as they are on disk (`git commit --only`), whatever else is in the
+    index, runs the repository's hooks and shows what they or Git have against it; the last
+    commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
+    A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
+    Git can ask for a password. In the JVM's and the native program; not yet from a phone in a
+    project on a computer. Not done: choosing single lines of a file, branches, the log.
+    Pictures `commit-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

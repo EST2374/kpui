@@ -125,6 +125,7 @@ class CodeColors(
         GitChange.Added -> addedName
         GitChange.Untracked -> untrackedName
         GitChange.Conflicted -> error
+        GitChange.Deleted -> removed
     }
 
     /** The colour of a problem of [severity]. */
@@ -3634,53 +3635,6 @@ class CodeView : View() {
         }
     }
 
-    /**
-     * Adds the tokens of a line as texts, a space after a token in the same text as the token,
-     * so a line of code is a handful of elements and not one per space. With [from] and [to],
-     * only that part of the line, starting at [startColumn]; returns the column after it.
-     */
-    private fun addPieces(
-        row: Div,
-        line: String,
-        tokens: Tokens,
-        colors: CodeColors,
-        tab: Int,
-        scratch: StringBuilder,
-        from: Int = 0,
-        to: Int = line.length,
-        startColumn: Int = 0,
-    ): Int {
-        var column = startColumn
-        var index = 0
-        while (index < tokens.count) {
-            val start = max(tokens.start(index), from)
-            val end = min(tokens.end(index), to)
-            if (start >= end) {
-                index++
-                continue
-            }
-            scratch.setLength(0)
-            val kind = tokens.kind(index)
-            column = expand(line, start, end, column, tab, scratch)
-            index++
-            // Spaces before the first token are a piece of their own; after a token they join it.
-            if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
-                val spaceEnd = min(tokens.end(index), to)
-                if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
-                index++
-            }
-            val piece = Text(scratch.toString())
-            // Exactly as wide as its characters: rounded up, every piece would push the rest of
-            // the line a little to the right of where the caret and the selection are drawn.
-            piece.singleLine()
-            piece.shrink0()
-            if (kind == TokenKind.Comment) piece.italic()
-            piece.color(colors.of(kind))
-            row.add(piece)
-        }
-        return column
-    }
-
     private companion object {
         const val MONOSPACE = "monospace"
         const val LINE_SPACING = 1.5f
@@ -4014,6 +3968,53 @@ internal fun expandLine(line: String, tab: Int): String {
     val out = StringBuilder(line.length + 8)
     expand(line, 0, line.length, 0, tab, out)
     return out.toString()
+}
+
+/**
+ * Adds the tokens of a line as texts, a space after a token in the same text as the token,
+ * so a line of code is a handful of elements and not one per space. With [from] and [to],
+ * only that part of the line, starting at [startColumn]; returns the column after it.
+ */
+internal fun addPieces(
+    row: Div,
+    line: String,
+    tokens: Tokens,
+    colors: CodeColors,
+    tab: Int,
+    scratch: StringBuilder,
+    from: Int = 0,
+    to: Int = line.length,
+    startColumn: Int = 0,
+): Int {
+    var column = startColumn
+    var index = 0
+    while (index < tokens.count) {
+        val start = max(tokens.start(index), from)
+        val end = min(tokens.end(index), to)
+        if (start >= end) {
+            index++
+            continue
+        }
+        scratch.setLength(0)
+        val kind = tokens.kind(index)
+        column = expand(line, start, end, column, tab, scratch)
+        index++
+        // Spaces before the first token are a piece of their own; after a token they join it.
+        if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
+            val spaceEnd = min(tokens.end(index), to)
+            if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
+            index++
+        }
+        val piece = Text(scratch.toString())
+        // Exactly as wide as its characters: rounded up, every piece would push the rest of
+        // the line a little to the right of where the caret and the selection are drawn.
+        piece.singleLine()
+        piece.shrink0()
+        if (kind == TokenKind.Comment) piece.italic()
+        piece.color(colors.of(kind))
+        row.add(piece)
+    }
+    return column
 }
 
 /** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */

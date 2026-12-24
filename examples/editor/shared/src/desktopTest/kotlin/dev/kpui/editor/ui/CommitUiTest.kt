@@ -1,0 +1,378 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.Shell
+import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.TestDisk
+import java.io.File
+import java.nio.file.Files
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Committing from the editor (Ctrl+K): the files and their ticks, what changed in them, the message, the push. */
+class CommitUiTest {
+    private var host: HeadlessWindow? = null
+    private val clock = VirtualClock()
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+    }
+
+    private class Themed(private val theme: Theme, private val inner: View) : View() {
+        override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
+    }
+
+    private val root = "/work/shop"
+    private val cart = "$root/src/Cart.kt"
+    private val gone = "$root/src/Old.kt"
+    private val notes = "$root/notes/todo.md"
+    private val filler = (1..12).joinToString("") { "// line $it\n" }
+    private val before = "package shop\n\nclass Cart {\n    val items = ArrayList<Item>()\n\n    fun total() = items.sumOf { it.price }\n}\n$filler"
+    private val now = "package shop\n\nclass Cart {\n    private val items = ArrayList<Item>()\n\n    fun total(discount: Int = 0) = items.sumOf { it.price } - discount\n\n    fun isEmpty() = items.isEmpty()\n}\n$filler"
+    private val disk = TestDisk(cart to now, notes to "- ship it\n", "$root/src/Item.kt" to "class Item\n")
+
+    private class Commit(val paths: List<String>, val message: String, val amend: Boolean)
+
+    // Keeps what it is told, and has no changes in what was committed.
+    private inner class FakeGit : Git {
+        var status = GitStatus(
+            "feat/discount", "c1", "$root/.git",
+            mapOf(cart to GitChange.Modified, gone to GitChange.Deleted, notes to GitChange.Untracked),
+            upstream = "origin/feat/discount",
+        )
+        val made = ArrayList<Commit>()
+        val rolledBack = ArrayList<String>()
+        var against: String? = null
+
+        override suspend fun status(root: String): GitStatus = status
+        override suspend fun committed(path: String, status: GitStatus): String? = mapOf(cart to before, gone to "class Old\n")[path]
+        override val commits: Boolean get() = true
+        override suspend fun lastMessage(root: String): String = "Last one"
+
+        override suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean): String? {
+            against?.let { return it }
+            made += Commit(paths, message, amend)
+            this.status = this.status.copy(changes = this.status.changes - paths.toSet(), ahead = this.status.ahead + if (amend) 0 else 1)
+            return null
+        }
+
+        override suspend fun rollback(root: String, path: String, status: GitStatus): String? {
+            rolledBack += path
+            this.status = this.status.copy(changes = this.status.changes - path)
+            return null
+        }
+    }
+
+    private val git = FakeGit()
+
+    private inner class GitDisk : ProjectFs by disk {
+        override val git: Git get() = this@CommitUiTest.git
+    }
+
+    // Shells that only note what they were to run.
+    private class FakeShells : Shells {
+        val commands = ArrayList<String?>()
+        override val name: String get() = "sh"
+        override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell {
+            commands += command
+            throw IllegalStateException("no shell here")
+        }
+    }
+
+    private fun open(theme: Theme = Theme.light(), scale: Float = 1f, fs: ProjectFs = GitDisk(), at: String = root, shells: Shells? = null): Pair<IdeView, HeadlessWindow> {
+        val ide = IdeView(fs, at)
+        ide.mainMenu = true
+        ide.shells = shells
+        val window = HeadlessWindow(1200, 760, scale = scale, clock = clock) { Themed(theme, ide) }
+        host = window
+        until(window, "Git") { ide.gitStatus != null }
+        window.window.keyDown("k", Modifiers(control = true))
+        until(window, "the files") { ide.commits?.status != null }
+        return ide to window
+    }
+
+    private fun pass(window: HeadlessWindow, millis: Long) {
+        clock.advance(millis)
+        repeat(10) {
+            window.renderFrame()
+            clock.advance(1)
+            Thread.sleep(3)
+        }
+        window.renderFrame()
+    }
+
+    private fun until(window: HeadlessWindow, what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!done()) {
+            assertTrue(System.currentTimeMillis() < end, "waited in vain: $what")
+            pass(window, 50)
+        }
+        window.renderFrame()
+    }
+
+    // A key and the frame after it, which the next key is for.
+    private fun HeadlessWindow.press(key: String) {
+        window.keyDown(key)
+        renderFrame()
+    }
+
+    @Test
+    fun commitsWhatIsTicked() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        assertEquals(listOf(cart, gone), tool.ticked, "a new file is not ticked by itself")
+        assertTrue(window.shows("Cart.kt") && window.shows("Old.kt") && window.shows("todo.md"))
+        // The message has the focus: Ctrl+K, type, Ctrl+Enter.
+        window.window.textInput("Add a discount")
+        assertEquals("Add a discount", tool.message)
+        tool.tick(listOf(gone), false)
+        tool.tick(listOf(notes), true)
+        window.renderFrame()
+        assertTrue(window.shows("Commit 2"))
+        window.window.keyDown(Keys.Enter, Modifiers(control = true))
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        val commit = git.made.single()
+        assertEquals(listOf(notes, cart), commit.paths)
+        assertEquals("Add a discount" to false, commit.message to commit.amend)
+        assertEquals("", tool.message)
+        assertTrue(window.shows("Committed 2 files"))
+        assertEquals(listOf(gone), tool.ticked, "what was left out is there for the next one")
+        until(window, "the tree's colours") { ide.gitStatus!!.changes.keys == setOf(gone) }
+    }
+
+    @Test
+    fun saysWhatIsMissingAndWhatGitHasAgainstIt() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        window.click("commit")
+        window.renderFrame()
+        assertTrue(window.shows("Say in a message what you changed"))
+        tool.message = "x"
+        tool.tick(listOf(cart, gone), false)
+        window.renderFrame()
+        window.click("commit")
+        window.renderFrame()
+        assertTrue(window.shows("Tick the files to commit"))
+        tool.tick(listOf(cart), true)
+        git.against = "ktlint: no wildcard imports"
+        window.renderFrame()
+        window.click("commit")
+        until(window, "the hook") { tool.refused != null && !tool.busy }
+        assertTrue(window.shows("ktlint: no wildcard imports"))
+        assertEquals("x", tool.message, "nothing typed is lost")
+        assertTrue(git.made.isEmpty())
+        // The panel closed and opened again has it all.
+        window.window.keyDown(Keys.Escape)
+        assertFalse(ide.commitOpen)
+        ide.openCommit()
+        pass(window, 100)
+        assertEquals("x" to listOf(cart), tool.message to tool.ticked)
+    }
+
+    @Test
+    fun showsWhatChangedInAFile() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("+4") }
+        assertTrue(window.shows("−2"))
+        assertTrue(window.shows("⋯ 10 lines"))
+        assertFalse(window.shows("// line 9"))
+        window.clickText("⋯ 10 lines")
+        window.renderFrame()
+        assertTrue(window.shows("// line 9"))
+        // Down goes to the next file, Space ticks it, Enter opens one that is there.
+        window.press(Keys.Down)
+        assertEquals(gone, tool.shown)
+        window.press(Keys.Space)
+        assertFalse(tool.isTicked(gone))
+        window.press(Keys.Enter)
+        assertNull(ide.files.activePath, "a file that is gone")
+        window.press(Keys.Up)
+        window.press(Keys.Enter)
+        until(window, "the file") { ide.files.activePath == cart }
+        assertNull(tool.shown)
+        assertTrue(ide.commitOpen, "the message can go on")
+        // On a group it ticks all of it, or none.
+        window.clickText("Changes")
+        window.press(Keys.Space)
+        assertEquals(listOf(cart, gone), tool.ticked)
+        window.press(Keys.Space)
+        assertEquals(emptyList(), tool.ticked)
+    }
+
+    @Test
+    fun rollsAFileBackAfterAsking() {
+        val (ide, window) = open()
+        ide.commits!!.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        window.click("rollbackFile")
+        pass(window, 400)
+        window.click("rollbackCancel")
+        pass(window, 400)
+        assertTrue(git.rolledBack.isEmpty())
+        window.click("rollbackFile")
+        pass(window, 400)
+        window.click("rollbackYes")
+        until(window, "the rollback") { git.rolledBack.isNotEmpty() && !ide.commits!!.busy }
+        assertEquals(listOf(cart), git.rolledBack)
+        assertNull(ide.commits!!.shown)
+    }
+
+    @Test
+    fun changesTheLastCommit() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        window.clickText("Change the last commit")
+        until(window, "its message") { tool.message == "Last one" }
+        val warning = "It is on origin/feat/discount already: a push would then be refused."
+        assertNotNull(window.window.semantics().find(warning))
+        window.clickText("Change the last commit")
+        assertEquals("", tool.message, "it goes as it came")
+        tool.message = "Mine"
+        window.clickText("Change the last commit")
+        pass(window, 50)
+        assertEquals("Mine", tool.message)
+        tool.tick(listOf(cart, gone), false)
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        assertEquals(true to emptyList(), git.made.single().let { it.amend to it.paths })
+        assertFalse(tool.amend)
+    }
+
+    @Test
+    fun pushesInTheTerminal() {
+        val shells = FakeShells()
+        val (ide, window) = open(shells = shells)
+        assertFalse(window.shows("Push 1 commit"))
+        ide.commits!!.message = "x"
+        ide.commits!!.commit()
+        until(window, "the commit") { window.shows("Push 1 commit") }
+        window.click("push")
+        until(window, "the push") { shells.commands == listOf<String?>("git push") }
+        assertTrue(ide.runs.isEmpty(), "Shift+F10 pushes nothing")
+        git.status = git.status.copy(upstream = null, remote = "my fork")
+        ide.pushCommits()
+        until(window, "the new branch") { shells.commands.lastOrNull() == "git push -u 'my fork' HEAD" }
+    }
+
+    @Test
+    fun aMergeGoesInAsAWhole() {
+        git.status = git.status.copy(merging = true, changes = mapOf(cart to GitChange.Conflicted, notes to GitChange.Untracked))
+        disk.contents["$root/.git/MERGE_MSG"] = "Merge branch 'side'\n\n# Conflicts:\n#\tsrc/Cart.kt\n"
+        disk.contents[cart] = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> side\n"
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        until(window, "its message") { tool.message == "Merge branch 'side'" }
+        tool.tick(listOf(cart), false)
+        assertEquals(listOf(cart), tool.ticked)
+        tool.commit()
+        until(window, "the conflict") { tool.refused == "Still in conflict: Cart.kt" }
+        disk.contents[cart] = "a\nb\n"
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 }
+    }
+
+    @Test
+    fun nothingToCommitWithWhereGitOnlyReads() {
+        val reading = object : ProjectFs by disk {
+            override val git: Git = object : Git {
+                override suspend fun status(root: String): GitStatus = this@CommitUiTest.git.status
+                override suspend fun committed(path: String, status: GitStatus): String? = null
+            }
+        }
+        val ide = IdeView(reading, root)
+        val window = HeadlessWindow(1200, 760, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        until(window, "Git") { ide.gitStatus != null }
+        ide.openCommit()
+        window.renderFrame()
+        assertFalse(ide.commitOpen)
+        assertTrue(window.find { it.key == "Commit (Ctrl+K)" }.isEmpty())
+    }
+
+    @Test
+    fun commitsToARealRepository() {
+        val folder = Files.createTempDirectory("kpui-editor-commit").toRealPath()
+        fun run(command: String): String {
+            val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+                .directory(folder.toFile()).redirectErrorStream(true).start()
+            val said = process.inputStream.bufferedReader().readText()
+            assertEquals(0, process.waitFor(), "$command: $said")
+            return said.trim()
+        }
+        try {
+            val file = folder.resolve("App.kt")
+            file.writeText("one\ntwo\n")
+            run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git add . && git commit -q -m first")
+            val (ide, window) = open(fs = NioProjectFs, at = folder.toString())
+            val tool = ide.commits!!
+            assertTrue(window.shows("Nothing changed since the last commit"))
+            // What is typed and not saved yet is part of it.
+            ide.open(file.toString())
+            until(window, "the file") { !ide.activeEditor!!.loading }
+            val code = ide.activeEditor!!.code
+            code.document.setCaret(0)
+            code.document.type("zero\n")
+            code.refresh()
+            ide.openCommit()
+            until(window, "the change") { tool.ticked == listOf(file.toString()) }
+            folder.resolve("New.kt").writeText("class New\n")
+            until(window, "the new file") { tool.status!!.changes.size == 2 }
+            tool.tick(listOf(folder.resolve("New.kt").toString()), true)
+            tool.message = "Second\n\nWith a body"
+            tool.commit()
+            until(window, "the commit") { tool.done != null }
+            assertNull(tool.refused)
+            assertEquals("Second\n\nWith a body", run("git log -1 --format=%B"))
+            assertEquals("App.kt\nNew.kt", run("git show --format= --name-only"))
+            assertEquals("zero\none\ntwo\n", file.readText())
+            // Rolled back in the open editor as well, where Ctrl+Z has it again.
+            file.writeText("other\n")
+            until(window, "the text from disk") { code.document.rope.toString() == "other\n" && tool.status!!.changes.isNotEmpty() }
+            tool.show(file.toString())
+            tool.askRollback(file.toString())
+            pass(window, 400)
+            window.click("rollbackYes")
+            until(window, "the rollback") { code.document.rope.toString() == "zero\none\ntwo\n" }
+            assertTrue(file.exists())
+            code.document.undo()
+            assertEquals("other\n", code.document.rope.toString())
+        } finally {
+            host?.dispose()
+            host = null
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pictures() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            host?.dispose()
+            git.status = git.status.copy(ahead = 1)
+            val (ide, window) = open(theme, scale = 2f, shells = FakeShells())
+            window.window.textInput("Add a discount to the cart")
+            ide.commits!!.show(cart)
+            until(window, "the comparison") { window.shows("+4") }
+            assertNotNull(ide.commits!!.shown)
+            pass(window, 600)
+            window.screenshot(File(out, "commit-$name.png"))
+        }
+    }
+}

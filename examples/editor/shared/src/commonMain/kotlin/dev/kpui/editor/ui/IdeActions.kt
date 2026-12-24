@@ -177,6 +177,16 @@ object StopRun : Action {
     override val label: String get() = "Stop"
 }
 
+/** Shows what changed since the last commit, to commit it (IntelliJ's Ctrl+K). */
+object OpenCommit : Action {
+    override val label: String get() = "Commit…"
+}
+
+/** Pushes the commits that the branch's remote does not have (IntelliJ's Ctrl+Shift+K), in the terminal. */
+object PushCommits : Action {
+    override val label: String get() = "Push"
+}
+
 /** Lists where the name at the caret is used, in the tool window under the editors. */
 object FindUsages : Action {
     override val label: String get() = "Find usages"
@@ -313,6 +323,8 @@ object IdeKeys {
             bind("ctrl-shift-f10", RunAtCaret)
             bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)
+            bind("primary-k", OpenCommit)
+            bind("primary-shift-k", PushCommits)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)

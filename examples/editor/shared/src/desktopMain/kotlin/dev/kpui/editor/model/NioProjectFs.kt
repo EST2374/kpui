@@ -160,13 +160,15 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram { arguments ->
+    override val git: Git = GitProgram { arguments, complaints ->
         withContext(Dispatchers.IO) {
             try {
-                val process = ProcessBuilder(listOf("git") + arguments).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                val builder = ProcessBuilder(listOf("git") + arguments)
+                if (complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+                val process = builder.start()
                 process.outputStream.close()
                 val printed = process.inputStream.readBytes()
-                if (process.waitFor() == 0) printed.decodeToString() else null
+                GitAnswer(process.waitFor() == 0, printed.decodeToString())
             } catch (failure: IOException) {
                 // Not installed.
                 null

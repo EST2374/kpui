@@ -115,6 +115,9 @@ class RecentProject(val path: String, val name: String, val place: String)
  * bar, hover shows what they say, and Ctrl+B or Ctrl+click opens a declaration in its file.
  * Under the editors a tool window lists the problems of the whole project (Alt+6) or the usages
  * Alt+F7 found; Shift+F6 renames in every file the server names, open or not.
+ *
+ * In a Git repository the lines and names that differ from the last commit are marked, and
+ * Ctrl+K shows a [CommitTool] in the place of the tree.
  */
 class IdeView(private val fs: ProjectFs, val root: String, servers: List<LanguageServerSpec> = emptyList()) : View() {
     /** The project's folders and the rows the tree shows. */
@@ -159,6 +162,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     var gitStatus: GitStatus? by state(null)
         private set
+
+    /** What is to be committed, from the first time it is asked for (Ctrl+K). */
+    var commits: CommitTool? by state(null)
+        private set
+
+    /** Whether it shows, in the place of the project's tree. */
+    var commitOpen: Boolean by state(false)
+        private set
+
+    /** How wide it is. */
+    var commitWidth: Float by state(340f)
 
     /** What went wrong listing the project, shown in place of the tree. */
     var problem: String? by state(null)
@@ -469,14 +483,83 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     private suspend fun readGit(git: Git) {
-        val status = git.status(root)
+        val status = if (commitOpen) git.files(root) else git.status(root)
+        if (commitOpen) commits?.refresh(status)
         if (status?.folder != gitStatus?.folder) {
             gitWatch?.close()
             // Its index and its HEAD are written by every commit, checkout and "git add".
             gitWatch = status?.let { fs.watch(it.folder) { launch { followGit() } } }
         }
         gitStatus = status
+        // The repository went away.
+        if (status == null) commitOpen = false
         for (path in editors.keys.toList()) compare(path, git, status)
+    }
+
+    /**
+     * Shows what changed since the last commit in the place of the project's tree, with the
+     * message to write; does nothing where Git cannot commit (a phone's project on a computer).
+     */
+    fun openCommit() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (gitStatus == null) return
+        val tool = commits ?: CommitTool(fs, git, root).also {
+            it.save = { paths -> saved(paths) }
+            it.onChanged = {
+                followDisk()
+                followGit()
+            }
+            it.onOpen = { path ->
+                open(path)
+                focusCode()
+            }
+            it.onClose = { closeCommit() }
+            it.onPush = if (shells == null) null else { command -> runGit(command) }
+            commits = it
+        }
+        tool.follow(settings)
+        commitOpen = true
+        tool.focus()
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            askingGit.withLock { reachingGit { readGit(git) } }
+        }
+    }
+
+    /** Shows the project's tree again; the message and the ticks stay for the next time. */
+    fun closeCommit() {
+        if (!commitOpen) return
+        commitOpen = false
+        commits?.show(null)
+        // The tree colours a new folder as one, which the list of every new file does not name.
+        followGit()
+        focusCode()
+    }
+
+    /** Pushes what the branch's remote does not have, in the terminal. */
+    fun pushCommits() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        launch {
+            val push = git.files(root)?.push
+            if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
+        }
+    }
+
+    // In a tab like a program's, but not one of [runs]: Shift+F10 is no key to push with.
+    private fun runGit(command: String) {
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.run(RunTarget(command.split(' ').take(2).joinToString(" "), command, root))
+    }
+
+    // Writes the files at paths that have changes; says which one could not be written.
+    private suspend fun saved(paths: List<String>): String? {
+        val open = paths.mapNotNull { editors[it] }
+        for (editor in open) editor.saveUnasked()
+        settled(paths)
+        val left = open.firstOrNull { it.isModified || it.changedOnDisk } ?: return null
+        return "${left.fileName} has changes that are not saved. Look at it first."
     }
 
     // Gives the editor of path the text it had in the last commit, to mark what changed.
@@ -622,6 +705,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * [record] is false.
      */
     fun open(path: String, record: Boolean = true) {
+        // What lies over the editors makes room for the file.
+        commits?.show(null)
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
         // Back or a jump to another file the next key is typed there, not lost.
@@ -1074,6 +1159,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         this.settings = settings
         for (editor in editors.values) apply(settings, editor)
         terminals?.fontSize = settings.fontSize
+        commits?.follow(settings)
         onSettingsChange?.invoke(settings)
     }
 
@@ -1533,6 +1619,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val listingProblem = problem
         val width = sidebarWidth
         val toolOpen = projectToolOpen
+        val committing = commits?.takeIf { commitOpen }
         tabsChanged
         val root = surface()
         root.apply {
@@ -1551,8 +1638,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (mainMenu) menus(this)
             div {
                 row(); flex1(); minH(0.px)
-                toolStripe(this, toolOpen)
-                if (toolOpen) {
+                toolStripe(this, toolOpen && committing == null)
+                if (committing != null) {
+                    splitPane(commitWidth, { commitWidth = it }, minSize = 220f, maxSize = 640f, first = {
+                        child(committing)
+                    }, second = {
+                        mainArea(this, bottom)
+                    })
+                } else if (toolOpen) {
                     splitPane(width, { sidebarWidth = it }, minSize = 160f, maxSize = 640f, first = {
                         projectTool(this, shown, chosen, listingProblem)
                     }, second = {
@@ -1600,7 +1693,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<NavigateForward> { goForward() }
             onAction<LastEditLocation> { goToLastEdit() }
             onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false; goToSymbolOpen = false; everywhereOpen = false }
-            onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
+            onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else toggleProjectTool() }
             onAction<OpenSettings> { settingsOpen = true }
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
@@ -1641,6 +1734,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     onAction<EditRun> { editRun() }
                     // Without it the key is the terminal's, and the menu's entry is grey.
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
+                }
+                if (gitStatus != null && fs.git?.commits == true) {
+                    onAction<OpenCommit> { openCommit() }
+                    if (shells != null) onAction<PushCommits> { pushCommits() }
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
@@ -1877,7 +1974,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             id("stripe")
             col(); itemsCenter(); gap(4.px); w(36.px); py(6.px); shrink0()
             bg(palette.window); borderR(1.px); borderColor(palette.border)
-            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { projectToolOpen = !projectToolOpen }
+            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { toggleProjectTool() }
+            if (gitStatus != null && fs.git?.commits == true) {
+                stripeButton(this, "C", "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
+            }
             // The project's name is over the tree; without the tree its menu hangs here.
             if (!projectOpen && opensProjects()) {
                 val button = stripeButton(this, "O", "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
@@ -1898,6 +1998,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
+        }
+    }
+
+    // The tree and the commit have one place: the tree's button and key bring it back there.
+    private fun toggleProjectTool() {
+        if (commitOpen) {
+            closeCommit()
+            projectToolOpen = true
+        } else {
+            projectToolOpen = !projectToolOpen
         }
     }
 
@@ -1962,6 +2072,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val managesFiles = fs.managesFiles
         val hasGit = gitStatus != null
         val hasShells = shells != null
+        val commitsHere = fs.git?.commits == true
         val started = runs
         val last = started.firstOrNull()
         val stoppable = terminals?.stoppable
@@ -2066,6 +2177,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             if (hasGit) menu("Git", mnemonic = 'g') {
+                if (commitsHere) {
+                    action(OpenCommit, mnemonic = 'c')
+                    if (hasShells) action(PushCommits, mnemonic = 'u')
+                    separator()
+                }
                 action(EditAction(EditCommand.NextChange), mnemonic = 'n')
                 action(EditAction(EditCommand.PreviousChange), mnemonic = 'p')
                 separator()
@@ -2180,7 +2296,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun mainArea(box: Div, bottom: BottomTool?) {
         box.div {
             col(); flex1(); minW(0.px); minH(0.px)
-            div { col(); flex1(); minW(0.px); minH(0.px); editorArea(this) }
+            val compared = commits?.takeIf { commitOpen && it.shown != null }
+            div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared.comparison) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)
         }
     }
@@ -2313,6 +2430,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onOpenTest = { target, test -> openTest(target, test) }
             it.onRunFailed = { target, failed -> run(target.only(failed)) }
             it.onTestsDone = { target, results -> noteTests(target, results) }
+            // A push writes deep in Git's folder, where nobody watches.
+            it.onEnded = { followGit() }
             terminals = it
         }
     }
