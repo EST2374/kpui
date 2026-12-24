@@ -540,10 +540,31 @@ def export(name, folder, keep=False):
     return path
 
 
+def thinned(times, values, wide, slack):
+    """
+    The moments a track needs: those without which the straight line between its neighbours would be
+    more than `slack` away from it. Blender writes every frame down.
+    """
+    keep, spans = {0, len(times) - 1}, [(0, len(times) - 1)]
+    while spans:
+        first, last = spans.pop()
+        worst, where = slack, None
+        for k in range(first + 1, last):
+            t = (times[k] - times[first]) / (times[last] - times[first])
+            off = max(abs(values[k * wide + c] - values[first * wide + c] * (1 - t) - values[last * wide + c] * t) for c in range(wide))
+            if off > worst:
+                worst, where = off, k
+        if where is not None:
+            keep.add(where)
+            spans += [(first, where), (where, last)]
+    return sorted(keep)
+
+
 def pack(path):
     """
     Writes a .glb anew with its weights, colours and normals in bytes and its turns in 16 bits, as glTF
-    allows, and without the tracks of bones that stand still: less than half the size.
+    allows, its places rounded to half a millimetre, which zips better, and without the tracks of
+    bones that stand still and the moments a straight line hits anyway: a third of the size.
     """
     with open(path, "rb") as file:
         data = file.read()
@@ -560,7 +581,7 @@ def pack(path):
         count = a["count"] * WIDE[a["type"]]
         return struct.unpack_from(f"<{count}{TYPES[a['componentType']]}", binary, v.get("byteOffset", 0) + a.get("byteOffset", 0))
 
-    out, made, new_views, new_accessors = bytearray(), {}, [], []
+    out, made, tracks, new_views, new_accessors = bytearray(), {}, {}, [], []
 
     def write(index, kind=None, values=None, target=None):
         """The accessor's number in the new file, its values as they are or as `values` of another `kind`."""
@@ -587,6 +608,23 @@ def pack(path):
             made[index] = len(new_accessors) - 1
         return made[index]
 
+    def write_track(values, kind, shape):
+        """The accessor's number of a track's values, one that is there already if it holds the same."""
+        key = shape, tuple(values)
+        if key not in tracks:
+            out.extend(b"\0" * (-len(out) % 4))
+            packed = struct.pack(f"<{len(values)}{TYPES[kind]}", *values)
+            new_views.append({"buffer": 0, "byteOffset": len(out), "byteLength": len(packed)})
+            out.extend(packed)
+            a = {"bufferView": len(new_views) - 1, "componentType": kind, "count": len(values) // WIDE[shape], "type": shape}
+            if kind != 5126:
+                a["normalized"] = True
+            if shape == "SCALAR":
+                a.update(min=[min(values)], max=[max(values)])
+            new_accessors.append(a)
+            tracks[key] = len(new_accessors) - 1
+        return tracks[key]
+
     def bytes_of(index):
         full = {5123: 65535, 5126: 1.0, 5121: 255}[accessors[index]["componentType"]]
         return [min(255, max(0, round(v / full * 255))) for v in read(index)]
@@ -608,6 +646,10 @@ def pack(path):
                     part["attributes"][name] = write(index, 5120, [round(v * 127) for v in read(index)], 34962)
                 elif name.startswith("WEIGHTS"):
                     part["attributes"][name] = write(index, 5121, weights_of(index), 34962)
+                elif name == "POSITION":
+                    places = [round(v * 2048) / 2048 for v in read(index)]
+                    part["attributes"][name] = made_of = write(index, values=places, target=34962)
+                    new_accessors[made_of].update(min=[min(places[c::3]) for c in range(3)], max=[max(places[c::3]) for c in range(3)])
                 else:
                     part["attributes"][name] = write(index, target=34962)
             part["indices"] = write(part["indices"], target=34963)
@@ -634,11 +676,18 @@ def pack(path):
             if (channel["target"]["node"], path_) in still:
                 continue
             sampler = dict(animation["samplers"][channel["sampler"]])
-            sampler["input"] = write(sampler["input"])
-            if path_ == "rotation":
-                sampler["output"] = write(sampler["output"], 5122, [max(-32767, min(32767, round(v * 32767))) for v in read(sampler["output"])])
+            times, values = read(sampler["input"]), read(sampler["output"])
+            turns = path_ == "rotation"
+            wide = 4 if turns else 3
+            if sampler.get("interpolation", "LINEAR") == "LINEAR":
+                needed = thinned(times, values, wide, 0.0015 if turns else 0.0005)
+                times = [times[k] for k in needed]
+                values = [v for k in needed for v in values[k * wide:(k + 1) * wide]]
+            sampler["input"] = write_track(times, 5126, "SCALAR")
+            if turns:
+                sampler["output"] = write_track([max(-32767, min(32767, round(v * 32767))) for v in values], 5122, "VEC4")
             else:
-                sampler["output"] = write(sampler["output"])
+                sampler["output"] = write_track(values, 5126, "VEC3")
             channel["sampler"] = len(samplers)
             samplers.append(sampler)
             channels.append(channel)
