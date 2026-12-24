@@ -43,6 +43,14 @@ class SocketLspTransport private constructor(
     override var problem: String? = null
         private set
 
+    // Until [trust]: [RemoteProtocol.STRANGER_BYTES] at most. Asked by the thread that reads the socket.
+    @Volatile
+    private var trusted = false
+
+    override fun trust() {
+        trusted = true
+    }
+
     // The socket, connected and read on a thread of its own; `null` once that failed or it was closed.
     private suspend fun opened(): Socket? {
         synchronized(lock) {
@@ -76,11 +84,17 @@ class SocketLspTransport private constructor(
         Thread({
             val decoder = ContentLengthFraming.Decoder()
             val buffer = ByteArray(64 * 1024)
+            var fromStranger = 0
             try {
                 val input = socket.getInputStream()
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
+                    // All that comes counts, not one message: many small ones would pile up too.
+                    if (!trusted) {
+                        fromStranger += count
+                        if (fromStranger > RemoteProtocol.STRANGER_BYTES) break
+                    }
                     for (message in decoder.feed(buffer, 0, count)) messages.trySend(message)
                 }
             } catch (ended: IOException) {
@@ -113,6 +127,8 @@ class SocketLspTransport private constructor(
         opened() ?: return null
         return messages.receiveCatching().getOrNull()
     }
+
+    override suspend fun lastWords(): String? = problem
 
     override fun close() {
         val open = synchronized(lock) {

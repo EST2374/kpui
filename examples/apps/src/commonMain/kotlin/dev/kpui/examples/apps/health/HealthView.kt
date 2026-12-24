@@ -4,9 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -36,7 +34,7 @@ class HealthView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         navHost(model.nav) { screen ->
             when (screen) {
                 HealthScreen.Today -> overview()
@@ -340,7 +338,7 @@ class HealthView(
 
     private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = button(name, ButtonVariant.Ghost) {
         id(key); h(44.px); selfStart(); mt(4.px); textColor(theme.palette.danger)
-        onClick { asking = Confirmation("$name?", says) { then() } }
+        onClick { asking = Confirmation("$name?", says, "Delete") { then() } }
     }
 
     // -----------------------------------------------------------------------------------------
