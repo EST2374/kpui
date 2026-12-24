@@ -1419,6 +1419,20 @@ depths are relative to those: a figure that comes nearer than everything else is
 the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
 motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
 
+Copying the kept ones was then half of what such a frame cost, and the renderer took them all
+in once more. But what is drawn before the first triangle that moves, and after the last one,
+is the same in every frame. So the two ends of each row (`TriangleRow`: the ground, the
+shadows, the rest) go to the scene as operations of their own, out of arrays that stay as they
+are, and only what is between them is written again. Where the moving part begins changes with
+every step of a figure; an end gives way to it with a little to spare and takes back what stayed
+free after some seconds, so that its arrays are filled again a few times and then not any more
+(`StillTriangles.lengthOf`). Such an operation carries an edition (`SceneVisitor.triangles`),
+which says that the same arrays hold what they did: Android's renderer records them once, in a
+render node, and `SceneParts` counts them to what stands still around the moving part of a
+window. A window with a depth buffer gets one operation as before, since depths are compared
+within one, and so does a scene with pictures or finishes. In the weather's office, 7,600 of
+32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62.
+
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
 

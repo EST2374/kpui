@@ -332,7 +332,8 @@ class Scene {
     /**
      * [triangles] whose bounds, relative to ([x], [y]), the caller already knows: a 3D scene's
      * are its canvas, which it is clipped to, and looking through thousands of points again
-     * would cost more than the rest of writing it.
+     * would cost more than the rest of writing it. [edition] is what [SceneVisitor.triangles]
+     * says of it.
      */
     internal fun trianglesWithin(
         xy: FloatArray,
@@ -346,6 +347,7 @@ class Scene {
         bottom: Float,
         depths: FloatArray? = null,
         pictures: TrianglePictures? = null,
+        edition: Int = 0,
     ) {
         val at = begin(TRIANGLES)
         val f = floats
@@ -356,6 +358,7 @@ class Scene {
         f[at + 4] = right
         f[at + 5] = bottom
         ints[intCount++] = count
+        ints[intCount++] = edition
         objects[objectCount++] = xy
         objects[objectCount++] = colors
         objects[objectCount++] = depths
@@ -557,7 +560,7 @@ class Scene {
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
                 TRIANGLES -> visitor.triangles(
                     objects[obj] as FloatArray, objects[obj + 1] as IntArray, ints[int], f[at], f[at + 1],
-                    objects[obj + 2] as FloatArray?, objects[obj + 3] as TrianglePictures?,
+                    objects[obj + 2] as FloatArray?, objects[obj + 3] as TrianglePictures?, ints[int + 1],
                 )
             }
             at += FLOATS[kind]
@@ -1118,7 +1121,7 @@ class Scene {
 
         /** How many floats, ints and objects an operation of each kind takes. */
         val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 2, 1, 1, 0)
         val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
@@ -1272,6 +1275,16 @@ interface SceneVisitor {
      */
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) =
         triangles(xy, colors, count, x, y, depths)
+
+    /**
+     * [triangles] with an [edition], for a renderer that keeps what it made of them: other than
+     * 0, it says that the same arrays given with the same edition, count and pictures hold what
+     * they did then. Most of a 3D scene stands still while something moves in it, and comes
+     * with an edition. Such a renderer overrides this; the others need not know.
+     */
+    fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) = triangles(xy, colors, count, x, y, depths, pictures)
 }
 
 /**

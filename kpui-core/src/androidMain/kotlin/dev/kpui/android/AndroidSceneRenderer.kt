@@ -153,6 +153,8 @@ class AndroidSceneRenderer : SceneVisitor {
     internal fun dropPictures(): Boolean {
         val any = parts.front > 0 || parts.back > 0
         parts.clear()
+        // What was recorded last still holds those it draws.
+        keptTriangles.clear()
         if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             keptFront?.drop()
             keptBack?.drop()
@@ -674,6 +676,34 @@ class AndroidSceneRenderer : SceneVisitor {
         PictureRepeat.Mirror -> Shader.TileMode.MIRROR
     }
 
+    // The triangles that come with an edition, recorded, by their coordinates' array.
+    private val keptTriangles = WeakHashMap<FloatArray, KeptTriangles>()
+
+    /**
+     * Triangles that are what they were in the frame before are recorded once: to draw them
+     * anew, the system copies their arrays in every frame, on the thread that takes the touches.
+     */
+    override fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) {
+        val canvas = target()
+        if (edition == 0 || count == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) {
+            return triangles(xy, colors, count, x, y, depths, pictures)
+        }
+        val kept = keptTriangles.getOrPut(xy) { KeptTriangles() }
+        if (!kept.holds(edition, count, pictures)) {
+            val into = kept.record(edition, count, pictures)
+            try { drawing(into) { triangles(xy, colors, count, 0f, 0f, depths, pictures) } } finally {
+                this.canvas = canvas
+                kept.recorded()
+            }
+        }
+        canvas.save()
+        canvas.translate(x, y)
+        kept.draw(canvas)
+        canvas.restore()
+    }
+
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return
         val canvas = target()
@@ -737,6 +767,31 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         return result
     }
+}
+
+/** Triangles of a scene as the system records them, to be drawn again without giving it their arrays. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptTriangles {
+    // Without a size of its own: what it draws is clipped as if it were drawn in its place.
+    private val node = RenderNode("kpui triangles").apply { setPosition(0, 0, 1, 1); setClipToBounds(false) }
+    private var edition = 0
+    private var count = 0
+    private var pictures: TrianglePictures? = null
+
+    /** Whether they are recorded. The system may drop them to save memory. */
+    fun holds(edition: Int, count: Int, pictures: TrianglePictures?): Boolean =
+        node.hasDisplayList() && this.edition == edition && this.count == count && this.pictures === pictures
+
+    fun record(edition: Int, count: Int, pictures: TrianglePictures?): Canvas {
+        this.edition = edition
+        this.count = count
+        this.pictures = pictures
+        return node.beginRecording(1, 1)
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
 }
 
 /** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */

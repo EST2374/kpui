@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: what stands still before and behind the moving part of a `scene3d` is no longer
+  written again in every frame, and Android records it once instead of taking it in anew. The
+  picture is the same; the 3D of the weather's rooms takes half the time on a desktop JVM. A
+  renderer of your own can make use of it too: `SceneVisitor.triangles` comes with an `edition`,
+  which says that the same arrays hold what they did.
 - The weather's scene is modelled in Blender at every hour of the day, and four people live in it:
   each place has its own, or one picked in the settings is in all of them (roadmap W5). When it
   snows, snow lies on the roofs, the trees and the ground.

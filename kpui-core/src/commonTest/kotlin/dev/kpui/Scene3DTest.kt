@@ -1,6 +1,8 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
@@ -569,17 +571,123 @@ class Scene3DTest {
                 merged += if (scope!!.mergedFrames > 0) 1 else 0
                 val drawn = window.scene.ops
                 val fresh = ops(camera, lighting, draw)
+                assertSameTriangles(fresh, drawn, "seed $seed, frame $frame")
+                val pictured = fresh.filterIsInstance<DrawOp.Triangles>()
+                if (pictured.none { it.pictures != null }) continue
+                // A scene with pictures is not taken apart.
                 assertEquals(fresh.map { it::class }, drawn.map { it::class }, "seed $seed, frame $frame")
-                for ((a, b) in drawn.filterIsInstance<DrawOp.Triangles>().zip(fresh.filterIsInstance<DrawOp.Triangles>())) {
-                    assertEquals(b.count, a.count, "seed $seed, frame $frame")
-                    assertContentEquals(b.xy, a.xy, "seed $seed, frame $frame")
-                    assertContentEquals(b.colors, a.colors, "seed $seed, frame $frame")
-                    assertContentEquals(b.depths, a.depths, "seed $seed, frame $frame")
-                    assertSamePictures(b, a, "seed $seed, frame $frame")
-                }
+                for ((a, b) in drawn.filterIsInstance<DrawOp.Triangles>().zip(pictured)) assertSamePictures(b, a, "seed $seed, frame $frame")
             }
         }
         assertTrue(merged > 100, "$merged of 420 frames sorted the figure alone")
+    }
+
+    /**
+     * What [ops] draw, as numbers: the coordinates, colours and depths of the
+     * triangles that follow each other, in however many operations they come, and an empty
+     * array where a clip or a layer is between them.
+     */
+    private fun numbers(ops: List<DrawOp>): List<IntArray> {
+        val rows = ArrayList<IntArray>()
+        for (op in ops) {
+            if (op !is DrawOp.Triangles) {
+                rows.add(IntArray(0))
+                continue
+            }
+            val numbers = IntArray(op.count * 12)
+            for (t in 0 until op.count) {
+                for (k in 0 until 6) numbers[t * 12 + k] = op.xy[t * 6 + k].toRawBits()
+                for (k in 0 until 3) {
+                    numbers[t * 12 + 6 + k] = op.colors[t * 3 + k]
+                    numbers[t * 12 + 9 + k] = (op.depths?.get(t * 3 + k) ?: 0f).toRawBits()
+                }
+            }
+            if (rows.last().isEmpty()) rows.add(numbers) else rows[rows.lastIndex] += numbers
+        }
+        return rows
+    }
+
+    private fun assertSameTriangles(expected: List<DrawOp>, actual: List<DrawOp>, what: String) {
+        val b = numbers(expected)
+        val a = numbers(actual)
+        assertEquals(b.size, a.size, what)
+        for (i in b.indices) assertTrue(b[i].contentEquals(a[i]), "$what, part $i")
+    }
+
+    /**
+     * What lies before and behind a moving figure goes to the scene as it did in the frame
+     * before, in arrays that say so by their edition; the frame still looks as if drawn afresh.
+     */
+    @Test
+    fun whatStandsStillBeforeAndBehindAFigureKeepsItsEdition() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 24, rings = 16)
+        val box = Mesh.box(0.5f, 1.5f, 0.5f, rgb(0xD9603B))
+        var x = 0f
+        var z = 0f
+        var camera = Camera(Point3D(0f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+        val lighting = Lighting(shadows = CastShadows(softness = 0.2f))
+        val draw: Scene3DScope.() -> Unit = {
+            ground(floor)
+            mesh(box, Transform3D().translate(x, 0.8f, z), castsShadow = true)
+            for (i in 0 until 4) {
+                mesh(ball, Transform3D().translate(i * 1.5f - 2.2f, 0.7f, -3f), castsShadow = true)
+                mesh(ball, Transform3D().translate(i * 1.5f - 2.2f, 0.7f, 3f), castsShadow = true)
+            }
+        }
+        val view = SceneView(draw, { camera }, { lighting })
+        val window = Window(FakeHost(), view)
+        val random = Random(5)
+        // What each array held with its last edition, and how many triangles came as they were.
+        val held = ArrayList<Triple<FloatArray, Int, FloatArray>>()
+        var still = 0
+        var all = 0
+        for (frame in 0 until 400) {
+            // To and fro, and now and then further than before.
+            x = 2f * sin(frame * 0.2f)
+            z = cos(frame * 0.13f) + if (frame > 300) random.nextFloat() else 0f
+            if (frame == 200) camera = Camera(Point3D(1f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+            view.frame++
+            window.draw(100f, 100f)
+            if (frame % 7 == 0) assertSameTriangles(ops(camera, lighting, draw), window.scene.ops, "frame $frame")
+            window.scene.replay(TrianglesOnly { xy, _, count, edition ->
+                all += count
+                if (edition != 0) {
+                    val now = xy.copyOf(count * 6)
+                    val before = held.indexOfFirst { it.first === xy }
+                    if (before >= 0 && held[before].second == edition) {
+                        assertTrue(now.contentEquals(held[before].third), "frame $frame: the same edition")
+                        still += count
+                    } else {
+                        if (before >= 0) held.removeAt(before)
+                        held.add(Triple(xy, edition, now))
+                    }
+                }
+            })
+        }
+        assertTrue(still > all * 0.8f, "$still of $all triangles came as they were")
+    }
+
+    /** A depth buffer compares the triangles of one operation, so there all that stands above the ground stays one. */
+    @Test
+    fun aDepthBufferGetsTheSceneInOnePiece() {
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 32, rings = 24)
+        val host = object : WindowHost by FakeHost() {
+            override val hasDepthBuffer: Boolean get() = true
+        }
+        var x = 0f
+        val view = SceneView({
+            mesh(ball, Transform3D().translate(0f, 0f, -2f))
+            mesh(ball, Transform3D().translate(x, 0f, 0f).scale(0.3f))
+            mesh(ball, Transform3D().translate(0f, 0f, 2f))
+        }, { Camera(Point3D(0f, 0f, 7f)) }, { Lighting() })
+        val window = Window(host, view)
+        repeat(6) {
+            x += 0.1f
+            view.frame++
+            window.draw(100f, 100f)
+            assertEquals(1, window.scene.ops.filterIsInstance<DrawOp.Triangles>().size)
+        }
     }
 
     /**
@@ -1085,7 +1193,7 @@ class Scene3DTest {
         fun arrays(): Pair<Any?, Any?> {
             var xy: Any? = null
             var colors: Any? = null
-            window.scene.replay(TrianglesOnly { a, b -> xy = a; colors = b })
+            window.scene.replay(TrianglesOnly { a, b, _, _ -> xy = a; colors = b })
             return xy to colors
         }
         val before = arrays()
@@ -1109,7 +1217,7 @@ class Scene3DTest {
         val window = Window(FakeHost(), view)
         fun arrays(): List<Any> {
             val all = ArrayList<Any>()
-            window.scene.replay(TrianglesOnly { a, b -> all.add(a); all.add(b) })
+            window.scene.replay(TrianglesOnly { a, b, _, _ -> all.add(a); all.add(b) })
             return all
         }
         window.draw(100f, 100f)
@@ -1123,7 +1231,7 @@ class Scene3DTest {
 }
 
 /** A visitor that ignores everything but triangles, which it hands to [onTriangles]. */
-private class TrianglesOnly(val onTriangles: (FloatArray, IntArray) -> Unit) : SceneVisitor {
+private class TrianglesOnly(val onTriangles: (xy: FloatArray, colors: IntArray, count: Int, edition: Int) -> Unit) : SceneVisitor {
     override fun quad(
         x: Float, y: Float, width: Float, height: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, fill: Fill?,
@@ -1145,5 +1253,8 @@ private class TrianglesOnly(val onTriangles: (FloatArray, IntArray) -> Unit) : S
     override fun popClip() {}
     override fun pushLayer(opacity: Float) {}
     override fun popLayer() {}
-    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = onTriangles(xy, colors)
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = error("comes with an edition")
+    override fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) = onTriangles(xy, colors, count, edition)
 }

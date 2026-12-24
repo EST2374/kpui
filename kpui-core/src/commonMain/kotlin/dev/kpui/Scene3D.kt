@@ -317,21 +317,14 @@ class Scene3DScope internal constructor() {
     private val counts = IntArray(256)
 
     // What the scene gets; kept, see Scene.triangles. With shadows cast, the ground goes
-    // first in arrays of its own, then the shadows in a layer of theirs, then the rest here.
-    private var xy = FloatArray(6 * 256)
-    private var colors = IntArray(3 * 256)
-    private var depthsOut = FloatArray(3 * 256)
-    private var groundXy = EMPTY_FLOATS
-    private var groundColors = EMPTY_INTS
-    private var groundDepths = EMPTY_FLOATS
-    // The pictures on both, once a scene has any.
-    private val pictures = TrianglePictures(0)
-    private val groundPictures = TrianglePictures(0)
+    // first in a row of its own, then the shadows in a layer of theirs, then the rest. Flat on
+    // the ground, the shadows have no use for depths.
+    private val groundRow = TriangleRow(withDepths = true)
+    private val shadowRow = TriangleRow(withDepths = false)
+    private val restRow = TriangleRow(withDepths = true)
     // The depth band of each level that has triangles this frame: a higher level is nearer.
     private val bands = IntArray(256)
     private var bandCount = 1
-    private var shadowXy = EMPTY_FLOATS
-    private var shadowColors = EMPTY_INTS
 
     private val shadowTransform = Transform3D()
 
@@ -1556,7 +1549,7 @@ class Scene3DScope internal constructor() {
     }
 
     // What the last frame that was written out consisted of, and how many triangles it gave
-    // the scene: a frame like it leaves [xy] and its siblings as they are.
+    // the scene: a frame like it leaves the rows as they are.
     private var writtenCalls = -1
     private var writtenTriangles = 0
     private var writtenWidth = 0f
@@ -1564,9 +1557,6 @@ class Scene3DScope internal constructor() {
     private var writtenFocalX = 0f
     private var writtenFocalY = 0f
     private var writtenMended = false
-    private var writtenGround = 0
-    private var writtenShadows = 0
-    private var writtenRest = 0
 
     /** How many frames in a row gave the scene what was written before, without sorting; for tests. */
     internal var unchangedFrames = 0
@@ -1575,10 +1565,12 @@ class Scene3DScope internal constructor() {
     // What stood still in the last frames, sorted and as it is written to the scene, so that a
     // frame in which a figure moves through a scene sorts the figure's triangles alone and
     // puts them in between: per triangle that shows its sort key and its call, and its
-    // numbers in [xy], [colors] and [depthsOut]. It holds for frames that copy the same calls
+    // numbers in a row. It holds for frames that copy the same calls
     // and span the same distances, which the keys and the depths are relative to.
     private var stillReady = false
     private var stillCount = 0
+    // Another number whenever these were written.
+    private var stillEdition = 0
     private var stillKeys = EMPTY_INTS
     private var stillCalls = EMPTY_INTS
     private var stillXy = EMPTY_FLOATS
@@ -1637,7 +1629,7 @@ class Scene3DScope internal constructor() {
         // this would come out as it did then, and that is still in the arrays.
         if (copiedCalls == call && call == writtenCalls && total == writtenTriangles && sameCanvas && mending == writtenMended) {
             unchangedFrames++
-            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            emit(scene, x, y)
             return
         }
         unchangedFrames = 0
@@ -1650,10 +1642,10 @@ class Scene3DScope internal constructor() {
         writtenMended = mending
         // What was mended may lie elsewhere once something in front of it moved.
         if (mending) stillReady = false
-        if (stillReady && sameCanvas && merge()) {
+        if (stillReady && sameCanvas && merge(hasDepthBuffer)) {
             mergedFrames++
             sortedTriangles = triangles
-            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            emit(scene, x, y)
             return
         }
         mergedFrames = 0
@@ -1683,15 +1675,13 @@ class Scene3DScope internal constructor() {
         }
         val cast = castTriangles
         if (mending) mendOrder()
-        makeRoom(under, cast, triangles - under - cast)
-        writtenGround = if (cast > 0) write(0, under, groundXy, groundColors, groundDepths, groundPictures, 0) else 0
-        // Flat on the ground, the shadows have no use for depths.
-        writtenShadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors, null, null, 0) else 0
-        writtenRest = write(under + cast, triangles, xy, colors, depthsOut, pictures, 0)
+        writeAll(groundRow, 0, if (cast > 0) under else 0)
+        writeAll(shadowRow, under, under + cast)
+        writeAll(restRow, if (cast > 0) under + cast else 0, triangles)
         // The second frame with the same calls copied, and most of the scene is theirs: likely
         // not the last one.
         if (!mending && sameCalls && sameRange && sameSpan && sameCanvas && triangles - moved > max(moved, STILL_LEAST)) keepStill(movedVertices)
-        emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+        emit(scene, x, y)
     }
 
     private var overlaps: OverlapOrder? = null
@@ -1735,30 +1725,12 @@ class Scene3DScope internal constructor() {
         wFar = wMin
     }
 
-    /** Makes the arrays the scene gets large enough for so many triangles in each. */
-    private fun makeRoom(under: Int, cast: Int, over: Int) {
-        if (xy.size < over * 6) {
-            xy = FloatArray(max(over * 6, xy.size * 2))
-            colors = IntArray(max(over * 3, colors.size * 2))
-            depthsOut = FloatArray(max(over * 3, depthsOut.size * 2))
-        }
-        if (pictured) {
-            pictures.ensure(over, keep = false, finished)
-            if (cast > 0) groundPictures.ensure(under, keep = false, finished)
-            pictures.edition++
-            groundPictures.edition++
-        }
-        if (cast > 0) {
-            if (groundXy.size < under * 6) {
-                groundXy = FloatArray(max(under * 6, groundXy.size * 2))
-                groundColors = IntArray(max(under * 3, groundColors.size * 2))
-                groundDepths = FloatArray(max(under * 3, groundDepths.size * 2))
-            }
-            if (shadowXy.size < cast * 6) {
-                shadowXy = FloatArray(max(cast * 6, shadowXy.size * 2))
-                shadowColors = IntArray(max(cast * 3, shadowColors.size * 2))
-            }
-        }
+    /** Writes the sorted triangles from [from] to [to] into [row], all of them. */
+    private fun writeAll(row: TriangleRow, from: Int, to: Int) {
+        row.front.clear()
+        row.back.clear()
+        row.room(to - from, pictured, finished)
+        row.count = write(from, to, row.xy, row.colors, row.depths, row.pictures, 0)
     }
 
     /**
@@ -1804,6 +1776,7 @@ class Scene3DScope internal constructor() {
         }
         stillOwnNear = wMax
         stillOwnFar = wMin
+        stillEdition++
         stillReady = true
     }
 
@@ -1815,7 +1788,7 @@ class Scene3DScope internal constructor() {
      * others and writes them between the kept ones, which gives what sorting all of them would.
      * Answers false, having written nothing, when the kept ones do not fit this frame.
      */
-    private fun merge(): Boolean {
+    private fun merge(hasDepthBuffer: Boolean): Boolean {
         // Kept before anything had a picture on it.
         if (pictured != stillPictured || finished != stillFinished) return false
         project()
@@ -1837,50 +1810,66 @@ class Scene3DScope internal constructor() {
             if (!stillLevels[level]) inUse++
         }
         if (inUse != bandCount) return false
-        if (castTriangles == 0) {
-            makeRoom(0, 0, stillCount + triangles)
-            writtenGround = 0
-            writtenShadows = 0
-            writtenRest = mergeInto(0, stillCount, 0, triangles, xy, colors, depthsOut, pictures)
-            return true
-        }
-        val under = stillBefore(0, CAST_LEVEL shl 16, 0)
-        val over = stillBefore(under, (CAST_LEVEL + 1) shl 16, 0)
-        val freshOver = freshUnder + freshCast
-        makeRoom(under + freshUnder, over - under + freshCast, stillCount - over + triangles - freshOver)
-        writtenGround = mergeInto(0, under, 0, freshUnder, groundXy, groundColors, groundDepths, groundPictures)
-        writtenShadows = mergeInto(under, over, freshUnder, freshOver, shadowXy, shadowColors, null, null)
-        writtenRest = mergeInto(over, stillCount, freshOver, triangles, xy, colors, depthsOut, pictures)
+        val cast = castTriangles > 0
+        val under = if (cast) stillBefore(0, CAST_LEVEL shl 16, 0) else 0
+        val over = if (cast) stillBefore(under, (CAST_LEVEL + 1) shl 16, 0) else 0
+        val freshOver = if (cast) freshUnder + freshCast else 0
+        // A depth buffer compares the depths within one operation, so there it stays one.
+        val apart = !hasDepthBuffer && !pictured
+        mergeInto(groundRow, 0, under, 0, if (cast) freshUnder else 0, apart)
+        mergeInto(shadowRow, under, over, if (cast) freshUnder else 0, freshOver, apart)
+        mergeInto(restRow, over, stillCount, freshOver, triangles, apart)
         return true
     }
 
     /**
      * Writes the kept triangles from [stillFrom] to [stillTo] and the frame's own from
-     * [freshFrom] to [freshTo] in [order], both sorted, as one sorted row; says how many.
+     * [freshFrom] to [freshTo] in [order], both sorted, as one sorted [row]: the kept ones
+     * before and after all of the frame's own, if there are enough of them and [apart] is
+     * given, at the row's ends, where they are likely to be already.
      */
-    private fun mergeInto(
-        stillFrom: Int, stillTo: Int, freshFrom: Int, freshTo: Int, xy: FloatArray, colors: IntArray, depths: FloatArray?,
-        pictures: TrianglePictures?,
-    ): Int {
-        var out = 0
+    private fun mergeInto(row: TriangleRow, stillFrom: Int, stillTo: Int, freshFrom: Int, freshTo: Int, apart: Boolean) {
         var from = stillFrom
+        var end = stillTo
+        if (apart) {
+            var before = stillTo
+            var after = stillTo
+            if (freshTo > freshFrom) {
+                val first = order[freshFrom]
+                val last = order[freshTo - 1]
+                before = stillBefore(stillFrom, sortKeys[first], callOf[first], stillTo)
+                after = stillBefore(before, sortKeys[last], callOf[last], stillTo)
+            }
+            from += row.front.lengthOf(before - stillFrom)
+            end -= row.back.lengthOf(stillTo - after)
+            row.front.take(stillXy, stillColors, stillDepths, stillFrom, from, stillEdition)
+            row.back.take(stillXy, stillColors, stillDepths, end, stillTo, stillEdition)
+        } else {
+            row.front.clear()
+            row.back.clear()
+        }
+        row.room(end - from + freshTo - freshFrom, pictured, finished)
+        val depths = row.depths
+        val pictures = row.pictures
+        var out = 0
         var k = freshFrom
         while (true) {
-            val to = if (k == freshTo) stillTo else stillBefore(from, sortKeys[order[k]], callOf[order[k]], stillTo)
+            val to = if (k == freshTo) end else stillBefore(from, sortKeys[order[k]], callOf[order[k]], end)
             if (to > from) {
-                stillXy.copyInto(xy, out * 6, from * 6, to * 6)
-                stillColors.copyInto(colors, out * 3, from * 3, to * 3)
+                stillXy.copyInto(row.xy, out * 6, from * 6, to * 6)
+                stillColors.copyInto(row.colors, out * 3, from * 3, to * 3)
                 if (depths != null) stillDepths.copyInto(depths, out * 3, from * 3, to * 3)
-                if (pictures != null && pictured) pictures.copyFrom(stillPictures, from, to, out)
+                if (pictured) pictures?.copyFrom(stillPictures, from, to, out)
                 out += to - from
                 from = to
             }
-            if (k == freshTo) return out
+            if (k == freshTo) break
             // And those that follow before the next kept one.
             val first = k++
-            while (k < freshTo && (from == stillTo || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
-            out = write(first, k, xy, colors, depths, pictures, out)
+            while (k < freshTo && (from == end || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
+            out = write(first, k, row.xy, row.colors, depths, pictures, out)
         }
+        row.count = out
     }
 
     /**
@@ -1910,42 +1899,53 @@ class Scene3DScope internal constructor() {
     }
 
     /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
-    private fun emit(scene: Scene, x: Float, y: Float, ground: Int, shadows: Int, rest: Int) {
-        if (ground + shadows + rest == 0) return
+    private fun emit(scene: Scene, x: Float, y: Float) {
+        if (groundRow.isEmpty && shadowRow.isEmpty && restRow.isEmpty) return
         if (finished) {
             lampsOfFinishes()
-            pictures.finishLight?.copyFrom(finishLight)
-            groundPictures.finishLight?.copyFrom(finishLight)
+            restRow.pictures?.finishLight?.copyFrom(finishLight)
+            groundRow.pictures?.finishLight?.copyFrom(finishLight)
         }
+        val again = unchangedFrames > 0 && !finished
         scene.pushClip(x, y, width, height)
-        if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths, if (pictured) groundPictures else null)
-        if (shadows > 0) {
+        groundRow.emit(scene, x, y, width, height, pictured, again)
+        if (!shadowRow.isEmpty) {
             // Opaque within a layer that is not: where shadows overlap, the ground is no darker.
             // A renderer makes room off screen for all that a layer may draw, which without a
             // clip is the window: cleared, drawn over it and laid back in every frame, for
             // shadows that lie on a part of it.
-            clipToShadows(scene, x, y, shadows)
+            clipToShadows(scene, x, y)
             scene.pushLayer(shadowOpacity)
-            scene.trianglesWithin(shadowXy, shadowColors, shadows, x, y, 0f, 0f, width, height)
+            shadowRow.emit(scene, x, y, width, height, pictured = false, again)
             scene.popLayer()
             scene.popClip()
         }
-        if (rest > 0) scene.trianglesWithin(xy, colors, rest, x, y, 0f, 0f, width, height, depthsOut, if (pictured) pictures else null)
+        restRow.emit(scene, x, y, width, height, pictured, again)
         scene.popClip()
     }
 
     /**
-     * Clips [scene] to where the first [count] shadows written lie on the canvas at ([x], [y]):
-     * whole pixels with one to spare on each side, so that the clip's own edge touches none.
+     * Clips [scene] to where the shadows written lie on the canvas at ([x], [y]): whole pixels
+     * with one to spare on each side, so that the clip's own edge touches none.
      */
-    private fun clipToShadows(scene: Scene, x: Float, y: Float, count: Int) {
-        val points = shadowXy
+    private fun clipToShadows(scene: Scene, x: Float, y: Float) {
         var left = width
         var top = height
         var right = 0f
         var bottom = 0f
+        val front = shadowRow.front
+        if (front.count > 0) {
+            left = min(left, front.left); top = min(top, front.top)
+            right = max(right, front.right); bottom = max(bottom, front.bottom)
+        }
+        val back = shadowRow.back
+        if (back.count > 0) {
+            left = min(left, back.left); top = min(top, back.top)
+            right = max(right, back.right); bottom = max(bottom, back.bottom)
+        }
+        val points = shadowRow.xy
         var i = 0
-        while (i < count * 6) {
+        while (i < shadowRow.count * 6) {
             val px = points[i]
             val py = points[i + 1]
             if (px < left) left = px
