@@ -277,6 +277,58 @@ class LottieTest {
         assertEquals(40f, paint.a)
     }
 
+    /** What [shapes] draw as plain fills and strokes. */
+    private fun drawn(shapes: String, frame: Float = 0f): List<DrawOp.Vector> = vectors(
+        Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[{"ty":4,"ind":1,"ip":0,"op":30,"st":0,"ks":{},"shapes":[$shapes]}]}"""),
+        frame, 100f, 100f,
+    )
+
+    private fun box(x: Int, y: Int, w: Int, h: Int) = """{"ty":"rc","p":{"k":[$x,$y]},"s":{"k":[$w,$h]},"r":{"k":0}}"""
+
+    @Test
+    fun aFillGoesByTheRuleTheFileNames() {
+        val rings = box(50, 50, 80, 80) + "," + box(50, 50, 40, 40)
+        fun rule(r: String) = drawn("""$rings,{"ty":"fl","c":{"k":[0,0,0,1]},"o":{"k":100}$r}""").single().path.isEvenOdd
+        assertEquals(listOf(false, false, true), listOf(rule(""), rule(""","r":1"""), rule(""","r":2""")))
+    }
+
+    @Test
+    fun mergedPathsAreOneShapeForWhatIsBelowThem() {
+        val two = box(30, 50, 40, 40) + "," + box(50, 50, 40, 40)
+        fun shapes(mode: Int, below: String = black) = drawn("""$two,{"ty":"mm","mm":$mode},$below""").single().path
+        fun contours(path: Path) = (0 until path.verbCount).count { path.verb(it) == Path.Verb.Move }
+        fun left(path: Path) = (0 until path.coordinateCount step 2).minOf { path.coordinate(it) }
+        fun right(path: Path) = (0 until path.coordinateCount step 2).maxOf { path.coordinate(it) }
+        assertEquals(2, contours(shapes(1)), "laid over each other only")
+        assertEquals(listOf(10f, 70f), shapes(2).let { listOf(left(it), right(it)) })
+        assertEquals(1, contours(shapes(2)))
+        assertEquals(listOf(10f, 30f), shapes(3).let { listOf(left(it), right(it)) })
+        assertEquals(listOf(30f, 50f), shapes(4).let { listOf(left(it), right(it)) })
+        assertEquals(2, contours(shapes(5)))
+        // What is above the merge is drawn as it was, and a trim below it follows the one outline.
+        val above = drawn("""$two,$black,{"ty":"mm","mm":4},$black""")
+        assertEquals(listOf(2, 1), above.map { contours(it.path) }.sortedDescending())
+        val line = """{"ty":"tm","s":{"k":0},"e":{"k":50},"o":{"k":0},"m":1},{"ty":"st","c":{"k":[0,0,0,1]},"o":{"k":100},"w":{"k":2},"lc":2,"lj":2}"""
+        val half = shapes(2, line)
+        assertEquals(1, contours(half))
+        // Half of the outline of 60 by 40 is as long as one long and one short side.
+        assertEquals(100f, length(half), 0.5f)
+        assertEquals(emptyList(), drawn("""${box(20, 50, 20, 20)},${box(70, 50, 20, 20)},{"ty":"mm","mm":4},$black"""), "nothing in common")
+    }
+
+    private fun length(path: Path): Float {
+        // Straight lines only: from each curve's end to the next.
+        var total = 0f
+        var x = path.coordinate(0)
+        var y = path.coordinate(1)
+        for (i in 6 until path.coordinateCount step 6) {
+            total += kotlin.math.abs(path.coordinate(i) - x) + kotlin.math.abs(path.coordinate(i + 1) - y)
+            x = path.coordinate(i)
+            y = path.coordinate(i + 1)
+        }
+        return total
+    }
+
     @Test
     fun masksBecomeClipsThatCombineExactly() {
         fun mask(mode: String, o: Int = 100, inv: Boolean = false) = """{"mode":"$mode","inv":$inv,"o":{"k":$o},

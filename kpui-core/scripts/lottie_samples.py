@@ -5,13 +5,15 @@ Each file shows a part of the format the way After Effects' exporter writes it: 
 eased keyframes, a path that changes its shape, trim paths, a repeater, parents, a position on a
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
-at frame 0, and text with the shapes of its letters, which are drawn by hand here: no font's.
+at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
+the even-odd rule, and merged paths.
 
     python3 kpui-core/scripts/lottie_samples.py
 
 rewrites kpui-core/src/desktopTest/resources/lottie/*.json.
 """
 import json
+import math
 import os
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "desktopTest", "resources", "lottie")
@@ -484,9 +486,71 @@ def letters():
     return with_letters(comp("letters", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
 
 
+def even_odd():
+    """Fills by the even-odd rule: rings, a star that crosses itself, a gradient, a clip and a matte."""
+    def odd(paint):
+        return {**paint, "r": 2}
+
+    blue, red = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31)
+    # Five points of a circle, every second one after the other.
+    star = [(round(40 * math.sin(4 * math.pi * k / 5), 3), round(-40 * math.cos(4 * math.pi * k / 5), 3)) for k in range(5)]
+    five = polyline(*star, closed=True)
+    turning = {"ty": "tr", "p": fixed(150, 50), "a": fixed(0, 0), "s": fixed(100, 100), "r": moving((0, 0), (59, 60)), "o": fixed(100)}
+    rings = [circle(0, 0, 84), circle(0, 0, 60), circle(0, 0, 36), circle(0, 0, 12)]
+    grown = {**circle(0, 0, 0), "s": moving((0, [20, 20]), (59, [80, 80]))}
+    parts = [
+        group(*rings, odd(fill(*blue)), tr=transform(p=(50, 50))),
+        group(five, odd(fill(*red)), tr=turning),
+        # The same shapes under a stroke, which goes by no rule, and by the other rule.
+        group(five, stroke(0.2, 0.2, 0.25, 2), fill(*red), tr=transform(p=(250, 50))),
+        group(box(0, 0, 80, 60, 10), grown, odd(gradient("gf", fixed(-40, -30), fixed(40, 30), SUNSET)), tr=transform(p=(50, 150))),
+    ]
+    clipped = shape_layer(2, "clipped", [group(five, circle(0, 0, 50), odd(fill(*blue)))], layer_transform(p=(150, 150), s=(110, 110)))
+    clipped.update(hasMask=True, masksProperties=[round_mask("a", 8, 0, 30)])
+    matte = shape_layer(3, "matte", [group(*rings, odd(fill(0, 0, 0)))], layer_transform(p=(250, 150)))
+    matte["td"] = 1
+    shown = shape_layer(4, "shown", [group(box(0, 0, 70, 70), fill(0.31, 0.64, 0.48))], layer_transform(p=(250, 150), r=15))
+    shown["tt"] = 1
+    layers = [shape_layer(1, "fills", parts, layer_transform()), clipped, matte, shown, solid(9, "#ffffff", 300, 200)]
+    return comp("evenodd", 300, 200, layers)
+
+
+def merge():
+    """Merge Paths in its five modes: filled, stroked, of groups, and of what overlaps itself."""
+    def merged(mode):
+        return {"ty": "mm", "mm": mode, "nm": "Merge Paths"}
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    sliding = {**circle(0, 0, 44), "p": moving((0, [-6, -14]), (59, [22, 10]))}
+    turned = group(box(0, 0, 60, 20, 6), tr={"ty": "tr", "p": fixed(6, 12), "a": fixed(0, 0), "s": fixed(100, 100),
+                                             "r": moving((0, 0), (59, 120)), "o": fixed(100)})
+    parts = []
+    for k, mode in enumerate((1, 2, 3, 4, 5)):
+        x = 45 + 80 * k
+        third = [] if mode == 4 else [turned]
+        parts.append(group(box(-8, -4, 44, 44, 8), sliding, *third, merged(mode), fill(*blue), tr=transform(p=(x, 45))))
+        parts.append(group(box(-8, -4, 44, 44, 8), sliding, *third, merged(mode), stroke(*red, 3), tr=transform(p=(x, 125))))
+    parts += [
+        # Shapes that do not touch, one that crosses itself, and pointed corners where outlines met.
+        group(polyline((-34, -24), (10, 20), (10, -24), (-34, 20), closed=True), circle(0, 0, 26), box(26, 0, 8, 50), merged(5),
+              {**stroke(*green, 3), "lc": 1, "lj": 1, "ml": 4}, tr=transform(p=(45, 205))),
+        # Merged twice: a ring, and then what of it lies in a star.
+        group(group(circle(0, 0, 60), circle(0, 0, 34), merged(3)),
+              {"ty": "sr", "sy": 1, "d": 1, "pt": fixed(5), "p": fixed(0, 0), "r": moving((0, 0), (59, 72)),
+               "ir": fixed(16), "is": fixed(0), "or": fixed(38), "os": fixed(0)},
+              merged(4), fill(*green), tr=transform(p=(125, 205))),
+        # Edges that lie on each other, in full or in part, and a corner on an edge.
+        group(box(-15, 0, 30, 30), box(15, 0, 30, 30), box(0, -20, 20, 10), merged(2), stroke(*blue, 3), tr=transform(p=(205, 205))),
+        group(box(0, 0, 50, 50), box(0, 0, 50, 50), box(12.5, 0, 25, 50), merged(5), fill(*blue), tr=transform(p=(285, 205))),
+        group(box(0, 0, 56, 40), polyline((-20, 30), (0, -20), (20, 30), closed=True), merged(3), gradient(
+            "gf", fixed(-30, 0), fixed(30, 0), SUNSET), tr=transform(p=(365, 205))),
+    ]
+    return comp("merge", 400, 250, [shape_layer(1, "merged", parts, layer_transform()), solid(2, "#ffffff", 400, 250)])
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, even_odd, merge):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

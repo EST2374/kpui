@@ -120,6 +120,12 @@ class LottieSkottieTest {
     @Test
     fun animatorsThatMoveTheLettersOfAText() = compare("letters", floatArrayOf(0f, 13f, 30f, 45.5f, 59f))
 
+    @Test
+    fun fillsByTheEvenOddRule() = compare("evenodd", floatArrayOf(0f, 25f, 59f))
+
+    @Test
+    fun mergedPaths() = compare("merge", floatArrayOf(0f, 12.5f, 30f, 45f, 59f))
+
     private companion object {
         // How far a channel may be off, of 255, before a pixel counts as wrong.
         const val FAR = 48

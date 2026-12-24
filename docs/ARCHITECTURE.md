@@ -1652,6 +1652,15 @@ the masks of the path and its clips on the CPU as the atlas makes the tile (`Mas
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 
+Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
+operations, because a stroke, a trim or a matte below them needs the merged outline, and because
+FreeType and the browser's rasteriser have none. The curves are cut into straight pieces on a
+grid of whole numbers, where on which side of a line a point lies is exact, and the pieces where
+they meet; one stays if the result's inside is on one side of it and not on the other, which
+counting the lines on the way out of it tells for each shape. Every piece knows its part of its
+curve, so what comes out are curves again, and as few as went in. Two circles take about 0.1 ms on the
+desktop. A fill's rule is the path's own (`Path.evenOdd`), which each renderer passes on.
+
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A

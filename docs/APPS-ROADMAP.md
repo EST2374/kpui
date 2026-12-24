@@ -425,6 +425,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
     the letters' shapes from the file or, where it has none, with a font of the system
     (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
+    Merged paths and fills by the even-odd rule too (`PathMergeTest`; 0.2 and 0.1 % of the pixels
+    differ from Skottie's).
     *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
     expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on

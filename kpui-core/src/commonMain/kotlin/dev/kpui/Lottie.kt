@@ -20,7 +20,7 @@ import kotlin.math.tan
  *
  * It is read and drawn by kpui itself, the same on every platform: shape layers (paths,
  * rectangles, ellipses, stars and polygons, groups, fills, strokes with their dashes, ends and
- * corners, gradients, trim paths, repeaters), text layers with the animators that move their
+ * corners, gradients, trim paths, merged paths, repeaters), text layers with the animators that move their
  * letters, solid, null and image layers, parents, precompositions with their time stretched or
  * remapped, masks and track mattes, and every property's keyframes with their easing, held or
  * moving along a curve.
@@ -29,11 +29,10 @@ import kotlin.math.tan
  * settings). Letters it has no shape of come from the system's fonts, the one the file names if
  * it is installed: filled only, never mirrored or skewed, and cut by the box around a mask.
  *
- * Not drawn: text along a path, images that are not in the file itself, effects, blend modes,
- * merged paths and fills by the even-odd rule. Masks and mattes cut along the shapes they are made of:
- * a mask's feather and expansion are left out, and where shapes of different opacity make one
- * mask or matte, it lets everything through as the strongest of them does. An image is cut by
- * the box around a mask.
+ * Not drawn: text along a path, images that are not in the file itself, effects and blend
+ * modes. Masks and mattes cut along the shapes they are made of: a mask's feather and expansion
+ * are left out, and where shapes of different opacity make one mask or matte, it lets everything
+ * through as the strongest of them does. An image is cut by the box around a mask.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
     /** The width of the animation's stage. */
@@ -418,8 +417,17 @@ internal class LottieStar(
     val reversed: Boolean,
 ) : LottieItem()
 
-/** A fill, or a stroke where [line] is given, in one [color] or in a [gradient]. */
-internal class LottiePaint(val color: LottieProp, val opacity: LottieProp, val line: LottieLine?, val gradient: LottieGradient?) : LottieItem()
+/** A fill, by the even-odd rule if [evenOdd], or a stroke where [line] is given, in one [color] or in a [gradient]. */
+internal class LottiePaint(
+    val color: LottieProp,
+    val opacity: LottieProp,
+    val line: LottieLine?,
+    val gradient: LottieGradient?,
+    val evenOdd: Boolean = false,
+) : LottieItem()
+
+/** Makes one shape of all shapes above it. */
+internal class LottieMerge(val merge: ShapeMerge) : LottieItem()
 
 /** How a stroke runs. [dashes] are the lengths drawn and left out in turn, moved by [dashOffset]. */
 internal class LottieLine(
@@ -766,14 +774,22 @@ private class LottieReader(private val json: String) {
                 outerRoundness = prop(map["os"]),
                 reversed = reversed,
             )
-            "fl" -> LottiePaint(prop(map["c"]), prop(map["o"], 100f), null, null)
+            "fl" -> LottiePaint(prop(map["c"]), prop(map["o"], 100f), null, null, evenOdd = int(map["r"]) == 2)
             "st" -> LottiePaint(prop(map["c"]), prop(map["o"], 100f), line(map), null)
             "gf", "gs" -> {
                 val g = map["g"] as? Map<*, *> ?: return null
                 val stops = int(g["p"])?.takeIf { it > 0 } ?: return null
                 val colors = prop(g["k"])
                 val gradient = LottieGradient(int(map["t"]) == 2, prop(map["s"]), prop(map["e"]), colors, stops)
-                LottiePaint(colors, prop(map["o"], 100f), if (map["ty"] == "gs") line(map) else null, gradient)
+                LottiePaint(colors, prop(map["o"], 100f), if (map["ty"] == "gs") line(map) else null, gradient, evenOdd = map["ty"] == "gf" && int(map["r"]) == 2)
+            }
+            // Mode 1 only lays the shapes over each other, as they are drawn without it.
+            "mm" -> when (int(map["mm"])) {
+                2 -> LottieMerge(ShapeMerge.Unite)
+                3 -> LottieMerge(ShapeMerge.Subtract)
+                4 -> LottieMerge(ShapeMerge.Intersect)
+                5 -> LottieMerge(ShapeMerge.Exclude)
+                else -> null
             }
             "tm" -> LottieTrim(prop(map["s"]), prop(map["e"], 100f), prop(map["o"]), int(map["m"]) == 2)
             "rp" -> {
@@ -919,9 +935,16 @@ private class Geometry(var contours: List<Contour>)
 
 /**
  * A fill or a stroke of what the geometries above it hold, or a group's own paints. The [color]
- * of one with a [gradient] is the gradient's middle.
+ * of one with a [gradient] is the gradient's middle. A fill goes by the [evenOdd] rule or the
+ * non-zero one.
  */
-private class Paint(val geometries: List<Geometry>, val color: Color, val gradient: PathGradient?, val stroke: Stroke?)
+private class Paint(
+    val geometries: List<Geometry>,
+    val color: Color,
+    val gradient: PathGradient?,
+    val stroke: Stroke?,
+    val evenOdd: Boolean = false,
+)
 
 /** A stroke in the box's pixels, its dashes too. */
 private class Stroke(
@@ -1331,7 +1354,8 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     /**
      * Works out the first [count] of [items], top first as the file lists them: shapes go to
      * [geometries], fills and strokes to [paints] with the geometries above them. A trim cuts
-     * what is above it, also inside groups; a repeater copies all that is above it.
+     * what is above it, also inside groups; a merge makes one shape of it, for what is below; a
+     * repeater copies all that is above it.
      */
     private fun items(
         items: List<LottieItem>,
@@ -1374,7 +1398,12 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                     val stroke = item.line?.let { stroke(it, time, matrix.lengthScale) }
                     if (stroke != null && stroke.width <= 0f) continue
                     // What is above it in this group and in the groups around it.
-                    paints.add(Paint(ArrayList(geometries), color, gradient, stroke))
+                    paints.add(Paint(ArrayList(geometries), color, gradient, stroke, item.evenOdd))
+                }
+                is LottieMerge -> if (geometries.size > 1) {
+                    val merged = mergeContours(geometries.map { it.contours }, item.merge)
+                    geometries.clear()
+                    geometries.add(Geometry(merged))
                 }
                 is LottieTrim -> trim(item, time, geometries)
                 is LottieRepeater -> {
@@ -1519,6 +1548,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val path = Path()
         val stroke = paint.stroke
         if (stroke == null) {
+            path.evenOdd(paint.evenOdd)
             for (geometry in paint.geometries) for (contour in geometry.contours) add(contour, path)
         } else {
             strokeOutline(lines(paint, stroke), stroke.width, stroke.end, stroke.corner, stroke.miterLimit, path)

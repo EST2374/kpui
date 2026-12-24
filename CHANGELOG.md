@@ -197,6 +197,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Path.evenOdd()` fills a path by the even-odd rule, SVG's `fill-rule="evenodd"` and
   Android's `fillType="evenOdd"`: every second shape within another is a hole, whichever way it
   runs. An icon drawn for that rule no longer has to have its holes turned round.
+- `kpui-core`: merged paths and even-odd fills of a Lottie are drawn (roadmap K17). After Effects'
+  Merge Paths makes one shape of several, their union, what the first has alone, what all share or
+  what one has and not the other, and what is below it fills, strokes and trims that shape.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.
