@@ -114,14 +114,14 @@ class PdfTest {
         assertEquals(site.address, model.leaving)
         assertTrue(window.shows("Open this link?") && window.shows(site.address))
         assertEquals(emptyList(), left)
-        window.click("link-stay")
+        window.click("confirm-cancel")
         window.settle()
         assertNull(model.leaving)
         assertEquals(emptyList(), left)
         tap(site)
         window.advance(400)
         window.renderFrame()
-        window.click("link-open")
+        window.click("confirm-action")
         window.settle()
         assertEquals(listOf(site.address), left)
         assertNull(model.leaving)
@@ -370,10 +370,9 @@ class PdfTest {
 
     // Lets the pictures asked for load: the loader works off the UI thread.
     private fun HeadlessWindow.loaded() {
-        for (attempt in 0 until 200) {
+        awaitUntil {
             renderFrame()
-            if (Kpui.images.pendingCount == 0) break
-            Thread.sleep(5)
+            Kpui.images.pendingCount == 0
         }
         renderFrame()
     }
@@ -474,15 +473,23 @@ class PdfTest {
         model.openPages()
         window.slide()
         model.openJump()
-        assertTrue(model.back())
-        assertFalse(model.jumping)
-        assertTrue(model.back())
         window.slide()
+        // The system's back, not the model's: it must find its way there from the first screen too.
+        fun back() {
+            assertTrue(window.window.handlesBack, "Android asks before it calls")
+            assertTrue(window.window.back())
+            window.slide()
+        }
+        back()
+        assertFalse(model.jumping)
+        assertEquals(PdfScreen.Pages, model.nav.top)
+        back()
         assertEquals(PdfScreen.Reader, model.nav.top)
         assertTrue(model.searching)
-        assertTrue(model.back())
+        back()
         assertFalse(model.searching)
-        assertFalse(model.back(), "nothing left to close: the app goes")
+        assertFalse(window.window.handlesBack, "nothing left to close: the app goes")
+        assertFalse(window.window.back())
     }
 
     @Test

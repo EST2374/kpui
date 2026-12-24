@@ -3,14 +3,15 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactEditorModel
@@ -26,8 +27,15 @@ import dev.kpui.examples.apps.contacts.PhoneNumber
  */
 private val callGreen = KpuiGreen.Light
 
+// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
+private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
+private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
+
 /** An e-mail address, one row of a contact's page. */
 private class Email(val address: PhoneNumber)
+
+/** The birthday in words, a row of a contact's page. */
+private class Birthday(val words: String)
 
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
@@ -70,10 +78,7 @@ class PhoneView(
     // Made when it is first looked at.
     private val accountPage by lazy { account?.view(onBack = { syncing = false }) }
 
-    /** Whether "Discard your changes?" is up over the contact editor. */
-    private var discarding: Boolean by state(false)
-
-    /** "Delete this contact?" while it is asked, over the contact editor. */
+    /** "Delete this contact?" or "Discard your changes?" while it is asked, over the contact editor. */
     private var confirming: Confirmation? by state(null)
 
     /** Opens the screen of the contacts' account. */
@@ -114,11 +119,12 @@ class PhoneView(
                 text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
                 child(feedback)
                 if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat) { showAccount() }
-                    roundIcon("contact-new", AppIcons.Plus) { model.edit(null) }
+                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                    roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
                 }
             }
         }
+        if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
         div {
             col(); flex1(); minH(0.px)
             when (model.tab) {
@@ -190,10 +196,10 @@ class PhoneView(
             div { flex1() }
             div {
                 id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
-                drop(palette.accent, 20f); active { opacity(0.8f) }
+                drop(callFill, 20f); active { opacity(0.8f) }
                 onClick { dial.call() }
-                icon(AppIcons.Call) { size(20.px); color(palette.onAccent) }
-                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                icon(AppIcons.Call) { size(20.px); color(onCallFill) }
+                text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
             }
             div {
                 flex1(); row(); center()
@@ -252,10 +258,8 @@ class PhoneView(
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(if (contacts.query.isBlank()) if (model.contactsOnly) "No contacts yet." else "No contacts with a number yet." else "No contact matches.") {
-                    color(palette.textMuted)
-                }
+                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
+                else emptyPage("No contact matches.")
             }
             return
         }
@@ -358,6 +362,7 @@ class PhoneView(
             div {
                 id("call-${contact.id}"); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 active { bg(palette.surfacePressed) }
+                label("Call ${contact.name}")
                 onClick { model.dial.call(first.number) }
                 icon(AppIcons.Call) { size(22.px); color(callGreen) }
             }
@@ -410,9 +415,9 @@ class PhoneView(
             onBack { copied = null; model.closeContact() }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back) { copied = null; model.closeContact() }
+                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
                 div { flex1() }
-                roundIcon("contact-edit", AppIcons.Edit) { model.edit(contact) }
+                roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }
             val calls = model.callsWith(contact)
             // Rows of one list: the head, each number, a header and the calls.
@@ -420,9 +425,10 @@ class PhoneView(
             rows += contact
             rows.addAll(contact.numbers)
             for (email in contact.emails) rows += Email(email)
+            if (contact.birthday.isNotEmpty()) rows += Birthday(Birthdays.words(contact.birthday))
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
-            list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else r.toString() } },
+            list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
                 estimatedHeight = 64.px, block = { id("contact-page"); flex1() }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
@@ -443,6 +449,7 @@ class PhoneView(
                     }
                     is PhoneNumber -> if (model.contactsOnly) copyRow("number-${row.number}", row.number, row.label) else numberRow(row)
                     is Email -> copyRow("email-${row.address.number}", row.address.number, row.address.label)
+                    is Birthday -> copyRow("birthday", row.words, "Birthday")
                     is CallEntry -> pageCallRow(row)
                     else -> div {
                         px(24.px); pt(20.px); pb(6.px)
@@ -465,14 +472,15 @@ class PhoneView(
     private fun ParentElement.contactEditor(editor: ContactEditorModel) {
         val palette = theme.palette
         fun leave() {
-            if (editor.changed) discarding = true else editor.close()
+            if (!editor.changed) editor.close()
+            else confirming = discardChanges(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.") { editor.close() }
         }
         div {
             col(); flex1(); minH(0.px)
             onBack { leave() }
             div {
                 row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
-                roundIcon("editor-close", AppIcons.Close) { leave() }
+                roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
                 text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
                 // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                 button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
@@ -507,6 +515,9 @@ class PhoneView(
                 text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
                 for (email in editor.emails) emailEditor(editor, email)
                 addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
+                text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                val birthday = editor.typedBirthday
+                if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
                 when (editor.problem) {
                     EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
                     EditorProblem.NotAllowedForGood -> {
@@ -525,7 +536,14 @@ class PhoneView(
                 if (!model.contactsOnly) div {
                     id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
                     role(Role.Button); active { opacity(0.6f) }
-                    onClick { model.editElsewhere() }
+                    onClick {
+                        // The number goes along; anything else that was typed does not.
+                        val typed = editor.draft
+                        if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
+                        else confirming = discardChanges(
+                            "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
+                        ) { model.editElsewhere() }
+                    }
                     text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
                 }
                 if (editor.id != null) {
@@ -536,7 +554,7 @@ class PhoneView(
                         onClick {
                             if (editor.canDelete) {
                                 val who = editor.name.trim().ifEmpty { "This contact" }
-                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.") { editor.delete() }
+                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
                             }
                         }
                         text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
@@ -544,21 +562,7 @@ class PhoneView(
                 }
             }
         }
-        confirmDialog(confirming) { confirming = null }
-        dialog(discarding, onClose = { discarding = false }, title = "Discard your changes?") {
-            caption(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.")
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Keep editing") { onClick { discarding = false } }
-                button("Discard", ButtonVariant.Danger) {
-                    id("editor-discard")
-                    onClick {
-                        discarding = false
-                        editor.close()
-                    }
-                }
-            }
-        }
+        confirmDialog(confirming, onClose = { confirming = null })
     }
 
     /** A row that adds an empty number or address to the editor. */
@@ -590,7 +594,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == email.key) autoFocus()
             }) { editor.setEmail(email.key, it) }
-            roundIcon("editor-remove-email-${email.key}", AppIcons.Close) { editor.removeEmail(email.key) }
+            roundIcon("editor-remove-email-${email.key}", AppIcons.Close, "Remove this address") { editor.removeEmail(email.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -602,6 +606,38 @@ class PhoneView(
                 }
             }
         }
+    }
+
+    /** The birthday's three fields, and under them the day in words, so that day and month cannot be mixed up. */
+    private fun ParentElement.birthdayEditor(editor: ContactEditorModel, typed: Triple<String, String, String>) = div {
+        val palette = theme.palette
+        val (day, month, year) = typed
+        val valid = editor.birthday
+        id("editor-birthday"); col(); gap(8.px); p(8.px); flexNone()
+        drop(palette.surface)
+        if (editor.birthdayFixed) {
+            div {
+                col(); gap(2.px); px(8.px); py(6.px)
+                text(Birthdays.words(valid.orEmpty())) { size(16.px) }
+                text("kept by another app") { size(13.px); color(palette.textMuted) }
+            }
+            return@div
+        }
+        div {
+            row(); itemsCenter(); gap(6.px)
+            fun field(key: String, value: String, hint: String, focus: Boolean, onChange: (String) -> Unit) = textField(value, placeholder = hint, style = {
+                id("editor-birthday-$key"); label(hint); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                bg(palette.window); border(0.px, palette.window)
+                if (focus) autoFocus()
+            }, onChange = onChange)
+            field("day", day, "Day", focus = day.isEmpty() && month.isEmpty() && year.isEmpty()) { editor.setBirthday(it, month, year) }
+            field("month", month, "Month", focus = false) { editor.setBirthday(day, it, year) }
+            field("year", year, "Year", focus = false) { editor.setBirthday(day, month, it) }
+            roundIcon("editor-remove-birthday", AppIcons.Close, "Remove the birthday") { editor.removeBirthday() }
+        }
+        if (!valid.isNullOrEmpty()) editorNote(Birthdays.words(valid))
+        else if (valid == null && !editor.birthdayUnfinished) editorNote("There is no such day.", danger = true)
+        else editorNote("In numbers. The year has four digits, or stays empty.")
     }
 
     /** A line of explanation in the editor. */
@@ -629,7 +665,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == number.key) autoFocus()
             }) { editor.setNumber(number.key, it) }
-            roundIcon("editor-remove-${number.key}", AppIcons.Close) { editor.removeNumber(number.key) }
+            roundIcon("editor-remove-${number.key}", AppIcons.Close, "Remove this number") { editor.removeNumber(number.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -678,7 +714,7 @@ class PhoneView(
                 text(model.contacts.format(number.number)) { size(16.px); ellipsis() }
                 if (number.label.isNotEmpty()) text(number.label) { size(13.px); color(palette.textMuted) }
             }
-            roundIcon("message-${number.number}", AppIcons.Chat) { model.message(number.number) }
+            roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
                 icon(AppIcons.Call) { size(22.px); color(callGreen) }
@@ -708,17 +744,17 @@ class PhoneView(
     private fun ParentElement.pageAction(key: String, path: String, label: String, accent: Boolean = false, onTap: () -> Unit) = div {
         val palette = theme.palette
         id(key); row(); itemsCenter(); gap(8.px); h(48.px); px(20.px); cursorPointer()
-        drop(if (accent) palette.accent else palette.surface, 16f); active { opacity(0.8f) }
+        drop(if (accent) callFill else palette.surface, 16f); active { opacity(0.8f) }
         onClick { onTap() }
-        val color = if (accent) palette.onAccent else palette.text
+        val color = if (accent) onCallFill else palette.text
         icon(path) { size(20.px); color(color); if (path != AppIcons.Call) stroke(2f) }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
     }
 
     /** A round icon button of a top bar. */
-    private fun ParentElement.roundIcon(key: String, path: String, onTap: () -> Unit) = div {
+    private fun ParentElement.roundIcon(key: String, path: String, name: String, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+        id(key); label(name); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
         active { bg(palette.surfacePressed) }
         onClick { onTap() }
         icon(path) { size(22.px); stroke(2f); color(palette.text) }
@@ -752,12 +788,11 @@ class PhoneView(
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(when {
-                    calls.calls.isEmpty() -> "No calls yet."
-                    calls.query.isNotBlank() -> "No call matches."
-                    else -> "No missed calls."
-                }) { color(palette.textMuted) }
+                when {
+                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
+                    calls.query.isNotBlank() -> emptyPage("No call matches.")
+                    else -> emptyPage("No missed calls.")
+                }
             }
             return
         }
@@ -828,10 +863,10 @@ class PhoneView(
                             row(); wrap(); gap(8.px); pl(32.px); pt(6.px)
                             div {
                                 id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                drop(palette.accent, 14f); active { opacity(0.8f) }
+                                drop(callFill, 14f); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
-                                icon(AppIcons.Call) { size(18.px); color(palette.onAccent) }
-                                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                                icon(AppIcons.Call) { size(18.px); color(onCallFill) }
+                                text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
                             }
                             div {
                                 id("call-message"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()

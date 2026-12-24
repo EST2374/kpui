@@ -80,6 +80,9 @@ interface ProjectFs {
      * the editor then shows what it listed until it lists again.
      */
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
+
+    /** What Git knows about the files here; `null`, as by default, where nobody can ask it. */
+    val git: Git? get() = null
 }
 
 /** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */

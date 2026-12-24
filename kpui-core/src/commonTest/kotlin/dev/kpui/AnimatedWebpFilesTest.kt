@@ -7,11 +7,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Animated WebPs with real codecs (K17): files from libwebp's animation encoder
- * (`kpui-core/scripts/webp_samples.py`), each frame decoded by Skia and held against what
- * ImageMagick shows for it, cell by cell.
+ * Animated WebPs as the tools write them (K17): files from libwebp's animation encoder
+ * (`kpui-core/scripts/webp_samples.py`), each frame decoded as the platform does it (Skia on the
+ * JVM, kpui's own reader natively and in the browser) and held against what ImageMagick shows
+ * for it, cell by cell.
  */
-class AnimatedWebpSkiaTest {
+class AnimatedWebpFilesTest {
     // The averages webp_samples.py forms of a frame: per cell of a 4 by 4 grid, A, R, G, B.
     private fun grid(argb: IntArray, width: Int, height: Int): IntArray {
         val out = IntArray(64)

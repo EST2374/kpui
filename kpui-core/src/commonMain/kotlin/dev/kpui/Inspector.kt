@@ -26,7 +26,8 @@ internal class Inspector {
 
     class ViewEvent(val name: String, val rendered: Boolean, val why: String)
 
-    class Timing(val render: Float, val layout: Float, val paint: Float, val total: Float)
+    /** [scene3d] says what the frame's 3D scenes cost, `null` when it drew none. */
+    class Timing(val render: Float, val layout: Float, val paint: Float, val total: Float, val scene3d: String?)
 
     /** Boxes painted in this frame, each before those inside it, so the last that contains a point is the innermost. */
     val boxes = ArrayList<Box>()
@@ -74,6 +75,7 @@ internal class Inspector {
         timings.addLast(
             Timing(
                 stats.renderNanos / 1e6f, stats.layoutNanos / 1e6f, stats.paintNanos / 1e6f, stats.totalNanos / 1e6f,
+                if (stats.scenes3d == 0) null else describe3d(stats),
             ),
         )
         while (timings.size > HISTORY) timings.removeFirst()
@@ -152,6 +154,9 @@ internal class Inspector {
             if (last != null) {
                 add(Text("last frame ${ms(last.total)} ms: render ${ms(last.render)}, layout ${ms(last.layout)}, paint ${ms(last.paint)}").apply { style.textColor = MUTED })
             }
+            // Of the last frame that drew any: others come in between, for the pointer or a caret.
+            val scene3d = timings.lastOrNull { it.scene3d != null }?.scene3d
+            if (scene3d != null) add(Text(scene3d).apply { style.textColor = MUTED })
             val rendered = shownEvents.count { it.rendered }
             add(Text("$rendered rendered, ${shownEvents.size - rendered} laid out, $shownReused reused"))
             for (event in shownEvents.take(MAX_EVENTS)) {
@@ -195,6 +200,12 @@ internal class Inspector {
 
     private fun describe(box: Box): String =
         "${box.label} · ${box.bounds.width.roundToInt()} × ${box.bounds.height.roundToInt()}"
+
+    private fun describe3d(stats: FrameStats): String {
+        val all = stats.trianglesCopied + stats.trianglesWorkedOut
+        return "3D ${ms(stats.scene3dNanos / 1e6f)} ms: $all triangles, " +
+            "${stats.trianglesWorkedOut} worked out, ${stats.trianglesSorted} sorted"
+    }
 
     private fun ms(value: Float): String = ((value * 10f).roundToInt() / 10f).toString()
 

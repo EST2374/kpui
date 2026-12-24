@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.isle
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.launcher.AppCatalog
@@ -193,7 +194,7 @@ class IsleModel(
     var notice by state<IsleNotice?>(null)
         private set
 
-    val themes: Themes = kpuiThemes(ThemeMode.Light) { it.isle() }
+    val themes: Themes = kpuiThemes(ThemeMode.Light, follows = Follows.Shape) { it.isle() }
 
     /** Whether a whole day is passing over the island in a few seconds. */
     var playing by state(false)

@@ -268,6 +268,8 @@ private class NavSaver<S : Any>(
  * Back is the system's: Android's button and gesture, the mouse's back button, and Escape that
  * no element used. All of them call [back], which pops by default; a model whose back first
  * closes something of its own passes its back function, which returns whether it did anything.
+ * It is asked only while there is a screen below: on the first screen back is the platform's,
+ * so what lies open over that one needs an `onBack` of its own while it is open.
  * While the user performs Android 14's back gesture, the top screen follows the finger and the
  * one below shows (predictive back); letting go pops from where the screens are, taking the
  * gesture back lets the top one glide back. A gesture from the right edge moves the screen to

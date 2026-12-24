@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.toolbox
 
 import dev.kpui.*
+import dev.kpui.examples.apps.reasonOf
 
 /** The sections of the toolbox: the apps of a phone, and the tools of someone who writes them. */
 enum class ToolboxGroup(val title: String) {
@@ -36,6 +37,7 @@ object ToolboxApps {
         ToolboxApp("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxGroup.Apps, ToolboxIcons.Calculator, listOf("converter", "math")),
         ToolboxApp("clock", "Clock", "Alarms, world clock, stopwatch and timer", ToolboxGroup.Apps, ToolboxIcons.Clock, listOf("alarm", "time")),
         ToolboxApp("calendar", "Calendar", "Month, week, day and list, with made-up events", ToolboxGroup.Apps, ToolboxIcons.Calendar, listOf("events", "reminders", "dates")),
+        ToolboxApp("health", "Health", "Steps, screen time and water, with a made-up day", ToolboxGroup.Apps, ToolboxIcons.Health, listOf("steps", "pedometer", "walk", "fitness", "screen time", "sleep")),
         ToolboxApp("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxGroup.Apps, ToolboxIcons.Weather, listOf("forecast", "rain")),
         ToolboxApp("maps", "Maps", "OpenStreetMap with search and routes", ToolboxGroup.Apps, ToolboxIcons.Maps, listOf("osm", "route", "navigation")),
         ToolboxApp("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxGroup.Apps, ToolboxIcons.Pdf, listOf("document", "reader")),
@@ -106,7 +108,7 @@ class ToolboxModel(
             host.open(app)
             null
         } catch (e: Exception) {
-            "${app.name} did not start: ${e.message ?: e::class.simpleName}"
+            "${app.name} did not start. ${reasonOf(e)}"
         }
     }
 

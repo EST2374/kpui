@@ -2,7 +2,8 @@ package dev.kpui.desktop
 
 import dev.kpui.*
 import org.jetbrains.skia.Surface
-import org.jetbrains.skia.skottie.Animation
+import org.jetbrains.skia.skottie.AnimationBuilder
+import org.jetbrains.skia.skottie.AnimationBuilderFlag
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.awt.image.BufferedImage
@@ -10,6 +11,7 @@ import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -39,7 +41,8 @@ class LottieSkottieTest {
     }
 
     private fun skottie(json: String, frame: Float, width: Int, height: Int): BufferedImage {
-        val animation = Animation.makeFromString(json)
+        // The letters' shapes from the file, as kpui draws them, and not a font of this machine.
+        val animation = AnimationBuilder(AnimationBuilderFlag.PREFER_EMBEDDED_FONTS).buildFromString(json)
         val surface = Surface.makeRasterN32Premul(width, height)
         surface.canvas.clear(0xFFFFFFFF.toInt())
         animation.seekFrame(frame)
@@ -54,6 +57,8 @@ class LottieSkottieTest {
         val text = json(name)
         val animation = Lottie.parse(text)
         val out = File("build/lottie").apply { mkdirs() }
+        // All frames are drawn before one fails, so that there are pictures of all of them.
+        val wrong = ArrayList<String>()
         for (frame in frames) {
             val ours = kpui(animation, frame)
             val theirs = skottie(text, frame, animation.width, animation.height)
@@ -77,9 +82,10 @@ class LottieSkottieTest {
             val farShare = far.toFloat() / pixels
             val mean = total.toFloat() / pixels
             println("$tag: ${"%.2f".format(farShare * 100)} % far off, mean ${"%.2f".format(mean)}")
-            assertTrue(farShare < 0.01f, "$tag: ${"%.2f".format(farShare * 100)} % of the pixels are far from Skottie's (build/lottie/$tag-diff.png)")
-            assertTrue(mean < 2.5f, "$tag: on average ${"%.2f".format(mean)} off Skottie's")
+            if (farShare >= 0.01f) wrong.add("$tag: ${"%.2f".format(farShare * 100)} % of the pixels are far from Skottie's (build/lottie/$tag-diff.png)")
+            if (mean >= 2.5f) wrong.add("$tag: on average ${"%.2f".format(mean)} off Skottie's")
         }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 
     @Test
@@ -108,6 +114,53 @@ class LottieSkottieTest {
 
     @Test
     fun layersThatStartElsewhereThanAtFrameZero() = compare("starts", floatArrayOf(0f, 10f, 25.5f, 40f, 59f))
+
+    @Test
+    fun textInLinesInABoxAndStroked() = compare("text", floatArrayOf(0f, 25f, 45f, 59f))
+
+    @Test
+    fun textAlongAPath() = compare("textpath", floatArrayOf(0f, 13f, 30f, 45.5f, 59f))
+
+    @Test
+    fun animatorsThatMoveTheLettersOfAText() = compare("letters", floatArrayOf(0f, 13f, 30f, 45.5f, 59f))
+
+    @Test
+    fun fillsByTheEvenOddRule() = compare("evenodd", floatArrayOf(0f, 25f, 59f))
+
+    @Test
+    fun mergedPaths() = compare("merge", floatArrayOf(0f, 12.5f, 30f, 45f, 59f))
+
+    @Test
+    fun layersThatMixWithThoseBelow() = compare("blend", floatArrayOf(0f, 30f, 59f))
+
+    @Test
+    fun effectsThatChangeColours() = compare("effects", floatArrayOf(0f, 30f, 59f))
+
+    @Test
+    fun masksThatFadeOutAndAreWiderThanTheirPaths() = compare("softmasks", floatArrayOf(0f, 30f, 59f))
+
+    @Test
+    fun shadowsAndBlurs() = compare("shadows", floatArrayOf(0f, 30f, 59f))
+
+    /** Skottie blurs an image and throws its shadow, so this one is not compared. */
+    @Test
+    fun anImageIsCutAlongItsMaskAndThrowsNoShadow() {
+        val red = BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB).apply { for (i in 0 until 16) setRGB(i % 4, i / 4, 0xFF0000) }
+        val png = java.io.ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
+        val data = java.util.Base64.getEncoder().encodeToString(png)
+        val values = listOf("[0,0,0,1]", "255", "90", "30", "0", "0").joinToString(",") { """{"v":{"a":0,"k":$it}}""" }
+        val shadow = """{"ty":25,"en":1,"ef":[$values]}"""
+        val triangle = """{"v":[[0,0],[40,0],[0,40]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}"""
+        val picture = kpui(
+            Lottie.parse(
+                """{"fr":30,"ip":0,"op":30,"w":80,"h":40,"assets":[{"id":"i","w":40,"h":40,"u":"","p":"data:image/png;base64,$data","e":1}],
+                "layers":[{"ty":2,"ind":1,"refId":"i","ip":0,"op":30,"st":0,"ks":{},"ef":[$shadow],
+                "masksProperties":[{"mode":"a","inv":false,"o":{"a":0,"k":100},"pt":{"a":0,"k":$triangle}}]}]}""",
+            ),
+            0f,
+        )
+        assertEquals(listOf(0xFF0000, 0xFFFFFF, 0xFFFFFF), listOf(8 to 8, 32 to 32, 50 to 8).map { (x, y) -> picture.getRGB(x, y) and 0xFFFFFF })
+    }
 
     private companion object {
         // How far a channel may be off, of 255, before a pixel counts as wrong.

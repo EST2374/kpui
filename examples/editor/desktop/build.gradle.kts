@@ -19,11 +19,17 @@ java {
     targetCompatibility = JavaVersion.VERSION_22
 }
 
+// What the editor asks of a real shell, shared with the native program's tests.
+kotlin.sourceSets.test { kotlin.srcDir("../shared/src/shellTest/kotlin") }
+
 dependencies {
     implementation(project(":examples:editor:shared"))
     runtimeOnly(skikoRuntime)
     runtimeOnly(project(":kpui-wgpu"))
+    testImplementation(kotlin("test"))
 }
+
+tasks.test { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
 application {
     mainClass.set("dev.kpui.editor.desktop.MainKt")

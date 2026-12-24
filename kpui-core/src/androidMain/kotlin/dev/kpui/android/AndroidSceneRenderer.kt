@@ -2,10 +2,15 @@ package dev.kpui.android
 
 import android.annotation.TargetApi
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
@@ -13,9 +18,12 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.util.LongSparseArray
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.Finish
+import dev.kpui.FinishShader
 import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
@@ -23,10 +31,14 @@ import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Scene
 import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -36,6 +48,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import android.graphics.BlendMode as AndroidBlendMode
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect as AndroidRect
@@ -46,6 +59,8 @@ import android.graphics.Rect as AndroidRect
  */
 class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var tintFilter: ColorFilter? = null
+    private var tintColor = Color.Transparent
     private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -190,6 +205,16 @@ class AndroidSceneRenderer : SceneVisitor {
         paint.style = Paint.Style.FILL
     }
 
+    /**
+     * The blur of a Gaussian of [sigma]: Android turns a radius into sigma = 0.57735 * radius + 0.5.
+     * An animation whose blur moves asks for another one in every frame, hence the bound.
+     */
+    private fun blur(sigma: Float): BlurMaskFilter {
+        if (blurs.size > KEPT_BLURS) blurs.clear()
+        val radius = max(0.1f, (sigma - 0.5f) / 0.57735f)
+        return blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
+    }
+
     private fun applyFill(fill: Fill, x: Float, y: Float, width: Float, height: Float) {
         resetPaint()
         when (fill) {
@@ -290,9 +315,8 @@ class AndroidSceneRenderer : SceneVisitor {
             return
         }
         if (shadow.blur > 0f) {
-            // Android turns a blur radius into sigma = 0.57735 * radius + 0.5; CSS uses blur / 2.
-            val radius = max(0.1f, (shadow.blur / 2f - 0.5f) / 0.57735f)
-            paint.maskFilter = blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
+            // CSS takes a blur as twice the sigma.
+            paint.maskFilter = blur(shadow.blur / 2f)
         }
         canvas.drawPath(roundRect(left, top, shadowWidth, shadowHeight, tl, tr, br, bl), paint)
         paint.maskFilter = null
@@ -413,9 +437,7 @@ class AndroidSceneRenderer : SceneVisitor {
         val font = AndroidFonts.apply(run.font, run.size, glyphPaint) ?: return
         glyphPaint.color = color.argb
         if (blur > 0f) {
-            // The same conversion as a box shadow's (see `shadow`).
-            val radius = max(0.1f, (blur / 2f - 0.5f) / 0.57735f)
-            glyphPaint.maskFilter = blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
+            glyphPaint.maskFilter = blur(blur / 2f)
         }
         val canvas = target()
         canvas.save()
@@ -431,10 +453,23 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+    )
+
+    /** A transparent [tint] stands for the image's own colours. */
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
     ) {
         val canvas = target()
         resetPaint()
         paint.color = 0xFF000000.toInt()
+        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
@@ -443,6 +478,17 @@ class AndroidSceneRenderer : SceneVisitor {
         rect.set(x, y, x + width, y + height)
         canvas.drawBitmap(image.platformImage as Bitmap, source, rect, paint)
         canvas.restore()
+        paint.colorFilter = null
+    }
+
+    /** The filter that keeps of a picture only its shape, in [color]; the last one is kept, as icons beside each other share it. */
+    private fun tinting(color: Color): ColorFilter {
+        val last = tintFilter
+        if (last != null && tintColor == color) return last
+        return PorterDuffColorFilter(color.argb, PorterDuff.Mode.SRC_IN).also {
+            tintFilter = it
+            tintColor = color
+        }
     }
 
     override fun vector(
@@ -451,7 +497,7 @@ class AndroidSceneRenderer : SceneVisitor {
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
         // A path of one straight stroke is drawn as a line, without a path object of Android's.
-        if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
+        if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.blur == 0f && path.verbCount == 2 &&
             path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
         ) {
             val p = path.coordinates
@@ -466,10 +512,12 @@ class AndroidSceneRenderer : SceneVisitor {
         if (!fill.isTransparent) {
             resetPaint()
             paint.color = fill.argb
+            paint.maskFilter = softEdge(path)
             canvas.drawPath(native, paint)
         }
         if (!stroke.isTransparent) {
             strokePaint(stroke, strokeWidth)
+            paint.maskFilter = softEdge(path)
             canvas.drawPath(native, paint)
         }
         canvas.restore()
@@ -481,8 +529,18 @@ class AndroidSceneRenderer : SceneVisitor {
         val canvas = target()
         canvas.save()
         canvas.translate(x, y)
+        var soft = false
         for (clip in paint.clips) {
-            canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+            if (clip.isSoft) soft = true
+            else canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+        }
+        val native = native(path)
+        // What soft clips leave is worked out in a layer of its own, no larger than the path.
+        val bounds = if (soft) RectF() else null
+        if (bounds != null) {
+            native.computeBounds(bounds, true)
+            bounds.inset(-1.5f * path.blur - 2f, -1.5f * path.blur - 2f)
+            canvas.saveLayer(bounds, null)
         }
         resetPaint()
         if (gradient == null || !gradient.hasExtent) {
@@ -491,8 +549,38 @@ class AndroidSceneRenderer : SceneVisitor {
             this.paint.color = 0xFF000000.toInt()
             this.paint.shader = shader(gradient)
         }
-        canvas.drawPath(native(path), this.paint)
+        this.paint.maskFilter = softEdge(path)
+        canvas.drawPath(native, this.paint)
+        if (bounds != null) {
+            for (clip in paint.clips) if (clip.isSoft) softClip(canvas, clip, bounds)
+            canvas.restore()
+        }
         canvas.restore()
+    }
+
+    private fun softEdge(path: Path): BlurMaskFilter? = if (path.blur > 0f) blur(path.blur / 2f) else null
+
+    /** Leaves of what is drawn within [bounds] so far what [clip] lets through: a canvas has no soft clip. */
+    private fun softClip(canvas: Canvas, clip: PathClip, bounds: RectF) {
+        if (clip.shapes.isEmpty() && clip.holes.size == 1) return cover(canvas, clip.holes[0], CUT)
+        canvas.saveLayer(bounds, Paint().apply { xfermode = KEEP })
+        for (shape in clip.shapes) cover(canvas, shape, null)
+        for (hole in clip.holes) {
+            canvas.saveLayer(bounds, null)
+            canvas.drawColor(0xFF000000.toInt())
+            cover(canvas, hole, CUT)
+            canvas.restore()
+        }
+        canvas.restore()
+    }
+
+    private fun cover(canvas: Canvas, path: Path, mode: PorterDuffXfermode?) {
+        resetPaint()
+        paint.color = 0xFF000000.toInt()
+        paint.xfermode = mode
+        paint.maskFilter = softEdge(path)
+        canvas.drawPath(native(path), paint)
+        paint.xfermode = null
     }
 
     private fun shader(gradient: PathGradient): Shader {
@@ -598,6 +686,47 @@ class AndroidSceneRenderer : SceneVisitor {
         if (scale != 1f) canvas.scale(scale, scale, originX, originY)
     }
 
+    override fun pushLayer(opacity: Float, blend: BlendMode) {
+        val paint = Paint()
+        paint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            paint.blendMode = when (blend) {
+                BlendMode.Normal -> AndroidBlendMode.SRC_OVER
+                BlendMode.Multiply -> AndroidBlendMode.MULTIPLY
+                BlendMode.Screen -> AndroidBlendMode.SCREEN
+                BlendMode.Overlay -> AndroidBlendMode.OVERLAY
+                BlendMode.Darken -> AndroidBlendMode.DARKEN
+                BlendMode.Lighten -> AndroidBlendMode.LIGHTEN
+                BlendMode.ColorDodge -> AndroidBlendMode.COLOR_DODGE
+                BlendMode.ColorBurn -> AndroidBlendMode.COLOR_BURN
+                BlendMode.HardLight -> AndroidBlendMode.HARD_LIGHT
+                BlendMode.SoftLight -> AndroidBlendMode.SOFT_LIGHT
+                BlendMode.Difference -> AndroidBlendMode.DIFFERENCE
+                BlendMode.Exclusion -> AndroidBlendMode.EXCLUSION
+                BlendMode.Hue -> AndroidBlendMode.HUE
+                BlendMode.Saturation -> AndroidBlendMode.SATURATION
+                BlendMode.Color -> AndroidBlendMode.COLOR
+                BlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
+                BlendMode.Add -> AndroidBlendMode.PLUS
+                BlendMode.Mask -> AndroidBlendMode.DST_IN
+            }
+        } else {
+            // What Android 9 and older have. Their "multiply" leaves nothing where only one of
+            // the two has a colour, so it is not among them.
+            val mode = when (blend) {
+                BlendMode.Screen -> PorterDuff.Mode.SCREEN
+                BlendMode.Overlay -> PorterDuff.Mode.OVERLAY
+                BlendMode.Darken -> PorterDuff.Mode.DARKEN
+                BlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
+                BlendMode.Add -> PorterDuff.Mode.ADD
+                BlendMode.Mask -> PorterDuff.Mode.DST_IN
+                else -> null
+            }
+            if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
+        }
+        target().saveLayer(null, paint)
+    }
+
     override fun popLayer() { target().restore() }
 
     override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
@@ -605,6 +734,67 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private val vertexPaint = Paint().apply { color = Color.White.argb }
+    private val picturePaint = Paint().apply { color = Color.White.argb; isFilterBitmap = true }
+    private val pictureShaders = WeakHashMap<TrianglePicture, BitmapShader>()
+
+    private fun same(a: Finish?, b: Finish?): Boolean = if (a == null || b == null) a === b else FinishShader.together(a, b)
+
+    // The [FinishDrawing]s of what is drawn with a finish, by the arrays it comes in: one 3D
+    // scene has one or two. Android before 13 does not know the class.
+    private val finishes = WeakHashMap<TrianglePictures, Any>()
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
+        // Before Android 10 a hardware canvas draws no vertices, and each triangle takes one colour.
+        if (pictures == null || (Build.VERSION.SDK_INT < 29 && target().isHardwareAccelerated)) return triangles(xy, colors, count, x, y)
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        // Drawn in order, those that follow each other with the same picture and finish at once.
+        val light = if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated) pictures.finishLight else null
+        var from = 0
+        while (from < count) {
+            val picture = pictures.pictures[from]
+            var to = from + 1
+            val finish = if (light != null) pictures.finishes[from] else null
+            while (to < count && pictures.pictures[to] === picture && (light == null || same(finish, pictures.finishes[to]))) to++
+            val numbers = (to - from) * 6
+            if (finish != null && Build.VERSION.SDK_INT >= 33) {
+                val drawn = finishes.getOrPut(pictures) { FinishDrawing { pictureShaders.getOrPut(it) { shaderOf(it) } } } as FinishDrawing
+                picturePaint.shader = drawn.shader(finish, picture, pictures, count)
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
+                )
+            } else if (picture == null) {
+                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+            } else {
+                picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
+                picturePaint.isFilterBitmap = picture.smooth
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, pictures.light, from * 3, null, 0, 0, picturePaint,
+                )
+            }
+            from = to
+        }
+        picturePaint.shader = null
+        canvas.restore()
+    }
+
+    /** [picture] one unit wide and high, as its places count, and smaller copies of it for when it is far away. */
+    private fun shaderOf(picture: TrianglePicture): BitmapShader {
+        val bitmap = picture.image.platformImage as Bitmap
+        if (picture.smooth) bitmap.setHasMipMap(true)
+        return BitmapShader(bitmap, tileOf(picture.repeatX), tileOf(picture.repeatY)).apply {
+            setLocalMatrix(Matrix().apply { setScale(1f / bitmap.width, 1f / bitmap.height) })
+            // Read by a finish's program there is no paint that says it.
+            if (Build.VERSION.SDK_INT >= 33) filterMode = if (picture.smooth) BitmapShader.FILTER_MODE_LINEAR else BitmapShader.FILTER_MODE_NEAREST
+        }
+    }
+
+    private fun tileOf(repeat: PictureRepeat): Shader.TileMode = when (repeat) {
+        PictureRepeat.Clamp -> Shader.TileMode.CLAMP
+        PictureRepeat.Repeat -> Shader.TileMode.REPEAT
+        PictureRepeat.Mirror -> Shader.TileMode.MIRROR
+    }
 
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return
@@ -637,6 +827,12 @@ class AndroidSceneRenderer : SceneVisitor {
         /** Farther than anything a window shows, for what has no edge. */
         const val FAR = 1e5f
 
+        const val KEPT_BLURS = 64
+
+        // What a soft clip is made of: what is drawn stays only under it, or only beside it.
+        val KEEP = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        val CUT = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.
         const val MASK_SIGMA = 4f
@@ -656,6 +852,7 @@ class AndroidSceneRenderer : SceneVisitor {
 
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()
+        if (source.isEvenOdd) result.fillType = AndroidPath.FillType.EVEN_ODD
         val p = source.coordinates
         var i = 0
         for (k in 0 until source.verbCount) {

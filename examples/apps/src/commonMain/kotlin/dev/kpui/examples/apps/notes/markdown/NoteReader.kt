@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes.markdown
 
 import dev.kpui.*
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.drop
 
 /**
@@ -138,6 +139,7 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
                 img(request) {
                     mt(gapAbove.px); wFull(); h((220f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette))
                     label(block.alt.ifEmpty { "Picture" })
+                    play()
                 }
             } else {
                 div {
@@ -340,9 +342,7 @@ private val highlightWash = rgb(0xF2C240).withAlpha(0.34f)
 
 /** A check box as the reader draws it, the same as the editor's. */
 private fun ParentElement.readerTick(checked: Boolean, side: Float, palette: Palette) = div {
-    // The drop at a small size, as the editor draws it: the square corner shrinks below 20 px.
-    val r = (side * 0.3f).px
-    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
+    size(side.px); flexNone(); row(); center(); tickCorners(side)
     if (checked) {
         bg(palette.accent)
         icon(dev.kpui.examples.apps.AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }

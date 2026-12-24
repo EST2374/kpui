@@ -16,6 +16,7 @@ typedef int (*sd_bus_message_handler_t)(sd_bus_message *m, void *userdata, sd_bu
 
 int sd_bus_open_user(sd_bus **bus);
 int sd_bus_open_system(sd_bus **bus);
+int sd_bus_is_open(sd_bus *bus);
 int sd_bus_get_fd(sd_bus *bus);
 int sd_bus_process(sd_bus *bus, sd_bus_message **m);
 int sd_bus_flush(sd_bus *bus);

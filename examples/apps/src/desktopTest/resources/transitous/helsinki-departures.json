@@ -1,0 +1,354 @@
+{
+ "stopTimes": [
+  {
+   "place": {
+    "name": "Päärautatieasema",
+    "lat": 60.170345000000005,
+    "lon": 24.941008,
+    "departure": "2026-12-23T17:54:00Z",
+    "scheduledDeparture": "2026-12-23T17:55:00Z",
+    "track": "41",
+    "scheduledTrack": "41",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "REDUCED_SERVICE",
+      "headerText": "Reduced tram service in the city center 28 Dec–5 Jan: trams every 12 minutes. Check timetables in the Journey Planner.",
+      "descriptionText": "City center trams will operate a reduced service from 28 Dec to 5 Jan, running every 12 minutes. Trams 1T and 5T will run to West Harbour daily.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-27T14:00:00Z",
+        "end": "2027-01-05T21:59:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "TRAM",
+   "realTime": true,
+   "headsign": "Katajanokan term.",
+   "displayName": "5",
+   "routeShortName": "5",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Rautatientori",
+    "lat": 60.17085,
+    "lon": 24.943329999999996,
+    "departure": "2026-12-23T17:54:00Z",
+    "scheduledDeparture": "2026-12-23T17:54:00Z",
+    "track": "10",
+    "scheduledTrack": "10",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "School holidays will affect bus services from 23 Dec to 6 Jan. See the Journey Planner for timetables.",
+      "descriptionText": "School holidays will affect bus services from 23 Dec to 6 Jan. Some bus routes will not operate or will operate to school holiday timetables during the school Christmas break. See the Journey Planner for timetables.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-22T17:30:00Z",
+        "end": "2027-01-06T21:59:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "BUS",
+   "realTime": true,
+   "headsign": "Torpparinmäki via Maunula",
+   "displayName": "67",
+   "routeShortName": "67",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Rautatientorin metroasema",
+    "lat": 60.170387,
+    "lon": 24.939844,
+    "departure": "2026-12-23T17:54:00Z",
+    "scheduledDeparture": "2026-12-23T17:54:00Z",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Additional night services on New Year’s Eve!",
+      "descriptionText": "Metro will continue running for about two hours later than usual in the evening on New Year’s Eve.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-31T02:00:00Z",
+        "end": "2027-01-01T00:00:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "SUBWAY",
+   "realTime": true,
+   "headsign": "Tapiola",
+   "displayName": "M2",
+   "routeShortName": "M2",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Helsinki",
+    "lat": 60.174507,
+    "lon": 24.94175,
+    "departure": "2026-12-23T17:56:00Z",
+    "scheduledDeparture": "2026-12-23T17:56:00Z",
+    "track": "3",
+    "scheduledTrack": "3",
+    "cancelled": false
+   },
+   "mode": "SUBURBAN",
+   "realTime": false,
+   "headsign": "Helsinki -> Lentoasema -> Helsinki",
+   "displayName": "I",
+   "routeShortName": "I",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Päärautatieasema",
+    "lat": 60.170443999999996,
+    "lon": 24.940834,
+    "departure": "2026-12-23T17:56:00Z",
+    "scheduledDeparture": "2026-12-23T17:56:00Z",
+    "track": "42",
+    "scheduledTrack": "42",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "REDUCED_SERVICE",
+      "headerText": "Reduced tram service in the city center 28 Dec–5 Jan: trams every 12 minutes. Check timetables in the Journey Planner.",
+      "descriptionText": "City center trams will operate a reduced service from 28 Dec to 5 Jan, running every 12 minutes. Trams 1T and 5T will run to West Harbour daily.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-27T14:00:00Z",
+        "end": "2027-01-05T21:59:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "TRAM",
+   "realTime": true,
+   "headsign": "Olympiaterm. via Eira",
+   "displayName": "3",
+   "routeShortName": "3",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Päärautatieasema",
+    "lat": 60.170345000000005,
+    "lon": 24.941008,
+    "departure": "2026-12-23T17:56:00Z",
+    "scheduledDeparture": "2026-12-23T17:58:00Z",
+    "track": "41",
+    "scheduledTrack": "41",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "REDUCED_SERVICE",
+      "headerText": "Reduced tram service in the city center 28 Dec–5 Jan: trams every 12 minutes. Check timetables in the Journey Planner.",
+      "descriptionText": "City center trams will operate a reduced service from 28 Dec to 5 Jan, running every 12 minutes. Trams 1T and 5T will run to West Harbour daily.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-27T14:00:00Z",
+        "end": "2027-01-05T21:59:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "TRAM",
+   "realTime": true,
+   "headsign": "Ilmala via Kallio",
+   "displayName": "9",
+   "routeShortName": "9",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Rautatientorin metroasema",
+    "lat": 60.17038,
+    "lon": 24.939846,
+    "departure": "2026-12-23T17:56:00Z",
+    "scheduledDeparture": "2026-12-23T17:55:00Z",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Additional night services on New Year’s Eve!",
+      "descriptionText": "Metro will continue running for about two hours later than usual in the evening on New Year’s Eve.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-31T02:00:00Z",
+        "end": "2027-01-01T00:00:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "SUBWAY",
+   "realTime": true,
+   "headsign": "Vuosaari via Itäkeskus",
+   "displayName": "M1",
+   "routeShortName": "M1",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Helsinki",
+    "lat": 60.173927,
+    "lon": 24.940099999999997,
+    "departure": "2026-12-23T17:57:00Z",
+    "scheduledDeparture": "2026-12-23T17:57:00Z",
+    "track": "15",
+    "scheduledTrack": "15",
+    "cancelled": false
+   },
+   "mode": "SUBURBAN",
+   "realTime": false,
+   "headsign": "Kauklahti",
+   "displayName": "E",
+   "routeShortName": "E",
+   "cancelled": false,
+   "tripCancelled": false
+  },
+  {
+   "place": {
+    "name": "Rautatientori",
+    "lat": 60.17085,
+    "lon": 24.943329999999996,
+    "departure": "2026-12-23T17:57:00Z",
+    "scheduledDeparture": "2026-12-23T17:57:00Z",
+    "track": "10",
+    "scheduledTrack": "10",
+    "cancelled": false,
+    "alerts": [
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "School holidays will affect bus services from 23 Dec to 6 Jan. See the Journey Planner for timetables.",
+      "descriptionText": "School holidays will affect bus services from 23 Dec to 6 Jan. Some bus routes will not operate or will operate to school holiday timetables during the school Christmas break. See the Journey Planner for timetables.",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-22T17:30:00Z",
+        "end": "2027-01-06T21:59:00Z"
+       }
+      ]
+     },
+     {
+      "effect": "MODIFIED_SERVICE",
+      "headerText": "Under julhelgen kollektivtrafiken har undantagstidtabeller.",
+      "descriptionText": "Under julhelgen går kollektivtrafiken enligt undantagstidtabeller. Du hittar aktuella rutter och tidtabeller i Reseplaneraren. God jul önskar HRT!",
+      "url": "https://www.hsl.fi/en/hsl/news/service-updates/2026/11/public-transport-over-christmas-and-new-year-2026",
+      "impactPeriod": [
+       {
+        "start": "2026-12-21T08:55:00Z",
+        "end": "2026-12-26T21:59:00Z"
+       }
+      ]
+     }
+    ]
+   },
+   "mode": "BUS",
+   "realTime": false,
+   "headsign": "Veräjälaakso via Sofianlehto",
+   "displayName": "65",
+   "routeShortName": "65",
+   "cancelled": false,
+   "tripCancelled": false
+  }
+ ],
+ "nextPageCursor": "LATER|1798048920"
+}

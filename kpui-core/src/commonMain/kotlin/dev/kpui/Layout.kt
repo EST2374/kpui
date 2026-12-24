@@ -1025,7 +1025,8 @@ internal class LayoutEngine {
         if (base + childCount > items.size) items = items.copyOf(max(base + childCount, items.size * 2))
         itemTop = base + childCount
         if (itemTop > itemsUsed) itemsUsed = itemTop
-        val templateCols = s.gridColumns.size
+        val fit = s.gridColumnFit
+        val templateCols = if (fit > 0f) columnsThatFit(fit, s.gapX, availInnerW, childCount) else s.gridColumns.size
         val templateRows = s.gridRows.size
         var cols = max(1, templateCols)
         var count = 0
@@ -1063,7 +1064,16 @@ internal class LayoutEngine {
         // --- 3. Size the columns, then the rows at those widths -------------------------------
         val colBase = trackTop
         pushTracks(cols)
-        for (c in 0 until cols) setTrack(colBase + c, if (c < templateCols) s.gridColumns[c] else Auto, innerW)
+        for (c in 0 until cols) {
+            if (fit > 0f && c < templateCols) {
+                // Shares of the width; a grid narrower than one column has it as wide as itself.
+                trackMin[colBase + c] = min(fit, availInnerW)
+                trackMax[colBase + c] = Float.NaN
+                trackFlex[colBase + c] = 1f
+            } else {
+                setTrack(colBase + c, if (c < templateCols) s.gridColumns[c] else Auto, innerW)
+            }
+        }
         val rowBase = trackTop
         pushTracks(rows)
         for (r in 0 until rows) setTrack(rowBase + r, if (r < templateRows) s.gridRows[r] else s.gridAutoRows, innerH)
@@ -1179,6 +1189,13 @@ internal class LayoutEngine {
         if (hasAbsolute) placeAbsolute(node, outerW, outerH)
         if (node.rtl) mirror(node, outerW)
         return pack(outerW, outerH)
+    }
+
+    /** How many columns at least [fit] wide stand in [room]; without an end to it, one for every child. */
+    private fun columnsThatFit(fit: Float, gap: Float, room: Float, children: Int): Int = when {
+        room == Float.POSITIVE_INFINITY -> max(1, children)
+        // A hair of tolerance, so that rounding does not cost the last column.
+        else -> max(1, floor((room + gap + 0.01f) / (fit + gap)).toInt())
     }
 
     /** Takes [count] tracks on top of the track stack. */

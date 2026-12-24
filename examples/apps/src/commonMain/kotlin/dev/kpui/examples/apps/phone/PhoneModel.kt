@@ -137,7 +137,7 @@ class PhoneModel(
 
     /**
      * Goes on in the platform's editor, which knows what kpui's does not: the photo, an
-     * address, a birthday. What was typed here and not saved is dropped.
+     * address. What was typed here and not saved is dropped.
      */
     fun editElsewhere() {
         val open = editor ?: return

@@ -1,15 +1,23 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import dev.kpui.*
+import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.backend.HomeNetwork
+import dev.kpui.editor.model.DocumentProjectFs
+import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.SafDocumentTree
 import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
@@ -37,13 +45,14 @@ import java.security.SecureRandom
 class EditorActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("editor", MODE_PRIVATE) }
     private val home by lazy { EditorHome(::pickFolder, ::askForComputer) }
+    private lateinit var view: KpuiView
     private var ide: IdeView? = null
     private var remote: RemoteProject? = null
     private val scope by lazy { CoroutineScope(Kpui.uiDispatcher + SupervisorJob()) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setKpuiContent { home }
+        view = setKpuiContent { home }
         val handed = intent.data
         if (handed != null) {
             // A file handed over with a grant, by an app that starts this activity with one.
@@ -61,12 +70,33 @@ class EditorActivity : Activity() {
     // The folder of last time with its files, or else the last folder this app may still open.
     private fun openFolder() {
         val session = preferences.getString(SESSION, null)?.let(IdeSession::decode)
-        if (session != null && holdsPermission(Uri.parse(session.root))) {
-            show(session.root, session, histories(remote = false))
+        // Before the folder was kept by itself it was the session's root.
+        val last = preferences.getString(FOLDER, null) ?: session?.root?.takeIf { it.startsWith("content:") }
+        if (session != null && last != null && holdsPermission(Uri.parse(last))) {
+            showFolder(Uri.parse(last), session, histories(remote = false))
             return
         }
         val kept = contentResolver.persistedUriPermissions.lastOrNull { it.isReadPermission && it.isWritePermission }
-        if (kept != null) show(kept.uri.toString()) else home.content = null
+        if (kept != null) showFolder(kept.uri) else home.content = null
+    }
+
+    private fun showFolder(folder: Uri, session: IdeSession? = null, histories: Map<String, String> = emptyMap()) {
+        val fs = DocumentProjectFs(SafDocumentTree(contentResolver, folder))
+        preferences.edit().putString(FOLDER, folder.toString()).apply()
+        if (session == null || session.root == fs.root) {
+            show(fs.root, session, histories, fs)
+            return
+        }
+        // Kept by an editor whose paths were the documents' URIs.
+        fun pathNow(uri: String): String? = runCatching { fs.pathOfNested(DocumentsContract.getDocumentId(Uri.parse(uri))) }.getOrNull()
+        val named = histories.entries.mapNotNull { (uri, history) -> pathNow(uri)?.let { it to history } }.toMap()
+        show(fs.root, session.relocated(fs.root, ::pathNow), named, fs)
+    }
+
+    // Another app may have written to the open files; Android's folders do not tell.
+    override fun onResume() {
+        super.onResume()
+        ide?.followDisk()
     }
 
     override fun onPause() {
@@ -99,17 +129,28 @@ class EditorActivity : Activity() {
 
     private fun show(
         root: String,
-        session: IdeSession? = null,
-        histories: Map<String, String> = emptyMap(),
-        fs: ProjectFs = SafProjectFs(contentResolver),
+        session: IdeSession?,
+        histories: Map<String, String>,
+        fs: ProjectFs,
         servers: List<LanguageServerSpec> = emptyList(),
     ) {
         val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
+        view.onOpenUrl = ::openInBrowser
+        view.changeSettings(EditorSettings.decode(preferences.getString(SETTINGS, null).orEmpty()))
+        view.onSettingsChange = { preferences.edit().putString(SETTINGS, it.encode()).apply() }
         session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            // A phone without a browser: the address stays text.
+        }
     }
 
     // The form for a project on a computer (EM4), filled with the one of last time.
@@ -146,6 +187,8 @@ class EditorActivity : Activity() {
     private suspend fun connect(address: String, token: String) {
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
+        // Said at once: trying would only run into the time limit.
+        if (!mayReach(host)) throw RemoteException(BARRED)
         val project = RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
         // What was open before is kept as onPause keeps it, to come back to.
         keep()
@@ -159,6 +202,15 @@ class EditorActivity : Activity() {
         }
         val session = preferences.getString(REMOTE_SESSION, null)?.let(IdeSession::decode)?.takeIf { it.root == project.root }
         show(project.root, session, if (session == null) emptyMap() else histories(remote = true), project.fs, project.servers)
+    }
+
+    // Android 17 lets an app reach a computer in the user's own network only once the user allows
+    // it, and ends the connection in a timeout until then. Not over a USB cable, where the
+    // computer's port is one of the phone's own.
+    private suspend fun mayReach(host: String): Boolean {
+        val home = PhoneHomeNetwork.of(this) ?: return true
+        if (home.allowed || !HomeNetwork.has("tcp://$host")) return true
+        return view.ask(PermissionRequest(listOf(home.permission))).allGranted
     }
 
     private fun holdsPermission(uri: Uri): Boolean =
@@ -184,23 +236,24 @@ class EditorActivity : Activity() {
         val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         contentResolver.takePersistableUriPermission(uri, access)
         // The folder before is let go: Android allows an app only so many kept permissions.
-        ide?.let { previous ->
-            previous.saveAll()
-            val old = Uri.parse(previous.root)
-            if (old != uri) runCatching { contentResolver.releasePersistableUriPermission(old, access) }
-        }
-        show(uri.toString())
+        ide?.saveAll()
+        val old = preferences.getString(FOLDER, null)?.let(Uri::parse)
+        if (old != null && old != uri) runCatching { contentResolver.releasePersistableUriPermission(old, access) }
+        showFolder(uri)
         remote?.close()
         remote = null
-        preferences.edit().remove(REMOTE).putString(SESSION, IdeSession(uri.toString(), emptyList(), null).encode()).apply()
+        ide?.let { preferences.edit().remove(REMOTE).putString(SESSION, IdeSession(it.root, emptyList(), null).encode()).apply() }
     }
 
     private companion object {
         const val REQUEST_FOLDER = 1
+        const val SETTINGS = "settings"
         const val SESSION = "session"
+        const val FOLDER = "folder"
         const val REMOTE = "remote"
         const val REMOTE_SESSION = "remoteSession"
         const val TOKEN = "remoteToken"
+        const val BARRED = "The computer is in your own network. Allow this app the nearby devices: connect again, or in the phone's settings for this app under Permissions."
         private val random = SecureRandom()
 
         fun secureBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }
