@@ -164,6 +164,17 @@ class CalendarModel(
     var page: CalendarPage by state(CalendarPage.entries.firstOrNull { it.name == settings[PAGE] } ?: CalendarPage.Month)
         private set
 
+    /** Whether the month fills a phone's page, with the events' titles in it, instead of standing over the chosen day; kept as well. */
+    var monthLarge: Boolean by state(settings[MONTH_LARGE] == "1")
+        private set
+
+    /** Lets the month fill the page, or stand over the chosen day. */
+    fun showLargeMonth(on: Boolean) {
+        if (monthLarge == on) return
+        monthLarge = on
+        settings[MONTH_LARGE] = if (on) "1" else null
+    }
+
     /** The day chosen: the month and the week shown are the ones it is in. */
     var day: Long by state(WallTime.day(WallTime.of(time.now(), time.zone)))
         private set
@@ -1098,6 +1109,7 @@ class CalendarModel(
 
     companion object {
         private const val PAGE = "page"
+        private const val MONTH_LARGE = "month-large"
         /** The setting with the calendars the user switched on and off, `+` or `-` and the id in each line. */
         const val SWITCHED = "calendars"
         private const val CALENDAR = "calendar"

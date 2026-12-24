@@ -1201,6 +1201,8 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // The month on the whole page of a phone.
+    for (mode in ThemeMode.entries) calendar("calendar-month-large" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.showLargeMonth(true) }
     // A title that says when it is, and what is taken over from it.
     for (mode in ThemeMode.entries) calendar("calendar-quick" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
         model.newEvent()

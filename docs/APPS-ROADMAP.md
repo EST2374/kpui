@@ -2997,6 +2997,11 @@ that "remind me on that day to do this" rings.
   were compared with the Python package `holidays` for 2024 to 2040. Each place is a calendar with a name, a colour and
   a reminder to set. Not in it are the countries whose holidays go by the moon, and the days off that
   a government moves by decree (Hungary, Latvia, Greece's first of May): a calendar from the web has those.
+- [x] **The month on a phone's whole page** (`MonthDrag`): pulled down, or with a tap on the bar below it, the
+  month fills the page and its days name their events instead of having dots; pulled up, or with a tap on a
+  day, it stands over that day's list again. It follows the finger, and which of the two it was is kept. There and beside the
+  day on a wide window an event that lasts for days is one bar across them (`CalendarGrid.week`), and a
+  day with more than fits says how many are missing. A phone on its side has dots.
 - [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
   "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
   field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of
