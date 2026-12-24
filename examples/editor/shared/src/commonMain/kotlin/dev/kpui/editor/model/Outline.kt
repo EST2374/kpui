@@ -5,22 +5,24 @@ enum class SymbolKind { Namespace, Class, Interface, Object, Enum, Function, Pro
 
 /**
  * A declaration of a file: its [name], where the name starts ([offset]) and how many classes
- * (or namespaces) it is declared in ([depth]).
+ * (or namespaces) it is declared in ([depth]). [owner] is the class that it belongs to where the
+ * text puts it outside of that, as C++ does with `int Cart::total()`.
  */
-data class OutlineSymbol(val name: String, val kind: SymbolKind, val offset: Int, val depth: Int)
+data class OutlineSymbol(val name: String, val kind: SymbolKind, val offset: Int, val depth: Int, val owner: String? = null)
 
 /**
  * The declarations of a file from the tokenizer's tokens, without a language server (stage
  * EM3): classes, interfaces, objects and enums, and the functions and properties declared in
  * them or at the top. What a function declares inside its body is left out, as IntelliJ's
  * file structure leaves it out. It reads tokens, not a syntax tree, so it follows the usual
- * shape of Kotlin and C#; code it does not understand costs entries, not the rest of the list.
+ * shape of Kotlin, C#, C and C++; code it does not understand costs entries, not the rest of the list.
  */
 object Outline {
     /** The declarations of [rope], read with [tokenizer], in the order of the text. */
     fun of(rope: Rope, tokenizer: Tokenizer): List<OutlineSymbol> = when (tokenizer) {
         KotlinTokenizer -> Reader(rope, tokenizer, kotlin = true).read()
         CSharpTokenizer -> Reader(rope, tokenizer, kotlin = false).read()
+        CTokenizer -> COutline(rope).read()
         else -> emptyList()
     }
 

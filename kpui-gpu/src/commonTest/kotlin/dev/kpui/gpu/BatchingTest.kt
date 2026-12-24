@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Corners
@@ -14,6 +15,7 @@ import dev.kpui.TextShadow
 import dev.kpui.TrianglePicture
 import dev.kpui.TrianglePictures
 import dev.kpui.rgb
+import dev.kpui.rgba
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -230,6 +232,29 @@ class BatchingTest {
     }
 
     @Test
+    fun aLayerThatMixesIsKeptWithTheOneAroundIt() {
+        batch {
+            pushLayer(1f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            pushLayer(0.5f, BlendMode.Multiply)
+            quad(Rect(100f, 0f, 50f, 50f), Corners.Zero, rgb(0x00FF00))
+            popLayer()
+            popLayer()
+            // With nothing around it that could be read back it is a plain layer.
+            pushLayer(1f, BlendMode.Screen)
+            quad(Rect(0f, 100f, 50f, 50f), Corners.Zero, rgb(0x0000FF))
+            popLayer()
+        }
+        assertEquals("[ Q1 [ Q1 ] ] Q1", commands())
+        assertEquals(BlendMode.Normal, frame.layerBlend(0))
+        assertEquals(BlendMode.Multiply, frame.layerBlend(2))
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(2, layer, 0)
+        assertEquals(0.5f, layer[0])
+        assertEquals(BlendMode.Multiply.ordinal.toFloat(), layer[GpuFrame.LAYER_BLEND])
+    }
+
+    @Test
     fun aTurnedLayerIsKeptAndTakesTheClipAroundItWhileWhatIsInsideStartsWithoutOne() {
         batch(scale = 2f) {
             pushClip(Rect(10f, 10f, 100f, 60f), Corners.all(4f))
@@ -353,6 +378,15 @@ class BatchingTest {
         val d = frame.images.data
         assertEquals(listOf(20f, 20f, 80f, 80f, 1f, 1f, 2f, 2f, 8f), (0..8).map { d[it] })
         assertEquals(1f, d[ImageInstance.OPACITY])
+        assertEquals(-1f, d[ImageInstance.TINT], "in its own colours")
+        // The same image in one colour is no draw call of its own.
+        batch {
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            picture(photo, Rect(60f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero, rgba(0xFF000080))
+        }
+        assertEquals("I2", commands())
+        val at = ImageInstance.SIZE
+        assertEquals(listOf(128 / 255f, 1f, 0f, 0f), (ImageInstance.OPACITY..ImageInstance.TINT + 2).map { d[at + it] })
     }
 
     @Test

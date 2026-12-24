@@ -68,6 +68,7 @@ class PosixLspTransport(
     private val pid: Int
     private val input: Int
     private val messages = Channel<String>(Channel.UNLIMITED)
+    private val words = LastWords()
     private val writing = Mutex()
     @Volatile private var closed = false
 
@@ -120,8 +121,11 @@ class PosixLspTransport(
             val decoder = ContentLengthFraming.Decoder()
             try {
                 readAll(fromServer[0]) { bytes, count -> for (message in decoder.feed(bytes, 0, count)) messages.trySend(message) }
+            } catch (malformed: IllegalArgumentException) {
+                // It writes something else here than messages.
             } finally {
                 platform.posix.close(fromServer[0])
+                words.stray = decoder.rest()
                 messages.close()
                 // Collects the process, so that it does not stay behind as a zombie.
                 waitpid(pid, null, 0)
@@ -134,7 +138,7 @@ class PosixLspTransport(
                 for (i in 0 until count) {
                     val byte = bytes[i]
                     if (byte == '\n'.code.toByte()) {
-                        log(line.decodeToString(0, size))
+                        said(line.decodeToString(0, size))
                         size = 0
                     } else {
                         if (size == line.size) line = line.copyOf(size * 2)
@@ -142,7 +146,8 @@ class PosixLspTransport(
                     }
                 }
             }
-            if (size > 0) log(line.decodeToString(0, size))
+            if (size > 0) said(line.decodeToString(0, size))
+            words.end()
             platform.posix.close(errors[0])
         }
     }
@@ -165,7 +170,14 @@ class PosixLspTransport(
         }
     }
 
+    private fun said(line: String) {
+        words.add(line)
+        log(line)
+    }
+
     override suspend fun receive(): String? = messages.receiveCatching().getOrNull()
+
+    override suspend fun lastWords(): String? = words.text()
 
     override fun close() {
         if (closed) return
@@ -200,7 +212,7 @@ class PosixLspTransport(
          * the spec's connect gives `null` when the program is not installed.
          */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            LanguageServerSpec(server.name, server.languages) { root ->
+            LanguageServerSpec(server.name, server.languages, server.help) { root ->
                 find(server.command.first())?.let { PosixLspTransport(listOf(it) + server.command.drop(1), root, server.environment, log) }
             }
 
