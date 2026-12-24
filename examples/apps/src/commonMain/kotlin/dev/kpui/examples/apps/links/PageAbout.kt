@@ -110,7 +110,10 @@ private fun unescape(text: String): String {
     val out = StringBuilder(text.length)
     var i = 0
     while (i < text.length) {
-        val end = if (text[i] == '&') text.indexOf(';', i + 1) else -1
+        // The name's end, looked for as far as a name goes and not in all that follows: a page
+        // can be a hundred thousand ampersands and no semicolon.
+        var end = -1
+        if (text[i] == '&') for (k in i + 1..minOf(i + 10, text.length - 1)) if (text[k] == ';') { end = k; break }
         val said = if (end in i + 2..i + 10) characterNamed(text.substring(i + 1, end)) else null
         if (said == null) {
             out.append(text[i++])
