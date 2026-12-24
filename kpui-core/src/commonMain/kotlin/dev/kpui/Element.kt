@@ -709,6 +709,10 @@ open class Div : Element(), Styled, ParentElement {
      * ```
      * animate(if (open) 1f else 0f) { t -> opacity(t) }
      * ```
+     *
+     * What has faded to an opacity of 0 is still there: it takes the pointer, and a list in it
+     * scrolls. Something that fades away and stays in the tree leaves the way free with
+     * `animate(if (open) 1f else 0f) { t -> if (t == 0f) hidden() else opacity(t) }`.
      */
     fun animate(
         target: Float,

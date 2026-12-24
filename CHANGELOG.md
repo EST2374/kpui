@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `gridColsFit(220.px)` gives a grid as many equal columns as it has room for, each at
+  least that wide, as CSS's `repeat(auto-fill, minmax(220px, 1fr))`.
+- `kpui-core`: several lines that reach a single-line `textInput` at once as typed text, as a
+  keyboard's own clipboard sends them, get a space between them, as pasted ones do; they ran
+  together before.
+- `kpui-core` for tests: `HeadlessWindow.awaitUntil { model.loaded }` waits for work that other
+  threads really do, and `HeadlessWindow.semantics()` draws the pending frame before it answers.
+- `kpui-components`: `null` can be one of the options of a `select` ("Never"), and is then shown
+  like any other when it is chosen. The segments of a `segmentedButton` fill the bar whatever height
+  it is given.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

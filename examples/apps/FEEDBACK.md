@@ -1728,6 +1728,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     from `windowSize()` and its own margins and gaps; a flex row with `wrap()` stretches the
     last row's tiles instead. *Would help:* `gridCols(minWidth = 220.px)`, CSS's
     `repeat(auto-fill, minmax(220px, 1fr))`.
+    *Done:* `gridColsFit(220.px)`; the toolbox uses it and asks for no window size.
 212. **An icon is one path in one colour, filled by the non-zero rule (toolbox).** The apps'
     Android icons have several layers, some of them half transparent, some lines, some fills;
     the toolbox stacks one `icon(...)` per layer with `absolute()` (`appIcon`). The photos'
@@ -1876,11 +1877,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     notification" are natural as `null` in a model, and the select shows its placeholder for
     them. Workaround: the options by their index. *Would help:* `selected in options` deciding
     what is shown, with the placeholder only for a value that is not among them.
+    *Done* that way: `null` can be one of the options.
 230. **A segmented button given a height fills only a part of it (calendar).** The segments are as
     high as the theme's `controlHeight` says: with `style = { h(44.px) }`, a finger's size, the
     chosen segment ends above the bar's lower edge and its label sits too high (Isle's seasons
     have it by 2 px). Workaround: a theme rule for `segmented.segment` with the bar's height less
-    its border. *Would help:* segments that stretch to the bar.
+    its border. *Would help:* segments that stretch to the bar. *Done:* they do.
 231. **An app that syncs has a life without a window, and nothing in kpui covers it (calendar).**
     One account and one store for the screen, an hourly job, a reminder's receiver and a second
     app in the same process: `Backend.shared`, `OwnCalendars.of(context)`, `Sync.pause()` for
@@ -1893,7 +1895,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     passes `Dispatchers.Unconfined` into the model or polls with `Thread.sleep` and `advance(0)`
     until the state is there (the notes' test does the same). *Would help:*
     `HeadlessWindow.awaitUntil { model.loaded }`, with a real time limit and what the window
-    showed when it ran out.
+    showed when it ran out. *Done* on the JVM; the PDF viewer's test waits with it.
 233. **A test without a window runs entities on two threads, and nothing says so (contacts).**
     `Entity.launch` uses `Kpui.uiDispatcher`, which without a window is Swing's event thread: the
     sync's own round, started by signing in, ran beside the test's calls and changed the same
@@ -1981,7 +1983,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the invisible list would have taken the drags meant for the map under it, and a test that
     asks `shows(...)` still found its words. The view now starts a coroutine that takes the card out
     once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
-    elements at an opacity of 0 having no hitboxes.
+    elements at an opacity of 0 having no hitboxes. *Now:* `if (t == 0f) hidden() else opacity(t)`
+    in the block of `animate` does it without a coroutine, and `animate`'s KDoc says so. An
+    opacity of 0 keeps its hitbox: something shown only under the pointer needs it.
 240. **A home-screen widget made with kpui is a picture, and its rows are written twice (calendar).**
     `renderBitmap` draws the widget, but Android wants every tap and every spoken row as a view
     of its own in a `RemoteViews`. The calendar lays invisible rows over the picture, with the
@@ -2001,6 +2005,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     line breaks go with nothing in their place, so the address ends in the next line's first word.
     Workaround: `Invite.read` expects that. *Would help:* a space for each line break, as address
     bars do it, or the pasted text as it was in a hook before the field cleans it.
+    *Done:* a space for each break, when pasting and when a keyboard's own clipboard types it.
 243. **No popover is a page (launcher).** The launcher's settings are a page over whatever is open,
     which should come and go with motion, keep presses from what is under it and hold menus of its
     own: a modal popover but for its place. `Placement.Bottom` stops 8 px below the window's top,
@@ -2011,7 +2016,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     paint what is due before they look; the tree of a screen reader is asked from the `Window`
     itself and is the one of the frame before, so a test found "0" after a hundred steps.
     Workaround: a `shows` first. *Would help:* `HeadlessWindow.semantics()` that paints first, and
-    `says("1,234 steps")` beside `shows`, which also finds a sentence that wraps.
+    `says("1,234 steps")` beside `shows`, which also finds a sentence that wraps. *Done in part:*
+    `HeadlessWindow.semantics()`; `semantics().find(...)` finds a text whole.
 245. **Bars are drawn by hand each time (steps).** The battery's page, the app usage and now the hours
     and the week are bars with rounded tops, a line for a goal and a label below, once on a
     `canvas` without anything to tap or to read out, once as boxes with a role each. *Would help:* a
