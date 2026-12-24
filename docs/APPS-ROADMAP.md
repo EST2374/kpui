@@ -2850,6 +2850,12 @@ among what replaces Samsung's apps; this builds it.
   only when it is about to be offered, stays in memory until then and is written down nowhere; there is no list of
   older copies. A switch in the settings turns it off. Android 8 or later, which says when something was
   copied. `PasteTest`.
+- **Words of many messages** (2026-12-24, sprint 7; found on the S24). "wirk" offered "wirkte" and "wirkt", and "zusa"
+  first "zu sa". Some 600 German words that messages are made of (`EverydayWords`, written for the keyboard) count as more
+  usual than the encyclopedia the list was counted from has them, and two words that lack the space between them are
+  offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
+  source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
+  space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
 
 ### W11 · Log viewer and database client
 

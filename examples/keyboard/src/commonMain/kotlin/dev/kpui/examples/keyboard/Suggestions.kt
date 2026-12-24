@@ -1381,6 +1381,7 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val MANY_MESSAGES = 150
     private const val EVERY_MESSAGE = 175
     private const val EVERY_SENTENCE = 200
 
@@ -1443,6 +1444,53 @@ object EverydayWords {
             "ziele Butter Minute Mütze"
         ).split(' ')
 
+    // What many messages have in them: when, where, who, what one does and how it was. The list
+    // knows these words, but ranks "wirklich" behind "wirkte", and "zusammen" beside "zusammengefasst".
+    // Not here: a noun that is a verb as well ("Frage", "Essen"), which would take its small letter.
+    private val germanManyMessages = (
+        "wirklich vielleicht eigentlich natürlich genau sicher bestimmt wahrscheinlich ungefähr ziemlich total echt " +
+            "voll ganz einfach endlich leider zum Glück trotzdem deshalb deswegen außerdem sonst immer nie niemals oft " +
+            "manchmal selten wieder schnell langsam bald später früher vorher nachher danach dann damals zuerst zuletzt " +
+            "eben halt eh sowieso alles nichts etwas jemand niemand jeder alle viel viele wenig mehr weniger zusammen " +
+            "allein alleine beide selber selbst zurück weiter weg raus rein rauf runter rüber drinnen draußen daheim " +
+            "zuhause Hause oben unten hinten vorne links rechts überall nirgends irgendwo irgendwie irgendwann übrigens " +
+            "hoffentlich gestern abends nachmittags mittags Abend Nacht Nachmittag Wochenende Montag Dienstag " +
+            "Mittwoch Donnerstag Freitag Samstag Sonntag Woche Monat Jahr Tag Tage Stunde Stunden Minuten Uhr Zeit " +
+            "Urlaub Ferien Weihnachten Ostern Silvester Geburtstag Party Kaffee Tee Bier Wasser Brot Frühstück " +
+            "Mittagessen Abendessen Film Kino Musik Spiel Foto Fotos Bild Bilder Video Nachricht Nummer Adresse Telefon " +
+            "Computer Auto Zug Bahn Bahnhof Flughafen Rad Fahrrad Straße Weg Stadt Haus Wohnung Zimmer Küche Bad Bett " +
+            "Tür Fenster Schlüssel Tasche Geld Euro Karte Rechnung Arbeit Job Büro Chef Chefin Kollege Kollegin Kollegen " +
+            "Besprechung Termin Termine Schule Klasse Lehrer Lehrerin Prüfung Test Hausaufgaben Mathe " +
+            "Freund Freundin Freunde Familie Mama Papa Mutter Vater Bruder Schwester Eltern Kind Kinder Leute Frau Mann " +
+            "Mädchen Hund Katze Arzt krank gesund müde hungrig Hunger Durst Lust Spaß Angst Problem Probleme Idee " +
+            "Antwort Hilfe Plan Sache Sachen Ding Dinge Ahnung Ende Anfang Wetter Regen Schnee Sonne kalt " +
+            "warm heiß nass schön schöne schönen schönes super toll cool lustig langweilig lecker nett lieb süß traurig " +
+            "böse glücklich froh stolz sauer blöd dumm verrückt komisch wichtig richtig falsch egal klar fertig bereit " +
+            "frei offen zu spät pünktlich früh neu neue neuen neues alt alte alten groß große großen klein kleine " +
+            "kleinen lang kurz gute guten guter gutes besser beste besten schlecht schlimm perfekt teuer billig günstig " +
+            "möglich unmöglich können müssen sollen wollen dürfen mögen möchten werden haben sein gehen kommen machen " +
+            "sagen sehen fahren schreiben schicken anrufen telefonieren reden sprechen fragen antworten warten treffen " +
+            "bleiben essen trinken schlafen aufstehen arbeiten lernen spielen kaufen einkaufen kochen helfen holen " +
+            "abholen bringen mitbringen mitnehmen nehmen geben finden suchen brauchen denken glauben wissen verstehen " +
+            "kennen hören lesen schauen anschauen probieren versuchen vergessen erinnern freuen fühlen hoffen wünschen " +
+            "lieben vermissen lachen laufen sitzen stehen liegen stellen legen lassen aufmachen zumachen anfangen " +
+            "aufhören losfahren ankommen heimkommen vorbeikommen mitkommen weggehen ausgehen duschen putzen waschen " +
+            "aufräumen zahlen bezahlen bestellen reservieren buchen kosten kostet passieren passiert passt gemacht " +
+            "gesagt gesehen gegangen gekommen gefahren geschrieben geschickt gekauft gegessen getrunken geschlafen " +
+            "gearbeitet gelernt gespielt gefunden verloren gehört gelesen gedacht gewusst verstanden bekommen bekomme " +
+            "bekommst kriegen kriege kriegst kriegt gewesen geworden wurde angerufen getroffen geholfen gebracht " +
+            "mitgebracht mitgenommen muss musste mussten konnte konnten wollte wollten sollte sollten durfte könnte " +
+            "könnten würde würden wäre wären hätte hätten war waren hatte hatten gibt gab kommt geht macht sagt sieht " +
+            "fährt schreibt wartet bleibt isst schläft arbeitet lernt spielt kauft braucht denkt glaubt weiß versteht " +
+            "steht liegt läuft denn weil wenn ob dass als aber oder also sondern obwohl damit bevor nachdem während bis " +
+            "seit ohne gegen für über unter zwischen neben hinter vor nur auch sehr so heute dich mich unser unsere " +
+            "unseren eure euer eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf zwanzig halb viertel erste " +
+            "ersten letzte letzten nächste nächsten nächstes nächster letztes anderen andere anders welche welcher " +
+            "welches diese dieser dieses genug fast kaum sogar wenigstens mindestens höchstens gern gerne lieber am " +
+            "liebsten bin ist sind seid habt wollt könnt müsst sollt wohl zwar dafür dagegen dazu darüber davon daran " +
+            "dabei darum wozu wofür womit woher wohin worüber"
+        ).split(' ')
+
     // What nearly every message has in it. An encyclopedia has "mit" far more often than
     // "mir", and "sich" than "dich": as it counts, half of these would be slips of other words.
     private val germanEveryMessage = (
@@ -1462,6 +1510,7 @@ object EverydayWords {
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
+        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY }
         else (english + englishTalk).map { it to FREQUENCY }
 }

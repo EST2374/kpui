@@ -1710,7 +1710,7 @@ class KeyboardModel(
             if (best != null || !known || own != null) offer(typed, isTyped = true)
             if (best != null) offer(best)
             if (own != null) offer(own.meant)
-            if (split != null && best == null) offer(split.words)
+            if (split != null && best == null) likely += split.words to split.score
             if (!known) corrections.mapTo(likely) { it.word to it.score }
             // A word that is one, but may be another's slip, is offered that one.
             if (known && best == null && !open) list.nearest(typed, corrections)?.let {
