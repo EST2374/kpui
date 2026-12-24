@@ -252,6 +252,20 @@ internal const val WAKE_EARLY_NANOS = 4_000_000L
 // until a frame came for something else.
 internal const val WAKE_SLACK_NANOS = 2_000_000L
 
+/**
+ * The frames a second to ask a screen for whose picture changes every [paceNanos]
+ * ([Window.paceNanos]): one that a screen at 60 Hz shows evenly, 30, 20, 15, 12 or 10. 0 for
+ * any other, which is left to the system. 24 a second, above all, go evenly only into a faster
+ * screen: asked for, they could make it refresh more often than it would have.
+ */
+internal fun steadyFrameRate(paceNanos: Long): Int {
+    val refreshes = ((paceNanos * 60 + 500_000_000L) / 1_000_000_000L).toInt()
+    // Once a second or so (a clock's hand) is no rate, but a picture that stands.
+    if (refreshes !in 2..6) return 0
+    val even = refreshes * 1_000_000_000L / 60
+    return if (abs(paceNanos - even) <= WAKE_SLACK_NANOS) 60 / refreshes else 0
+}
+
 fun interface Easing {
     fun transform(t: Float): Float
 
@@ -689,16 +703,20 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Has the view being painted painted again in the first frame at or after [atNanos], or in
      * the next frame, whatever asks for it, with [WAKE_WHEN_DRAWN]; the earliest of what its
-     * canvases ask for counts.
+     * canvases ask for counts. A canvas that moves on [everyNanos] after each of its frames says
+     * so, which makes the window's [paceNanos].
      */
-    internal fun wakeView(atNanos: Long) {
+    internal fun wakeView(atNanos: Long, everyNanos: Long = 0L) {
         val cache = currentView
         if (cache == null) {
             // Outside any view there is no picture kept: every frame paints it.
             if (atNanos != WAKE_WHEN_DRAWN && !disposed) host.requestFrameAfter(max(0L, (atNanos - nowNanos()) / 1_000_000L))
             return
         }
-        if (cache.wakeNanos == 0L || atNanos < cache.wakeNanos) cache.wakeNanos = atNanos
+        if (cache.wakeNanos == 0L || atNanos < cache.wakeNanos) {
+            cache.wakeNanos = atNanos
+            cache.wakeEveryNanos = everyNanos
+        }
         if (!cache.waking) {
             cache.waking = true
             waking.add(cache)
@@ -707,7 +725,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** [wakeView] with the screen's refresh nearest the time [millis] after this frame. */
     internal fun wakeViewAfter(millis: Long) =
-        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS))
+        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS), millis * 1_000_000L)
 
     /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
     private fun wakeViews() {
@@ -744,6 +762,29 @@ class Window(private val host: WindowHost, private val root: View) {
         wakeAskedNanos = next
         // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.
         if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos() + 999_999L) / 1_000_000L))
+    }
+
+    /**
+     * How far apart the frames come from here on, as far as the window knows: the shortest time
+     * a canvas that moves by itself asks for ([PaintScope.nextFrame] with a time), while nothing
+     * else moves. 0 when a frame is wanted as soon as there can be one, when something changed
+     * in this one (a finger on a list draws frame after frame that way), and when none is
+     * asked for. A host whose screen can refresh more slowly tells it this ([steadyFrameRate]).
+     */
+    internal var paceNanos = 0L
+        private set
+
+    /** Works out [paceNanos]; at the end of a frame. */
+    private fun findPace() {
+        var every = 0L
+        if (changedNanos == 0L && askedNanos == 0L) for (i in waking.indices) {
+            val cache = waking[i]
+            if (cache.wakeNanos <= frameTimeNanos) continue
+            // One that did not say how fast it is may be the fastest.
+            if (cache.wakeEveryNanos == 0L) { every = 0L; break }
+            if (every == 0L || cache.wakeEveryNanos < every) every = cache.wakeEveryNanos
+        }
+        paceNanos = every
     }
 
     /** Whether any of the box at ([x], [y]) in layout coordinates shows, inside the clip being painted in. */
@@ -1246,6 +1287,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (staleReadCheck != null) checkStaleReads(staleReadCheck)
         if (animating) requestFrame()
         if (waking.isNotEmpty()) askForWake()
+        findPace()
         if (stats != null) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos

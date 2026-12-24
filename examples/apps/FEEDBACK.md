@@ -1862,3 +1862,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
     Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
     phone comes first, not last.
+238. **The screen did not know how seldom the island draws (isle).** On a phone a calm island
+    draws 30 frames a second, 20 once nobody touches it, but nothing said so to Android, which
+    has a view as large as the window refresh at 60 Hz or faster whatever it does. With
+    the frames themselves made cheaper, the system's own share (surfaceflinger and the display's
+    composer, 13 s of CPU a minute) was larger than the app's main thread. *Done:* `KpuiView`
+    asks for the rate `nextFrame(afterMillis)` comes to (Android 15), and the shadows of a
+    `scene3d` no longer take a picture off screen as large as the window. *Open:* what a
+    phone saves by it is not measured yet; the weather's 24 frames a second are not asked for,
+    since they only go evenly into a screen faster than 60 Hz.

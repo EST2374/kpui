@@ -3929,6 +3929,55 @@ class WindowTest {
     }
 
     @Test
+    fun theWindowKnowsHowFarApartItsFramesAreWhileOnlySlowCanvasesMove() {
+        var fast = false
+        var every = 33L
+        val sea = CountingView {
+            canvas({ size(20.px) }) { quad(Rect(0f, 0f, 20f, 20f), rgb(0x0000AA)); if (fast) nextFrame() else nextFrame(every) }
+        }
+        val clouds = CountingView { canvas({ size(20.px) }) { quad(Rect(0f, 0f, 20f, 20f), rgb(0xAAAAAA)); nextFrame(50) } }
+        val list = CountingView { div { h(20.px) } }
+        val window = Window(FakeHost(), CountingView { div { child(sea); child(clouds); child(list) } })
+        var now = 1000L
+        fun pace(after: Long = 34): Long {
+            now += after
+            window.testNanos = now * 1_000_000L
+            window.draw(200f, 200f, timeNanos = now * 1_000_000L)
+            return window.paceNanos / 1_000_000L
+        }
+        pace()
+        assertEquals(33L, pace(), "the faster of the two")
+        assertEquals(33L, pace(16), "also in a frame that came for nothing")
+        // A finger that drags a list has a frame drawn for each of its moves, and asks for none after.
+        repeat(3) {
+            list.value++
+            assertEquals(0L, pace(8), "something else changed")
+        }
+        assertEquals(33L, pace())
+        fast = true
+        assertEquals(0L, pace(), "as fast as the screen can")
+        assertEquals(0L, pace(8))
+        fast = false
+        every = 100L
+        pace(8)
+        assertEquals(50L, pace(100), "the other is the faster one now")
+        window.dispose()
+
+        val still = Window(FakeHost(), CountingView { div { size(20.px) } })
+        still.draw(200f, 200f)
+        assertEquals(0L, still.paceNanos, "nothing moves")
+        still.dispose()
+    }
+
+    @Test
+    fun onlyFrameRatesThatGoEvenlyIntoAScreenAreAskedFor() {
+        fun rate(millis: Long) = steadyFrameRate(millis * 1_000_000L)
+        assertEquals(listOf(30, 30, 20, 15, 12, 10), listOf(33L, 34L, 50L, 66L, 83L, 100L).map(::rate))
+        // None at all, every frame of a screen, 24 a second, once a second.
+        for (millis in listOf(0L, 8L, 16L, 40L, 41L, 42L, 500L, 1000L)) assertEquals(0, rate(millis), "$millis ms")
+    }
+
+    @Test
     fun aCanvasThatMovesByItselfDoesNotHaveTheSemanticsBuiltAgain() {
         // A screen reader is told about the frame after each one while a host listens. A sky of
         // drifting clouds paints 24 frames a second in which nothing it could be told changes.
