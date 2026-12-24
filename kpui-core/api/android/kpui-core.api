@@ -394,6 +394,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	protected fun paintOverlay (Ldev/kpui/Rect;Ldev/kpui/Window;)V
 	protected fun prepare (Ldev/kpui/Window;)V
 	public final fun rangeValue (FLkotlin/ranges/ClosedFloatingPointRange;)Ldev/kpui/Div;
+	public final fun revealOnShow (Z)Ldev/kpui/Div;
+	public static synthetic fun revealOnShow$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Div;
 	public final fun scrollbars (Z)Ldev/kpui/Div;
 	public final fun selected (Z)Ldev/kpui/Div;
@@ -2332,6 +2334,8 @@ public final class dev/kpui/ScrollHandle {
 	public final fun getScrollX ()F
 	public final fun getScrollY ()F
 	public final fun isAtBottom ()Z
+	public final fun reveal (Ljava/lang/Object;Z)V
+	public static synthetic fun reveal$default (Ldev/kpui/ScrollHandle;Ljava/lang/Object;ZILjava/lang/Object;)V
 	public final fun scrollTo (FF)V
 	public final fun scrollToBottom ()V
 	public final fun scrollToTop ()V

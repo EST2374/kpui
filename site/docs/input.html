@@ -228,7 +228,9 @@ or a path, not content: a model whose screens need loading passes its own
 <h2 id="scrolling">Scrolling from code</h2>
 <p>A <code>ScrollHandle</code> kept in a view and given to a container with
 <code>trackScroll(handle)</code> scrolls it (<code>scrollTo</code>,
-<code>scrollToTop</code>, <code>scrollToBottom</code>). <code>stickToBottom()</code> keeps a chat or a log at its newest
+<code>scrollToTop</code>, <code>scrollToBottom</code>), or glides to an element inside it:
+<code>handle.reveal("warnings")</code> shows what was given <code>id("warnings")</code>.
+<code>revealOnShow()</code> on a row opens a long list there. <code>stickToBottom()</code> keeps a chat or a log at its newest
 line as content arrives.</p>
 
 <h2 id="text">Text entry</h2>

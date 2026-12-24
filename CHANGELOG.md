@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `ScrollHandle.reveal(key)` glides to the element with that `id` inside its container,
+  and `revealOnShow()` on a row opens a long list there.
 - `kpui-components`: `barChart(values, labels)` shows a series as bars, with a goal's line, a bar
   that can be chosen and what each says for the pointer and for screen readers. Style rules
   `barchart`, `barchart.bar`, `barchart.bar.selected`, `barchart.goal` and `barchart.label`.

@@ -3822,13 +3822,6 @@ class Window(private val host: WindowHost, private val root: View) {
         return scrolled
     }
 
-    /** How far to scroll to bring [start] to [end] into [viewStart] to [viewEnd]; something too long shows its start. */
-    private fun revealDelta(start: Float, end: Float, viewStart: Float, viewEnd: Float): Float = when {
-        start < viewStart || end - start > viewEnd - viewStart -> start - viewStart
-        end > viewEnd -> end - viewEnd
-        else -> 0f
-    }
-
     /** Scrolls [state] by [delta] along one axis, within its range; returns how far it moved. */
     private fun scrollBy(state: ElementState, vertical: Boolean, delta: Float): Float {
         if (delta == 0f) return 0f
@@ -5411,9 +5404,6 @@ class Window(private val host: WindowHost, private val root: View) {
          * a size that depends on a size that depends on a size.
          */
         const val MAX_SIZE_REDRAWS = 3
-
-        /** Space kept around an element that is scrolled into view, in logical pixels. */
-        const val REVEAL_MARGIN = 8f
 
         /**
          * The most Backspace or Delete keys [deleteSurroundingText] sends an element whose text

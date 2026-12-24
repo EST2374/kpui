@@ -1244,7 +1244,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     carets, and a `ScrollHandle` scrolls by pixels, which the app does not know for an
     element. The line opens the first warning in place instead. *Would help:*
     `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
-    wall and scrolls by pixels to read the card's end.
+    wall and scrolls by pixels to read the card's end. *Done:* `ScrollHandle.reveal(key)`, and
+    a tap on the line glides to the card with that warning open.
 148. **Framing a 3D scene is trigonometry by hand (W5 scene, K16).** The weather's 3D ground
     had to stand where the 2D one did: the house about 230 px wide, its foot on the ground
     line. The camera's distance came from the field of view and the pixels a unit should
@@ -1849,7 +1850,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     names with `id("...")`. The workaround is `autoFocus()` on that row: focus scrolls it into
     view, and no ring shows for focus that no key moved. *Would help:* a styling call such as
     `revealOnShow()` (or `scrollIntoView` taking the string id), so that showing a row is not
-    borrowed from focus.
+    borrowed from focus. *Done:* `revealOnShow()`, which the sounds use.
 225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
     of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
     canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*

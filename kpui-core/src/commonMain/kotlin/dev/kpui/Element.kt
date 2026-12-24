@@ -429,6 +429,7 @@ open class Div : Element(), Styled, ParentElement {
     private var animations: ArrayList<AnimatedStyle>? = null
     /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
     internal var autoFocus = false
+    private var revealsOnShow = false
         private set
     private var occluding = false
     internal var showScrollbars = true
@@ -563,6 +564,7 @@ open class Div : Element(), Styled, ParentElement {
         if (!enabled) into.add("enabled=false")
         if (focusable) into.add("focusable")
         if (autoFocus) into.add("autoFocus")
+        if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
@@ -661,6 +663,14 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Connects [handle] to this scroll container, so that code can read and set its position. */
     fun trackScroll(handle: ScrollHandle): Div = apply { scrollHandle = handle }
+
+    /**
+     * Scrolls the containers around the element so that it shows when it first appears: the row
+     * that is set in a long list, today in a year. It happens in the frame that shows the
+     * element, so nothing is seen to move, and once for as long as the element is there. To go
+     * to an element at another moment, see [ScrollHandle.reveal].
+     */
+    fun revealOnShow(value: Boolean = true): Div = apply { revealsOnShow = value }
 
     // -----------------------------------------------------------------------------------------
     // State-dependent styles
@@ -1194,7 +1204,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
-            keepsScreenOn ||
+            keepsScreenOn || revealsOnShow ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
@@ -1407,7 +1417,7 @@ open class Div : Element(), Styled, ParentElement {
             // Offsets saved before the window was made again win over sticking to the end.
             val restoring = state.restoring && !placesOwnScroll
             if (sticksToBottom && wasAtBottom && !placesOwnScroll && !restoring) state.scrollY = state.maxScrollY
-            scrollHandle?.attach(cx, elementId, state)
+            scrollHandle?.attach(cx, elementId, state, this)
             if (restoring) state.continueRestore()
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
@@ -1457,6 +1467,13 @@ open class Div : Element(), Styled, ParentElement {
             if (focusState.slots["kpui.autofocus"] == null) {
                 focusState.slots["kpui.autofocus"] = true
                 cx.focus(elementId)
+            }
+        }
+        if (revealsOnShow) {
+            val slots = cx.state(elementId).slots
+            if (slots["kpui.revealed"] == null) {
+                slots["kpui.revealed"] = true
+                cx.scrollIntoView(elementId)
             }
         }
         cx.popId()

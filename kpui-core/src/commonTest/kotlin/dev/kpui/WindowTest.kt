@@ -4449,6 +4449,104 @@ class WindowTest {
     }
 
     @Test
+    fun aScrollHandleGlidesToAnElement() {
+        val handle = ScrollHandle()
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle); pt(10.px)
+                    for (i in 0 until 10 + count) div {
+                        h(40.px)
+                        // Inside a row, without anything that takes input.
+                        div { id("part-$i"); mt(20.px); h(10.px) }
+                    }
+                }
+            }
+        }
+        var time = 0L
+        fun later(millis: Long) {
+            time += millis * 1_000_000L
+            window.draw(200f, 200f, 1f, time)
+        }
+        later(0)
+        // The row's 10 + 5 * 40 px, 20 more to the part and its 10, and 8 of margin below.
+        handle.reveal("part-5")
+        later(16)
+        later(100)
+        assertTrue(handle.scrollY in 1f..147f, "on its way: ${handle.scrollY}")
+        later(400)
+        assertEquals(148f, handle.scrollY)
+        // What shows already stays where it is, and what is above comes in at the top.
+        handle.reveal("part-4")
+        later(400)
+        later(400)
+        assertEquals(148f, handle.scrollY)
+        handle.reveal("part-0", glide = false)
+        later(16)
+        assertEquals(22f, handle.scrollY)
+
+        // The user's wheel ends a glide.
+        handle.reveal("part-9")
+        later(16)
+        later(100)
+        window.scroll(10f, 10f, 0f, -300f)
+        later(400)
+        later(400)
+        assertEquals(0f, handle.scrollY)
+
+        // A row that is not there yet is waited for.
+        handle.reveal("part-11", glide = false)
+        later(16)
+        assertEquals(0f, handle.scrollY)
+        view.count = 2
+        later(16)
+        assertEquals(388f, handle.scrollY)
+        // Unless something else scrolls meanwhile.
+        handle.reveal("part-13", glide = false)
+        handle.scrollToTop()
+        view.count = 4
+        later(16)
+        assertEquals(0f, handle.scrollY)
+    }
+
+    @Test
+    fun aScrollHandleShowsAnElementFromTheFirstFrame() {
+        val handle = ScrollHandle()
+        handle.reveal("row-9")
+        window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 20) div { id("row-$i"); h(40.px) }
+                }
+            }
+        }.first.redraw()
+        assertEquals(308f, handle.scrollY, "nothing to glide from")
+    }
+
+    @Test
+    fun aRowIsRevealedOnceWhenItShows() {
+        val handle = ScrollHandle()
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 20) div { id("row-$i"); h(40.px); revealOnShow(i == 9 + count) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals(308f, handle.scrollY)
+        window.scroll(10f, 10f, 0f, -300f)
+        window.redraw()
+        assertEquals(8f, handle.scrollY, "the user goes where they like")
+        assertEquals(null, window.focused)
+        view.count = 1
+        window.redraw()
+        assertEquals(348f, handle.scrollY)
+    }
+
+    @Test
     fun aScrollHandleReadsAndMovesItsContainer() {
         val handle = ScrollHandle()
         // Asked before the list was ever painted: it waits for the first paint.
