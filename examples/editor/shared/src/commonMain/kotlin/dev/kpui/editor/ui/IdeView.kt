@@ -1443,7 +1443,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // Puts the focus into the code of the file in front, as IntelliJ does when a row of a tool
     // window is opened: the keys after the jump are the editor's. A file that shows with the
     // next frame gets it then.
-    private fun focusCode() {
+    internal fun focusCode() {
         activeEditor?.code?.focus?.focus()
     }
 
@@ -2834,7 +2834,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun hideTerminal() {
         if (bottomTool != BottomTool.Terminal) return
         bottomTool = null
-        activeEditor?.code?.focus?.focus()
+        focusCode()
     }
 
     // As IntelliJ's key does: from elsewhere it goes to the terminal, from there it hides it.

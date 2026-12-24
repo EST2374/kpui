@@ -188,7 +188,12 @@ class Workbench(
                 true -> openFolder(file)
                 false -> {
                     val current = ide
-                    if (current != null) current.open(file) else show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                    if (current != null) {
+                        current.open(file)
+                        current.focusCode()
+                    } else {
+                        show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                    }
                 }
             }
         }
@@ -208,7 +213,10 @@ class Workbench(
             val current = ide
             when {
                 files.isEmpty() -> all.firstOrNull()?.let { notice = "${display(it)} is not there any more" }
-                current != null -> for (file in files) current.open(file)
+                current != null -> {
+                    for (file in files) current.open(file)
+                    current.focusCode()
+                }
                 // One project for all of them: the first file's.
                 else -> show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files)
             }
@@ -397,6 +405,8 @@ class Workbench(
                 view.restore(session.copy(files = there, front = session.front?.takeIf { it in there }))
             }
             for (file in files) view.open(file)
+            // The first key is written where the caret shows, without a click before it.
+            view.focusCode()
         }
     }
 
