@@ -8,13 +8,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
-/** Starts shells for the editor's terminal. */
+/** Starts shells for the editor's terminal, and programs in the same way. */
 interface Shells {
     /** What the user's shell is called, as `fish`. */
     val name: String
 
-    /** Starts it in [folder] at a terminal of [columns] by [rows]; throws where it cannot. */
-    suspend fun start(folder: String, columns: Int, rows: Int): Shell
+    /**
+     * Starts it in [folder] at a terminal of [columns] by [rows]; throws where it cannot. With a
+     * [command] it runs that, in the words of `sh` whatever the user's shell is, and ends with it.
+     */
+    suspend fun start(folder: String, columns: Int, rows: Int, command: String? = null): Shell
 }
 
 /** A shell that runs at a terminal of its own. */
@@ -180,11 +183,17 @@ class PtyShell(private val calls: PtyCalls) : Shell {
          * The command that starts [shell] in [folder] as at a terminal like xterm. `posix_spawn`
          * takes no folder on older systems, so `sh` goes there and makes way for the shell; the
          * folder and the shell are arguments, never read as code.
+         *
+         * A [run] command is for `sh`, but starts from the user's shell, which knows where the
+         * tools are: an editor started from the desktop's menu has not read its settings. The
+         * shells quote differently, so it goes there in a variable, which they all read alike.
          */
-        fun command(folder: String, shell: String): List<String> = listOf(
+        fun command(folder: String, shell: String, run: String? = null): List<String> = listOf(
             "/bin/sh", "-c", "cd -- \"\$0\" && exec env \"\$@\"", folder,
-            "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=kpui-editor", shell,
-        )
+            "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=kpui-editor",
+        ) + if (run == null) listOf(shell) else listOf("$RUN=$run", shell, "-l", "-c", "exec /bin/sh -c \"\$$RUN\"")
+
+        private const val RUN = "KPUI_EDITOR_RUN"
 
         /** What `waitpid` says about an ended process, as an exit code. */
         fun exitCodeOf(status: Int): Int = if (status and 0x7F == 0) (status shr 8) and 0xFF else 128 + (status and 0x7F)

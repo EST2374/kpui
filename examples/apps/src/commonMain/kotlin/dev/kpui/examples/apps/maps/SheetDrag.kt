@@ -21,6 +21,15 @@ internal class SheetDrag : Entity() {
     var dragging: Boolean by state(false)
         private set
 
+    /** How fast the finger that let go of the sheet was, in pixels a second, down positive. */
+    var speed: Float by state(0f)
+        private set
+
+    /** Lets the sheet go from where it is as if the finger had rested. */
+    fun stand() {
+        speed = 0f
+    }
+
     // Whether the last press became a drag. Its release still clicks what lies under the finger
     // (an app cannot take a press's click away), so the sheet's buttons ask [wasDrag] first.
     private var dragged = false
@@ -59,12 +68,14 @@ internal class SheetDrag : Entity() {
             val at = pull
             pressed = false
             dragging = false
+            if (was) speed = event.velocityY
             pull = 0f
             if (was) onLetGo(at, event.velocityY) else event.propagate()
         }
         zone.onPressCancel {
             pressed = false
             dragging = false
+            speed = 0f
             pull = 0f
         }
     }
