@@ -293,9 +293,14 @@ class ClockModel(
 
     /**
      * Shows the page of [tab], over whatever was open: another app's `SHOW_ALARMS` or
-     * `SHOW_TIMERS`, the launcher's tap on the time. An unsaved alarm is dropped.
+     * `SHOW_TIMERS`, the launcher's tap on the time. An alarm somebody was setting stays open
+     * over it: they went to the home screen and came back, and did not give it up.
      */
     fun show(tab: ClockTab) {
+        if (draftChanged) {
+            this.tab = tab
+            return
+        }
         draft = null
         cityQuery = ""
         nav.reset(listOf(ClockScreen.Pages))

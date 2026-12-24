@@ -2310,6 +2310,11 @@ private fun appShots(shot: Shot) {
         model.editor!!.aspect(dev.kpui.examples.apps.gallery.Aspect.FourThree)
         model.editor!!.dragCorner(dev.kpui.examples.apps.gallery.Corner.TopLeft, model.editor!!.edit.crop, 0.15f, 0f, last = true)
     }
+    photo("photos-edit-straighten") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.straighten(-6.5f)
+    }
     photo("photos-edit-adjust") { model, window ->
         window.click("viewer-edit")
         window.advance(0)

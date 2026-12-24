@@ -334,25 +334,39 @@ class AndroidMedia(
         }
         // Publishing scans the file and takes the date taken from its EXIF, ignoring the
         // column: without it the copy would be dated now, not beside the original in the grid.
+        val original = exifOf(item)
         try {
             resolver.openFileDescriptor(target, "rw")?.use { fd ->
-                val exif = android.media.ExifInterface(fd.fileDescriptor)
+                val exif = ExifInterface(fd.fileDescriptor)
+                for (tag in KEPT_TAGS) original?.getAttribute(tag)?.let { exif.setAttribute(tag, it) }
                 val zone = java.util.TimeZone.getDefault()
                 exif.setAttribute(
-                    android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
+                    ExifInterface.TAG_DATETIME_ORIGINAL,
                     java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).apply { timeZone = zone }.format(java.util.Date(item.taken)),
                 )
-                exif.setAttribute(
-                    android.media.ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                    exifOffset(zone.getOffset(item.taken) / 60_000),
-                )
+                exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, exifOffset(zone.getOffset(item.taken) / 60_000))
                 exif.saveAttributes()
             }
         } catch (e: Exception) {
-            // Only the date is lost; the copy itself is written.
+            // Only the date and the place are lost; the copy itself is written.
         }
         resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         ContentUris.parseId(target)
+    }
+
+    // The original's EXIF, with its place where the app may read that already: nobody is asked
+    // for a permission while a picture is being saved.
+    private fun exifOf(item: MediaItem): ExifInterface? {
+        val plain = if (item.outside) Uri.parse(item.uri) else uri(item)
+        val sources = if (Build.VERSION.SDK_INT >= 29 && !item.outside) listOf(MediaStore.setRequireOriginal(plain), plain) else listOf(plain)
+        for (source in sources) {
+            try {
+                return resolver.openInputStream(source)?.use { ExifInterface(it) }
+            } catch (e: Exception) {
+                // The original is refused without ACCESS_MEDIA_LOCATION: then without the place.
+            }
+        }
+        return null
     }
 
     // G2: the details. The place in a photo's EXIF is zeroed for apps without
@@ -567,6 +581,16 @@ class AndroidMedia(
         const val READ_IMAGES = "android.permission.READ_MEDIA_IMAGES"
         const val READ_VIDEO = "android.permission.READ_MEDIA_VIDEO"
         const val ACCESS_MEDIA_LOCATION = "android.permission.ACCESS_MEDIA_LOCATION"
+
+        // What an edited copy takes from its original: which camera, how, and where. Not the
+        // orientation nor a size, which are the pixels' own now, and no thumbnail of the old picture.
+        val KEPT_TAGS = listOf(
+            ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME,
+            ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+            ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
+            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+            ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
+        )
 
         val MEDIA = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN " +
             "(${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
