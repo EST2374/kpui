@@ -51,7 +51,7 @@ import kotlin.system.exitProcess
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
- * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
+ * `--app=health` (a made-up day), `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
@@ -394,6 +394,14 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 reminding?.cancel()
                 model.pause()
                 sync?.release()
+                model.release()
+            }
+        }
+        "health" -> run {
+            // A computer has no step sensor and keeps no record of its use: a made-up person's.
+            val model = dev.kpui.examples.apps.health.SampleUse.model(SystemClockTime)
+            window(title = "Health", width = 420, height = 820) { dev.kpui.examples.apps.health.HealthView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
                 model.release()
             }
         }

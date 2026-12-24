@@ -1188,6 +1188,79 @@ private fun appShots(shot: Shot) {
         model.editor!!.apply { setTitle("Hand in the form"); setDated(true) }
     }
     calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    // The step counter (W13): a day under way and one that reached its goal, the settings, the
+    // first evening, and what is said before Android is asked.
+    fun steps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, model: (dev.kpui.examples.apps.clock.SetClockTime) -> dev.kpui.examples.apps.steps.StepsModel = { dev.kpui.examples.apps.steps.SampleSteps.model(it) }, access: dev.kpui.examples.apps.AccessModel? = null, step: (dev.kpui.examples.apps.steps.StepsModel) -> Unit = {}) {
+        // Wednesday, 2 December 2026, 16:41.
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val steps = model(time)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.steps.StepsView(steps, access, dev.kpui.examples.apps.steps.stepsThemes(it)) }) { window ->
+            steps.resume()
+            access?.check()
+            window.advance(0)
+            step(steps)
+            window.renderFrame()
+            window.advance(1000)
+        }
+    }
+    steps("steps", ThemeMode.Light)
+    steps("steps-dark", ThemeMode.Dark)
+    steps("steps-reached", ThemeMode.Light) { model -> model.show(model.best()!!.day) }
+    steps("steps-wide-dark", ThemeMode.Dark, width = 900, height = 1080)
+    steps("steps-settings", ThemeMode.Light) { it.nav.push(dev.kpui.examples.apps.steps.StepsScreen.Settings) }
+    steps("steps-first-day", ThemeMode.Light, model = { time ->
+        dev.kpui.examples.apps.steps.StepsModel(SettingsStore.inMemory(), time).apply {
+            count(true)
+            read(dev.kpui.examples.apps.steps.StepReading(48_210, time.millis - 3 * 3_600_000L))
+            read(dev.kpui.examples.apps.steps.StepReading(49_830, time.millis - 3_600_000L))
+        }
+    })
+    steps("steps-asking", ThemeMode.Light, model = { dev.kpui.examples.apps.steps.StepsModel(time = it) }, access = dev.kpui.examples.apps.AccessModel(
+        dev.kpui.examples.apps.Need(listOf("steps")),
+        object : PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A =
+                dev.kpui.PermissionAnswer((request as dev.kpui.PermissionRequest).permissions.associateWith { dev.kpui.PermissionState.Denied }) as A
+            override suspend fun openSettings() {}
+        },
+    ))
+    // kpui Health around it: the overview, before Android is asked for the screen time, the screen
+    // time's page, and the settings.
+    fun health(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, allowed: Boolean = true, step: (dev.kpui.examples.apps.health.HealthModel) -> Unit = {}) {
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val health = dev.kpui.examples.apps.health.SampleUse.model(time, platform = dev.kpui.examples.apps.health.SampleUse(time, allowed))
+        shot(name, width, height, mode, { dev.kpui.examples.apps.health.HealthView(health, null, dev.kpui.examples.apps.health.healthThemes(it)) }) { window ->
+            health.resume()
+            window.advance(0)
+            step(health)
+            window.renderFrame()
+            window.advance(1000)
+        }
+    }
+    health("health", ThemeMode.Light)
+    health("health-dark", ThemeMode.Dark)
+    health("health-asking", ThemeMode.Light, allowed = false)
+    health("health-screen-time", ThemeMode.Light, height = 1400) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime) }
+    health("health-screen-time-dark", ThemeMode.Dark) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime); it.show(it.today - 3) }
+    health("health-screen-time-asking", ThemeMode.Light, allowed = false) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime) }
+    health("health-steps", ThemeMode.Light) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.Steps) }
+    health("health-settings", ThemeMode.Light, height = 1100) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.Settings) }
+    // The steps' home-screen widget as it is added, in two cells by two, in one row, and before it counts.
+    for (dark in listOf(false, true)) {
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val says = dev.kpui.examples.apps.steps.StepsWidgetContent.of(dev.kpui.examples.apps.steps.SampleSteps.model(time))
+        val none = dev.kpui.examples.apps.steps.StepsWidgetContent.of(dev.kpui.examples.apps.steps.StepsModel(time = time))
+        shot("steps-widgets" + if (dark) "-dark" else "", 390, 850, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    col(); sizeFull(); bg(if (dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((w, h) in listOf(350 to 170, 165 to 165, 350 to 110, 165 to 72, 350 to 72, 350 to 71)) {
+                        div { w(w.px); h(h.px); flexNone(); child(dev.kpui.examples.apps.steps.StepsWidget(if (h == 71) none else says, w.toFloat(), h.toFloat(), dark)) }
+                    }
+                }
+            }
+        }) {}
+    }
     // The calendars that a desktop keeps itself, and where they are kept in step with a server.
     fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay

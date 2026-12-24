@@ -71,6 +71,9 @@
          for when the calendar is first opened. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- The step counter (W13): the phone's step sensor, and counting on while the app is closed. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <!-- The messages app: reading SMS and MMS (S1); as the default SMS app, receiving and
          sending them (S2). Android grants these with the role. -->
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -97,6 +100,7 @@
     <!-- The camera (W6); a phone without one can still install the examples. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
@@ -104,6 +108,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Other home screens, which have a place in the screen time too. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
         <!-- Apps with widgets, for the names of the apps in the widget picker. -->
         <intent>
@@ -497,6 +506,61 @@
         <!-- Woken when the calendars change, by a sync for one, while an event rings in the clock. -->
         <service
             android:name=".CalendarChangesJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <!-- kpui Health (W13): steps from the phone's own sensor and screen time, without Google's services. -->
+        <activity
+            android:name=".HealthActivity"
+            android:icon="@mipmap/ic_health"
+            android:label="@string/health_name"
+            android:taskAffinity="dev.kpui.examples.health"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".StepsService"
+            android:foregroundServiceType="health"
+            android:exported="false" />
+
+        <!-- The system alone may send these two. -->
+        <receiver
+            android:name=".StepsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".StepsTodayWidget"
+            android:label="@string/steps_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/steps_widget" />
+        </receiver>
+
+        <service
+            android:name=".ScreenTimeJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <service
+            android:name=".StepsJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 

@@ -3,7 +3,6 @@ package dev.kpui.examples.android
 import android.Manifest
 import android.app.Activity
 import dev.kpui.examples.apps.settings.QuietSchedule
-import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
@@ -284,21 +283,9 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
-        if (usageAllowed()) add(Grant.UsageAccess)
+        if (UsageAccess.allowed(context)) add(Grant.UsageAccess)
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
     }
-
-    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
-    private fun usageAllowed(): Boolean = quiet {
-        val ops = context.getSystemService(AppOpsManager::class.java)
-        val mode = if (Build.VERSION.SDK_INT >= 29) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    } == true
 
     override fun offers(grant: Grant): Boolean = true
 
@@ -617,7 +604,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     // What this package asks for at all, and what is a runtime permission on this Android:
-    // notifications from 13, nearby devices from 12, photos and videos by kind from 13.
+    // notifications from 13, nearby devices from 12, photos and videos by kind from 13, physical activity from 10.
     private val requested: Set<String> by lazy {
         quiet { context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() }.orEmpty()
     }
@@ -626,6 +613,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         name in requested && when (name) {
             Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO -> Build.VERSION.SDK_INT >= 33
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN -> Build.VERSION.SDK_INT >= 31
+            Manifest.permission.ACTIVITY_RECOGNITION -> Build.VERSION.SDK_INT >= 29
             else -> true
         }
     }
@@ -675,7 +663,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext emptyMap()
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext emptyMap()
         val storage = context.getSystemService(StorageStatsManager::class.java)
         val usageStats = context.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
@@ -752,7 +740,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 
     override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext null
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext null
         val stats = context.getSystemService(StorageStatsManager::class.java) ?: return@withContext null
         val user = Process.myUserHandle()
         val shared = quiet { stats.queryExternalStatsForUser(StorageManager.UUID_DEFAULT, user) } ?: return@withContext null
