@@ -92,8 +92,8 @@ def only(bone):
 
 
 def cloth(colour, light):
-    """Cloth in a colour, lighter where it faces up, a little uneven."""
-    return lambda p, n: mix(colour, light, 0.35 * max(0.0, n[1]) + 0.12 * noise.noise(Vector(p) * 9))
+    """Cloth in a colour, lighter where it faces up, uneven in wide soft patches."""
+    return lambda p, n: mix(colour, light, 0.35 * max(0.0, n[1]) + 0.05 * noise.noise(Vector(p) * 3))
 
 
 TRUNK = (0.93, 1.0, 1.1, 1.22, 1.32, 1.39, 1.43), (0.145, 0.143, 0.128, 0.148, 0.15, 0.1, 0.062)
@@ -108,8 +108,8 @@ def around(who, y, loose=0.0):
             return (radii[k - 1] + (radii[k] - radii[k - 1]) * t) * (who.wide if y < 1.35 else 1.0) + loose
 
 
-def jumper(model, who, body, paint, triangles=900, loose=0.0, hem=0.93):
-    """Torso, shoulders and sleeves as one cloth, so much looser than the body, down to `hem`."""
+def jumper(model, who, body, paint, triangles=900, loose=0.0, hem=0.93, cuts=()):
+    """Torso, shoulders and sleeves as one cloth, so much looser than the body, down to `hem`; `cuts`: where its paint changes."""
     parts = [tube([(0, hem, 0.0), (0, max(1.0, hem + 0.03), 0.002), (0, 1.1, 0.005), (0, 1.22, 0.012), (0, 1.32, 0.005), (0, 1.39, -0.005), (0, 1.43, -0.008)],
                   [around(who, y, loose) for y in (hem, *TRUNK[0][1:])], 18, flat=0.72)]
     if who.belly:
@@ -138,21 +138,21 @@ def jumper(model, who, body, paint, triangles=900, loose=0.0, hem=0.93):
         if y > 1.2:
             out["Chest"] = out.get("Chest", 0) + (1 - arm)
         return out
-    model.add(melt(parts, 0.014, triangles, smooth=3), paint, weights=weights)
+    model.add(melt(parts, 0.014, triangles, smooth=3), paint, weights=weights, cuts=cuts)
 
 
 def collar(model, paint):
     model.add(tube([(0, 1.4, -0.006), (0, 1.42, -0.006), (0, 1.455, -0.002)], [0.087, 0.086, 0.074], 12, flat=0.95), paint, weights=only("Chest"))
 
 
-def trousers(model, who, body, paint, triangles=760, loose=0.0):
+def trousers(model, who, body, paint, triangles=760, loose=0.0, cuts=()):
     legs = [ball((0, 0.93, -0.012), (0.138 * who.wide, 0.085, 0.108 * who.wide + 0.4 * who.belly), 3)]
     for s in (-1, 1):
         x = s * 0.085
         legs.append(tube([(x * 0.9, 0.93, -0.005), (x, 0.82, 0), (x, 0.66, 0.008), (x, 0.52, 0.016), (x, 0.47, 0.01), (x, 0.36, -0.014), (x, 0.22, -0.004), (x, 0.1, 0)],
                          [r * (1 + (who.wide - 1) * 0.7) + loose for r in (0.088, 0.083, 0.067, 0.054, 0.05, 0.053, 0.039, 0.031)], 12))
     sides = {n: body.near(["Hips", "UpperLeg." + n, "LowerLeg." + n], 0.08) for n in "LR"}
-    model.add(melt(legs, 0.013, triangles, smooth=3), paint, weights=lambda p: sides["L" if p[0] > 0 else "R"](p))
+    model.add(melt(legs, 0.013, triangles, smooth=3), paint, weights=lambda p: sides["L" if p[0] > 0 else "R"](p), cuts=cuts)
 
 
 def hands(model, who):

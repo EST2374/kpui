@@ -15,11 +15,14 @@ OAK, WALNUT = rgb(0xD39A66), rgb(0x8A5D46)
 
 
 def wood(light, dark, along=0):
-    """Wood with its grain along x (0), y (1) or z (2)."""
+    """
+    Wood with its grain along x (0), y (1) or z (2): wide soft streaks. A grain finer than the
+    corners are apart would only give each corner a shade of its own, and blotches between them.
+    """
     def paint(p, n):
-        q = [c * 24 for c in p]
-        q[along] = p[along] * 1.6
-        return mix(light, dark, 0.35 + 0.45 * noise.noise(Vector(q)))
+        q = [c * 3.5 for c in p]
+        q[along] = p[along] * 0.7
+        return mix(light, dark, 0.35 + 0.3 * noise.noise(Vector(q)))
     return paint
 
 
@@ -41,11 +44,11 @@ def house(name):
             length = pick.uniform(1.3, 2.0)
             a, b = max(-HALF, x), min(HALF, x + length - 0.012)
             if b > a:
-                tone = mix(rgb(0xDDA873), rgb(0xBC8156), pick.random())
+                tone = mix(rgb(0xDDA873), rgb(0xC68C5E), pick.random())
                 steps = 2
                 model.add(sheet([[(a + (b - a) * k / steps, FLOOR, z) for k in range(steps + 1)] for z in (z1, z0)]), tone)
             x += length
-    model.add(sheet([[(x, FLOOR - 0.006, z) for x in (-HALF, HALF)] for z in (FRONT + 0.1, BACK)]), rgb(0x7A5440))
+    model.add(sheet([[(x, FLOOR - 0.006, z) for x in (-HALF, HALF)] for z in (FRONT + 0.1, BACK)]), rgb(0xA87650))
     for s in (-1, 1):
         # The wall's thickness in front, trimmed white, with a foot and a head.
         model.add(box((s * (HALF + 0.09), (EAVES + FLOOR) / 2, FRONT + 0.02), (0.24, EAVES - FLOOR, 0.1), 0.025), TRIM)
@@ -93,26 +96,44 @@ def roof(name):
         def spot(t, lift, z):
             p = top + out * t + up * lift
             return (p.x, p.y, z)
-        # Its underside, plank by plank.
+        def strip(rows, paint):
+            """A band along the roof, its face turned to whoever looks from in front and below."""
+            band = sheet(rows)
+            band.normal_update()
+            if sum(f.normal.dot(at(0, -1, 1)) for f in band.faces) < 0:
+                bmesh.ops.reverse_faces(band, faces=band.faces[:])
+            model.add(band, paint, smooth=False)
+        # Its underside, plank by plank. Everything under the roof is cut where the planks end and
+        # where the rafters cross them: kpui draws the far triangles first, and one as long as the
+        # roof is neither before nor behind a short one.
         planks = 8
+        cuts = [run * k / planks for k in range(planks + 1)]
+        rafters = (-0.9, 0.1, 1.05)
         for k in range(planks):
-            a, b = run * k / planks + 0.006, run * (k + 1) / planks - 0.006
-            tone = mix(rgb(0xC58A5E), rgb(0xA66E4B), pick.random())
-            rows = [[spot(t, 0.0, z) for z in (BACK, 0.0, FRONT + 0.25)] for t in (a, b)]
-            model.add(sheet(rows if s > 0 else list(reversed(rows))), tone)
-        for z in (-0.9, 0.1, 1.05):
-            middle = top + out * (run / 2) - up * 0.05
-            model.add(box((middle.x, middle.y, z), (run, 0.12, 0.1), 0.0, turn=Matrix.Rotation(slope * s, 4, "Y")), wood(WALNUT, rgb(0x6B4636)), smooth=False)
-        # The slab in front, and the board on it with a hem of half rounds.
-        middle = top + out * (run / 2) + up * 0.07
-        model.add(box((middle.x, middle.y, 0.08), (run, 0.14, FRONT - BACK + 0.34), turn=Matrix.Rotation(slope * s, 4, "Y")), rgb(0x9A4A3C), smooth=False)
-        middle = top + out * (run / 2) + up * 0.03
-        model.add(box((middle.x, middle.y, FRONT + 0.29), (run + 0.04, 0.16, 0.05), 0.015, 1, Matrix.Rotation(slope * s, 4, "Y")), TRIM)
+            a, b = cuts[k], cuts[k + 1]
+            tone = mix(rgb(0xD6A074), rgb(0xC08A60), pick.random())
+            strip([[spot(t, 0.0, z) for z in (BACK, *rafters, FRONT + 0.25)] for t in (a, b)], tone)
+        beam = mix(WALNUT, rgb(0x6B4636), 0.45)
+        for z in rafters:
+            # Of a rafter, its underside and the side that looks to the front are seen.
+            strip([[spot(t, -0.11, z + d) for t in cuts] for d in (-0.05, 0.05)], beam)
+            strip([[spot(t, lift, z + 0.05) for t in cuts] for lift in (-0.11, 0.0)], beam)
+        # The wall ends a finger under the planks: a lath closes that, or the sky looks through.
+        strip([[spot(length * k / planks, lift, BACK) for k in range(planks + 1)] for lift in (-0.045, 0.0)], beam)
+        # What the tiles lie on, and before it the board with a hem of half rounds: rounded at
+        # its edges, in as many pieces as there are half rounds.
         n = 17
+        along = [(run + 0.02) * k / n for k in range(n + 1)]
+        strip([[spot(t, lift, FRONT + 0.26) for t in along] for lift in (0.08, 0.16)], rgb(0x9A4A3C))
+        board = sheet([[spot(t, lift, FRONT + d) for t in along] for lift, d in ((-0.05, 0.265), (-0.05, 0.3), (-0.036, 0.315), (0.096, 0.315), (0.11, 0.3), (0.11, 0.265))])
+        board.normal_update()
+        if sum(f.normal.dot(at(0, 0, 1)) for f in board.faces) < 0:
+            bmesh.ops.reverse_faces(board, faces=board.faces[:])
+        model.add(board, TRIM, sharp=50)
         for k in range(n):
             t = run * (k + 0.5) / n
             c = spot(t, -0.05, FRONT + 0.3)
-            fan = [[c] * 5, [(c[0] + math.cos(slope * -s + math.pi + math.pi * q / 4) * 0.095, c[1] + math.sin(slope * -s + math.pi + math.pi * q / 4) * 0.095, c[2]) for q in range(5)]]
+            fan = [[c] * 9, [(c[0] + math.cos(slope * -s + math.pi + math.pi * q / 8) * 0.095, c[1] + math.sin(slope * -s + math.pi + math.pi * q / 8) * 0.095, c[2]) for q in range(9)]]
             disc = sheet(list(reversed(fan)))
             bmesh.ops.remove_doubles(disc, verts=disc.verts[:], dist=1e-5)
             model.add(disc, TRIM)
@@ -125,7 +146,7 @@ def roof(name):
                 tone = mix(rgb(0xE07A5B), rgb(0xBF5644), pick.random())
                 model.add(seen(box(c, (run / n * 1.16, 0.075, 0.42), 0.03, 1, Matrix.Rotation(slope * s + s * 0.13, 4, "Y"))), tone)
     model.add(tube([(0, ridge + 0.24, FRONT + 0.34), (0, ridge + 0.24, BACK)], 0.09, 8), rgb(0xBF5644))
-    return model.shade(strength=0.7, reach=0.6, ground=False)
+    return model.shade(strength=0.55, reach=0.6, ground=False)
 
 
 def chimney(name):
@@ -138,9 +159,9 @@ def chimney(name):
         for k in range(2 if row % 2 else 3):
             w = 0.21 if row % 2 else (0.1, 0.21, 0.1)[k]
             bx = x + ((k - 0.5) * 0.22 if row % 2 else (-0.165, 0, 0.165)[k])
-            if y > roof_at(bx) + 0.05:  # not into the room
+            if y > roof_at(bx) + 0.45:  # only what shows over the roof: the rest would be drawn through it
                 model.add(box((bx, y, z), (w, 0.095, 0.42), 0.012, 1), mix(rgb(0xC06A54), rgb(0x99493F), pick.random()))
-    model.add(box((x, 4.08, z), (0.4, 0.74, 0.38)), rgb(0xD8C3B4), smooth=False)
+    model.add(box((x, 4.26, z), (0.4, 0.38, 0.38)), rgb(0xD8C3B4), smooth=False)
     model.add(box((x, 4.46, z), (0.56, 0.08, 0.54), 0.02, 1), rgb(0xD9CFC8))
     model.add(lathe([(0.12, 0), (0.1, 0.17), (0.13, 0.18), (0.13, 0.22), (0, 0.22)], 10, (x, 4.5, z)), rgb(0xCB6E52), sharp=50)
     return model.shade(strength=0.5, reach=0.3, ground=False)
@@ -169,7 +190,7 @@ def window(name):
     model.add(box((x, y, BACK + 0.05), (0.05, 1.16, 0.04)), TRIM, smooth=False)
     model.add(box((x, y + 0.08, BACK + 0.05), (1.32, 0.05, 0.04)), TRIM, smooth=False)
     # The pane of the round window under the roof; its frame is one of the `walls`.
-    pane = sheet([[(math.cos(a) * r, 3.52 + math.sin(a) * r, BACK + 0.02) for a in (k * math.pi / 8 for k in range(17))] for r in (0.25, 0.001)])
+    pane = sheet([[(math.cos(a) * r, 3.52 + math.sin(a) * r, BACK + 0.02) for a in (k * math.pi / 12 for k in range(25))] for r in (0.25, 0.001)])
     model.add(pane, lambda p, n: mix(rgb(0x8FB4DC), rgb(0x5F86BE), (p[1] - 3.3) / 0.5))
     return model.shade(strength=0.5, reach=0.2, ground=False)
 
@@ -221,7 +242,7 @@ def sill(name):
             a = k * 1.05
             root = (x + dx, y - 0.57, BACK + 0.15)
             model.add(leaf(root, (root[0] + math.cos(a) * 0.12, root[1] + 0.17, root[2] + math.sin(a) * 0.07), 0.035, 0.02, steps=2), rgb(green))
-    model.add(tube([(math.cos(a) * 0.26, 3.52 + math.sin(a) * 0.26, BACK + 0.03) for a in (k * math.pi / 8 for k in range(17))], 0.04, 5, capped=False), TRIM)
+    model.add(tube([(math.cos(a) * 0.26, 3.52 + math.sin(a) * 0.26, BACK + 0.03) for a in (k * math.pi / 12 for k in range(25))], 0.04, 6, capped=False), TRIM)
     model.add(seen(box((0, 3.52, BACK + 0.04), (0.46, 0.03, 0.03))), TRIM, smooth=False)
     model.add(seen(box((0, 3.52, BACK + 0.04), (0.03, 0.46, 0.03))), TRIM, smooth=False)
     hang(model)

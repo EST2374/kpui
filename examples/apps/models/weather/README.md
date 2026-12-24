@@ -38,6 +38,16 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
   no lighter than about 0xD0: the noon sun would burn them out.
 - kpui sorts triangles by their distance. What lies flat on something else, a picture on a wall,
   is a file of its own and drawn on a `layer` above it.
+- The same sorting is why no triangle may be long beside small ones, and why two faces never lie
+  in one plane: the far end of a long triangle comes out in front of what stands on it, as a
+  shard. Large flat things (a ceiling, the roof's underside, a wall of the train) are sheets cut
+  into pieces about as large as what stands near them, with nothing behind them that the camera
+  cannot see (`facing`, `sliced`, `without`).
+- A line between two colours is cut into the shape (`cuts` of `Model.add`), not left to the
+  triangles' corners, which would draw it as teeth. Where one colour runs into the next, the
+  paint changes slowly instead: no noise finer than the triangles.
+- What is round is made round (`cloud` for leaves, `lathe`, a closed `tube` for a frame) and then
+  evened (`melt` with `even`), rather than left with the lumps of a coarse mesh.
 - What stands still costs next to nothing after the first frame, what moves is worked out in
   every frame: people have about 2,000 triangles, and all that passes the train about 4,000.
 - Snow is not in the files but for the heaps on the roofs (`snow`): the app paints what stands

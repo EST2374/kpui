@@ -37,7 +37,18 @@ def shell(name):
     # Pillars, the roof's edge and a canopy of slats.
     for s in (-1, 1):
         model.add(box((s * (HALF + 0.09), (ROOF + FLOOR) / 2, FRONT + 0.02), (0.24, ROOF - FLOOR, 0.1), 0.025), TRIM)
-    model.add(box((0, ROOF + 0.12, 0.08), (2 * HALF + 0.6, 0.24, FRONT - BACK + 0.36), 0.03, 1), lambda p, n: rgb(0xE6EBF6) if n[1] < -0.8 else FRAME, sharp=30)
+    slab = box((0, ROOF + 0.12, 0.08), (2 * HALF + 0.6, 0.24, FRONT - BACK + 0.36), 0.03, 1)
+    slab.normal_update()
+    bmesh.ops.delete(slab, geom=[f for f in slab.faces if f.normal.z < -0.9], context="FACES")
+    model.add(slab, FRAME, sharp=30)
+    # Its underside in pieces of their own: light over the room, the roof's colour where it stands out beyond the walls.
+    wide, front = HALF + 0.27, FRONT + 0.23
+    # With corners close to the walls: the shade of a corner between wall and ceiling stays in it.
+    across = (-HALF, -HALF + 0.4, -2.0, -0.7, 0.7, 2.0, HALF - 0.4, HALF)
+    model.add(facing(sheet([[(x, ROOF, z) for x in across] for z in (BACK, BACK + 0.4, 0.2, FRONT)]), (0, -1, 0)), rgb(0xE6EBF6))
+    model.add(facing(sheet([[(-wide + 2 * wide * k / 6, ROOF, z) for k in range(7)] for z in (FRONT, front)]), (0, -1, 0)), FRAME)
+    for s in (-1, 1):
+        model.add(facing(sheet([[(x, ROOF, z) for x in ((-wide, -HALF) if s < 0 else (HALF, wide))] for z in (BACK, -0.5, 0.6, FRONT)]), (0, -1, 0)), FRAME)
     model.add(box((0, ROOF + 0.27, 0.08), (2 * HALF + 0.72, 0.07, FRONT - BACK + 0.46), 0.02, 1), TRIM)
     top = ROOF + 0.3
     for k in range(3):
@@ -281,7 +292,7 @@ def worker(who):
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         model.add(melt([ball((x, 0.062, 0.0), (0.043, 0.05, 0.053), 3), ball((x, 0.044, 0.09), (0.046, 0.034, 0.078), 3), ball((x, 0.045, 0.03), (0.041, 0.04, 0.09), 3)],
-                       0.011, 130, smooth=2), lambda p, n: rgb(0xF7F3EA) if p[1] < 0.022 else rgb(0x5B4038), weights=only("Foot." + n))
+                       0.011, 130, smooth=2), lambda p, n: rgb(0xF7F3EA) if p[1] < 0.022 else rgb(0x5B4038), weights=only("Foot." + n), cuts=(("y", 0.022),))
     hands(model, who)
     head(model, who)
     if who.style == "long":

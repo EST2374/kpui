@@ -89,7 +89,7 @@ def armchair(name):
     """A wing chair with rolled arms, its cushions, a throw over one arm, and a pouf before it."""
     model = Model(name)
     def velvet(p, n):
-        return mix(rgb(0x1F7F80), rgb(0x57BDB3), 0.3 + 0.4 * max(0.0, n[1]) + 0.25 * max(0.0, n[2]) + 0.1 * noise.noise(Vector(p) * 6))
+        return mix(rgb(0x1F7F80), rgb(0x57BDB3), 0.3 + 0.4 * max(0.0, n[1]) + 0.25 * max(0.0, n[2]) + 0.05 * noise.noise(Vector(p) * 3))
     lean = Matrix.Rotation(math.radians(-10), 4, "X")
     parts = [box((0, 0.27, 0.0), (0.84, 0.24, 0.8), 0.07, 3), box((0, 0.74, -0.33), (0.72, 0.86, 0.17), 0.08, 3, lean),
              ball((0, 1.14, -0.41), (0.33, 0.1, 0.09), 3)]
@@ -97,7 +97,13 @@ def armchair(name):
         parts.append(box((s * 0.4, 0.42, 0.03), (0.14, 0.34, 0.76), 0.06, 3))
         parts.append(tube([(s * 0.42, 0.62, -0.32), (s * 0.42, 0.62, 0.1), (s * 0.42, 0.61, 0.42)], [0.1, 0.1, 0.095], 12))
         parts.append(tube([(s * 0.36, 0.66, -0.26), (s * 0.37, 0.88, -0.29), (s * 0.34, 1.08, -0.36)], [0.09, 0.085, 0.06], 10))
-    model.add(melt(parts, 0.025, 900, smooth=4), velvet)
+    # Not what the seat's cushion and the throw lie on.
+    under_cushion = lambda p: abs(p[0]) < 0.29 and -0.27 < p[2] < 0.39 and 0.3 < p[1] < 0.5
+    under_throw = lambda p: 0.069 < p[2] < 0.351 and (p[0] < -0.26 and p[1] > 0.6 or p[0] < -0.45 and p[1] > 0.39)
+    frame = melt(parts, 0.025, 900, smooth=4)
+    for z in (0.07, 0.35):
+        sliced(frame, "z", z, lambda p: p[0] < -0.2 and p[1] > 0.3)
+    model.add(without(frame, lambda p: under_cushion(p) or under_throw(p)), velvet)
     model.add(cut_down(box((0, 0.44, 0.06), (0.62, 0.16, 0.7), 0.07, 3), 200), lambda p, n: mix(velvet(p, n), rgb(0x8ADBCB), 0.22))
     for s in (-1, 1):
         for z in (-0.32, 0.32):
@@ -105,12 +111,14 @@ def armchair(name):
         # Where the arm's cloth is gathered.
         model.add(ball((s * 0.42, 0.61, 0.515), (0.035, 0.035, 0.012), 1), rgb(0xF2B84B))
     # A knitted throw over the arm on the right of who sits there.
-    rows = []
-    for r in range(9):
-        t = r / 8
-        a = math.pi * (0.02 + 0.96 * t)
-        rows.append([(-0.42 - math.cos(a) * 0.155, 0.635 + math.sin(a) * 0.15 - 0.28 * max(0.0, (0.16 - t) / 0.16), 0.06 + 0.3 * c / 6) for c in range(7)])
-    model.add(sheet(rows), lambda p, n: rgb(0xFFF3DD) if int((p[2] - 0.05) / 0.075) % 2 else rgb(0xF08F6A))
+    # Each stripe is a band of its own: a colour changes between corners, not at them.
+    for stripe in range(5):
+        rows = []
+        for r in range(9):
+            t = r / 8
+            a = math.pi * (0.02 + 0.96 * t)
+            rows.append([(-0.42 - math.cos(a) * 0.155, 0.635 + math.sin(a) * 0.15 - 0.28 * max(0.0, (0.16 - t) / 0.16), 0.06 + 0.06 * (stripe + c)) for c in (0, 1)])
+        model.add(sheet(rows), rgb(0xFFF3DD) if stripe % 2 else rgb(0xF08F6A))
     model.shade(strength=0.7, reach=0.35)
     return model
 
@@ -118,12 +126,12 @@ def armchair(name):
 def pouf(name):
     model = Model(name)
     rows = []
-    for radius, y in ((0.001, 0.385), (0.12, 0.385), (0.24, 0.355), (0.3, 0.24), (0.3, 0.14), (0.25, 0.03), (0.2, 0.0)):
-        rows.append([(math.cos(a) * radius * (1 + 0.035 * (-1) ** k), y, math.sin(a) * radius * (1 + 0.035 * (-1) ** k)) for k, a in ((k, 2 * math.pi * k / 24) for k in range(25))])
+    for radius, y in ((0.001, 0.385), (0.12, 0.385), (0.22, 0.365), (0.285, 0.3), (0.305, 0.2), (0.29, 0.1), (0.24, 0.025), (0.2, 0.0)):
+        rows.append([(math.cos(a) * radius, y, math.sin(a) * radius) for a in (2 * math.pi * k / 20 for k in range(21))])
     top = sheet(rows)
     bmesh.ops.remove_doubles(top, verts=top.verts[:], dist=2e-3)
     bmesh.ops.recalc_face_normals(top, faces=top.faces[:])
-    model.add(top, lambda p, n: mix(rgb(0xD98E2F), rgb(0xFFD27A), 0.3 + 0.4 * n[1] + 0.3 * ((math.hypot(p[0], p[2]) - 0.27) / 0.04 if p[1] < 0.3 else 0.3)))
+    model.add(top, lambda p, n: mix(rgb(0xD98E2F), rgb(0xFFD27A), 0.25 + 0.55 * max(0.0, n[1])))
     return model.shade(strength=0.6, reach=0.3)
 
 
@@ -145,7 +153,8 @@ def big_plant(name):
     """A tall plant with broad leaves in a basket."""
     pick = random.Random(9)
     model = Model(name)
-    weave = lambda p, n: mix(rgb(0xE9C28C), rgb(0xB98552), 0.5 + 0.5 * math.sin(p[1] * 90) * math.cos(math.atan2(p[0], p[2]) * 9))
+    # A woven basket: lighter towards its rim, and darker bands round it at the heights of its corners.
+    weave = lambda p, n: mix(rgb(0xC6935E), rgb(0xECC893), ease(p[1] / 0.36) * (0.55 if 0.1 < p[1] < 0.14 or 0.24 < p[1] < 0.28 else 1.0))
     model.add(lathe([(0, 0), (0.17, 0), (0.22, 0.12), (0.225, 0.26), (0.19, 0.36), (0.2, 0.38), (0.17, 0.38), (0.16, 0.33), (0, 0.33)], 16), weave, sharp=60)
     for k in range(13):
         a = k * 2.4
@@ -154,8 +163,8 @@ def big_plant(name):
         knee = (math.cos(a) * far * 0.45, high, math.sin(a) * far * 0.45)
         model.add(tube([(0, 0.32, 0), (knee[0] * 0.5, 0.32 + (high - 0.32) * 0.65, knee[2] * 0.5), knee], [0.016, 0.012, 0.007], 4, capped=False), rgb(0x3F8F5C))
         tip = (math.cos(a) * (far * 0.45 + 0.34), high - 0.02 + pick.uniform(-0.08, 0.1), math.sin(a) * (far * 0.45 + 0.34))
-        tone = mix(rgb(0x2F8562), rgb(0x86CF86), pick.random())
-        model.add(leaf(knee, tip, 0.105, 0.09, 0.3, steps=4), lambda p, n, c=tone: mix(c, rgb(0xC5EBA8), 0.22 * max(0.0, n[1])))
+        tone = mix(rgb(0x2F8562), rgb(0x5FB078), pick.random())
+        model.add(leaf(knee, tip, 0.105, 0.09, 0.3, steps=4), lambda p, n, c=tone: mix(c, rgb(0xA9DD9A), 0.3 * max(0.0, n[1])))
     return model.shade(strength=0.6, reach=0.4)
 
 
@@ -174,8 +183,9 @@ def cat():
     model = Model("CatBody")
     def fur(p, n):
         x, y, z = p
-        stripe = math.sin(math.atan2(z, x) * 11 + y * 6)
-        c = mix(rgb(0xEFA35C), rgb(0xC9713A), 0.75 if stripe > 0.45 and y > 0.12 else 0.0)
+        # Soft stripes: a hard one would be torn between the corners it falls between.
+        stripe = math.sin(math.atan2(z, x) * 7 + y * 5)
+        c = mix(rgb(0xEFA35C), rgb(0xC9713A), 0.6 * ease((stripe + 0.1) / 0.9) * ease((y - 0.1) / 0.06))
         return mix(c, rgb(0xFFF0DC), ease((0.075 - y) / 0.06))
     ring = [(math.cos(a) * 0.21, 0.13, math.sin(a) * 0.15) for a in (math.radians(d) for d in (40, 80, 130, 180, 230, 280, 330, 365))]
     parts = [tube(ring, [0.07, 0.1, 0.13, 0.145, 0.14, 0.125, 0.1, 0.06], 12), ball((-0.03, 0.12, 0), (0.17, 0.1, 0.13), 3)]
@@ -223,7 +233,7 @@ def reader(who):
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         model.add(melt([ball((x, 0.066, 0.0), (0.045, 0.055, 0.055), 3), ball((x, 0.046, 0.085), (0.047, 0.036, 0.075), 3), ball((x, 0.045, 0.03), (0.042, 0.04, 0.09), 3), tube([(x, 0.07, -0.005), (x, 0.16, -0.004)], 0.046, 10)],
-                       0.012, 170, smooth=2), lambda p, n: rgb(0xF2B84B) if p[2] > 0.11 or p[1] > 0.135 else rgb(0xFFF3DD), weights=only("Foot." + n))
+                       0.012, 170, smooth=2), lambda p, n: rgb(0xF2B84B) if p[2] > 0.11 or p[1] > 0.135 else rgb(0xFFF3DD), weights=only("Foot." + n), cuts=(("z", 0.11), ("y", 0.135)))
     hands(model, who)
     head(model, who)
     if who.style == "long":

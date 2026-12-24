@@ -9,6 +9,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The weather's scene is modelled in Blender at every hour of the day, and four people live in it:
   each place has its own, or one picked in the settings is in all of them (roadmap W5). When it
   snows, snow lies on the roofs, the trees and the ground.
+- The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
+  window frames of the train in one piece, and stripes on clothes with a sharp edge.
 - `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
   colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and

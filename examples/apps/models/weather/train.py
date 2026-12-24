@@ -17,6 +17,7 @@ STEEL = rgb(0xAEB8CC)
 WINDOWS = ((-3.0, 1.5, 1.22, 2.3), (0.0, 1.62, 1.22, 2.3), (3.0, 1.5, 1.22, 2.3))
 DOORS = (-1.5, 1.5)
 BANDS = (LOW, 0.7), (0.7, 1.02), (2.5, HIGH)  # the wall under and over them
+SEAM = 0.012               # half the gap between a door's two leaves
 
 
 def rounded(cx, cy, w, h, r, steps=4):
@@ -29,19 +30,25 @@ def rounded(cx, cy, w, h, r, steps=4):
     return out
 
 
-def pierced(cell, hole, z, r=0.16):
-    """A flat piece of wall facing +z, `cell` = (x0, x1, y0, y1), with a hole that has round corners."""
+def pierced(cell, hole, z, r=0.16, rim=0.07):
+    """
+    A flat piece of wall facing +z, `cell` = (x0, x1, y0, y1), with a hole that has round corners.
+    A `rim` around the hole has corners of its own, so that the shade of the hole's frame stays
+    there and does not run out to the corners of the cell.
+    """
     x0, x1, y0, y1 = cell
-    inner, outer = [], []
-    for x, y, (sx, sy), k, t in rounded(*hole, r):
+    cx, cy, w, h = hole
+    inner, middle, outer = [], [], []
+    for (x, y, (sx, sy), k, t), (mx, my, *_) in zip(rounded(cx, cy, w, h, r), rounded(cx, cy, w + 2 * rim, h + 2 * rim, r + rim)):
         ex, ey = (x1 if sx > 0 else x0), (y1 if sy > 0 else y0)
         # The arc's first half looks at one side of the cell, its second at the next one.
         along_x = (t < 0.5) == (k % 2 == 0)
         inner.append((x, y, z))
-        outer.append((ex, ey, z) if t == 0.5 else (x, ey, z) if along_x else (ex, y, z))
-    inner.append(inner[0])
-    outer.append(outer[0])
-    made = sheet([outer, inner])
+        middle.append((mx, my, z))
+        outer.append((ex, ey, z) if t == 0.5 else (mx, ey, z) if along_x else (ex, my, z))
+    for loop in (inner, middle, outer):
+        loop.append(loop[0])
+    made = sheet([outer, middle, inner] if rim else [outer, inner])
     made.normal_update()
     if sum(f.normal.dot(at(0, 0, 1)) for f in made.faces) < 0:
         bmesh.ops.reverse_faces(made, faces=made.faces[:])
@@ -50,20 +57,31 @@ def pierced(cell, hole, z, r=0.16):
 
 def ring(cx, cy, w, h, z, r, thick, flat=0.6):
     path = [(x, y, z) for x, y, *_ in rounded(cx, cy, w, h, r)]
-    return tube(path + path[:1], thick, 5, flat=flat, capped=False)
+    return tube(path, thick, 5, flat=flat, closed=True)
 
 
-def side(model, z, livery):
-    """One long wall with its windows and doors' panes left open, painted by livery(middle of a door or None, from, to)."""
+def side(model, z, livery, rims=True):
+    """
+    One long wall with its windows and doors' panes left open, painted by livery(whether a door, from where up).
+    `rims`: whether the holes have a rim that keeps their frames' shade, which the near wall needs.
+    """
     for cx, w, low, high in WINDOWS:
-        model.add(pierced((cx - 1.0 if cx else -1.0, cx + 1.0, 1.02, 2.5), (cx, (low + high) / 2, w, high - low), z), livery(False, 1.02))
+        model.add(pierced((cx - 1.0 if cx else -1.0, cx + 1.0, 1.02, 2.5), (cx, (low + high) / 2, w, high - low), z, rim=0.07 if rims else 0.0), livery(False, 1.02))
         for low, high in BANDS:
             model.add(sheet([[(cx - 1.0 + 0.5 * k, y, z) for k in range(5)] for y in (low, high)]), livery(False, low))
     for cx in DOORS:
         for low, high in BANDS:
-            model.add(sheet([[(cx - 0.5 + 0.5 * k, y, z) for k in range(3)] for y in (low, high)]), livery(low > LOW and low < 2, low))
+            door = low > LOW and low < 2
+            edge = SEAM if door else 0.0
+            for s in (-1, 1):
+                model.add(sheet([[(cx + s * q, y, z) for q in ((edge, 0.5 - edge) if s > 0 else (0.5 - edge, edge))] for y in (low, high)]), livery(door, low))
         for s in (-1, 1):
-            model.add(pierced((cx + min(0, s * 0.5), cx + max(0, s * 0.5), 1.02, 2.5), (cx + s * 0.24, 1.76, 0.3, 1.08), z, 0.09), livery(True, 1.02))
+            a, b = cx + s * SEAM, cx + s * (0.5 - SEAM)
+            model.add(pierced((min(a, b), max(a, b), 1.02, 2.5), (cx + s * 0.24, 1.76, 0.3, 1.08), z, 0.09, 0.0), livery(True, 1.02))
+        # The doors' edges lie in the wall itself: a strip before it would be sorted now before, now behind it.
+        for x in (cx - 0.5 + SEAM / 2, cx, cx + 0.5 - SEAM / 2):
+            wide = SEAM if x == cx else SEAM / 2
+            model.add(sheet([[(x - wide, y, z), (x + wide, y, z)] for y in (0.7, 1.02, 1.76, 2.5)]), rgb(0x8893AC))
 
 
 def shell(name):
@@ -83,8 +101,6 @@ def shell(name):
         for s in (-1, 1):
             model.add(ring(cx + s * 0.24, 1.76, 0.3, 1.08, NEAR + 0.004, 0.09, 0.028), rgb(0x5A6A9C))
             model.add(tube([(cx + s * 0.055, 1.02, NEAR + 0.03), (cx + s * 0.055, 1.3, NEAR + 0.03)], 0.012, 5), STEEL)
-        for x in (cx - 0.5, cx, cx + 0.5):
-            model.add(box((x, 1.56, NEAR + 0.004), (0.02, 1.88, 0.012)), rgb(0x8893AC), smooth=False)
         model.add(box((cx, DECK - 0.1, NEAR + 0.08), (0.9, 0.04, 0.16), 0.012, 1), STEEL)
     model.add(box((0, 1.05, NEAR + 0.004), (LONG, 0.03, 0.012)), IVORY_LIGHT, smooth=False)
     # The roof: rounded along its edges, with boxes on it.
@@ -124,9 +140,9 @@ def inside(name):
     """The far wall with its windows, floor and ceiling, seats facing each other, racks and poles."""
     model = Model(name)
     cream = lambda p, n: mix(rgb(0xE9C99A), rgb(0xFFF0D2), (p[1] - DECK) / 2)
-    side(model, FAR, lambda door, low: cream)
+    side(model, FAR, lambda door, low: cream, rims=False)
     for cx, w, low, high in WINDOWS:
-        model.add(ring(cx, (low + high) / 2, w, high - low, FAR + 0.02, 0.16, 0.04), rgb(0xC98A5E))
+        model.add(ring(cx, (low + high) / 2, w, high - low, FAR + 0.02, 0.16, 0.04), rgb(0xD8B383))
     model.add(sheet([[(x, DECK, z) for x in (-LONG / 2, -2, 0, 2, LONG / 2)] for z in (NEAR, FAR)]), rgb(0x8C9BC4))
     model.add(sheet([[(x, HIGH, z) for x in (-LONG / 2, -2, 0, 2, LONG / 2)] for z in (FAR, NEAR)]), rgb(0xFFF4DD))
     for s in (-1, 1):

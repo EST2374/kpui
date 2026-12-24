@@ -12,16 +12,31 @@ FIR_LOW, FIR_HIGH = rgb(0x1F6A63), rgb(0x6FBF95)
 
 
 def bark(place, normal):
-    grain = 0.5 + 0.5 * noise.noise(Vector((place[0] * 22, place[2] * 22, place[1] * 4)))
-    return mix(mix(BARK, rgb(0x5E4540), 0.55 * grain), rgb(0xB28A68), 0.3 * max(0.0, normal[0]))
+    grain = 0.5 + 0.5 * noise.noise(Vector((place[0] * 5, place[2] * 5, place[1] * 1.2)))
+    return mix(mix(BARK, rgb(0x5E4540), 0.4 * grain), rgb(0xB28A68), 0.3 * max(0.0, normal[0]))
 
 
 def leaves(low, high, bottom, top):
+    """Leaves that are light where they are high and face the sky, in wide soft patches."""
     def paint(place, normal):
         height = (place[1] - bottom) / (top - bottom)
-        patch = 0.16 * noise.noise(Vector(place) * 3.1)
-        return mix(low, high, 0.12 + 0.62 * height + 0.24 * normal[1] + patch)
+        patch = 0.05 * noise.noise(Vector(place) * 1.3)
+        return mix(low, high, 0.1 + 0.5 * ease(height) + 0.34 * max(-0.4, normal[1]) + patch)
     return paint
+
+
+def cloud(middle, r, pick, lobes=5, flat=0.9):
+    """A round heap for a crown or a bush: a ball with smaller ones that stand out of it all round its upper half, none like the next."""
+    x, y, z = middle
+    out = [ball((x, y, z), (r, r * flat, r), 3)]
+    turn = pick.uniform(0, 6.28)
+    for k in range(lobes):
+        a = turn + k * 2.399963
+        up = 0.75 - 0.9 * (k + 0.5) / lobes
+        level = math.sqrt(1 - up * up)
+        s = r * pick.uniform(0.5, 0.6)
+        out.append(ball((x + math.cos(a) * level * r * 0.62, y + up * r * flat * 0.62, z + math.sin(a) * level * r * 0.62), s, 2))
+    return out
 
 
 def tree(name, height, crowns, seed, triangles=620, trunk=300):
@@ -45,14 +60,10 @@ def tree(name, height, crowns, seed, triangles=620, trunk=300):
     model.add(melt(wood, 0.035, trunk, smooth=2), bark)
     puffs = []
     for x, y, z, r in crowns:
-        puffs.append(ball((x, y, z), (r, r * 0.9, r), 3))
-        for _ in range(7):
-            v = Vector((pick.gauss(0, 1), pick.gauss(0.25, 0.8), pick.gauss(0.2, 1))).normalized()
-            s = r * pick.uniform(0.4, 0.55)
-            puffs.append(ball((x + v.x * r * 0.8, y + v.y * r * 0.72, z + v.z * r * 0.8), s, 2))
+        puffs += cloud((x, y, z), r, pick)
     bottom = min(y - r for _, y, _, r in crowns)
     top = max(y + r for _, y, _, r in crowns)
-    model.add(melt(puffs, 0.05, triangles, smooth=1, swell=0.04, seed=seed, scale=4.0), leaves(LEAF_LOW, LEAF_HIGH, bottom, top))
+    model.add(melt(puffs, 0.05, triangles, smooth=4, even=2), leaves(LEAF_LOW, LEAF_HIGH, bottom, top))
     return model.shade(strength=0.75, reach=0.9)
 
 
@@ -85,7 +96,7 @@ def fir(name, height, seed, tiers=6, boughs=11):
 
         def paint(place, normal, base=base, radius=radius):
             out = math.hypot(place[0], place[2]) / radius
-            return mix(FIR_LOW, FIR_HIGH, 0.04 + 0.62 * out ** 1.5 + 0.2 * f + 0.12 * noise.noise(Vector(place) * 5))
+            return mix(FIR_LOW, FIR_HIGH, 0.04 + 0.62 * out ** 1.5 + 0.2 * f + 0.05 * noise.noise(Vector(place) * 1.5))
         model.add(skirt, paint)
     return model.shade(strength=0.8, reach=0.55)
 
@@ -93,29 +104,36 @@ def fir(name, height, seed, tiers=6, boughs=11):
 def bush(name, seed, bloom=None):
     pick = random.Random(seed)
     model = Model(name)
+    # Three round heaps side by side, the middle one the tallest.
     puffs = []
-    for k in range(6):
-        x = (k - 2.5) * 0.17 + pick.uniform(-0.04, 0.04)
-        puffs.append(ball((x, 0.12 + pick.uniform(0, 0.1), pick.uniform(-0.1, 0.1)), pick.uniform(0.15, 0.23), 2))
-    model.add(melt(puffs, 0.035, 220, smooth=2, swell=0.05, seed=seed, scale=7), leaves(rgb(0x2D7A60), rgb(0x86CB86), 0, 0.42))
+    for k, (x, r) in enumerate(((-0.3, 0.19), (0.02, 0.25), (0.33, 0.2))):
+        puffs += cloud((x + pick.uniform(-0.03, 0.03), r * 0.72, pick.uniform(-0.04, 0.04)), r, pick, lobes=3)
+    model.add(melt(puffs, 0.03, 240, smooth=4, even=2), leaves(rgb(0x2D7A60), rgb(0x86CB86), 0, 0.46))
     if bloom:
-        for k in range(9):
+        for k in range(7):
             a = pick.uniform(0, 6.28)
             x, y, z = pick.uniform(-0.4, 0.4), pick.uniform(0.2, 0.36), pick.uniform(0.1, 0.22)
-            model.add(ball((x, y, z), (0.032, 0.03, 0.026), 1), rgb(pick.choice(bloom)))
+            model.add(cut_down(ball((x, y, z), (0.034, 0.032, 0.028), 2), 36), rgb(pick.choice(bloom)))
     return model.shade(strength=0.7, reach=0.35)
 
 
-def flower_bed(name, seed, flowers=24, stones=26):
+def pebble(middle, radii):
+    """A round stone that lies in the ground: only its upper half is there, a low dome."""
+    stone = lathe([(1.0, 0.0), (0.88, 0.5), (0.52, 0.88), (0.0, 1.0)], 7)
+    bmesh.ops.scale(stone, vec=(radii[0], radii[2], radii[1]), verts=stone.verts)
+    bmesh.ops.translate(stone, vec=at(*middle), verts=stone.verts)
+    return stone
+
+
+def flower_bed(name, seed, flowers=24, stones=20):
     """A curved bed edged with stones, tulips and daisies in it."""
     pick = random.Random(seed)
     model = Model(name)
     model.add(cut_down(ball((0, -0.02, 0), (0.95, 0.09, 0.3), 3), 110), lambda p, n: mix(rgb(0x6A4A3E), rgb(0x8A6450), n[1] * 0.6))
     for k in range(stones):
         a = 2 * math.pi * k / stones
-        s = pick.uniform(0.04, 0.062)
-        model.add(ball((math.cos(a) * 0.96, 0.012, math.sin(a) * 0.31), (s * 1.2, s * 0.8, s), 1),
-                  mix(rgb(0xD9D3CB), rgb(0xA9A6AE), pick.random()))
+        s = pick.uniform(0.05, 0.064)
+        model.add(pebble((math.cos(a) * 0.96, 0.0, math.sin(a) * 0.31), (s * 1.25, s * 0.85, s)), mix(rgb(0xDDD7CF), rgb(0xB9B5BC), pick.random()))
     colours = [0xF2736B, 0xF9C74F, 0xF7A1C4, 0xFFFFFF, 0xB892EA, 0xF58F52]
     for k in range(flowers):
         a, r = pick.uniform(0, 6.28), math.sqrt(pick.uniform(0, 0.75))
@@ -136,7 +154,7 @@ def flower_bed(name, seed, flowers=24, stones=26):
                                  for row in (((0.0, 0.0), (0.045, -0.024)), ((0.045, 0.024), (0.066, 0.0)))]), colour)
             model.add(ball((x + lean, base + h, z + 0.02), 0.018, 1), rgb(0xF6B93B))
         else:
-            model.add(lathe([(0.0, 0), (0.034, 0.012), (0.04, 0.04), (0.03, 0.075), (0.012, 0.05)], 5, (x + lean, base + h, z)),
+            model.add(lathe([(0.0, 0), (0.034, 0.012), (0.04, 0.04), (0.03, 0.075), (0.012, 0.05)], 6, (x + lean, base + h, z)),
                       lambda p, n, c=colour, y=base + h: mix(mix(c, (0.5, 0.1, 0.2), 0.25), mix(c, (1, 1, 1), 0.25), (p[1] - y) / 0.07))
     return model.shade(strength=0.6, reach=0.2)
 
@@ -163,7 +181,7 @@ IRON = rgb(0x39415C)
 
 def bench(name):
     model = Model(name)
-    plank = lambda p, n: mix(rgb(0xC98B5C), rgb(0xE3AE7B), 0.5 + 0.5 * noise.noise(Vector((p[0] * 1.5, p[1] * 30, p[2] * 30))))
+    plank = lambda p, n: mix(rgb(0xC98B5C), rgb(0xE3AE7B), 0.5 + 0.3 * noise.noise(Vector((p[0] * 1.2, p[1] * 5, p[2] * 5))))
     # The seat's and the back's slats follow a gentle curve, as one sits.
     places = [(0.45, 0.2, 4), (0.44, 0.09, 0), (0.435, -0.02, -4)]
     for y, z, tilt in places:
@@ -228,14 +246,15 @@ def runner(who):
     ] if swings else []))
     model = Model("RunnerBody")
     shirt, plain = cloth(*who.run), cloth(*who.run_legs)
-    jumper(model, who, body, lambda p, n: who.run_legs[0] if p[1] < 0.955 and abs(p[0]) < 0.16 * who.wide else shirt(p, n))
+    jumper(model, who, body, shirt, hem=0.955)
     collar(model, STRIPE)
-    trousers(model, who, body, lambda p, n: STRIPE if abs(p[0]) > 0.118 and 0.3 < p[1] < 0.86 and abs(p[2]) < 0.02 else plain(p, n))
+    # A stripe down the side of each leg, from the hip to the ankle.
+    trousers(model, who, body, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         foot = only("Foot." + n)
         model.add(melt([ball((x, 0.066, 0.0), (0.042, 0.05, 0.055), 3), ball((x, 0.052, 0.09), (0.045, 0.036, 0.075), 3), ball((x, 0.05, 0.03), (0.04, 0.04, 0.09), 3)],
-                       0.011, 120, smooth=2), lambda p, n: mix(rgb(0xF9F7F2), who.accent, 0.8 if 0.02 < p[2] < 0.05 else 0), weights=foot)
+                       0.011, 120, smooth=2), lambda p, n: mix(rgb(0xF9F7F2), who.accent, 0.8 * math.exp(-((p[2] - 0.035) / 0.022) ** 2)), weights=foot)
         model.add(melt([ball((x, 0.02, -0.018), (0.045, 0.021, 0.05), 3), ball((x, 0.02, 0.09), (0.05, 0.02, 0.083), 3), box((x, 0.02, 0.03), (0.08, 0.036, 0.12), 0.012)],
                        0.011, 90, smooth=1), who.accent, weights=foot)
     hands(model, who)

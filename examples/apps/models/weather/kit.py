@@ -78,16 +78,23 @@ def seen(bm):
     return bm
 
 
-def tube(points, radii, segments=8, flat=1.0, capped=True):
-    """A tube through points, as thick at each as radii say; `flat` squashes it across its bend."""
+def tube(points, radii, segments=8, flat=1.0, capped=True, closed=False):
+    """
+    A tube through points, as thick at each as radii say; `flat` squashes it across its bend.
+    `closed`: a ring, whose last point is joined to its first without a seam.
+    """
     points = [at(*p) for p in points]
     if not hasattr(radii, "__len__"):
         radii = [radii] * len(points)
     bm = bmesh.new()
     rings = []
     side = None
+    count = len(points)
     for i, p in enumerate(points):
-        along = (points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]).normalized()
+        if closed:
+            along = (points[(i + 1) % count] - points[i - 1]).normalized()
+        else:
+            along = (points[min(i + 1, count - 1)] - points[max(i - 1, 0)]).normalized()
         if side is None:
             side = along.orthogonal().normalized()
             if abs(along.z) > 0.9:
@@ -96,11 +103,11 @@ def tube(points, radii, segments=8, flat=1.0, capped=True):
         up = along.cross(side)
         rings.append([bm.verts.new(p + (side * math.cos(a) + up * math.sin(a) * flat) * radii[i])
                       for a in (2 * math.pi * s / segments for s in range(segments))])
-    for low, high in zip(rings, rings[1:]):
+    for low, high in zip(rings, rings[1:] + rings[:1] if closed else rings[1:]):
         for s in range(segments):
             n = (s + 1) % segments
             bm.faces.new((low[s], low[n], high[n], high[s]))
-    if capped:
+    if capped and not closed:
         bm.faces.new(list(reversed(rings[0])))
         bm.faces.new(rings[-1])
     return bm
@@ -154,6 +161,38 @@ def leaf(root, tip, width, droop=0.0, fold=0.25, steps=4):
     return join([front, back])
 
 
+def facing(bm, direction):
+    """Turns a flat shape's faces so that they look along direction, given as kpui has it; the same shape."""
+    bm.normal_update()
+    if sum(f.normal.dot(at(*direction)) * f.calc_area() for f in bm.faces) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    return bm
+
+
+def sliced(bm, axis, where, only_at=None):
+    """
+    The shape with an edge all along where its x, y or z, as kpui has them, is `where`: a line to
+    take something away at, or for two colours to meet in. `only_at`: only in the faces around
+    places that only_at(place) holds for.
+    """
+    across = at(*((1, 0, 0) if axis == "x" else (0, 1, 0) if axis == "y" else (0, 0, 1)))
+    faces = bm.faces[:]
+    if only_at:
+        faces = [f for f in faces if only_at((lambda c: (c.x, c.z, -c.y))(f.calc_center_median()))]
+    geom = list({v for f in faces for v in f.verts}) + list({e for f in faces for e in f.edges}) + faces
+    return bmesh.ops.bisect_plane(bm, geom=geom, plane_co=across * where, plane_no=across, dist=1e-5)["geom_cut"]
+
+
+def without(bm, where):
+    """
+    The shape without the faces that lie wholly at places where(place) holds for: what something
+    else lies on and covers. Left in, kpui would draw now the one, now the other on top.
+    """
+    covered = [f for f in bm.faces if all(where((v.co.x, v.co.z, -v.co.y)) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=covered, context="FACES")
+    return bm
+
+
 def join(parts):
     """One bmesh of several, which are used up."""
     out = bmesh.new()
@@ -166,10 +205,11 @@ def join(parts):
     return out
 
 
-def melt(parts, voxel, triangles, smooth=4, swell=0.0, seed=0, scale=1.0):
+def melt(parts, voxel, triangles, smooth=4, swell=0.0, seed=0, scale=1.0, even=1):
     """
     Several shapes melted into one skin, as clay is: no part goes through another any more. The
-    skin is smoothed, dented by noise of `swell` if asked, and cut down to so many triangles.
+    skin is smoothed, dented by noise of `swell` if asked, and cut down to so many triangles;
+    what the cutting left uneven is drawn smooth again in `even` rounds.
     """
     whole = join(parts)
     bmesh.ops.triangulate(whole, faces=whole.faces[:])
@@ -194,7 +234,27 @@ def melt(parts, voxel, triangles, smooth=4, swell=0.0, seed=0, scale=1.0):
             v.co += move
     bpy.data.objects.remove(thing)
     bpy.data.meshes.remove(mesh)
-    return cut_down(out, triangles)
+    return evened(cut_down(out, triangles), even)
+
+
+def evened(bm, rounds=1):
+    """
+    Draws every corner towards the middle of its neighbours and then a little more than half as
+    far away from where those are now: the bumps that cutting down leaves go, the size stays
+    (Taubin's smoothing). An open edge keeps its place, so a hem stays where it was cut.
+    """
+    edge = {v for e in bm.edges if len(e.link_faces) < 2 for v in e.verts}
+    for _ in range(rounds):
+        for factor in (0.5, -0.53):
+            moves = {}
+            for v in bm.verts:
+                if v in edge or not v.link_edges:
+                    continue
+                near = [e.other_vert(v).co for e in v.link_edges]
+                moves[v] = (sum(near, Vector()) / len(near) - v.co) * factor
+            for v, move in moves.items():
+                v.co += move
+    return bm
 
 
 # How much of the triangles asked for the shapes that `cut_down` makes get.
@@ -237,23 +297,44 @@ class Model:
         self.name = name
         self.bm = bmesh.new()
         self.colour = self.bm.verts.layers.float_color.new("Color")
+        self.kept = self.bm.verts.layers.float_vector.new("Kept")
         self.bones = {}
 
-    def add(self, bm, paint, smooth=True, weights=None, sharp=None):
+    def add(self, bm, paint, smooth=True, weights=None, sharp=None, cuts=()):
         """
         Adds a shape painted by a colour or by paint(place, normal), both as kpui has them.
         `sharp`: edges bent by more than so many degrees are hard, their corners being doubled.
+        `cuts`: where the paint changes from one colour to another, as ("y", 0.95) for all places
+        that high, or ("y", 0.95, where) for those of them in faces around a place that where(place)
+        holds for. The shape gets an edge there with corners for either side, so the colours meet
+        in a clean line and do not run into each other across a triangle; its shade stays round.
         """
         bm.normal_update()
         if sharp is not None:
             bent = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(sharp)]
             bmesh.ops.split_edges(bm, edges=bent)
             bm.normal_update()
+        round_at = {}
+        for axis, where, *only_at in cuts:
+            cut = sliced(bm, axis, where, *only_at)
+            bm.normal_update()
+            line = [e for e in cut if isinstance(e, bmesh.types.BMEdge)]
+            for v in {v for e in line for v in e.verts}:
+                round_at[v.co.copy().freeze()] = v.normal.copy()
+            bmesh.ops.split_edges(bm, edges=line)
+        bm.normal_update()
         made = {}
         for v in bm.verts:
             new = self.bm.verts.new(v.co)
-            place = (v.co.x, v.co.z, -v.co.y)
-            normal = (v.normal.x, v.normal.z, -v.normal.y)
+            at_cut = round_at.get(v.co.copy().freeze())
+            spot, n = v.co, v.normal
+            if at_cut is not None and v.link_faces:
+                # A corner on a cut is painted as the side its faces are on, and lit as before the cut.
+                middle = sum((f.calc_center_median() for f in v.link_faces), Vector()) / len(v.link_faces)
+                spot, n = v.co + (middle - v.co).normalized() * 0.002, at_cut
+                new[self.kept] = at_cut
+            place = (spot.x, spot.z, -spot.y)
+            normal = (n.x, n.z, -n.y)
             c = paint(place, normal) if callable(paint) else paint
             new[self.colour] = (*c, 1.0)
             made[v] = new
@@ -268,8 +349,12 @@ class Model:
         bm.free()
         return self
 
-    def shade(self, strength=0.6, reach=0.7, ground=True, rays=40, others=(), tint=(0.16, 0.18, 0.34)):
-        """Darkens each corner by how much of the sky over it is hidden within `reach`, towards a cool shadow."""
+    def shade(self, strength=0.6, reach=0.7, ground=True, rays=72, others=(), tint=(0.16, 0.18, 0.34), soft=2):
+        """
+        Darkens each corner by how much of the sky over it is hidden within `reach`, towards a cool
+        shadow. A corner's shade is evened out with that of its neighbours on the same skin in `soft`
+        rounds: few rays and few corners would leave blotches where there is only a soft hollow.
+        """
         self.bm.normal_update()
         self.bm.verts.ensure_lookup_table()
         corners, faces = [], []
@@ -293,6 +378,7 @@ class Model:
             up = 1 - (i + 0.5) / rays
             a = i * 2.399963
             spread.append(Vector((math.cos(a) * math.sqrt(1 - up * up), math.sin(a) * math.sqrt(1 - up * up), up)))
+        darks = {}
         for v in self.bm.verts:
             turn = Vector((0, 0, 1)).rotation_difference(v.normal).to_matrix()
             hidden = total = 0.0
@@ -302,9 +388,21 @@ class Model:
                 total += ray.z
                 if distance is not None:
                     hidden += ray.z * (1 - distance / reach)
-            dark = strength * hidden / total
+            darks[v] = hidden / total
+        for _ in range(soft):
+            evened_out = {}
+            for v in self.bm.verts:
+                weight, whole = 1.0, darks[v]
+                for e in v.link_edges:
+                    # Neighbours count the less the further away they are: a wall's far corner says nothing.
+                    w = math.exp(-(e.calc_length() / (0.5 * reach)) ** 2)
+                    weight += w
+                    whole += w * darks[e.other_vert(v)]
+                evened_out[v] = whole / weight
+            darks = evened_out
+        for v in self.bm.verts:
             c = v[self.colour]
-            v[self.colour] = (*(mix(c[:3], tuple(p * q for p, q in zip(c[:3], tint)), dark)), 1.0)
+            v[self.colour] = (*(mix(c[:3], tuple(p * q for p, q in zip(c[:3], tint)), strength * darks[v])), 1.0)
         return self
 
     def cut(self, where):
@@ -322,8 +420,17 @@ class Model:
         for v in self.bm.verts:
             v[self.colour] = (*(linear(c) for c in v[self.colour][:3]), 1.0)
         mesh = bpy.data.meshes.new(self.name)
+        kept = [v[self.kept].copy() for v in self.bm.verts]
+        self.bm.verts.layers.float_vector.remove(self.kept)
         self.bm.to_mesh(mesh)
         self.bm.free()
+        if any(k.length_squared > 0 for k in kept):
+            # The corners doubled along a cut keep the one normal they had, or the cut would show as a fold.
+            normals = []
+            for face in mesh.polygons:
+                for corner in face.vertices:
+                    normals.append(kept[corner] if kept[corner].length_squared > 0 else mesh.vertices[corner].normal if face.use_smooth else face.normal)
+            mesh.normals_split_custom_set(normals)
         mesh.color_attributes.active_color = mesh.color_attributes["Color"]
         mesh.color_attributes.render_color_index = 0
         mesh.materials.append(painted())
