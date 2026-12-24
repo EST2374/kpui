@@ -5,16 +5,22 @@ import dev.kpui.editor.model.OutputPlace
 import dev.kpui.editor.model.OutputPlaces
 import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
+import dev.kpui.editor.model.TestsSoFar
 import kotlin.math.roundToInt
 
 /**
  * How the tests of a run ended, beside what the run printed, as IntelliJ's Run window has it:
- * a tree of classes and tests with the count above. A failed test that is [chosen] shows why
- * it failed in the place of the output ([failure]); Enter or a double click goes to its code.
+ * a tree of classes and tests with the count above, which grows while they run ([soFar]). A
+ * failed test that is [chosen] shows why it failed in the place of the output ([failure]);
+ * Enter or a double click goes to its code.
  */
 class TestPane internal constructor(private val filesFor: suspend (path: String) -> List<String>) : View() {
     /** What became of the tests; `null` while they run. */
     var results: List<TestResult>? by state(null)
+        private set
+
+    /** What is known of the tests, also while they run. */
+    var soFar: TestsSoFar by state(TestsSoFar())
         private set
 
     /** The failed or skipped test that is looked at, or `null` while the output is. */
@@ -30,78 +36,104 @@ class TestPane internal constructor(private val filesFor: suspend (path: String)
     var onOpenPlace: (files: List<String>, place: OutputPlace) -> Unit = { _, _ -> }
 
     private var selected: Any by state(ALL)
-    private var folded: Set<String> by state(emptySet())
+
+    // The classes that were opened or closed by hand; the others go by how they ended.
+    private var opened: Map<String, Boolean> by state(emptyMap())
+
+    // Whether [selected] is what the user went to, and not only where it started.
+    private var picked = false
 
     // The files that the lines of the chosen failure name, once it is known which are there.
     private var linked: Map<String, List<String>> by state(emptyMap())
     private var linkedFor: TestResult? = null
 
-    /** Shows [found]; the first failure is chosen, and classes where all is well are folded if there are several. */
-    internal fun finish(found: List<TestResult>) {
+    /** Shows what is known before the end. What is selected stays so: the output, until a test is chosen. */
+    internal fun progress(now: TestsSoFar) {
+        soFar = now
+        sameIn(now.results)?.let(::choose)
+    }
+
+    /**
+     * Shows [read], and chooses the first failure if nothing was chosen before. A run that was
+     * stopped may have written nothing; then what it said until then stays.
+     */
+    internal fun finish(read: List<TestResult>) {
+        if (read.isNotEmpty()) soFar = TestsSoFar(read, read.size, read.count { it.state == TestState.Failed }, read.count { it.state == TestState.Skipped })
+        val found = soFar.results
         results = found
-        val classes = found.groupBy { it.className }
-        folded = if (classes.size < 2) emptySet() else classes.filterValues { tests -> tests.none { it.state == TestState.Failed } }.keys
-        choose(found.firstOrNull { it.state == TestState.Failed } ?: ALL)
+        val same = if (!picked) null else if (selected is TestResult) sameIn(found) else selected
+        choose(same ?: found.firstOrNull { it.state == TestState.Failed } ?: ALL)
+    }
+
+    // The selected test as [found] has it: more is known of it every time.
+    private fun sameIn(found: List<TestResult>): TestResult? {
+        val test = selected as? TestResult ?: return null
+        return test.takeIf { it in found } ?: found.firstOrNull { it.name == test.name && it.simpleClass == test.simpleClass }
     }
 
     private fun choose(key: Any) {
         selected = key
         val test = chosen
-        if (test == null || test === linkedFor) return
+        if (test == null || test == linkedFor) return
         linkedFor = test
         linked = emptyMap()
         launch {
             val files = HashMap<String, List<String>>()
             for (line in test.report()) for (place in OutputPlaces.find(line)) if (place.path !in files) files[place.path] = filesFor(place.path)
-            if (linkedFor === test) linked = files
+            if (linkedFor == test) linked = files
         }
     }
 
     override fun render(): Element {
         val palette = theme.palette
-        val found = results
+        val running = results == null
+        val now = soFar
         return div {
             col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.window); textSize(12.px)
             div {
                 row(); itemsCenter(); gap(6.px); h(28.px); shrink0(); px(8.px)
-                val failed = found.orEmpty().filter { it.state == TestState.Failed }
-                val skipped = found.orEmpty().count { it.state == TestState.Skipped }
+                if (running) text(if (now.done == 0) "Running tests…" else "Running…") { textColor(palette.textMuted); shrink0() }
                 when {
-                    found == null -> text("Running tests…") { textColor(palette.textMuted) }
+                    running && now.done == 0 -> {}
                     // The output beside it says why: a build that failed, a name that no test has.
-                    found.isEmpty() -> text("No test ran") { textColor(palette.textMuted) }
+                    now.done == 0 -> text("No test ran") { textColor(palette.textMuted) }
                     else -> {
-                        val parts = listOf(failed.size to "failed", found.size - failed.size - skipped to "passed", skipped to "skipped")
+                        val parts = listOf(now.failed to "failed", now.done - now.failed - now.skipped to "passed", now.skipped to "skipped")
                         text(parts.filter { it.first > 0 }.joinToString(", ") { "${it.first} ${it.second}" }) {
                             medium(); maxLines(1)
-                            if (failed.isNotEmpty()) textColor(palette.danger)
+                            if (now.failed > 0) textColor(palette.danger)
                         }
-                        text(time(found.sumOf { it.seconds })) { textColor(palette.textMuted); shrink0() }
+                        if (!running) text(time(now.results.sumOf { it.seconds })) { textColor(palette.textMuted); shrink0() }
                     }
                 }
                 spacer()
-                if (failed.isNotEmpty()) button("Rerun failed", ButtonVariant.Ghost) {
+                val failed = now.results.filter { it.state == TestState.Failed }
+                if (!running && failed.isNotEmpty()) button("Rerun failed", ButtonVariant.Ghost) {
                     id("runFailed"); h(22.px); shrink0(); keepFocus()
                     onClick { onRunFailed(failed) }
                 }
             }
-            if (!found.isNullOrEmpty()) list(this, found)
+            if (now.results.isNotEmpty()) list(this, now.results)
         }
     }
 
     private fun list(box: Div, found: List<TestResult>) {
         val palette = theme.palette
-        val closed = folded
+        val byHand = opened
         val rows = ArrayList<TreeRow>()
         rows += TreeRow(ALL, "", 0)
-        for ((name, tests) in found.groupBy { it.className }) {
-            rows += TreeRow(ClassRow(name, stateOf(tests), tests.sumOf { it.seconds }), "", 0, expandable = true, expanded = name !in closed)
-            if (name !in closed) for (test in tests) rows += TreeRow(test, "", 1)
+        val classes = found.groupBy { it.className }
+        for ((name, tests) in classes) {
+            // Of several classes only those where something is wrong are open.
+            val open = byHand[name] ?: (classes.size < 2 || tests.any { it.state == TestState.Failed })
+            // While they run, .NET's MSTest and NUnit do not say the class.
+            if (name.isNotEmpty()) rows += TreeRow(ClassRow(name, stateOf(tests), tests.sumOf { it.seconds }), "", 0, expandable = true, expanded = open)
+            if (open || name.isEmpty()) for (test in tests) rows += TreeRow(test, "", if (name.isEmpty()) 0 else 1)
         }
         box.tree(
             rows, selected,
-            onSelect = { choose(it.key) },
-            onToggle = { row -> (row.key as? ClassRow)?.name?.let { folded = if (it in closed) closed - it else closed + it } },
+            onSelect = { picked = true; choose(it.key) },
+            onToggle = { row -> (row.key as? ClassRow)?.name?.let { opened = byHand + (it to !row.expanded) } },
             onOpen = { row -> (row.key as? TestResult)?.let(onOpenTest) },
             rowHeight = 24.px,
             style = { flex1(); label("Test results") },
@@ -170,7 +202,11 @@ class TestPane internal constructor(private val filesFor: suspend (path: String)
         }
     }
 
-    private data class ClassRow(val name: String, val state: TestState, val seconds: Double)
+    // The same class with more of its tests is still the row that is selected.
+    private class ClassRow(val name: String, val state: TestState, val seconds: Double) {
+        override fun equals(other: Any?): Boolean = other is ClassRow && other.name == name
+        override fun hashCode(): Int = name.hashCode()
+    }
 
     private companion object {
         const val ALL = "all"

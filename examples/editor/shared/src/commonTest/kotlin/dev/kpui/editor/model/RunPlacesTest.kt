@@ -187,7 +187,7 @@ class RunPlacesTest {
             "/c/tools/CMakeLists.txt" to "add_executable(tool\n    src/main.cpp src/other.cpp)\n",
             "/c/tools/src/main.cpp" to "int main() {}\n",
         )
-        val trx = "--logger 'trx;LogFileName=tests.trx' --results-directory obj/kpui-editor"
+        val trx = "--logger 'trx;LogFileName=tests.trx' --logger 'console;verbosity=normal' --results-directory obj/kpui-editor"
         assertEquals("/m> mvn -q compile exec:java -Dexec.mainClass=demo.A", command(disk, "/m/src/main/java/demo/A.java"))
         assertEquals("/m> mvn test -Dtest='ATest#one'", command(disk, "/m/src/test/java/demo/ATest.java", RunKind.Test))
         assertEquals("/s/App> dotnet run --project 'My App.csproj'", command(disk, "/s/App/Program.cs"))

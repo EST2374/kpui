@@ -481,7 +481,7 @@ class TerminalToolTest {
         "/work/shop/build.gradle.kts" to "", "/work/shop/settings.gradle.kts" to "", "/work/shop/gradlew" to "",
     )
 
-    private fun openShop(disk: TestDisk): Pair<IdeView, HeadlessWindow> {
+    private fun openShop(disk: TestDisk, path: String = cartPath): Pair<IdeView, HeadlessWindow> {
         val ide = IdeView(disk, "/work/shop")
         ide.mainMenu = true
         ide.shells = shells
@@ -489,7 +489,7 @@ class TerminalToolTest {
         val window = HeadlessWindow(1000, 780, clock = clock) { ide }
         host = window
         pass(window)
-        ide.open(cartPath)
+        ide.open(path)
         pass(window)
         return ide to window
     }
@@ -549,6 +549,81 @@ class TerminalToolTest {
         until(window) { window.shows("2 passed") }
         assertTrue(window.says("Run adds, passed last time"))
         assertNull(ide.terminals!!.tabs[1].tests!!.chosen)
+    }
+
+    @Test
+    fun theListGrowsWhileTheTestsRun() {
+        val disk = shop()
+        val (ide, window) = openShop(disk)
+        window.click("run-2")
+        until(window) { shells.started.size == 1 }
+        val shell = shells.started[0]
+        val pane = ide.terminals!!.tabs.single().tests!!
+        shell.prints.trySend("> :test > Executing test shop.CartTest\r\n> :test > 3 tests completed\r\n")
+        until(window) { window.shows("3 passed") }
+        assertTrue(window.shows("Running…"))
+        shell.prints.trySend("CartTest > adds() FAILED\r\n    java.lang.AssertionError at CartTest.kt:6\r\n\r\n> :test > 4 tests completed, 1 failed\r\n")
+        until(window) { window.shows("1 failed, 3 passed") }
+        // The output stays in view until someone wants to know; and nothing runs again before the end.
+        assertNull(pane.chosen)
+        assertTrue(window.shows("CartTest > adds() FAILED"))
+        assertFalse(window.shows("Rerun failed"))
+        window.clickText("adds")
+        pass(window)
+        assertTrue(window.shows("java.lang.AssertionError at CartTest.kt:6"))
+        window.key(Keys.Enter)
+        val code = ide.activeEditor!!.code
+        assertEquals(5, code.document.rope.lineOf(code.document.primary.head))
+
+        // At the end the same test is still chosen, and all is known about it.
+        disk.contents[reportPath] = report(failed = true).replace("<testsuite>", "<testsuite><testcase name=\"a()\" classname=\"shop.CartTest\"><failure>first</failure></testcase>")
+        shell.end(1)
+        until(window) { pane.results != null }
+        pass(window)
+        assertEquals("adds", pane.chosen?.method)
+        assertTrue(window.shows("2 failed, 1 passed") && window.shows("Rerun failed"))
+        assertTrue(window.shows("java.lang.AssertionError: expected:<6> but was:<5>"))
+    }
+
+    @Test
+    fun whatARunSaidStaysWhenItIsStopped() {
+        val (ide, window) = openShop(shop())
+        window.click("run-2")
+        until(window) { shells.started.size == 1 }
+        shells.started[0].prints.trySend("CartTest > adds() FAILED\r\n> :test > 7 tests completed, 1 failed\r\n")
+        until(window) { window.shows("1 failed, 6 passed") }
+        ide.terminals!!.stop()
+        until(window) { ide.terminals!!.tabs.single().tests!!.results != null }
+        pass(window)
+        assertTrue(window.shows("1 failed, 6 passed") && !window.shows("Running…"))
+        assertTrue(window.says("Run adds, failed last time"))
+    }
+
+    @Test
+    fun mavensClassesShowOneAfterTheOther() {
+        val path = "/work/shop/src/test/java/shop/CartTest.java"
+        val disk = TestDisk(path to "package shop;\nclass CartTest {\n    @Test\n    void adds() {}\n}\n", "/work/shop/pom.xml" to "")
+        val (ide, window) = openShop(disk, path)
+        window.click("run-1")
+        until(window) { shells.started.size == 1 }
+        val shell = shells.started[0]
+        fun file(name: String) = "/work/shop/target/surefire-reports/TEST-shop.$name.xml"
+        fun ended(name: String) = "[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.1 s -- in shop.$name\r\n"
+        disk.contents[file("CartTest")] = "<testsuite><testcase name=\"adds\" classname=\"shop.CartTest\" time=\"0.1\"/></testsuite>"
+        shell.prints.trySend(ended("CartTest"))
+        until(window) { window.shows("1 passed") && window.shows("adds") }
+        disk.contents[file("ItemTest")] = "<testsuite><testcase name=\"costs\" classname=\"shop.ItemTest\" time=\"0.1\"/></testsuite>"
+        shell.prints.trySend(ended("ItemTest"))
+        until(window) { window.shows("2 passed") && window.shows("ItemTest") }
+        // Of several classes those that are well are closed; one that is opened stays so.
+        assertFalse(window.shows("costs"))
+        window.clickText("ItemTest")
+        window.key(Keys.Right)
+        assertTrue(window.shows("costs") && window.shows("Running…"))
+        shell.end(0)
+        until(window) { ide.terminals!!.tabs.single().tests!!.results != null }
+        pass(window)
+        assertTrue(window.shows("costs") && window.shows("2 passed"))
     }
 
     @Test
@@ -674,6 +749,10 @@ class TerminalToolTest {
                 "\u001b[1m> Task :test\u001b[0m\r\n\r\nCartTest > an empty cart costs nothing \u001b[31mFAILED\u001b[0m\r\n" +
                     "    java.lang.AssertionError at CartTest.kt:17\r\n\r\n2 tests completed, 1 failed\r\n",
             )
+            shell.prints.trySend("\u001b[1m> :test > 143 tests completed, 1 failed, 2 skipped\u001b[0m\r\n")
+            until(window) { window.shows("1 failed, 140 passed, 2 skipped") }
+            pass(window, 400)
+            window.screenshot(File(out, "run-live-$name.png"))
             disk.contents[reportPath] = "<testsuite><testcase name=\"addsUpWhatIsInIt\" classname=\"shop.CartTest\" time=\"0.021\"/>" +
                 "<testcase name=\"an empty cart costs nothing\" classname=\"shop.CartTest\" time=\"0.004\"><failure>java.lang.AssertionError: expected:&lt;0&gt; but was:&lt;6&gt;\n" +
                 "\tat org.junit.Assert.fail(Assert.java:89)\n\tat shop.CartTest.an empty cart costs nothing(CartTest.kt:17)\n</failure></testcase></testsuite>"

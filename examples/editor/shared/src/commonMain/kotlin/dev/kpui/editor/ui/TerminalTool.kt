@@ -9,12 +9,15 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.TestOutput
 import dev.kpui.editor.model.TestReports
 import dev.kpui.editor.model.TestResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
@@ -30,7 +33,7 @@ import kotlin.time.TimeSource
  *
  * A file that the output names is underlined under the pointer, and a click opens it
  * ([filesFor], [onOpenPlace]). Beside the output of tests stands how each ended, which is read
- * from the files of the build tool in [fs].
+ * from the files of the build tool in [fs], and before those are there from the output.
  */
 class TerminalTool(private val shells: Shells, private val root: String, private val fs: ProjectFs? = null) : View() {
     /** A tab: its [name] and the [terminal] in it, of a shell or of the program that [target] is. */
@@ -200,15 +203,33 @@ class TerminalTool(private val shells: Shells, private val root: String, private
         }
         val reports = TestReports(fs, task)
         reports.remember()
-        val code = runShell(tab, folder)
+        val output = TestOutput(task.tool)
+        var seen = 0
+        var reading: Job? = null
+        var read = emptyList<TestResult>()
+        fun show() = pane.progress(output.soFar.let { if (read.isEmpty()) it else it.copy(results = read) })
+        val code = runShell(tab, folder) { bytes ->
+            if (!output.take(bytes)) return@runShell
+            show()
+            // A class that has ended has its file, or gets it in a moment.
+            if (output.reported > seen && reading?.isActive != true) reading = launch {
+                do {
+                    seen = output.reported
+                    delay(FILE_WRITTEN)
+                    read = reports.read(success = false)
+                    show()
+                } while (output.reported > seen)
+            }
+        }
+        reading?.cancelAndJoin()
         if (tab !in tabs) return
-        val results = if (code == null) emptyList() else reports.read(success = code == 0)
-        pane.finish(results)
+        pane.finish(if (code == null) emptyList() else reports.read(success = code == 0))
+        val results = pane.results.orEmpty()
         if (results.isNotEmpty()) onTestsDone(tab.target, results)
     }
 
     // Until it ends, with which code; `null` if it could not be started.
-    private suspend fun runShell(tab: Tab, folder: String): Int? {
+    private suspend fun runShell(tab: Tab, folder: String, printed: (ByteArray) -> Unit = {}): Int? {
         val terminal = tab.terminal
         // The first frame makes the terminal as large as its box: a shell that starts at
         // another size draws its prompt twice. A box of just this size says nothing.
@@ -230,7 +251,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
         shell.resize(terminal.columns, terminal.rows)
         // Closed or stopped while it started.
         if (tab !in tabs || tab.stopped) shell.hangUp()
-        val code = shell.run { bytes -> withContext(Kpui.uiDispatcher) { terminal.write(bytes) } }
+        val code = shell.run { bytes -> withContext(Kpui.uiDispatcher) { terminal.write(bytes); printed(bytes) } }
         tab.shell = null
         terminal.onSend = {}
         if (tab.target != null) {
@@ -319,6 +340,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
 
     private companion object {
         const val FIRST_FRAME = 300L
+        const val FILE_WRITTEN = 100L
         val TOO_SOON: Duration = 1.seconds
     }
 }

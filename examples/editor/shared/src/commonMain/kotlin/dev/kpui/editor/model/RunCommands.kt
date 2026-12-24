@@ -120,8 +120,9 @@ class RunCommands(private val fs: ProjectFs) {
         val module = above(folder) { here -> names(here).firstOrNull { it.endsWith(".csproj") }?.also { project = it } != null } ?: return null
         val file = quoted(project ?: return null)
         if (place.kind == RunKind.Program) return Start("dotnet run --project $file", module)
-        // `obj` is where a project's leftovers go, and no repository takes it.
-        val base = "dotnet test $file --logger 'trx;LogFileName=tests.trx' --results-directory obj/kpui-editor"
+        // `obj` is where a project's leftovers go, and no repository takes it. By itself the console
+        // hears only of tests that failed, and nothing would move while the others run.
+        val base = "dotnet test $file --logger 'trx;LogFileName=tests.trx' --logger 'console;verbosity=normal' --results-directory obj/kpui-editor"
         return tests(TestTool.DotNet, base, PathText.child(module, "obj/kpui-editor"), module, place)
     }
 
