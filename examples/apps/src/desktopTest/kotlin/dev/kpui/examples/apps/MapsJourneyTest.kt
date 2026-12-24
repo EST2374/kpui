@@ -466,6 +466,28 @@ class MapsJourneyTest {
     }
 
     @Test
+    fun theJourneysSheetGoesOnAsFastAsTheFinger() {
+        val opened = open(null)
+        val window = opened.window
+        opened.travel()
+        fun top() = window.boundsOf("journey-sheet-top").y
+        // 160 px in 120 ms: some 10 px in 8 ms.
+        window.swipe("journey-sheet-top", 0f, 160f)
+        window.renderFrame()
+        val steps = ArrayList<Float>()
+        var last = top()
+        repeat(50) {
+            window.advance(8)
+            window.renderFrame()
+            steps.add(top() - last)
+            last = top()
+        }
+        assertTrue(steps[0] in 6f..20f, "it neither stands still nor jumps: $steps")
+        assertTrue(steps.all { it >= 0f }, "and never swings back: $steps")
+        assertEquals(800f - JourneyPanels.BAR, last, 0.5f)
+    }
+
+    @Test
     fun aRouteWithLiveDataIsAskedForAgainOnceAMinute() {
         val opened = open(null)
         val (window, model, server) = Triple(opened.window, opened.model, opened.server)
@@ -1406,6 +1428,6 @@ class MapsJourneyTest {
     }
 
     private companion object {
-        const val MOTION = 260L
+        const val MOTION = 340L
     }
 }
