@@ -208,7 +208,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   (`renderPng()`) or uses a theme with `Motion.None`.
 - **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
   (kpui-components). An API change that breaks one fails there; fix the sample and the page
-  together.
+  together. `SitePagesTest` beside it fails when a page shows another sample (a block that cannot
+  run there is `<pre class="code" data-untested>`), when a component or a style selector is on no
+  page in `site/components`, and when a link of the site or of a document leads nowhere.
 - **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
 - **No new dependencies** without a reason stated in the PR.
 - **Public API.** The published modules keep their API in `api/`; a change to it needs

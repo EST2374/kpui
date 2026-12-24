@@ -79,7 +79,7 @@ platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-co
 <h2 id="adding">Adding kpui to a build</h2>
 <p>kpui is on Maven Central. A Kotlin Multiplatform or Kotlin/JVM module depends on the
 components, which bring the core along:</p>
-<pre class="code"><code class="language-kotlin">// build.gradle.kts
+<pre class="code" data-untested><code class="language-kotlin">// build.gradle.kts
 repositories {
     mavenCentral()
 }
@@ -118,7 +118,7 @@ a themed root: it paints the theme's window colour and sets its text colour. A p
 <code>div</code> works too.</p>
 
 <h2 id="desktop">On the desktop</h2>
-<pre class="code"><code class="language-kotlin">import dev.kpui.desktop.application
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.desktop.application
 
 fun main() = application {
     window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
@@ -129,7 +129,7 @@ when the last window closes.</p>
 
 <h2 id="android">On Android</h2>
 <p>In any <code>Activity</code>, also in a project without Kotlin Multiplatform:</p>
-<pre class="code"><code class="language-kotlin">import dev.kpui.android.setKpuiContent
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.android.setKpuiContent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,7 +143,7 @@ the back gesture reaches <code>onBack { }</code> handlers.</p>
 <h2 id="examples">Running the examples</h2>
 <p>The repository's gallery shows most of what kpui has, and more than twenty example apps, from a
 calculator to a phone's home screen, show it in use:</p>
-<pre class="code"><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
+<pre class="code" data-untested><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
 ./gradlew :examples:desktop:runChat                   # the chat app
 ./gradlew :examples:desktop:runToolbox                # every example app, opened from one page
 ./gradlew :examples:native:runReleaseExecutableLinuxX64   # the gallery without a JVM (Linux)

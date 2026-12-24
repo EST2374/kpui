@@ -90,7 +90,7 @@ Outside an entity the same values are at <code>Kpui.settings["reader.size"]</cod
 <p>Android keeps the settings without any setup. A desktop program and a web page have no name the
 system would give them, so each says one at the start. Without it, and in a native program, the
 settings last until the program ends.</p>
-<pre class="code"><code class="language-kotlin">// A desktop program: ~/.config/my-app/settings.properties on Linux.
+<pre class="code" data-untested><code class="language-kotlin">// A desktop program: ~/.config/my-app/settings.properties on Linux.
 fun main() {
     DesktopStorage.install(&quot;my-app&quot;)
     application { window(title = &quot;My app&quot;) { ReaderSettings() } }
@@ -252,7 +252,7 @@ does:</p>
 would; <code>answerRequests</code> plays the user who says no, or picks a file. <code>RecordedNotifications</code> keeps
 what was posted, <code>MemorySettingsHost</code> and <code>MemorySecrets</code> hold values for one test, and
 <code>window.window.semantics().dump()</code> is what a screen reader is told, as text.</p>
-<pre class="code"><code class="language-kotlin">window.answerRequests = {
+<pre class="code" data-untested><code class="language-kotlin">window.answerRequests = {
     if (it is PermissionRequest) PermissionAnswer(it.permissions.associateWith { PermissionState.Denied }) else it.fallback
 }</code></pre>
 <p class="next">Next: <a href="testing.html">Testing</a></p>
