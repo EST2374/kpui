@@ -17,6 +17,9 @@ private const val SWIPE_AWAY = 0.33f
 /** The same for a flick, in logical pixels a second. */
 private const val SWIPE_FLING = 500f
 
+/** Takes a card back that a finger swiped less far. */
+private val CARD_SPRING = Spring(240)
+
 /** The widest the song's pill gets, and how long it takes to come and go. */
 private const val PILL_WIDTH = 104f
 
@@ -294,22 +297,22 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         onMouseUp { event -> end(event.velocityX, event.velocityY) }
         onPressCancel { cancel() }
         val target = if (model.pull >= 0f) model.pull else if (model.open) 1f else 0f
-        val millis = if (model.pull >= 0f) 0 else StatusBarModel.GLIDE_MILLIS
+        val held = model.pull >= 0f
         // What is below the panel's edge: dimmed, as under a sheet.
         div {
             id("shade-scrim")
             absolute(); inset(0.px)
-            animate(target, millis, Easing.EaseOut, from = 0f) { t -> bg(Color.Black.withAlpha(0.45f * t)) }
+            animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> bg(Color.Black.withAlpha(0.45f * t)) }
         }
         // A blind: the box slides down and what is in it slides up by as much, so that the
         // content stands still while the edge passes over it. Nothing is laid out again.
         div {
             id("shade-blind")
             absolute(); inset(0.px); overflowHidden(); drop(28f)
-            animate(target, millis, Easing.EaseOut, from = 0f) { t -> translate(0.px, (-(1f - t) * height).px) }
+            animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> translate(0.px, (-(1f - t) * height).px) }
             div {
                 absolute(); inset(0.px); col(); bg(theme.palette.window)
-                animate(target, millis, Easing.EaseOut, from = 0f) { t -> translate(0.px, ((1f - t) * height).px) }
+                animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> translate(0.px, ((1f - t) * height).px) }
                 child(content)
             }
         }
@@ -349,6 +352,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             Gesture.Swipe -> {
                 val far = abs(content.swipe) > width * SWIPE_AWAY || abs(velocityX) > SWIPE_FLING
                 if (far) pressed?.let { model.dismiss(it) }
+                content.swipeSpeed = velocityX
                 content.swiped = null
                 content.swipe = 0f
             }
@@ -377,6 +381,9 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         /** The card under a sideways finger, by its stack's key, and how far it is. */
         var swiped: String? by state(null)
         var swipe: Float by state(0f)
+
+        // How fast the finger let go of the card, in pixels a second.
+        var swipeSpeed: Float by state(0f)
 
         override fun render(): Element = div {
             id("shade-content")
@@ -540,7 +547,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         /** A card follows the finger that swipes it, and fades as it goes. */
         private fun Div.slides(key: String) {
             val moved = swiped == key
-            animate(if (moved) swipe else 0f, if (moved) 0 else 180, Easing.EaseOut) { x ->
+            animate(if (moved) swipe else 0f, CARD_SPRING, held = moved, velocity = swipeSpeed) { x ->
                 translate(x.px, 0.px)
                 if (x != 0f) opacity((1f - abs(x) / width.coerceAtLeast(1f)).coerceIn(0f, 1f))
             }
