@@ -195,6 +195,9 @@ interface ShellSystem {
     fun openMenu(item: TrayItem) {}
     fun choose(item: TrayItem, entry: TrayEntry) {}
 
+    /** Another month of the calendar shows: [ShellModel.entries] are read for its [ShellModel.monthDays]. */
+    fun readCalendar() {}
+
     fun findPlace(name: String) {}
     fun readMonitors() {}
     fun applyMonitors(rules: List<MonitorRule>) {}

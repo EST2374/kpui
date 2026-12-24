@@ -130,6 +130,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun close() {
         if (panel == null) return
         panel = null
+        monthsAway = 0
+        chosenDay = null
         if (bluetooth?.searching == true) system.searchBluetooth(false)
         system.closedPanel()
     }
@@ -215,6 +217,55 @@ class ShellModel(val system: ShellSystem) : Entity() {
         uses = uses + (app.name to (uses[app.name] ?: 0) + 1)
         system.save("uses", uses.entries.joinToString("\t") { "${it.key}=${it.value}" })
         system.launch(app)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The calendar
+    // -----------------------------------------------------------------------------------------
+
+    /** What the user's calendars hold for the [monthDays], or null without the calendar app. */
+    var entries by state<List<CalendarEntry>?>(null)
+
+    /** How many months the calendar's page is away from the current one. */
+    var monthsAway by state(0)
+        private set
+
+    /** The day chosen there, counted since 1970; null is today, or the first of another month. */
+    private var chosenDay by state<Long?>(null)
+
+    /** The year and the month (1 to 12) the page shows. */
+    val month: Pair<Int, Int> get() = (clock.year * 12 + clock.month - 1 + monthsAway).let { it.floorDiv(12) to it.mod(12) + 1 }
+
+    /** The days the page tells about: the month's, and two weeks more for what comes after a day at its end. */
+    val monthDays: LongRange
+        get() {
+            val (year, month) = month
+            val first = epochDay(year, month, 1).toLong()
+            return first..first + daysIn(year, month) + 13
+        }
+
+    /** The day whose entries the page lists. */
+    val listedDay: Long get() = chosenDay ?: if (monthsAway == 0) epochDay(clock.year, clock.month, clock.day).toLong() else monthDays.first
+
+    fun turnMonths(by: Int) {
+        monthsAway += by
+        chosenDay = null
+        system.readCalendar()
+    }
+
+    fun showThisMonth() = turnMonths(-monthsAway)
+
+    fun chooseDay(day: Long) { chosenDay = day }
+
+    /** The calendar app, where it is installed. */
+    val calendarApp: App? get() = apps.find { it.file == "kpui-calendar" }
+
+    /** Opens the calendar app, at [entry] if it can. */
+    fun openCalendar(entry: CalendarEntry? = null) {
+        val app = calendarApp ?: return
+        // The id is a file's name, which anybody who shares a calendar can choose, and the command goes through a shell.
+        val event = entry?.link?.let { " '--event=" + it.replace("'", "'\\''") + "'" }.orEmpty()
+        launch(app.copy(command = app.command + event))
     }
 
     fun session(action: SessionAction) {
