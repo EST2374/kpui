@@ -146,7 +146,7 @@ class LauncherActivity : Activity() {
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
     }
 
     /**

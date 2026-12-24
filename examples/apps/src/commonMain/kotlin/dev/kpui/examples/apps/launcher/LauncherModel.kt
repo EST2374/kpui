@@ -414,6 +414,13 @@ enum class IconSize(val scale: Float) { Small(0.86f), Normal(1f), Large(1.14f) }
 enum class BadgeStyle { Count, Dot }
 
 /**
+ * The colour of the status bar's clock and symbols over the home screen. [Auto] goes by the
+ * wallpaper, as far as Android tells about it: of a live one it often says nothing, and there
+ * only the user sees which of the two can be read.
+ */
+enum class StatusBarSigns(val label: String) { Auto("Auto"), White("White"), Dark("Dark") }
+
+/**
  * What the user can change in the launcher's settings (from the edit mode). Saved with the
  * layout as `set` lines; a value this launcher does not know keeps the default.
  */
@@ -435,6 +442,8 @@ data class LauncherSettings(
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
     /** Where a search of the web goes. */
     val searchEngine: SearchEngine = SearchEngine.Startpage,
+    /** The colour of the status bar's clock and symbols over the home screen. */
+    val statusBarSigns: StatusBarSigns = StatusBarSigns.Auto,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -448,6 +457,7 @@ data class LauncherSettings(
         "icon-size" to iconSize.name.lowercase(),
         "badge-style" to badgeStyle.name.lowercase(),
         "search-engine" to searchEngine.name.lowercase(),
+        "status-bar-signs" to statusBarSigns.name.lowercase(),
     )
 
     companion object {
@@ -465,6 +475,7 @@ data class LauncherSettings(
                 iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
                 searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
+                statusBarSigns = StatusBarSigns.entries.firstOrNull { it.name.lowercase() == map["status-bar-signs"] } ?: default.statusBarSigns,
             )
         }
     }
@@ -802,17 +813,30 @@ class LauncherModel(
     /** Whether kpui's own status bar lies over the launcher, which brings its own shade. */
     var ownStatusBar by state(false)
 
-    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the settings' dark page. */
-    val darkSigns: Boolean get() = !drawerOpen && !settingsOpen && isLight(behindStatusBar)
+    /**
+     * Whether the status bar's signs over the launcher are dark: on a light wallpaper or by the
+     * user's choice, but not over the drawer's shade or the settings' dark page.
+     */
+    val darkSigns: Boolean get() = !drawerOpen && !settingsOpen && darkOnWallpaper
 
-    /** [darkSigns] for the system's buttons. */
+    private val darkOnWallpaper: Boolean
+        get() = when (settings.statusBarSigns) {
+            StatusBarSigns.Auto -> isLight(behindStatusBar)
+            StatusBarSigns.White -> false
+            StatusBarSigns.Dark -> true
+        }
+
+    /** [darkSigns] for the system's buttons, which always go by the wallpaper. */
     val darkButtons: Boolean get() = !drawerOpen && !settingsOpen && isLight(behindButtons)
 
     /**
      * Whether the status bar's white signs need a shade behind them: Android calls a picture
      * dark that has a white sky, and says nothing at all of many live ones.
      */
-    val shadesStatusBar: Boolean get() = !ownStatusBar && behindStatusBar != BarGround.Dark && !isLight(behindStatusBar)
+    val signsNeedShade: Boolean get() = behindStatusBar != BarGround.Dark && !darkOnWallpaper
+
+    /** Whether the launcher draws that shade; kpui's own status bar does it itself. */
+    val shadesStatusBar: Boolean get() = !ownStatusBar && signsNeedShade
 
     private fun isLight(ground: BarGround?): Boolean =
         if (ground == null) wallpaperTone == WallpaperTone.Light else ground == BarGround.Light

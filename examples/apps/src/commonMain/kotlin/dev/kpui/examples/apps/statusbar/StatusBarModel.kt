@@ -163,8 +163,11 @@ enum class QuickTile(val title: String) {
     Rotate("Auto-rotate"),
 }
 
-/** What the bar lies over where it is see-through; [light] asks for dark signs. */
-data class Backdrop(val light: Boolean)
+/**
+ * What the bar lies over where it is see-through: [light] asks for dark signs, and [uneven] for a
+ * shade behind the white ones, since the picture may be bright there.
+ */
+data class Backdrop(val light: Boolean, val uneven: Boolean = !light)
 
 /** The one switch of the status bar, off until the user turns it on in the launcher's settings. */
 object StatusBarSwitch {

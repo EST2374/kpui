@@ -122,6 +122,10 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   light or dark signs by its own. Where it may not, or a strip is light in one half only, the
   white signs above get a soft shade that ends just below the status bar and leaves the rest of
   the wallpaper as it is.
+- **The user has the last word.** Samsung's live wallpapers report no colours and cannot be read
+  at all, and white signs were hard to see on a light pink one. "Status bar symbols" in the
+  settings (Auto, White, Dark) picks the colour for the home screen, for the system's bar and for
+  kpui's own; the drawer and the settings stay dark with white signs.
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -665,7 +669,7 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
 - **On the home screen the wallpaper shows through.** The launcher hides the system's bar there
   itself. The signs are dark or white after the strip of the wallpaper behind them; Android
   shows an app that picture only with the access to all files, without it the tone of the
-  whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
+  whole picture decides, and white signs lie on a soft shade unless the strip is known to be dark. Android brings a hidden bar in
   with every swipe from the edge, so from the finger on the bar to the end of the panel the
   bar is opaque with the system's below it, as in apps.
 - **What plays** stands beside the clock, as in One UI's bar: a drop with the cover and the

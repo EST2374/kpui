@@ -165,6 +165,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                 model.requestLockAccess()
             }
         }
+        settingRow("Status bar symbols") {
+            for (signs in StatusBarSigns.entries) {
+                choice("status-bar-signs-${signs.name.lowercase()}", signs.label, settings.statusBarSigns == signs) {
+                    model.changeSettings { it.copy(statusBarSigns = signs) }
+                }
+            }
+        }
         val statusBar = model.statusBar ?: return
         settingRow("kpui status bar") {
             choice("status-bar-on", "On", statusBar) { model.chooseStatusBar(true) }

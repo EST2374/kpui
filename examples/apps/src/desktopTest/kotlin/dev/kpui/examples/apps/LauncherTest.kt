@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.IconSize
 import dev.kpui.examples.apps.launcher.BadgeStyle
 import dev.kpui.examples.apps.launcher.SearchBarPlace
+import dev.kpui.examples.apps.launcher.StatusBarSigns
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
@@ -656,6 +657,40 @@ class LauncherTest {
         model.ownStatusBar = false
         model.behindStatusBar = BarGround.Dark
         assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theUserCanPickTheStatusBarsColourWhereTheWallpaperTellsNothing() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        // A light pink live wallpaper, of which Android says nothing.
+        model.wallpaperTone = WallpaperTone.Unknown
+        assertFalse(model.darkSigns)
+        model.startEditing()
+        model.openSettings()
+        settle()
+        host.scrollSettingsTo("status-bar-signs-dark")
+        window.click("status-bar-signs-dark")
+        assertFalse(model.darkSigns, "the settings' page is dark")
+        model.closeSettings()
+        model.stopEditing()
+        settle()
+        assertTrue(model.darkSigns)
+        assertFalse(model.shadesStatusBar, "dark signs need no shade")
+        assertFalse(model.darkButtons, "the buttons lie on another part of the picture")
+        openDrawer()
+        assertFalse(model.darkSigns, "the drawer is dark as well")
+        model.closeDrawer()
+
+        // White is kept on a light picture too, with the shade that makes it readable.
+        model.wallpaperTone = WallpaperTone.Light
+        model.changeSettings { it.copy(statusBarSigns = StatusBarSigns.White) }
+        assertFalse(model.darkSigns)
+        assertTrue(model.shadesStatusBar)
+        assertEquals(StatusBarSigns.White, LauncherSettings.of(LauncherLayout.parse(store.load())!!.settings).statusBarSigns)
+        assertEquals(StatusBarSigns.Auto, LauncherSettings.of(mapOf("status-bar-signs" to "pink")).statusBarSigns)
     }
 
     @Test
