@@ -3,10 +3,8 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -68,7 +66,7 @@ class CalendarView(
     // What is dragged about in them.
     internal val drag = HoursDrag(this)
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     internal var asking: Confirmation? by state(null)
 
     // The question which times of a series are meant, and what to do with the answer.
@@ -99,7 +97,7 @@ class CalendarView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
         subscribeDialog(model)
@@ -128,7 +126,7 @@ class CalendarView(
         val editor = model.editor
         if (model.nav.top == CalendarScreen.Edit && editor != null && editor.changed) {
             asking = Confirmation(
-                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard",
+                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard", cancel = "Keep editing",
             ) { model.closeEditor() }
             return true
         }
@@ -338,11 +336,14 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
             }
         }
     } else {
-        div {
-            row(); gap(3.px); h(6.px); mt(2.px); itemsCenter()
-            for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
-        }
+        div { h(6.px); mt(2.px); dots(model, events) }
     }
+}
+
+/** A dot for each calendar that has something open among [events], in its colour. */
+internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>) {
+    row(); gap(3.px); center()
+    for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
 }
 
 private const val MOST_TITLES = 8

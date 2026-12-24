@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
@@ -119,7 +118,7 @@ private fun askDelete(view: CalendarView, event: EventDraft) {
     val scopes = EventEditorModel.scopesOf(event)
     val what = if (event.task != null) "task" else if (event.isReminder) "reminder" else "event"
     if (scopes.isEmpty()) {
-        view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }) { view.model.deleteOpened(EditScope.All) }
+        view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }, "Delete") { view.model.deleteOpened(EditScope.All) }
     } else {
         view.askingScope = ScopeQuestion("Delete which?", scopes) { view.model.deleteOpened(it) }
     }
@@ -225,10 +224,14 @@ private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, 
 private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorModel, day: Long, onChange: (Long) -> Unit) = div {
     row(); justifyCenter(); pb(12.px)
     datePicker(
-        CalendarDate.ofEpochDay(day), editor.month, onMonthChange = { editor.month = it },
-        today = CalendarDate.ofEpochDay(model.today), firstDayOfWeek = model.firstDayOfWeek, style = { bg(Color.Transparent); border(0.px, Color.Transparent) },
+        CalendarDate.ofEpochDay(day), editor.month, onMonthChange = { editor.month = it; model.reach(it) },
+        today = CalendarDate.ofEpochDay(model.today), firstDayOfWeek = model.firstDayOfWeek,
+        // What else is on that day already, as the month's page shows it.
+        below = { date -> h(10.px); pt(3.px); dots(model, model.on(date.epochDay)) },
+        style = { bg(Color.Transparent); border(0.px, Color.Transparent) },
     ) {
         editor.month = it
+        model.reach(it)
         onChange(it.epochDay)
     }
 }
@@ -410,7 +413,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
                         return@onClick
                     }
                     val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
-                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where") { view.model.deleteCalendar(old.id) }
+                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where", "Delete") { view.model.deleteCalendar(old.id) }
                 }
             }
             div { flex1() }
