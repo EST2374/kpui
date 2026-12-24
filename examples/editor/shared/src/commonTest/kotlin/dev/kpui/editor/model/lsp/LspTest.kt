@@ -28,6 +28,20 @@ class LspTest {
     }
 
     @Test
+    fun bracketsWithoutEndAreNoJsonInsteadOfTheEndOfTheStack() {
+        // What a connection sends before it has proved anything is read too: a hundred thousand
+        // opening brackets used up the stack, which neither the host nor a client catches.
+        assertFailsWith<IllegalArgumentException> { Json.parse("[".repeat(100_000)) }
+        assertFailsWith<IllegalArgumentException> { Json.parse("{\"a\":".repeat(100_000)) }
+        assertFailsWith<IllegalArgumentException> { Json.parse("[{\"a\":".repeat(50_000)) }
+        // As deep as code nests is read as before.
+        val deep = "[".repeat(200) + "1" + "]".repeat(200)
+        assertEquals(deep, Json.write(Json.parse(deep)))
+        // The count is of what is open, not of what was: many small arrays in a row are fine.
+        assertEquals(2_000, (Json.parse("[" + "[[]],".repeat(1_999) + "[[]]]") as List<*>).size)
+    }
+
+    @Test
     fun framingCountsBytesAndTakesMessagesInAnyPieces() {
         val messages = listOf("""{"a":"äöü"}""", """{"b":"😀"}""", "{}")
         val bytes = messages.map { ContentLengthFraming.frame(it) }.reduce { a, b -> a + b }

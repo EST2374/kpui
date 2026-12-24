@@ -20,15 +20,15 @@ issue, linked next to the item.
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
+| Specialised GPU pipeline | **Done on Linux, Windows and in the browser** (M5, M5b, M10). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of a few kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18), and the browser with WebGPU or, without it, WebGL 2 (M10); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Part 6 has the native gallery running on Windows when it is built there; macOS is deferred. The JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/nativeMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
 Further gaps that the advantages depend on: input methods compose in place on the desktop
 and on Android (M7, parts 1 and 2), but not yet natively on Windows or macOS; screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS.
+on Windows, on macOS or, with a real screen reader, in the browser.
 
 ## What comes next
 
@@ -44,7 +44,7 @@ in parallel on branches of their own.
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (Android, Linux native and the JVM window done; Windows
    and macOS unchecked); P2 Maven publishing and API
-   stability (done, the first release is still to be made); M10 the web target (done:
+   stability (done, 0.1.0 is out); M10 the web target (done:
    common code, text, the host with WebGPU and the live gallery on the project's site, checked
    in Chrome and Firefox; since 2026-12-19 a browser without WebGPU draws with WebGL 2); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
@@ -127,12 +127,9 @@ For later (noted 2026-12-08), first part in (2026-12-18, the maintainer's wish f
 a universal feedback button that every kpui app (the launcher,
 the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
 criticism or bug reports into it, and the text reaches the maintainer together with the app,
-its version and the platform, so the work can follow what people actually ask for. Still open:
-where the feedback goes (an issue on GitHub, a mail, a service of our own), whether a
-screenshot of the current window may be attached, and that nothing is sent without the user
-seeing it first.
+its version and the platform, so the work can follow what people actually ask for.
 The first part is `FeedbackButton` in `examples/apps` (`Feedback.kt`), in the bar of each of
-the thirteen example apps (the launcher's in its settings): a form (wish, bug or feedback, the
+the example apps (the launcher's in its settings): a form (wish, bug or feedback, the
 text, whether the app, kpui's version and the platform go along) that opens a new issue of the
 project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
 GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
@@ -157,9 +154,8 @@ system's language and switch at run time without restarting, and to mirror layou
 right-to-left languages (their text is already shaped and edited correctly). Open: which file
 format the translations use, and how missing texts fall back to English.
 
-Not before step 5: parity with Compose's component set or Material, a navigation library and
-further renderer back ends. Until then a component or a navigation helper is added only when an
-app needs it.
+Step 5 has begun, but its rule stays: a component or a navigation helper is added when an app
+needs it, not to have every one that Compose's Material has.
 
 ## Rules for working on a milestone
 
@@ -1272,8 +1268,9 @@ pages do; the elements take no pointer events; a press is a `click` on an elemen
 field is the hidden textarea, named after it. Checked in Chromium's accessibility tree (roles,
 names, states, values, levels; Tab moves the page's focus with the window's; the mouse still
 reaches the canvas) and in `BrowserWindowTest.screenReadersFindTheWindowsElements`, not yet with
-a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Left: a field's caret and
-selection for the screen reader beyond what the textarea mirrors, and live announcements.
+a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Live announcements came later
+(`Div.liveRegion`, on every platform but the JVM's window). Left: a field's caret and selection
+for the screen reader beyond what the textarea mirrors.
 
 ### M9 · Kotlin/Native performance
 
@@ -1674,7 +1671,7 @@ ARM64 in every distribution named above.
 **Files.** The library modules' and examples' `build.gradle.kts`,
 `kpui-native/src/nativeInterop/cinterop/*.def`, `kpui-native/src/linuxX64Main` (moved to
 `linuxMain`), `gradle/wgpu-native.gradle.kts`, the root project's `verify`, the CI workflow,
-[SdlWindow.kt](../kpui-native/src/linuxMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
+[SdlWindow.kt](../kpui-native/src/nativeMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
 AGENTS.md (commands and toolchain facts).
 
 **Acceptance.** `./gradlew :kpui-native:linuxArm64Test` passes in CI, gallery screenshots
@@ -1935,7 +1932,7 @@ them.
   comes with `advance`. Tests are in `TouchTest`. Checked on the S24 (release build): home
   pages and the drawer's pages turn as before (drawer p50 5 ms, p99 22 ms), a tap focuses a
   text field and opens the keyboard, and a fling through the phone app's contacts runs on
-  (274 frames, p50 5 ms, p99 14 ms). Not yet: fingers from the native SDL host, and the
+  (274 frames, p50 5 ms, p99 14 ms). Fingers from the native SDL host followed with M11, part 3. Not yet: the
   launcher's own long-press timers moving to `onLongPress` (LAUNCHER-ROADMAP.md, H4).
   The browser host joined later (2026-12-21): `BrowserWindow` used to tell taps from scrolls
   itself, with one finger only; it now gives every touch pointer to these calls as Android and
@@ -1975,13 +1972,15 @@ them.
 
 The launcher's roadmap ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) lists framework items K1
 to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7 and
-[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
+[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15 to K17. Most moved here when they started;
+K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D scenes) and K17
+(models and animations from artists' tools) in the apps'.
 
 - [x] K2 Platform views
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -2272,8 +2271,9 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   editor's token in its preferences, the K7 build over it moved the token into the Keystore and
   connected, and after the process ended, a fresh editor connected by itself with the token from
   `Kpui.secrets`, again after a force-stop.
-- Not done: the native desktop (files, and libsecret through cinterop), the browser
-  (`localStorage`; it has no place for secrets), the Keychain and the Credential Manager with
+- The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
+  `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
+- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -2595,8 +2595,8 @@ workflow, which uploads a signed deployment that is published in the Central Por
 which a separate project was built and run against. The public API of each module is kept in
 `api/` by Kotlin's built-in ABI validation, checked by `verify` (STABILITY.md). What hosts and
 renderers implement is `@ExperimentalKpuiApi` (opt-in with a warning); the three platform
-modules are experimental as a whole. The release itself needs the Central account, its token
-and a GPG key as repository secrets, which only the maintainer can set up.
+modules are experimental as a whole. Version 0.1.0 is out, with `linuxArm64` and the browser's
+targets too; `kpui-web` is not published yet.
 
 ### Capstone · kpui Editor (track E)
 
@@ -3300,7 +3300,7 @@ Play Services, no Firebase), the metadata and screenshots in the repository (fas
 and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
 that F-Droid's client can add. Each app is its own package, so a person installs only the ones
 they want. How updates reach people, and what an update must keep, is planned in
-[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R10).
+[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R11).
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
