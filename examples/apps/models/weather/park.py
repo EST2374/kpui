@@ -274,10 +274,6 @@ def runner(who):
     ] if swings else []))
     model = Model("RunnerBody")
     shirt, plain = cloth(*who.run), cloth(*who.run_legs)
-    jumper(model, who, body, shirt, hem=0.955)
-    collar(model, STRIPE)
-    # A stripe down the side of each leg, from the hip to the ankle.
-    trousers(model, who, body, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         foot = only("Foot." + n)
@@ -285,15 +281,13 @@ def runner(who):
                        0.011, 120, smooth=2), lambda p, n: mix(rgb(0xF9F7F2), who.accent, 0.8 * math.exp(-((p[2] - 0.035) / 0.022) ** 2)), weights=foot)
         model.add(melt([ball((x, 0.02, -0.018), (0.045, 0.021, 0.05), 3), ball((x, 0.02, 0.09), (0.05, 0.02, 0.083), 3), box((x, 0.02, 0.03), (0.08, 0.036, 0.12), 0.012)],
                        0.011, 90, smooth=1), who.accent, weights=foot)
+    # A stripe down the side of each leg, from the hip to the ankle.
+    dressed(model, who, body, shirt, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), STRIPE, hem=0.955,
+            leg_cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
     hands(model, who)
-    head(model, who)
+    head(model, who, band=None if who.style == "ring" else who.accent)
     if who.glasses == "always":
         glasses(model, who)
-    if who.style != "ring":
-        # A band, further out over curls than over hair that lies close.
-        wide, low = {"long": (0.14, 0.0), "short": (0.13, 0.0), "curls": (0.163, 0.022)}[who.style]
-        model.add(tube([(math.cos(a) * wide, 1.665 + low + 0.03 * math.sin(a), -0.002 + math.sin(a) * wide) for a in (k * 2 * math.pi / 16 for k in range(17))], 0.0125, 5, capped=False),
-                  who.accent, weights=only("Head"))
     if swings:
         # And the tail that swings.
         model.add(ball((0, 1.7, -0.14), (0.026, 0.026, 0.024), 1), who.accent, weights=only("Head"))

@@ -183,6 +183,57 @@ def sliced(bm, axis, where, only_at=None):
     return bmesh.ops.bisect_plane(bm, geom=geom, plane_co=across * where, plane_no=across, dist=1e-5)["geom_cut"]
 
 
+def bordered(bm, inside, snap=0.15):
+    """
+    The shape with an edge all along where inside(place) begins to hold, place as kpui has it:
+    a line that is no plane, for two colours to meet in or to take something away at. A corner
+    close to the line is moved onto it, every other edge that crosses it gets a corner there.
+    Gives the line's edges.
+    """
+    def holds(co):
+        return bool(inside((co.x, co.z, -co.y)))
+
+    def crossing(a, b):
+        low, high = 0.0, 1.0
+        for _ in range(16):
+            middle = (low + high) / 2
+            if holds(a.co.lerp(b.co, middle)) == side[a]:
+                low = middle
+            else:
+                high = middle
+        return (low + high) / 2
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    side = {v: holds(v.co) for v in bm.verts}
+    moved = {}
+    for e in bm.edges:
+        a, b = e.verts
+        if side[a] != side[b]:
+            t = crossing(a, b)
+            if t < snap:
+                moved.setdefault(a, a.co.lerp(b.co, t))
+            elif t > 1 - snap:
+                moved.setdefault(b, a.co.lerp(b.co, t))
+    for v, co in moved.items():
+        v.co = co
+    line = set(moved)
+    for e in bm.edges[:]:
+        a, b = e.verts
+        if a not in line and b not in line and side[a] != side[b]:
+            line.add(bmesh.utils.edge_split(e, a, crossing(a, b))[1])
+    for f in bm.faces[:]:
+        corners = f.verts[:]
+        if len(corners) > 3:
+            on = [k for k, v in enumerate(corners) if v in line]
+            if len(on) == 2 and on[1] - on[0] not in (1, len(corners) - 1):
+                bmesh.utils.face_split(f, corners[on[0]], corners[on[1]])
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+
+    def within(f):
+        beside = [side[v] for v in f.verts if v not in line]
+        return beside[0] if beside else holds(f.calc_center_median())
+    return [e for e in bm.edges if e.verts[0] in line and e.verts[1] in line and len(e.link_faces) == 2 and within(e.link_faces[0]) != within(e.link_faces[1])]
+
+
 def without(bm, where):
     """
     The shape without the faces that lie wholly at places where(place) holds for: what something
@@ -190,6 +241,34 @@ def without(bm, where):
     """
     covered = [f for f in bm.faces if all(where((v.co.x, v.co.z, -v.co.y)) for v in f.verts)]
     bmesh.ops.delete(bm, geom=covered, context="FACES")
+    return bm
+
+
+def outside(bm, other, deep=0.004):
+    """
+    The shape without what of it is inside the closed skins of other, cut off a little under
+    them: a neck ends in its collar, a leg in its shoe. Left in, it would be sorted with what is
+    seen, and show through it.
+    """
+    other.normal_update()
+    tree = BVHTree.FromBMesh(other)
+
+    def leaves(p, towards):
+        # Going on from a place inside a skin, one leaves it once more than one enters it, however many skins lie in each other.
+        count = 0
+        for _ in range(64):
+            hit, normal, _, _ = tree.ray_cast(p, towards)
+            if hit is None:
+                break
+            count += 1 if normal.dot(towards) > 0 else -1
+            p = hit + towards * 1e-5
+        return count > 0
+
+    def hidden(place):
+        p = at(*place)
+        return tree.find_nearest(p)[3] > deep and leaves(p, Vector((0, 0, 1))) and leaves(p, Vector((1, 0, 0)))
+    bordered(bm, hidden)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if hidden((lambda c: (c.x, c.z, -c.y))(f.calc_center_median()))], context="FACES")
     return bm
 
 
@@ -305,9 +384,10 @@ class Model:
         Adds a shape painted by a colour or by paint(place, normal), both as kpui has them.
         `sharp`: edges bent by more than so many degrees are hard, their corners being doubled.
         `cuts`: where the paint changes from one colour to another, as ("y", 0.95) for all places
-        that high, or ("y", 0.95, where) for those of them in faces around a place that where(place)
-        holds for. The shape gets an edge there with corners for either side, so the colours meet
-        in a clean line and do not run into each other across a triangle; its shade stays round.
+        that high, ("y", 0.95, where) for those of them in faces around a place that where(place)
+        holds for, or as inside(place) for the edge of what it holds for. The shape gets an edge
+        there with corners for either side, so the colours meet in a clean line and do not run
+        into each other across a triangle; its shade stays round.
         """
         bm.normal_update()
         if sharp is not None:
@@ -315,10 +395,9 @@ class Model:
             bmesh.ops.split_edges(bm, edges=bent)
             bm.normal_update()
         round_at = {}
-        for axis, where, *only_at in cuts:
-            cut = sliced(bm, axis, where, *only_at)
+        for cut in cuts:
+            line = bordered(bm, cut) if callable(cut) else [e for e in sliced(bm, *cut) if isinstance(e, bmesh.types.BMEdge)]
             bm.normal_update()
-            line = [e for e in cut if isinstance(e, bmesh.types.BMEdge)]
             for v in {v for e in line for v in e.verts}:
                 round_at[v.co.copy().freeze()] = v.normal.copy()
             bmesh.ops.split_edges(bm, edges=line)

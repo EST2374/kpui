@@ -49,6 +49,14 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
 - A line between two colours is cut into the shape (`cuts` of `Model.add`), not left to the
   triangles' corners, which would draw it as teeth. Where one colour runs into the next, the
   paint changes slowly instead: no noise finer than the triangles.
+- What lies close on something else is its colour, not a second skin over it: hair on a head, a
+  collar on a jumper, a jumper over trousers, a band around hair are each melted into one skin
+  (`head`, `dressed` in `person.py`), and a cut line of any shape (`bordered`) divides the
+  colours. Two skins a centimetre apart are sorted now this way, now that, and each shows
+  through the other in teeth. What has to stay a skin of its own ends in the other one
+  (`outside`): a neck in its collar, a leg in its shoe.
+- Who sits, sits on the cushion and not in it: a thigh that goes into a seat comes out of it in
+  shards.
 - What is round is made round (`cloud` for leaves, `lathe`, a closed `tube` for a frame) and then
   evened (`melt` with `even`), rather than left with the lumps of a coarse mesh.
 - What stands still costs next to nothing after the first frame, what moves is worked out in
