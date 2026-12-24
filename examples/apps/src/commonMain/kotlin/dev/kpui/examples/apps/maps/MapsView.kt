@@ -495,7 +495,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private val cardDrag = SheetDrag()
 
     // What the card of a stop shows.
-    private val board = DeparturesPanel(model, cardDrag)
+    private val board = DeparturesPanel(model, cardDrag, ::throwCard)
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
@@ -784,6 +784,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
+    private fun throwCard() {
+        cardThrown = true
+        model.closePlace()
+    }
+
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         div {
@@ -791,10 +796,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
             if (open) {
                 cardDrag.dragZone(this) { pull, velocity ->
-                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) {
-                        cardThrown = true
-                        model.closePlace()
-                    }
+                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) throwCard()
                 }
             }
             // Its handle says that it can be dragged away.
