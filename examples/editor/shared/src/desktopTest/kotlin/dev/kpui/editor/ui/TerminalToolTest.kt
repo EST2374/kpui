@@ -94,6 +94,15 @@ class TerminalToolTest {
         window.renderFrame()
     }
 
+    // For what another thread does.
+    private fun until(window: HeadlessWindow, done: () -> Boolean) {
+        repeat(500) {
+            if (done()) return
+            pass(window)
+        }
+        assertTrue(done(), "it never came")
+    }
+
     private fun HeadlessWindow.key(key: String, vararg modifiers: String) {
         window.keyDown(key, Modifiers(control = "ctrl" in modifiers, shift = "shift" in modifiers, alt = "alt" in modifiers))
         pass(this)
@@ -381,6 +390,8 @@ class TerminalToolTest {
         val disk = files
         window.window.textInput("// new\n")
         window.key("f10", "ctrl", "shift")
+        // It is written on another thread, and only then the program starts.
+        until(window) { shells.started.isNotEmpty() }
         assertEquals("// new\nfun main() {}\n", disk.contents["/work/kpui/App.kt"])
         assertEquals(1, shells.started.size)
         // A file without anything to run says so.
