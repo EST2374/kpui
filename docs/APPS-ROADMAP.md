@@ -2315,6 +2315,12 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   in the last 30 days, the apps that used the most mobile data, the apps longest on the screen
   on the battery page, the details of the Wi-Fi network the phone is on, and Android's dialog
   that empties the apps' caches in shared storage.
+- **Do not disturb schedules** (2026-12-23, SE3): kpui's own quiet times with days, start and end
+  on a dial and what they let through, kept as Android's automatic rules and switched by kpui
+  at their times.
+- **What stays Android's** (2026-12-23, SE6): rows for SIM cards, accessibility, the software
+  update, the lock screen and biometrics, privacy and accounts, each opening its own page in
+  Android's settings, and Do not disturb access on kpui's own page.
 
 ### W10 · Keyboard
 
