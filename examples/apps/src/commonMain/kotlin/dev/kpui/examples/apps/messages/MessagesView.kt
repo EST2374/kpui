@@ -33,6 +33,9 @@ private const val PREVIEW_ICON = "M5 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1
 /** Messages of one sender this close together form a run: one time under the last of them. */
 private const val RUN_MILLIS = 2 * 60_000L
 
+/** How many rows before the top of a conversation its older messages are asked for. */
+private const val OLDER_AHEAD = 40
+
 /**
  * The messages app's screen: the conversations, and one of them open. Until it may read the
  * messages it explains why it needs them.
@@ -291,7 +294,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         for (message in messages) {
             val d = model.dates.day(message.at)
             if (d != day) {
-                rows += d
+                // Not over a first message with others before it, of the same day perhaps.
+                if (day != null || model.fromTheStart) rows += d
                 day = d
             }
             rows += message
@@ -311,6 +315,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
             estimatedHeight = 56.px, handle = messagesHandle,
             block = { id("messages"); flex1(); py(8.px); fillFromBottom(); stickToBottom() }) { index ->
+            // Before the top is in sight, so that nobody waits there.
+            if (index < OLDER_AHEAD) model.loadOlder()
             messageRow(rows, index, conversation)
         }
         // The list says something came later, but it is not here: an RCS chat.

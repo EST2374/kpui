@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.messages.MESSAGES_PAGE
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessagesModel
@@ -121,6 +122,32 @@ class MessagesSearchTest {
         // The list moved once: later frames do not pull it back to the message.
         window.renderFrame()
         assertTrue(window.shows("Perfect. I'll bring the bags."))
+    }
+
+    @Test
+    fun aHitFarBackIsShownWithAllThatCameAfterIt() {
+        val store = SampleMessages()
+        repeat(3 * MESSAGES_PAGE) {
+            store.receive(1, Message("later-$it", listOf(MessagePart.Text("Later message $it")), dates.now() - 40_000L + it * 10L, outgoing = it % 2 == 0))
+        }
+        val (window, model) = open(store)
+        // Open already, with only its latest messages: the hit is not among them.
+        model.openConversation(1)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        assertEquals(MESSAGES_PAGE, model.messages.size)
+        model.close()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        model.search("bring the bags")
+        window.advance(SEARCH_DELAY_MILLIS)
+        window.renderFrame()
+        window.click("hit-${model.hits.single().messageId}")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        assertEquals(MessagesScreen.Thread(1), model.nav.top)
+        assertTrue(window.shows("Perfect. I'll bring the bags."))
+        assertEquals(5 + 3 * MESSAGES_PAGE, model.messages.size)
     }
 
     @Test
