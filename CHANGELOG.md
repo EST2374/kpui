@@ -8,6 +8,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
   page follows the finger, so the button that was pressed was still under it when it lifted.
+- `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
+  way, also when the app was too busy to hear of the last moves, and a flick that catches a `pager`
+  still gliding turns the page after the one it was going to.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
