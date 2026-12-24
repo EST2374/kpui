@@ -114,7 +114,7 @@ the usual rules:</p>
   <tbody>
     <tr><td><code>row()</code>, <code>col()</code>, <code>wrap()</code></td><td>Direction and wrapping</td></tr>
     <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between children (flex and grid)</td></tr>
-    <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
+    <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexWeight(…)</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
     <tr><td><code>itemsCenter()</code>, <code>justifyBetween()</code>, <code>selfEnd()</code>, …</td><td>Alignment along both axes</td></tr>
     <tr><td><code>itemsBaseline()</code>, <code>selfBaseline()</code></td><td>Texts of different sizes and text inputs in a row on one baseline</td></tr>
     <tr><td><code>w(…)</code>, <code>h(…)</code>, <code>minW(…)</code>, <code>maxH(…)</code>, <code>wFull()</code></td><td>Sizes; boxes are border-box</td></tr>
@@ -296,6 +296,24 @@ reads it, and <code>img</code> plays it at the file's own pace, as often as the 
 proportions. Read a file once and keep the <code>AnimatedImage</code>: it makes each frame when
 it first comes up and keeps it from then on, so a sticker costs nothing between two frames. A
 file that is no GIF throws an <code>IllegalArgumentException</code> that says why.</p>
+<p>A GIF has 256 colours and no soft edges. An animated PNG has both without loss, an animated WebP
+too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
+<code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
+three.</p>
+<p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
+<code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
+<code>play()</code> in its block has it move, and changes nothing for a photo:</p>
+<pre class="code"><code class="language-kotlin">class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
+        }
+    }
+}</code></pre>
+<p>The <code>placeholder</code> shows until the picture has come. A request of your own gives its
+frames in <code>loadAnimation()</code>.</p>
 <p class="next">Next: <a href="styles.html">Colour, type, spacing and shape</a></p>
     </main>
   </div>

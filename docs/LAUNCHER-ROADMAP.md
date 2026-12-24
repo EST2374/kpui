@@ -116,6 +116,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   the wallpaper look duller than under Samsung's launcher. A new
   screenshot shows `launcher-home-light.png`. The navigation bar shows the wallpaper once
   `KpuiView` drops the contrast scrim for transparent content (PR #61).
+- **Each bar by itself.** A picture that is dark as a whole can have a white sky, and the clock
+  was white on it. Where the launcher may read the picture (access to all files), it looks at the
+  strip behind the status bar and at the one behind the buttons (`BarGround`), and each gets
+  light or dark signs by its own. Where it may not, or a strip is light in one half only, the
+  white signs above get a soft shade that ends just below the status bar and leaves the rest of
+  the wallpaper as it is.
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -407,6 +413,11 @@ What the maintainer noticed with the launcher as their home app, and what change
   when they change; the launcher looks at the access each time it comes back. On a Galaxy S24
   (contacts allowed): "ma" lists three contacts, a tap opens Samsung's contact page. Waiting
   for the answer of a request is FEEDBACK, everyday apps 15.
+- **Which search engine** (2026-12-23, X4): "Web search" in the settings has Startpage (the
+  default), Ecosia, Qwant, DuckDuckGo, Google and "Phone's choice", which is the
+  `ACTION_WEB_SEARCH` of before and mostly ends at Google. The result's row names who gets the
+  words: "Search Startpage for …". The launcher sends nothing itself, the browser opens the
+  engine's page (`SearchEngine`). A launcher from before the setting changes to the default too.
 
 ### H11 · Settings and icon packs
 
@@ -428,6 +439,10 @@ What the maintainer noticed with the launcher as their home app, and what change
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
   the grid's size, the dock's number of apps and the icon's shape.
+  **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
+  whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
+  bar, more. A choice between two or three words stays in its row; what is more than that is a
+  page of its own, on the settings' `Nav`, reached from "More". A new setting goes into its group.
 
 ### H12 · Motion and transitions
 
@@ -614,7 +629,7 @@ is still open, and the first step is to ask what is wanted.
 Asked as a benchmark of kpui more than as a product: a home screen a child can use, built
 with the framework's ordinary pieces.
 
-- The settings sheet's "Kids mode · Set up…" opens a list of every app; a parent picks the
+- "Kids mode" in the settings opens a list of every app; a parent picks the
   ones a child may open, then chooses a four-digit PIN and enters it again.
 - The kids mode then replaces the whole launcher: the time and large drop-shaped tiles of the
   chosen apps, two to a row. No drawer, dock, edit mode, menus, search, drag or double tap;
@@ -631,7 +646,7 @@ with the framework's ordinary pieces.
 
 ### H17 · A status bar of kpui's own
 
-A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
+A prototype, off by default: "kpui status bar" in the settings turns it on.
 
 - A bar in kpui's look lies over the system's in every app: time, notification icons, Wi-Fi,
   mobile network, battery. Pulled down, it opens a panel that follows the finger: brightness,
@@ -660,6 +675,10 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   the panel, in place of the player's notification. A paused song keeps its pill for a minute.
   `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
   notifications. Not there: choosing the headphones from the card.
+- **Something that goes on right now** stands beside the clock in the few letters its app has for
+  the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
+  Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
+  shows as well. A tap opens the app; a song beside it keeps its cover.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.

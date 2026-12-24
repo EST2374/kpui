@@ -1,12 +1,13 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
-import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
-import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.Job
@@ -19,7 +20,10 @@ import kotlinx.coroutines.delay
  */
 internal object LauncherColors {
     /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
-    val Accent = rgb(0x8AB4F8)
+    val Accent: Color get() = AppLook.color?.dark ?: OwnAccent
+
+    /** The accent as designed, where the user picked no colour for all apps ([AppLook]). */
+    val OwnAccent = rgb(0x8AB4F8)
 
     /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
     val Sheet = rgb(0x202027)
@@ -36,12 +40,9 @@ internal object LauncherColors {
 
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
-    return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
+    val dark = Theme.dark().withAccent(LauncherColors.OwnAccent, onAccent = Color.Black)
+    return AppThemes(light = dark, dark = dark, mode = ThemeMode.Dark, follows = Follows.ShapeAndColour)
 }
-
-/** The narrowest a settings row's choices get, the same in every row. */
-private const val CHOICES_WIDTH = 176f
 
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
 private const val PULL_HEIGHT = 0.4f
@@ -246,8 +247,7 @@ class LauncherView(
     val themes: Themes = launcherThemes(),
     val systemWallpaper: Boolean = false,
 ) : View() {
-    // Wishes and bugs, as an issue of the project (Feedback.kt).
-    private val feedback = FeedbackButton("Launcher")
+    private val settings = LauncherSettingsView(model)
 
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
@@ -338,7 +338,7 @@ class LauncherView(
         if (systemWallpaper) {
             bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.
-            reportContentBehindBars(dark = !darkInk, color = Color.Transparent)
+            reportContentBehindBars(dark = !darkInk, darkBehindButtons = !model.darkButtons, color = Color.Transparent)
         } else {
             bg(if (lightWallpaper) LightWallpaper else DarkWallpaper)
             reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else rgb(0x101018))
@@ -386,6 +386,7 @@ class LauncherView(
             freeTaps = 0
         }
 
+        if (systemWallpaper && model.shadesStatusBar) statusBarShade()
         drawerShade(drawerShown)
         home()
         drawer(drawerShown)
@@ -393,7 +394,7 @@ class LauncherView(
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
-        settingsSheet()
+        settingsPage()
         if (model.widgetPickerOpen) widgetPicker()
         if (model.lockHintShown) lockHint()
         model.pendingRemoval?.let { removalQuestion(it) }
@@ -751,7 +752,7 @@ class LauncherView(
                     flex1(); col(); minW(0.px)
                     pageRows(index, from, to, cells, ink, split)
                     val empty = slots - (to - from)
-                    if (empty > 0) div { grow(empty.toFloat()); basis(Px.Zero) }
+                    if (empty > 0) div { flexWeight(empty.toFloat()) }
                 }
             }
         } else {
@@ -777,7 +778,7 @@ class LauncherView(
                 inBand.isEmpty() -> gridRow(index, row, cells, split)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
-                    else -> placedWidget(id, index, single.second, ink).grow((end - row).toFloat()).basis(Px.Zero)
+                    else -> placedWidget(id, index, single.second, ink).flexWeight((end - row).toFloat())
                 }
                 else -> widgetBand(index, row, end, inBand, cells, ink, split)
             }
@@ -830,7 +831,7 @@ class LauncherView(
         ink: Color,
         split: Int,
     ) = div {
-        grow((to - from).toFloat()); basis(Px.Zero); col(); relative()
+        flexWeight((to - from).toFloat()); col(); relative()
         for (r in from until to) gridRow(page, r, cells, split)
         val rows = (to - from).toFloat()
         for ((id, spot) in items) {
@@ -904,7 +905,7 @@ class LauncherView(
     /** Where the dragged widget would land: its rows, outlined, whose cells still take the finger. */
     private fun ParentElement.widgetLanding(page: Int, row: Int, rows: Int, cells: List<HomeCell>, split: Int) = div {
         id("widget-landing")
-        grow(rows.toFloat()); basis(Px.Zero); col(); mx(8.px)
+        flexWeight(rows.toFloat()); col(); mx(8.px)
         rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         for (r in row until row + rows) gridRow(page, r, cells, split)
     }
@@ -1384,6 +1385,16 @@ class LauncherView(
         }
     }
 
+    /**
+     * A light shade behind the status bar's white signs, just enough to read them on a white
+     * sky: a stronger one is seen as a dark band on the wallpaper.
+     */
+    private fun ParentElement.statusBarShade() = div {
+        id("status-bar-shade")
+        absolute(); left(0.px); right(0.px); top(0.px); h((SystemAppearance.safeArea.top * 1.25f).px)
+        bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.2f), 0.5f to Color.Black.withAlpha(0.14f), 1f to Color.Black.withAlpha(0f)))
+    }
+
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
@@ -1497,7 +1508,11 @@ class LauncherView(
                     is SearchResult.Person -> "" to result.contact.name
                     is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
                     is SearchResult.Settings -> "⚙" to result.page.label
-                    is SearchResult.Web -> "↗" to "Search the web for “${result.query}”"
+                    // Says who gets the words before they are sent.
+                    is SearchResult.Web -> "↗" to when (val engine = model.settings.searchEngine) {
+                        SearchEngine.Phone -> "Search the web for “${result.query}”"
+                        else -> "Search ${engine.label} for “${result.query}”"
+                    }
                 }
                 if (result !is SearchResult.Calculation) {
                     cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
@@ -1635,129 +1650,18 @@ class LauncherView(
     // -----------------------------------------------------------------------------------------
 
     /**
-     * A bottom sheet over the edit mode with what the user can change: the clock, the drawer, the
-     * badges. As kpui's [sheet] it dims the home screen, and a tap there, Back or Escape closes it.
+     * The settings over the whole home screen ([LauncherSettingsView]). A popover for its motion
+     * in and out and because nothing of what is under it can be reached meanwhile; back stays
+     * with the pages in it and then with this view, so the back gesture can show where it leads.
      */
-    private fun ParentElement.settingsSheet() = sheet(
-        model.settingsOpen,
-        onClose = { model.closeSettings() },
-        style = {
-            id("settings")
-            gap(14.px); px(20.px)
-            roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
-        },
+    private fun ParentElement.settingsPage() = popover(
+        // The one placement that has the window from edge to edge: a sheet stops below the top.
+        model.settingsOpen, onClose = { model.closeSettings() }, Placement.Start, modal = true, dismissible = false,
     ) {
-        div {
-            row(); itemsCenter(); flexNone()
-            text("Settings") { size(20.px); weight(FontWeight.Medium); flex1() }
-            child(feedback)
-            div {
-                id("close-settings"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
-                active { opacity(0.6f) }
-                onClick { model.closeSettings() }
-                text("Close") { size(14.px) }
-            }
-        }
-        // On its side the phone has less height than the rows need: they scroll under the title.
-        div {
-            id("settings-rows")
-            col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
-            whatsNew { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
-            settingRows()
-        }
-    }
-
-    /** The rows of the [settingsSheet], each a label and its choices. */
-    private fun ParentElement.settingRows() {
-        val settings = model.settings
-        settingRow("Clock widget") {
-            choice("clock-shown", "Shown", model.clockSpot != null) { model.addClock() }
-            choice("clock-hidden", "Hidden", model.clockSpot == null) { model.removeClock() }
-        }
-        settingRow("Clock") {
-            choice("clock-start", "Left", settings.clockAlign == ClockAlign.Start) { model.changeSettings { it.copy(clockAlign = ClockAlign.Start) } }
-            choice("clock-center", "Centred", settings.clockAlign == ClockAlign.Center) { model.changeSettings { it.copy(clockAlign = ClockAlign.Center) } }
-        }
-        settingRow("Clock size") {
-            choice("clock-normal", "Normal", settings.clockSize == ClockSize.Normal) { model.changeSettings { it.copy(clockSize = ClockSize.Normal) } }
-            choice("clock-large", "Large", settings.clockSize == ClockSize.Large) { model.changeSettings { it.copy(clockSize = ClockSize.Large) } }
-        }
-        settingRow("Search in all apps") {
-            choice("search-top", "Top", settings.searchBar == SearchBarPlace.Top) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Top) } }
-            choice("search-bottom", "Bottom", settings.searchBar == SearchBarPlace.Bottom) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) } }
-        }
-        settingRow("Order in all apps") {
-            choice("drawer-alphabetical", "A–Z", settings.drawerOrder == DrawerOrder.Alphabetical) {
-                model.changeSettings { it.copy(drawerOrder = DrawerOrder.Alphabetical) }
-            }
-            choice("drawer-custom", "Custom", settings.drawerOrder == DrawerOrder.Custom) {
-                model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
-            }
-        }
-        settingRow("App names") {
-            choice("labels-on", "Shown", settings.homeLabels) { model.changeSettings { it.copy(homeLabels = true) } }
-            choice("labels-off", "Hidden", !settings.homeLabels) { model.changeSettings { it.copy(homeLabels = false) } }
-        }
-        settingRow("Icon size") {
-            for (size in IconSize.entries) {
-                choice("icon-size-${size.name.lowercase()}", size.name, settings.iconSize == size) { model.changeSettings { it.copy(iconSize = size) } }
-            }
-        }
-        settingRow("Notification badges") {
-            choice("badges-on", "Count", settings.badges && settings.badgeStyle == BadgeStyle.Count) {
-                model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Count) }
-            }
-            choice("badges-dot", "Dot", settings.badges && settings.badgeStyle == BadgeStyle.Dot) {
-                model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Dot) }
-            }
-            choice("badges-off", "Off", !settings.badges) { model.changeSettings { it.copy(badges = false) } }
-        }
-        if (settings.badges && !model.notificationAccess) {
-            div {
-                id("allow-notifications")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
-                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
-                onClick { model.requestNotificationAccess() }
-                text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
-            }
-        }
-        settingRow("Double tap to lock") {
-            choice("double-tap-lock", "On", settings.doubleTapLock) { model.changeSettings { it.copy(doubleTapLock = true) } }
-            choice("double-tap-off", "Off", !settings.doubleTapLock) { model.changeSettings { it.copy(doubleTapLock = false) } }
-        }
-        if (settings.doubleTapLock && !model.lockAccess) {
-            div {
-                id("allow-lock")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
-                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
-                onClick { model.requestLockAccess() }
-                // On but stopped looks the same from here: after an update Android stops the
-                // service until it is turned off and on again.
-                text("Only an accessibility service may lock the screen. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
-            }
-        }
-        model.statusBar?.let { on ->
-            settingRow("kpui status bar") {
-                choice("status-bar-on", "On", on) { model.chooseStatusBar(true) }
-                choice("status-bar-off", "Off", !on) { model.chooseStatusBar(false) }
-            }
-            if (on && !model.lockAccess) {
-                div {
-                    id("allow-status-bar")
-                    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
-                    bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
-                    onClick { model.requestLockAccess() }
-                    text("Only an accessibility service may draw over the phone's bar. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
-                }
-            }
-        }
-        settingRow("Kids mode") {
-            choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
-        }
-        settingRow("Guide") {
-            choice("guide-again", "Show again", false) { model.startGuide() }
-        }
-    }
+        id("settings"); col(); w(windowSize().width.px)
+        role(Role.Dialog); label("Settings")
+        child(settings)
+    }.motion(PopoverMotion.fade(200, 150))
 
     /**
      * The first start's guide, where the home screen is at rest: whatever the user opened from
@@ -1879,33 +1783,6 @@ class LauncherView(
         }
     }
 
-    private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
-        row(); itemsCenter(); gap(8.px); flexNone()
-        text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
-        // Every row's choices are at least as wide as the others and split it evenly, so they
-        // line up in one column down the sheet, wide enough for "Centred" and "Custom"; with a
-        // large font they grow instead of cutting their labels.
-        div {
-            row(); gap(2.px); p(3.px); minW(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
-            choices()
-        }
-    }
-
-    private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
-        val chip = Div()
-        chip.apply {
-            id(key); selected(selected)
-            flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
-            if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
-            onClick { if (!selected) pick() }
-            text(label) {
-                size(13.px); color(if (selected) Color.Black else Color.White)
-                if (selected) weight(FontWeight.Medium)
-            }
-        }
-        add(chip)
-    }
-
     // -----------------------------------------------------------------------------------------
     // One app
     // -----------------------------------------------------------------------------------------
@@ -1954,19 +1831,21 @@ class LauncherView(
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
             val shortcuts = model.menuShortcuts
-            for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+            for (shortcut in shortcuts) {
+                item(shortcut.label, icon = { appGlyph(app, 24.px, shortcut.icon ?: app.icon) }) { model.startShortcut(app, shortcut) }
+            }
             if (shortcuts.isNotEmpty()) separator()
             when {
-                model.isOnHome(app) -> item("Remove from home") { model.removeFromHome(app) }
-                else -> item("Add to home") { model.addToHome(app) }
+                model.isOnHome(app) -> item("Remove from home", icon = menuIcon(HomeIcon)) { model.removeFromHome(app) }
+                else -> item("Add to home", icon = menuIcon(HomeIcon)) { model.addToHome(app) }
             }
             when {
-                model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
-                model.dockIsFull -> item("Dock is full", enabled = false) {}
-                else -> item("Add to dock") { model.toggleDock(app) }
+                model.isInDock(app) -> item("Remove from dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
+                model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
+                else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
             }
-            item("App info") { model.showDetails(app) }
-            if (model.menuCanUninstall) item("Uninstall", danger = true) { model.uninstall(app) }
+            item("App info", icon = menuIcon(InfoIcon)) { model.showDetails(app) }
+            if (model.menuCanUninstall) item("Uninstall", danger = true, icon = menuIcon(TrashIcon)) { model.uninstall(app) }
         }
     }
 
@@ -2132,8 +2011,11 @@ class LauncherView(
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
     }
 
-    private fun ParentElement.appGlyph(app: LauncherApp, side: Px) {
-        val image = app.icon
+    /** The picture in front of one of the launcher's own entries of an app's menu, as wide as the shortcuts' icons. */
+    private fun menuIcon(path: String): Div.() -> Unit =
+        { minW(24.px); icon(path) { size(20.px); stroke(2f) } }
+
+    private fun ParentElement.appGlyph(app: LauncherApp, side: Px, image: Image? = app.icon) {
         if (image != null) {
             img(image) { size(side); flexNone() }
         } else {
@@ -2424,6 +2306,8 @@ class LauncherView(
         const val DOCK_LINE = LauncherModel.DOCK_SIZE + 1
         const val BackIcon = "M15 5l-7 7 7 7"
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
+        const val DockIcon = "M6 3h12v18H6zM9 17h6"
+        const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PlayIcon = "M8 5l11 7-11 7z"

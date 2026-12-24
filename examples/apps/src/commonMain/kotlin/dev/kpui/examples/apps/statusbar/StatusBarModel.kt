@@ -65,6 +65,11 @@ data class BarNotification(
      * stands alone.
      */
     val group: String = "",
+    /**
+     * A few letters for the bar itself, from something that goes on right now: "08:52" when the
+     * tram leaves, "2 stops" until one gets off. They stand beside the clock.
+     */
+    val live: String = "",
 ) {
     /** Whether its buttons are shown as pictures: every one of them has one. */
     val hasPictureButtons: Boolean
@@ -211,6 +216,9 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     /** [notifications] but the one that [media] stands for. */
     val listed: List<BarNotification>
         get() = media?.note.let { note -> if (note == null) notifications else notifications.filter { it.key != note } }
+
+    /** What goes on right now and has a word for the bar ([BarNotification.live]): the first there is. */
+    val live: BarNotification? get() = notifications.firstOrNull { it.live.isNotEmpty() }
 
     /** What plays, for the pill beside the clock and the card; `null` while no app has a player. */
     var media: BarMedia?
