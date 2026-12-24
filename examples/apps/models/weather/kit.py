@@ -812,13 +812,13 @@ def pack(path):
         file.write(struct.pack("<I4s", len(out), b"BIN\0") + out)
 
 
-def embed(paths, target, comment):
-    """Writes files as base64 into the Kotlin object `target`: the apps have no files of their own."""
+def embed(paths, target, comment, package="weather"):
+    """Writes files as base64 into the Kotlin object `target` of the apps' `package`: they have no files of their own."""
     parts = []
     for name, path in paths.items():
         with open(path, "rb") as file:
             text = base64.b64encode(file.read()).decode("ascii")
         lines = "\n".join(f'        "{text[i:i + 120]}",' for i in range(0, len(text), 120))
         parts.append(f"    val {name}: Array<String> get() = arrayOf(\n{lines}\n    )\n")
-    with open(os.path.join(KOTLIN, target + ".kt"), "w", encoding="utf-8") as out:
-        out.write("package dev.kpui.examples.apps.weather\n\n" + comment + f"internal object {target} {{\n" + "\n".join(parts) + "}\n")
+    with open(os.path.join(KOTLIN, "..", package, target + ".kt"), "w", encoding="utf-8") as out:
+        out.write(f"package dev.kpui.examples.apps.{package}\n\n" + comment + f"internal object {target} {{\n" + "\n".join(parts) + "}\n")

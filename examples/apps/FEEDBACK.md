@@ -2021,3 +2021,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
     and a margin. *Would help:* the thumb in the middle of whatever height the slider has.
     *Done:* the thumb is placed from the middle.
+247. **A layer above shows through from behind (Isle).** The island's windows, the lamp and the
+    mill's sails were on a layer over the buildings (see 111), which is right while the camera
+    stays in front. Isle's turns: from behind the house its front windows were painted over the
+    back wall, the sails over the mill. Workaround: the Blender models leave holes in the walls
+    and set frame and glass into them in the wall's plane, and nothing but the lighthouse's beam
+    is on a layer of its own. And `castShadow` takes a `Mesh`, not a `Model3D`, so the old
+    meshes stayed as the outlines that cast the shadows. *Would help:* `castShadow(model)`, and
+    in `layer`'s KDoc that it holds for one side only: a scene that is walked round needs its
+    decals in the mesh.
