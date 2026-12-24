@@ -478,6 +478,76 @@ class LspTest {
     }
 
     @Test
+    fun aServerWhoseConnectionWasLostComesBack() = runTest {
+        val servers = ArrayList<FakeLanguageServer>()
+        val clients = ArrayList<MemoryTransport>()
+        var reachable = true
+        val spec = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) {
+            val (client, end) = MemoryTransport.pair()
+            clients += client
+            if (reachable) servers += FakeLanguageServer(end).also { it.start(backgroundScope) } else client.lose()
+            client
+        }
+        var time = 0L
+        val service = LanguageService("/work/app", listOf(spec)) { backgroundScope }.also { it.now = { time } }
+        val document = Document("one")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        fun reason() = (service.stateFor("/work/app/A.kt") as? ServerState.Failed)?.reason
+        fun type(text: String) {
+            document.replaceRanges(listOf(document.rope.length until document.rope.length), listOf(text))
+            runCurrent()
+        }
+        runCurrent()
+        // One that ran for a while is connected again at once, and gets the text as it is.
+        time += 60_000
+        type(" two")
+        clients.last().lose()
+        runCurrent()
+        assertIs<ServerState.Running>(service.stateFor("/work/app/A.kt"))
+        assertEquals(2, clients.size)
+        assertEquals("one two", servers.last().texts[lsp.uri])
+        // Lost again right away: not in a circle, but when there is use for it a little later.
+        clients.last().lose()
+        runCurrent()
+        assertEquals("Fake: connection lost", reason())
+        type(" three")
+        assertEquals(2, clients.size)
+        time += 5_000
+        type(" four")
+        assertIs<ServerState.Running>(service.stateFor("/work/app/A.kt"))
+        assertEquals("one two three four", servers.last().texts[lsp.uri])
+        // No way to it: each try that fails leaves it alone for longer, and nothing tries on its own.
+        reachable = false
+        time += 60_000
+        clients.last().lose()
+        runCurrent()
+        assertEquals(4, clients.size)
+        time += 9_999
+        type(".")
+        assertEquals(4, clients.size)
+        time += 1
+        type(".")
+        assertEquals(5, clients.size)
+        time += 19_999
+        type(".")
+        assertEquals("Fake: connection lost" to 5, reason() to clients.size)
+        // The editor comes back to the front, in the network again.
+        reachable = true
+        service.comeBack()
+        runCurrent()
+        assertIs<ServerState.Running>(service.stateFor("/work/app/A.kt"))
+        assertEquals("one two three four...", servers.last().texts[lsp.uri])
+        // One that runs, or that stopped by itself, is left alone.
+        service.comeBack()
+        clients.last().close()
+        runCurrent()
+        time += 60_000
+        service.comeBack()
+        type("!")
+        assertEquals("Fake stopped" to 6, reason() to clients.size)
+    }
+
+    @Test
     fun anErrorTheServerShowedIsItsLastWord() = runTest {
         val setup = setup()
         setup.service.attach("/work/app/A.kt", Document("x"))

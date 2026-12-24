@@ -14,6 +14,15 @@ class MemoryTransport(private val incoming: Channel<String>, private val outgoin
 
     override suspend fun lastWords(): String? = words
 
+    override var isLost = false
+        private set
+
+    /** Ends the connection as a network that broke does. */
+    fun lose() {
+        isLost = true
+        close()
+    }
+
     override suspend fun send(message: String) {
         outgoing.send(message)
     }

@@ -67,6 +67,7 @@ class RemoteHost(
                 "git" to (fs.git != null),
                 "commits" to (fs.git?.commits == true),
                 "splits" to (fs.git?.splits == true),
+                "saysEnd" to true,
             )
             if (server == null) {
                 transport.send(Json.write(welcome))
@@ -157,6 +158,7 @@ class RemoteHost(
                         val params = mapOf("type" to LspClient.ERROR, "message" to words)
                         client.send(Json.write(mapOf("jsonrpc" to "2.0", "method" to "window/showMessage", "params" to params)))
                     }
+                    client.send(RemoteProtocol.SERVER_ENDED)
                 }
                 val up = launch {
                     while (true) {

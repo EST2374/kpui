@@ -26,6 +26,12 @@ interface LspTransport : AutoCloseable {
      */
     suspend fun lastWords(): String? = null
 
+    /**
+     * Whether it ended because the way to the server broke, not because the server stopped: a
+     * new transport may well reach one. Never so for a process on this machine.
+     */
+    val isLost: Boolean get() = false
+
     /** Ends the connection (for a process: stops it); [receive] gives `null` from then on. */
     override fun close()
 }

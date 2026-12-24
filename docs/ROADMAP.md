@@ -2930,6 +2930,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it. On the phone, "Connect to a computer" (on the start page and in the drawer) asks for
     the address and the token, connects again on the next start, and keeps a session and undo
     of its own beside the folder's.
+  - [x] A language server's connection comes back after it was lost, as the files' does: at once
+    if it had held for a while, else when the editor is in front again, another file opens or
+    someone types, and less often while that fails. The host says when a server stopped
+    (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the
@@ -2940,8 +2944,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     for it before it connects to a computer there (not through `adb reverse`), and the form says
     what is missing when it was refused. Not yet tried on a phone.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
-    TLS needs certificates or a dependency), a language server connection that comes back
-    after it was lost (the files' does). The phone keeps the token in the framework's secrets
+    TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
 
 **E5 · Closer to IntelliJ.**

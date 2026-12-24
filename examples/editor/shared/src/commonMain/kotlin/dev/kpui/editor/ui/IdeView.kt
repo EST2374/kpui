@@ -450,11 +450,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * Takes over what other programs wrote to the open files ([EditorView.followDisk]). Where the
      * disk can be watched that happens by itself; a phone calls this when the editor comes back
-     * to the front.
+     * to the front. Language servers whose connection was lost meanwhile are connected again.
      */
     fun followDisk() {
         for (editor in editors.values) editor.followDisk()
         followGit()
+        languages.comeBack()
     }
 
     private var gitAsk: Job? = null
