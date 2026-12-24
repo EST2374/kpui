@@ -6,13 +6,22 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
+  Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
+  lines draw a thousand million shapes, so the picture never came and the memory ran out. A
+  picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
+  on a position that moves along a path) is drawn, the missing number read as 0. Painting it
+  ended in an `IndexOutOfBoundsException`.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
   fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
   colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
   activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
-  Nothing to do for an app that uses `surface { }`.
+  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
+  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
+  color)`.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -45,9 +54,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Color.tone` says the one it has. `Themes.current`
   is open, for a theme with the user's own choice on top. New style rule `switch.thumb.on`,
   and `StyleSheet + StyleSheet` for the rules of both.
-  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
-  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
-  color)`.
 - `kpui-core` (Android): an app that the user leaves forgets most of the pictures `Kpui.images`
   kept, down to a quarter of its limit (16 MB of 64). What was on the screen last stays. Before,
   they went only once Android counted the app among the background ones that it may end.

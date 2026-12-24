@@ -3,8 +3,8 @@
 The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
-the work can be picked up later. Little of it is implemented in `kpui-components` yet (see "Where
-motion stands" and "Where it stands" below).
+the work can be picked up later. The apps have it today ("Where it stands" below), and
+`kpui-components` brings the shape and the motion for anyone's theme.
 
 ## The signature: the drop ("Tropfen")
 
@@ -176,7 +176,8 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
 - An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion; a snackbar gets its line in `Theme.motion` when it lands.
+  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+  `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
   Skia and Android scale the canvas, the GPU renderers sample the layer's texture. Only the
@@ -201,14 +202,17 @@ rounded cards with a coloured left border, emoji as icons.
 
 ## Where it stands
 
-A first try lives on the branch `feat/fase-theme-phone`, the phone app only: the drop as a
-local helper `drop(fill, radius)` in `PhoneView.kt`, the colours above in `phoneThemes`.
+Every default app has the look. The shape is `Metrics.cornerStyle` in `kpui-components`, the
+drop one of five; the apps' colours are `kpuiThemes()` in `Common.kt` and their shared helper is
+`drop(radius)`. What the user picks instead is `AppLook` (`Look.kt`, "The user's own shape and
+colour" above). What each app was missing on the way is in [DESIGN-ROADMAP.md](DESIGN-ROADMAP.md),
+which is done, and the rules for new screens are in [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md).
 
 ## Next steps
 
 1. Done: `Metrics.cornerStyle` is the shape of a theme, the drop one of five.
 2. Done: buttons, fields, cards, menus and dialogs take it from there.
-3. One shared theme for the default apps with the colours above; each app keeps only its
-   accent.
-4. Move the apps over one by one, the launcher last; check each on the phone, light and dark.
-5. An app icon or logo from the same shape: a drop with the "k" in it.
+3. Done: one shared theme for the default apps, `kpuiThemes()`; each app keeps only its accent.
+4. Done: every app is over, the launcher and the keyboard too.
+5. Open: a glow in the colour of what heads a screen (above).
+6. Open: an app icon or logo from the same shape: a drop with the "k" in it.
