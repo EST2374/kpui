@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.SceneEffect
+import dev.kpui.examples.apps.weather.ScenePerson
 import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
@@ -180,10 +181,83 @@ class WeatherTest {
             // A few frames, the scene's paint measured once the JIT has warmed up.
             repeat(20) { window.window.refresh(); window.renderFrame() }
             val triangles = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
-            assertTrue(triangles > 300, "at ${13 + hour} o'clock: $triangles triangles")
+            // Each of the scenes from Blender has a few thousand corners in sight.
+            assertTrue(triangles > 5_000, "at ${13 + hour} o'clock: $triangles triangles")
         }
         window.window.onFrameStats = null
         println("WEATHER page paint with the 3D scene, median: ${costs.takeLast(100).sorted()[50] / 1000} µs")
+    }
+
+    @Test
+    fun everyPlaceHasSomebodyOfItsOwnUntilOneIsPicked() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings)
+        model.add(vienna)
+        model.add(graz)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(listOf(ScenePerson.Mila, ScenePerson.Noah), listOf(vienna, graz).map { model.personAt(it.id) })
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.renderFrame()
+        window.click("person-Emil")
+        window.renderFrame()
+        assertEquals(ScenePerson.Emil, model.personAt(vienna.id))
+        assertEquals(ScenePerson.Emil, model.personAt(graz.id))
+        window.screenshot(java.io.File("build/weather/scene-choices.png").also { it.parentFile.mkdirs() })
+        // Kept for the next start, and given up again.
+        assertEquals(ScenePerson.Emil, WeatherModel(service, settings, clock = { now }).scenePerson)
+        window.click("person-none")
+        assertNull(model.scenePerson)
+        assertNull(WeatherModel(service, settings, clock = { now }).scenePerson)
+    }
+
+    @Test
+    fun everyoneIsInEveryScene() {
+        // Each of the people at each hour is another picture (build/weather/people).
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/people").also { it.mkdirs() }
+        for (hour in listOf(-10, -6, -5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            val pictures = ScenePerson.entries.map { person ->
+                model.usePerson(person)
+                window.renderFrame()
+                val picture = window.renderPng()
+                java.io.File(folder, "at${13 + hour}-${person.name.lowercase()}.png").writeBytes(picture)
+                picture.contentHashCode()
+            }
+            assertEquals(pictures.size, pictures.toSet().size, "at ${13 + hour} o'clock everyone looks different")
+        }
+    }
+
+    /** Snow makes the ground, the bushes and the trees white (build/weather/snow). */
+    @Test
+    fun snowLiesOnEverythingOutside() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/snow").also { it.mkdirs() }
+        for (hour in listOf(-5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            // How much greener than red what the 3D scene draws is, in all.
+            fun green(effect: SceneEffect): Int {
+                model.sceneEffect = effect
+                window.renderFrame()
+                window.screenshot(java.io.File(folder, "at${13 + hour}-${effect.name.lowercase()}.png"))
+                return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+                    (0 until op.count * 3).sumOf { k -> Color(op.colors[k]).let { maxOf(0, it.green - maxOf(it.red, it.blue)) } }
+                }
+            }
+            val overcast = green(SceneEffect.Cloudy)
+            val snowy = green(SceneEffect.Snow)
+            assertTrue(snowy < overcast * 0.8f, "at ${13 + hour} o'clock the green goes from $overcast to $snowy")
+        }
     }
 
     @Test
