@@ -1,11 +1,12 @@
 # Settings roadmap
 
 kpui Settings (W9 in [APPS-ROADMAP.md](APPS-ROADMAP.md)) lists the phone's settings with their
-state, but a tap on almost any of them leaves kpui: `AndroidPhoneSettings.open` starts the
-system's page, which on the S24 is Samsung's settings app. Only the kpui apps' own switches
-(U2) are changed inside kpui. The maintainer wants this to end (2026-12-20): a setting should
-be changed where it is shown, and a jump into Samsung's settings should become the exception
-that the row announces, not the rule.
+state. When this was planned (2026-12-20), a tap on almost any of them left kpui for the system's
+page, which on the S24 is Samsung's settings app. The maintainer wanted that to end: a setting
+should be changed where it is shown, and a jump into Samsung's settings should be the exception
+that the row announces, not the rule. That is how it is now for everything the tiers A and B
+below allow (SE1 to SE4, SE6); left are the check of every page on the S24 (SE0) and the
+decision about Shizuku (SE5).
 
 An app cannot simply become Android's settings: most switches of the system are guarded by
 permissions that only the system's own apps hold. This roadmap therefore sorts every page that

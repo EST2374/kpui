@@ -165,11 +165,11 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds
         quietly { launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user) }
     }
 
-    override fun showClock() = quietly {
+    override fun showClock(app: LauncherApp?) = quietly {
         activity.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
     }
 
-    override fun showCalendar() = quietly {
+    override fun showCalendar(app: LauncherApp?) = quietly {
         activity.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
     }
 

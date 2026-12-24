@@ -177,7 +177,7 @@ internal class AndroidCamera(
         wanted = null
         val id = cameraFor(facing)
         if (id == null) {
-            listener?.failed("This phone has no camera on that side")
+            listener?.failed("This phone has no camera on that side.")
             return
         }
         val chars = manager.getCameraCharacteristics(id)
@@ -200,25 +200,25 @@ internal class AndroidCamera(
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
-                    if (gen == generation) fail("The camera is used by another app")
+                    if (gen == generation) fail("Another app uses the camera. Close that app, then try again.")
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
                     if (gen == generation) {
-                        fail(if (error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE) "The camera is used by another app" else "The camera could not be opened")
+                        fail(if (error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE) "Another app uses the camera. Close that app, then try again." else "The camera could not be opened. If it stays this way, restart the phone.")
                     }
                 }
             }, main)
         } catch (e: CameraAccessException) {
-            fail("The camera could not be opened")
+            fail("The camera could not be opened. If it stays this way, restart the phone.")
         } catch (e: SecurityException) {
-            fail("The camera may not be used")
+            fail("This phone does not let apps use the camera at the moment.")
         }
     }
 
     private fun startSession(camera: CameraDevice, chars: CameraCharacteristics, gen: Int) {
-        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return fail("The camera could not be opened")
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return fail("The camera could not be opened. If it stays this way, restart the phone.")
         if (mode == CaptureMode.Video) return startVideoSession(camera, chars, map, gen)
         // 4:3, the sensor's own shape: the whole picture, as the photo will have it.
         val still = map.getOutputSizes(ImageFormat.JPEG).filter { isFourThree(it) }.maxByOrNull { it.width.toLong() * it.height }
@@ -226,7 +226,7 @@ internal class AndroidCamera(
         val previewSize = map.getOutputSizes(SurfaceTexture::class.java)
             .filter { isFourThree(it) && it.width <= 1920 && it.height <= 1440 }
             .maxByOrNull { it.width.toLong() * it.height } ?: Size(1440, 1080)
-        val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened")
+        val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened. If it stays this way, restart the phone.")
         surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
         val surface = Surface(surfaceTexture)
         previewSurface = surface
@@ -268,7 +268,7 @@ internal class AndroidCamera(
                     scanner = null
                     startSession(camera, chars, gen)
                 } else {
-                    fail("The camera could not be opened")
+                    fail("The camera could not be opened. If it stays this way, restart the phone.")
                 }
             }
         }, main)
@@ -285,14 +285,14 @@ internal class AndroidCamera(
         val previewSize = map.getOutputSizes(SurfaceTexture::class.java)
             .filter { it.width * videoSize.height == it.height * videoSize.width && it.width <= 1920 }
             .maxByOrNull { it.width.toLong() * it.height } ?: videoSize
-        val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened")
+        val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened. If it stays this way, restart the phone.")
         surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
         val surface = Surface(surfaceTexture)
         previewSurface = surface
         val input = try {
             persistentSurface()
         } catch (e: Exception) {
-            return fail("Videos cannot be recorded on this phone")
+            return fail("Videos cannot be recorded on this phone.")
         }
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             addTarget(surface)
@@ -314,7 +314,7 @@ internal class AndroidCamera(
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
-                if (gen == generation) fail("The camera could not be opened")
+                if (gen == generation) fail("The camera could not be opened. If it stays this way, restart the phone.")
             }
         }, main)
     }

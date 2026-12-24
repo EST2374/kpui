@@ -79,27 +79,12 @@ internal fun ParentElement.notice(key: String, says: String, action: String, onT
     button(action, ButtonVariant.Ghost) { id("$key-action"); h(44.px); onClick { onTap() } }
 }
 
-/** A bar for each of the 24 [values] of a day, and the hours below. */
-internal fun ParentElement.hourBars(values: IntArray, height: Float, time: ClockTime) {
-    val palette = theme.palette
-    val bar = palette.accent
-    val empty = palette.track
-    val most = values.max().coerceAtLeast(1)
-    canvas({ h(height.px); wFull() }) {
-        val slot = width / 24f
-        val thick = minOf(slot * 0.6f, 14f)
-        for (hour in 0 until 24) {
-            val x = slot * hour + (slot - thick) / 2f
-            val value = values[hour]
-            // An hour without anything is a dot, so that the row still reads as a day.
-            val tall = if (value == 0) minOf(thick, 4f) else maxOf(this.height * value / most, 6f)
-            quad(Rect(x, this.height - tall, thick, tall), if (value == 0) empty else bar, radius = minOf(thick, tall) / 2f)
-        }
-    }
-    div {
-        row(); mt(6.px)
-        for (hour in 0 until 24 step 6) text(hourName(hour, time)) { flex1(); size(12.px); color(palette.textMuted) }
-    }
+/** A bar for each of the 24 [values] of a day, and the hours below. [says] is a value in words. */
+internal fun ParentElement.hourBars(values: IntArray, height: Float, time: ClockTime, says: (Int) -> String) {
+    barChart(
+        values.map { it.toFloat() }, listOf(0, 6, 12, 18).map { hourName(it, time) }, height = height.px,
+        describe = { "${hourName(it, time)} to ${hourName((it + 1) % 24, time)}, ${says(values[it])}" },
+    )
 }
 
 /**
@@ -115,38 +100,15 @@ internal fun ParentElement.weekBars(
     says: (Int) -> String,
     show: (Long) -> Unit,
 ) {
-    val palette = theme.palette
-    // The bars leave room above the goal for the best of days.
-    val top = maxOf(days.maxOf(value), ((line ?: 0) * 1.15f).toInt(), 1).toFloat()
-    div {
-        relative(); row(); h(WEEK_BARS.px); mt(16.px)
-        if (line != null) div { absolute(); left(0.px); right(0.px); bottom((WEEK_BARS * line / top).px); h(1.px); bg(palette.borderStrong) }
-        for (day in days) div {
-            val amount = value(day)
-            val open = day <= today
-            id("bar-$day"); flex1(); hFull(); col(); justifyEnd(); itemsCenter()
-            role(Role.Button); enabled(open)
-            label("${dayName(day, today)}, ${says(amount)}")
-            if (open) {
-                cursorPointer()
-                onClick { show(day) }
-            }
-            div {
-                w(24.px); h(if (amount == 0) 4.px else (WEEK_BARS * amount / top).coerceAtLeast(8f).px)
-                rounded(8.px, 3.px, 3.px, 3.px)
-                // The chosen day in the accent, the others in a quieter shade of it.
-                bg(if (amount == 0) palette.track else if (day == chosen) palette.accent else palette.surface.mix(palette.accent, 0.42f))
-            }
-        }
-    }
-    div {
-        row(); mt(6.px)
-        for (day in days) text(DateNames.English.weekdays[CalendarDate.ofEpochDay(day).dayOfWeek - 1].take(3)) {
-            flex1(); size(12.px); textCenter()
-            if (day == chosen) weight(FontWeight.SemiBold)
-            color(if (day == chosen) palette.text else palette.textMuted)
-        }
-    }
+    barChart(
+        days.map { value(it).toFloat() },
+        days.map { DateNames.English.weekdays[CalendarDate.ofEpochDay(it).dayOfWeek - 1].take(3) },
+        selected = days.indexOf(chosen).takeIf { it >= 0 },
+        goal = line?.toFloat(),
+        describe = { "${dayName(days[it], today)}, ${says(value(days[it]))}" },
+        selectable = { days[it] <= today },
+        style = { id("week-bars"); mt(16.px) },
+    ) { show(days[it]) }
 }
 
 /** The name of a setting and what it is set to, above its slider. */
@@ -165,8 +127,6 @@ internal fun ParentElement.settingSwitch(key: String, name: String, says: String
     }
     switch(on, style = { id(key); label(name) }) { change(it) }
 }
-
-private const val WEEK_BARS = 96f
 
 internal fun dayName(day: Long, today: Long): String = when (day) {
     today -> "Today"

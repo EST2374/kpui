@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.IconSize
 import dev.kpui.examples.apps.launcher.BadgeStyle
 import dev.kpui.examples.apps.launcher.SearchBarPlace
+import dev.kpui.examples.apps.launcher.StatusBarSigns
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
@@ -35,6 +36,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -249,6 +251,23 @@ class LauncherTest {
         assertFalse(window.shows("Search apps"))
     }
 
+    @Test
+    fun aDrawerOnItsWayOutTakesNoTaps() {
+        fun keys() = window.find { it.key is String && it.isVisible }.map { it.key!! }
+        val home = keys()
+        openDrawer()
+        val onlyInDrawer = keys().first { it !in home }
+        val inDrawer = window.boundsOf("sample.browser")
+        assertTrue(window.back())
+        host.advance(50)
+        assertTrue(host.shows("Search apps"), "it still fades")
+        val error = assertFailsWith<NoSuchElementException> { host.click(onlyInDrawer) }
+        assertTrue("inert" in error.message!!, error.message)
+        // A tap where an app still shows opens nothing.
+        host.click(inDrawer.center.x, inDrawer.center.y)
+        assertEquals(emptyList<String>(), catalog.launched)
+    }
+
     @OptIn(InternalKpuiApi::class)
     @Test
     fun pullingAndOpeningTheDrawerBuildNoAppsAgain() {
@@ -352,15 +371,55 @@ class LauncherTest {
         assertTrue(window.shows("Search apps"))
         assertFalse(window.shows("09:41"))
 
-        // A flick of 4000 px a second: the drawer goes on as fast, quicker than its usual glide.
+        // A flick of 4000 px a second: the drawer goes on as fast, twelve times its way a second.
         assertTrue(window.back())
         settle()
         flick(195f, 500f, -60f, steps = 3, stepMillis = 5)
         assertTrue(model.drawerOpen)
-        assertTrue(model.drawerGlideMillis < LauncherModel.DRAWER_MILLIS, "glide: ${model.drawerGlideMillis} ms")
-        host.advance(model.drawerGlideMillis.toLong())
-        host.renderPng()
+        assertTrue(model.drawerSpeed > 8f, "speed: ${model.drawerSpeed}")
+        settle()
         assertFalse(model.drawerMoving, "it has arrived by then")
+    }
+
+    @Test
+    fun theDrawerGoesOnAsFastAsTheFingerThatLetItGo() {
+        // Pulled 160 of the 320 or so pixels at 625 a second, 5 a frame.
+        fun shift() = window.boundsOf("search").y
+        host.renderFrame()
+        fingerDown(195f, 600f)
+        for (step in 1..32) {
+            host.advance(8)
+            fingerMove(195f, 600f - step * 5f)
+            host.renderFrame()
+        }
+        val pulled = shift()
+        fingerUp(195f, 440f)
+        assertTrue(model.drawerOpen)
+        val steps = ArrayList<Float>()
+        var last = pulled
+        repeat(60) {
+            host.advance(8)
+            host.renderFrame()
+            steps.add(last - shift())
+            last = shift()
+        }
+        // The drawer slides 72 px over the pull, a little more than one of them a frame. A glide
+        // of a fixed 240 ms stood still for a frame and then began three times as fast.
+        val finger = 5f * 72f / (host.height * 0.4f)
+        assertTrue(steps[0] in finger * 0.8f..finger * 2.2f, "from $finger a frame: $steps")
+        assertTrue(steps.all { it >= 0f }, "it never swings back: $steps")
+        assertEquals(0f, shift(), 0.1f)
+    }
+
+    @Test
+    fun aDrawerOpenedByATapForgetsTheLastFingersSpeed() {
+        flick(195f, 500f, -60f, steps = 3, stepMillis = 5)
+        settle()
+        assertTrue(window.back())
+        settle()
+        assertEquals(0f, model.drawerSpeed)
+        openDrawer()
+        assertEquals(0f, model.drawerSpeed)
     }
 
     @Test
@@ -391,10 +450,10 @@ class LauncherTest {
         settle()
         assertFalse(window.shows("Search apps"))
 
-        // A slow lift glides the unhurried way.
+        // A finger that rested before it lifted gives it no speed.
         flick(195f, 500f, -200f, steps = 10, pause = 300)
         assertTrue(model.drawerOpen, "far enough, by distance")
-        assertEquals(LauncherModel.DRAWER_MILLIS, model.drawerGlideMillis)
+        assertEquals(0f, model.drawerSpeed, 0.001f)
         settle()
         assertFalse(model.drawerMoving)
     }
@@ -656,6 +715,40 @@ class LauncherTest {
         model.ownStatusBar = false
         model.behindStatusBar = BarGround.Dark
         assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theUserCanPickTheStatusBarsColourWhereTheWallpaperTellsNothing() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        // A light pink live wallpaper, of which Android says nothing.
+        model.wallpaperTone = WallpaperTone.Unknown
+        assertFalse(model.darkSigns)
+        model.startEditing()
+        model.openSettings()
+        settle()
+        host.scrollSettingsTo("status-bar-signs-dark")
+        window.click("status-bar-signs-dark")
+        assertFalse(model.darkSigns, "the settings' page is dark")
+        model.closeSettings()
+        model.stopEditing()
+        settle()
+        assertTrue(model.darkSigns)
+        assertFalse(model.shadesStatusBar, "dark signs need no shade")
+        assertFalse(model.darkButtons, "the buttons lie on another part of the picture")
+        openDrawer()
+        assertFalse(model.darkSigns, "the drawer is dark as well")
+        model.closeDrawer()
+
+        // White is kept on a light picture too, with the shade that makes it readable.
+        model.wallpaperTone = WallpaperTone.Light
+        model.changeSettings { it.copy(statusBarSigns = StatusBarSigns.White) }
+        assertFalse(model.darkSigns)
+        assertTrue(model.shadesStatusBar)
+        assertEquals(StatusBarSigns.White, LauncherSettings.of(LauncherLayout.parse(store.load())!!.settings).statusBarSigns)
+        assertEquals(StatusBarSigns.Auto, LauncherSettings.of(mapOf("status-bar-signs" to "pink")).statusBarSigns)
     }
 
     @Test
@@ -1039,6 +1132,8 @@ class LauncherTest {
         val inside = tree.nodes.filter(::inPanel)
         assertEquals("Folder", panel.label)
         assertTrue(inside.any { it.role == Role.TextField }, tree.dump())
+        // The home screen shows through around it, and is not read.
+        assertTrue(tree.find("Mail") == null && tree.find("All apps") == null, tree.dump())
         for (name in listOf("Gallery", "Maps")) {
             val app = inside.single { it.label == name }
             assertTrue(app.role == Role.Button && AccessibilityAction.Default in app.actions, tree.dump())
@@ -1058,6 +1153,7 @@ class LauncherTest {
         for (text in listOf("Remove Mail from the home screen?", "The app stays installed and in All apps.")) {
             assertTrue(tree.find(text)?.role == Role.Text, "'$text' in\n${tree.dump()}")
         }
+        assertTrue(tree.find("Remove Notes") == null, "what the question covers:\n${tree.dump()}")
         assertTrue(window.performAccessibilityAction(tree.find("Remove")!!.id, AccessibilityAction.Default))
         settle()
         assertTrue(window.semantics().find("Mail") == null)
@@ -1927,6 +2023,55 @@ class LauncherTest {
         assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().drop(clockCells).take(3))
     }
 
+    /** The drawer with its search field tapped, and so with the soft keyboard. */
+    private fun searchInDrawer() {
+        openDrawer()
+        val field = centerOf("search")
+        tap(field.x, field.y)
+        assertTrue(host.textInputActive)
+    }
+
+    @Test
+    fun theKeyboardStaysWhileAFingerDragsBesideTheSearchField() {
+        searchInDrawer()
+        val app = centerOf("sample.terminal")
+        // Aside, up and a little down, where the drawer comes back: none of it is a tap.
+        for ((dx, dy) in listOf(-120f to 0f, 0f to -90f, 0f to 30f)) {
+            fingerDown(app.x, app.y)
+            fingerMove(app.x + dx / 2, app.y + dy / 2)
+            fingerMove(app.x + dx, app.y + dy)
+            host.advance(200)
+            liftFinger(Point(app.x + dx, app.y + dy))
+            host.advance(1000)
+            host.renderPng()
+            assertTrue(model.drawerOpen)
+            assertTrue(host.textInputActive, "after a drag by ($dx, $dy)")
+        }
+    }
+
+    @Test
+    fun theKeyboardGoesWithTheDrawer() {
+        searchInDrawer()
+        val app = centerOf("sample.terminal")
+        fingerDown(app.x, app.y)
+        for (step in 1..6) fingerMove(app.x, app.y + step * 40f)
+        liftFinger(Point(app.x, app.y + 240f))
+        host.advance(1000)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        assertFalse(host.textInputActive, "pulled down")
+
+        // An app dragged out of the drawer closes it too.
+        searchInDrawer()
+        fingerDown(app.x, app.y)
+        holdFinger()
+        fingerMove(app.x, app.y - 15f)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        liftFinger(moveBeside("cell-0-9"))
+        assertFalse(host.textInputActive, "an app taken out")
+    }
+
     @Test
     fun addToHomeFillsTheFirstFreeCellThenANewPage() {
         openDrawer()
@@ -2486,16 +2631,16 @@ class LauncherTest {
         assertTrue(gliding < before && gliding > after, "on its way: $before, $gliding, $after")
         assertEquals(WidgetSpot(0, 0, 2, 0, 2), model.shownWidgets(page)[id])
         val shown = model.shownWidgets(page).getValue(id)
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && shown.covers(it) }, "the weather stands aside while the clock is over it: $shown")
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && shown.covers(it, LauncherModel.COLUMNS) }, "the weather stands aside while the clock is over it: $shown")
         host.renderPng()
         model.drop()
         val weather = model.widgets.getValue(id)
         assertEquals(shown, weather, "it stays where it was shown")
         assertEquals(over, model.widgets.getValue(LauncherModel.CLOCK))
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && weather.covers(it) })
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && weather.covers(it, LauncherModel.COLUMNS) })
         // Every app is still on a page, none under a widget.
         for ((i, cell) in model.pages[page].withIndex()) {
-            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i) }, "app at $i under a widget")
+            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i, LauncherModel.COLUMNS) }, "app at $i under a widget")
         }
     }
 
