@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.provider.MediaStore
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -19,6 +21,8 @@ import dev.kpui.android.drawBehindSystemBars
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.CaptureMode
+import dev.kpui.examples.apps.camera.CaptureOutput
+import dev.kpui.examples.apps.camera.OutputPlace
 import dev.kpui.examples.apps.camera.ScannedCode
 import java.io.File
 
@@ -27,7 +31,8 @@ import java.io.File
  * `STILL_IMAGE_CAMERA`, `VIDEO_CAMERA` (which opens in video), and other apps'
  * `IMAGE_CAPTURE` and `VIDEO_CAPTURE`: for those it shows the photo or video taken to keep or
  * to take again, and hands it over into their `EXTRA_OUTPUT` (or as a small picture, or a
- * video of the media store, for an app that gave none).
+ * video of the media store, for an app that gave none). The place an app names has to be one
+ * that app could have written itself ([CaptureOutput]): the camera does not lend it its rights.
  */
 class CameraActivity : Activity() {
     private lateinit var view: KpuiView
@@ -45,8 +50,18 @@ class CameraActivity : Activity() {
         )
     }
 
+    // Where the asking app wants the photo or video, if it named a place.
+    private val output: Uri? by lazy { if (requested) intent.getParcelableExtraCompat(MediaStore.EXTRA_OUTPUT) else null }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Said before the photo is taken, not after it: the app that asked gets nothing.
+        if (output?.let { outputOf(it).allowed } == false) {
+            Toast.makeText(this, "kpui Camera cannot save a photo where this app asked for it", Toast.LENGTH_LONG).show()
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
         // The view first, then the model: the camera adds its preview to the view as it is
         // made, and `setKpuiContent` makes the root before it returns the view.
         view = KpuiView(this)
@@ -67,7 +82,8 @@ class CameraActivity : Activity() {
     }
 
     override fun onDestroy() {
-        model.release()
+        // Without a view the camera was never made: the asking app's place was refused.
+        if (::view.isInitialized) model.release()
         if (::camera.isInitialized) camera.release()
         super.onDestroy()
     }
@@ -152,7 +168,7 @@ class CameraActivity : Activity() {
 
     /** The photo or video for the app that asked, then back to it. */
     private fun deliver(file: File) {
-        val output = intent.getParcelableExtraCompat(MediaStore.EXTRA_OUTPUT)
+        val output = output
         val result = Intent()
         val ok = if (output != null) {
             runCatching { contentResolver.openOutputStream(output)!!.use { file.inputStream().use { input -> input.copyTo(it) } } }.isSuccess
@@ -201,6 +217,55 @@ class CameraActivity : Activity() {
             contentResolver.update(uri, android.content.ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         }
         return uri
+    }
+
+    /**
+     * What the system knows of [uri], the place another app named: whose it is, and whether that
+     * app could write there itself. What cannot be found out counts against the place.
+     */
+    private fun outputOf(uri: Uri): CaptureOutput {
+        // Known only for an app that waits for the answer, as every app that wants a photo does.
+        val asker = callingPackage
+        val askerUid = asker?.let { runCatching { packageManager.getPackageUid(it, 0) }.getOrNull() }
+        // "10@media" is the library too, of another user of the phone.
+        val authority = uri.authority?.substringAfterLast('@')
+        val ownerUid = authority?.let { runCatching { packageManager.resolveContentProvider(it, 0) }.getOrNull() }?.applicationInfo?.uid
+        val place = when {
+            authority == MediaStore.AUTHORITY -> OutputPlace.Library
+            ownerUid == Process.myUid() -> OutputPlace.ThisApp
+            ownerUid != null && ownerUid == askerUid -> OutputPlace.Asker
+            else -> OutputPlace.Other
+        }
+        var madeByAsker = false
+        var empty = false
+        if (place == OutputPlace.Library && uri.scheme == "content") {
+            val columns = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+            } else {
+                arrayOf(MediaStore.MediaColumns.SIZE)
+            }
+            runCatching {
+                contentResolver.query(uri, columns, null, null, null)?.use { row ->
+                    // One item, not a whole table of them.
+                    if (row.count == 1 && row.moveToFirst()) {
+                        empty = !row.isNull(0) && row.getLong(0) == 0L
+                        madeByAsker = columns.size > 1 && asker != null && row.getString(1) == asker
+                    }
+                }
+            }
+        }
+        val askerMayWrite = askerUid != null && uri.scheme == "content" && mayWrite(uri, askerUid)
+        return CaptureOutput(uri.scheme, place, fromThisApp = asker == packageName, askerMayWrite = askerMayWrite, madeByAsker = madeByAsker, empty = empty)
+    }
+
+    // Android 15 answers for an app's every right to an address, also those the address's
+    // owner decides itself (the library does); before it, only for rights given for this very
+    // address, such as a file the user picked for that app.
+    private fun mayWrite(uri: Uri, uid: Int): Boolean {
+        val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val all = android.os.Build.VERSION.SDK_INT >= 35 &&
+            runCatching { checkContentUriPermissionFull(uri, -1, uid, write) }.getOrNull() == PackageManager.PERMISSION_GRANTED
+        return all || runCatching { checkUriPermission(uri, -1, uid, write) }.getOrNull() == PackageManager.PERMISSION_GRANTED
     }
 
     @Suppress("DEPRECATION")
