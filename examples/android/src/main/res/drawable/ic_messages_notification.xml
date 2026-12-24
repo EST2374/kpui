@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+    <!-- The messages' bubble for notifications. Android paints everything opaque in one colour, so a
+         launcher icon with its background would be a plain square there. -->
+    <group android:translateX="-24" android:translateY="-26">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M34,32 h40 a8,8 0 0 1 8,8 v22 a8,8 0 0 1 -8,8 h-22 l-12,10 v-10 h-6 a8,8 0 0 1 -8,-8 v-22 a8,8 0 0 1 8,-8 z M38,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z M50,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z M62,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" />
+    </group>
+</vector>

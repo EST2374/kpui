@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.HolidayCalendar
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.camera.CameraModel
@@ -138,8 +139,10 @@ internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calendar", "Calendar", "Month, week, day and list, kept in this browser", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
         val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
         val settings = Kpui.settings("calendar")
+        val holidays = HolidayCalendar(settings)
         val birthdays = BirthdayCalendar(KeptBirthdays, settings)
-        val model = CalendarModel(JoinedCalendars.withBirthdays(keptCalendars(today), birthdays), host.asker, BrowserTime, settings, CalendarLink, birthdays = birthdays)
+        val calendars = JoinedCalendars.withBirthdays(JoinedCalendars.withHolidays(keptCalendars(today), holidays), birthdays)
+        val model = CalendarModel(calendars, host.asker, BrowserTime, settings, CalendarLink, birthdays = birthdays, holidays = holidays)
         RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("maps", "Maps", "OpenStreetMap with search and public transport", ToolboxIcons.Maps, "osm", "route", "navigation"), "Tools", 155f, wide = true) { host ->

@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -136,11 +137,20 @@ class EditorActivity : Activity() {
         val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
+        view.onOpenUrl = ::openInBrowser
         view.changeSettings(EditorSettings.decode(preferences.getString(SETTINGS, null).orEmpty()))
         view.onSettingsChange = { preferences.edit().putString(SETTINGS, it.encode()).apply() }
         session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            // A phone without a browser: the address stays text.
+        }
     }
 
     // The form for a project on a computer (EM4), filled with the one of last time.
@@ -177,12 +187,9 @@ class EditorActivity : Activity() {
     private suspend fun connect(address: String, token: String) {
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
-        val barred = !mayReach(host)
-        val project = try {
-            RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
-        } catch (failure: RemoteException) {
-            if (barred) throw RemoteException(BARRED) else throw failure
-        }
+        // Said at once: trying would only run into the time limit.
+        if (!mayReach(host)) throw RemoteException(BARRED)
+        val project = RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
         // What was open before is kept as onPause keeps it, to come back to.
         keep()
         remote?.close()

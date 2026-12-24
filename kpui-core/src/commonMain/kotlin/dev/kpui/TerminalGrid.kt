@@ -76,6 +76,16 @@ class TerminalPalette(
 }
 
 /**
+ * Something in a terminal's output that a click opens (see [TerminalGrid.links]): the characters
+ * of the line from [start] up to [end], and what [open] does with them.
+ */
+class TerminalLink(val start: Int, val end: Int, val open: () -> Unit) {
+    init {
+        require(start in 0..<end) { "A link from $start to $end holds nothing" }
+    }
+}
+
+/**
  * Shows a [Terminal] as a grid of monospace cells, and makes the terminal as large as the grid's
  * box: give the box a size (`flex1()`, `size(...)`), not the terminal.
  *
@@ -109,6 +119,19 @@ class TerminalGrid(val terminal: Terminal) : Div() {
      */
     fun cursorBlink(enabled: Boolean): TerminalGrid = apply { cursorBlink = enabled }
 
+    private var findLinks: ((line: String) -> List<TerminalLink>)? = null
+
+    /**
+     * Makes parts of the output open something, as a path in a compiler's message opens the
+     * file. [find] gets the line under the pointer, joined where it ran on over the edge, and
+     * says what in it are links; the one the pointer is on is underlined, and a click opens it.
+     * [find] runs whenever the pointer comes to another cell, so it should be quick: where an
+     * answer takes time (is there such a file?), say nothing, and let the view render again
+     * once it is known, which asks anew.
+     * A program that asked for the mouse gets the click instead, unless Shift is held.
+     */
+    fun links(find: (line: String) -> List<TerminalLink>): TerminalGrid = apply { findLinks = find }
+
     init {
         bg(palette.background)
         focusable()
@@ -119,6 +142,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         onMouseUp(::mouseUp)
         onScrollWheel(::scrollWheel)
         onFocusChange { focused -> terminal.focusChanged(focused) }
+        onHover { inside -> if (!inside) grid?.let { it.pointerColumn = -1; if (it.link != null) it.window?.invalidate(elementId) } }
         caretBounds {
             val grid = grid ?: return@caretBounds null
             val (left, top) = contentOffset()
@@ -207,6 +231,8 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         grid.seenPushed = pushed
         grid.scroll = if (terminal.isAlternateScreen) 0 else grid.scroll.coerceIn(0, terminal.scrollbackSize)
 
+        // What was printed or scrolled since may have moved another line under the pointer.
+        findLink(grid)
         val scale = cx.paintScale()
         paintCells(grid, bounds, insetLeft * scale, insetTop * scale, scale, rows, columns, cx)
     }
@@ -283,6 +309,14 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 val thickness = max(1f / cx.scale, grid.lineThickness * scale)
                 val at = if (row.decoKind[i] == DECO_UNDERLINE) y + grid.underlineY * scale else y + grid.strikeY * scale
                 scene.fill(x0, cx.snap(at), x1 - x0, thickness, row.decoFill[i])
+            }
+            val linkLine = firstLine + r
+            if (grid.link != null && linkLine in grid.linkFirstLine..grid.linkLastLine) {
+                val from = if (linkLine == grid.linkFirstLine) grid.linkFirstColumn else 0
+                val to = if (linkLine == grid.linkLastLine) grid.linkEndColumn else line.contentLength()
+                val x0 = cx.snap(left + from * cellWidth)
+                val x1 = cx.snap(left + to * cellWidth)
+                scene.fill(x0, cx.snap(y + grid.underlineY * scale), x1 - x0, max(1f / cx.scale, grid.lineThickness * scale), grid.linkFill!!)
             }
             if (cursorHere && hasKeyboard(cx) && terminal.cursorShape == CursorShape.Block) {
                 // What stands under a block is drawn again, in the background's colour.
@@ -398,6 +432,92 @@ class TerminalGrid(val terminal: Terminal) : Div() {
 
     private fun refresh(event: InputEvent) = event.window.invalidate(elementId)
 
+    /**
+     * Finds the link under the pointer, where it is kept in [grid], and the shape of the pointer
+     * that goes with it. Nothing is looked at while pointer and line are the same as before.
+     */
+    private fun findLink(grid: GridState) {
+        val find = findLinks
+        val column = grid.pointerColumn
+        val row = grid.pointerRow
+        if (find == null || column < 0 || row >= terminal.rows) {
+            grid.link = null
+            grid.linkFind = null
+        } else {
+            val number = lineNumber(grid, row)
+            val id = terminal.lineAt((number - terminal.evicted).toInt()).id
+            if (grid.linkFind !== find || grid.linkSeenId != id || grid.linkSeenLine != number || grid.linkSeenColumn != column) {
+                grid.linkFind = find
+                grid.linkSeenId = id
+                grid.linkSeenLine = number
+                grid.linkSeenColumn = column
+                lookForLink(grid, find, number, column)
+            }
+        }
+        // The hand stays for as long as the link does, whatever the grid's own pointer is.
+        if (grid.link != null) {
+            if (!pointing) ownCursor = style.cursor
+            pointing = true
+            style.cursor = Cursor.Pointer
+        } else if (pointing) {
+            pointing = false
+            style.cursor = ownCursor
+        }
+    }
+
+    private var pointing = false
+    private var ownCursor: Cursor? = null
+
+    private fun lookForLink(grid: GridState, find: (String) -> List<TerminalLink>, number: Long, column: Int) {
+        grid.link = null
+        val here = (number - terminal.evicted).toInt()
+        val total = terminal.scrollbackSize + terminal.rows
+        // The whole line as the program printed it, over the rows it was wrapped into.
+        var first = here
+        while (first > 0 && here - first < MAX_LINK_ROWS && terminal.lineAt(first - 1).wrapped) first--
+        var last = here
+        while (last + 1 < total && last - here < MAX_LINK_ROWS && terminal.lineAt(last).wrapped) last++
+        val text = StringBuilder()
+        // Where each cell's character starts in the text: a wide one's second cell with its first.
+        val starts = IntArray((last - first + 1) * terminal.columns)
+        var cell = 0
+        for (index in first..last) {
+            val line = terminal.lineAt(index)
+            for (c in 0 until terminal.columns) {
+                val char = if (c < line.chars.size) line.chars[c] else 0
+                starts[cell++] = if (char == Terminal.WIDE_TAIL) max(0, text.length - 1) else text.length
+                when {
+                    char == 0 -> text.append(' ')
+                    char == Terminal.WIDE_TAIL -> {}
+                    char < 0 -> text.append(terminal.clusters[-char - 2])
+                    else -> text.appendCodePoint(char)
+                }
+            }
+        }
+        val at = starts[(here - first) * terminal.columns + column]
+        val link = find(text.toString().trimEnd()).firstOrNull { at >= it.start && at < it.end } ?: return
+        var from = 0
+        while (from < starts.size - 1 && starts[from] < link.start) from++
+        var to = from
+        while (to < starts.size && starts[to] < link.end) to++
+        grid.link = link
+        grid.linkFirstLine = terminal.evicted + first + from / terminal.columns
+        grid.linkFirstColumn = from % terminal.columns
+        grid.linkLastLine = terminal.evicted + first + (to - 1) / terminal.columns
+        grid.linkEndColumn = (to - 1) % terminal.columns + 1
+    }
+
+    // The pointer is over [column] and [row], or over nothing it could open (-1).
+    private fun pointAt(grid: GridState, column: Int, row: Int, event: InputEvent) {
+        if (findLinks == null) return
+        grid.window = event.window
+        val before = grid.link
+        grid.pointerColumn = column
+        grid.pointerRow = row
+        findLink(grid)
+        if (before !== grid.link) refresh(event)
+    }
+
     private fun keyDown(event: KeyEvent) {
         val grid = grid
         val m = event.modifiers
@@ -478,6 +598,8 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         }
         val line = lineNumber(grid, row)
         grid.selecting = true
+        pointAt(grid, column, row, event)
+        grid.pressedLink = if (event.clickCount == 1) grid.link else null
         when {
             event.clickCount >= 3 -> {
                 grid.anchorLine = line; grid.anchorColumn = 0
@@ -507,6 +629,12 @@ class TerminalGrid(val terminal: Terminal) : Div() {
     private fun mouseMove(event: MouseEvent) {
         val grid = grid ?: return
         val (column, row) = cellAt(event, grid)
+        // While something is dragged, or the program has the mouse, nothing here is a link.
+        if (event.isDragging || grid.mouseButton >= 0 || reportsMouse(event)) {
+            if (grid.pressedLink == null) pointAt(grid, -1, row, event)
+        } else {
+            pointAt(grid, column, row, event)
+        }
         if (grid.mouseButton >= 0 || (reportsMouse(event) && terminal.mouseTracking == MouseTracking.Moves)) {
             if (column == grid.lastColumn && row == grid.lastRow) return
             grid.lastColumn = column
@@ -524,7 +652,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             return
         }
         val line = lineNumber(grid, row)
-        if (line == grid.headLine && column == grid.headColumn && grid.selection) return
+        // A hand that shakes on a link still clicks it: within the cell nothing is selected.
+        if (line == grid.headLine && column == grid.headColumn && (grid.selection || grid.pressedLink != null)) return
+        grid.pressedLink = null
         grid.headLine = line
         grid.headColumn = column
         grid.selection = true
@@ -544,6 +674,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             return
         }
         grid.selecting = false
+        val link = grid.pressedLink ?: return
+        grid.pressedLink = null
+        if (!grid.selection) link.open()
     }
 
     private fun scrollWheel(event: ScrollEvent) {
@@ -603,6 +736,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
 
         /** Half a blink of the cursor, the same as a text field's caret. */
         const val CURSOR_BLINK_MILLIS = 530L
+
+        /** How many rows up and down a link's line is followed: a path is not longer, a minified file is. */
+        const val MAX_LINK_ROWS = 20
     }
 
     // -----------------------------------------------------------------------------------------
@@ -654,6 +790,24 @@ class TerminalGrid(val terminal: Terminal) : Div() {
 
         var swallow: String? = null
 
+        // The cell the pointer is over (a column of -1: none), and the link found there, from
+        // its first cell up to the one before its end, in lines numbered like a selection's.
+        var pointerColumn = -1
+        var pointerRow = 0
+        var link: TerminalLink? = null
+        var pressedLink: TerminalLink? = null
+        var linkFirstLine = 0L
+        var linkFirstColumn = 0
+        var linkLastLine = 0L
+        var linkEndColumn = 0
+        var linkFill: Fill? = null
+
+        // For which cell of which line that was found, and by what.
+        var linkFind: ((String) -> List<TerminalLink>)? = null
+        var linkSeenId = -1
+        var linkSeenLine = 0L
+        var linkSeenColumn = 0
+
         // The character under a block cursor, in the background's colour.
         var cursorGlyph: TextLayout? = null
         var cursorLineId = -1
@@ -675,6 +829,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             fills.clear()
             cursorFill = fill(value.cursor.argb)
             selectionFill = fill(value.selection.argb)
+            linkFill = fill(value.foreground.argb)
             backgroundFill = fill(value.background.argb)
             forgetRows()
         }
