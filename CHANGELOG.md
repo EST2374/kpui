@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: typing on a hardware keyboard (Bluetooth, USB, a foldable's) while a screen
+  keyboard such as Gboard marks the word at the caret no longer loses or swaps letters. The key
+  replaced the marked word, and Backspace and the arrows did nothing. `Window.finishComposition` leaves the caret
+  where it is, and an `ImeEditable` keeps it there when `imeCompose` marks a word beside it.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

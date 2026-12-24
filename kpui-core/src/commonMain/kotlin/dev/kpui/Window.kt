@@ -5264,11 +5264,18 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Inserts what is composed, as [commitComposition] does, and does nothing when nothing is.
      * Android's input methods say this (`finishComposingText`) whenever they let go of a word,
-     * also when they composed nothing.
+     * also when they composed nothing. The caret stays where it is in or beside the word. Hosts
+     * call it, too, before a key that the input method let through: it edits the text with the
+     * word in it, and does not replace the word.
      */
     fun finishComposition(): Boolean {
         if (composition == null) return textTarget() != null
-        return commitComposition()
+        val before = imeTarget()?.imeText()
+        if (!commitComposition()) return false
+        if (before != null && before.compositionStart >= 0 && (before.selectionStart != before.compositionEnd || before.selectionEnd != before.compositionEnd)) {
+            setImeSelection(before.offset + before.selectionStart, before.offset + before.selectionEnd)
+        }
+        return true
     }
 
     // The calls below edit the text of the focused field around the caret, as Android's input
@@ -5344,7 +5351,12 @@ class Window(private val host: WindowHost, private val root: View) {
             return true
         }
         echo = null
-        val state = input.imeText()
+        var state = input.imeText()
+        // A word that is marked beside the caret is no part of what is deleted around the caret.
+        if (state.compositionStart >= 0 && (state.selectionEnd < state.compositionStart || state.selectionStart > state.compositionEnd)) {
+            finishComposition()
+            state = input.imeText()
+        }
         val start = if (state.compositionStart >= 0) min(state.compositionStart, state.selectionStart) else state.selectionStart
         val end = if (state.compositionEnd >= 0) max(state.compositionEnd, state.selectionEnd) else state.selectionEnd
         val text = state.text
