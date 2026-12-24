@@ -77,6 +77,20 @@ class ClockViewTest {
     }
 
     @Test
+    fun theWholeVibrateRowTakesTheTap() {
+        val window = window()
+        window.click("alarm-new")
+        window.slide()
+        assertEquals(true, model.draft?.vibrate)
+        window.click("edit-vibrate-row")
+        window.advance(0)
+        assertEquals(false, model.draft?.vibrate)
+        window.click("edit-vibrate")
+        window.advance(0)
+        assertEquals(true, model.draft?.vibrate, "the switch keeps its own tap")
+    }
+
+    @Test
     fun anInnerRingHourAndDeletingFromTheEditor() {
         model.requestAlarm(6, 0, skipUi = true)
         val window = window()

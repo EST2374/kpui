@@ -507,8 +507,10 @@ class PhoneView(
                     if (editor.id == null) autoFocus()
                 }) { editor.name = it }
                 div {
-                    row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone()
+                    // The whole row takes the tap; the switch keeps its own for the keyboard.
+                    id("editor-star-row"); row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone(); cursorPointer()
                     drop(palette.surface)
+                    onClick { editor.starred = !editor.starred }
                     icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
                     text("Favourite") { flex1(); size(16.px) }
                     switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }

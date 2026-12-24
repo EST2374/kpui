@@ -124,7 +124,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             // Beside the phone's own app (S8) nothing is missing: that app receives, kpui shows.
             if (model.role.held == false && model.mode != MessagesMode.Beside) {
                 div {
-                    id("not-default")
+                    // The whole bar takes the tap; the button keeps its own for the keyboard.
+                    id("not-default"); cursorPointer(); active { bg(theme.palette.surfacePressed) }
+                    onClick { model.showBecomeDefault() }
                     row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
                     text("New messages go to another app.") { flex1(); size(13.px); color(theme.palette.textMuted) }
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
@@ -604,6 +606,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     flex1(); size(13.px); color(palette.textMuted); textCenter()
                 }
             } else {
+                // The whole bar takes the tap; the button keeps its own for the keyboard.
+                cursorPointer(); active { bg(palette.surfacePressed) }
+                onClick { model.showBecomeDefault() }
                 text("To reply, make kpui your messages app.") { flex1(); size(13.px); color(palette.textMuted) }
                 button("Learn more", ButtonVariant.Ghost) { id("become-default-more"); onClick { model.showBecomeDefault() } }
             }
@@ -772,22 +777,20 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
             backupSection(
                 "Back up",
-                "Saves all your SMS and MMS, pictures and voice messages included, in one file where you " +
-                    "choose. kpui reads it back, and so does SMS Backup & Restore, whose format it uses.",
+                "One file with every SMS and MMS, pictures and voice messages included. SMS Backup & Restore reads it too.",
             ) {
                 div {
                     row(); gap(10.px); wrap()
                     button("Back up", ButtonVariant.Primary, enabled = !busy) { id("backup-xml"); onClick { model.backUp() } }
                     button("Save as text", ButtonVariant.Default, enabled = !busy) { id("backup-text"); onClick { model.backUp(asText = true) } }
                 }
-                text("The text is for reading: it names pictures but does not hold them, and it cannot be restored.") {
+                text("The text is for reading only: it holds no pictures and cannot be restored.") {
                     size(13.px); color(palette.textMuted)
                 }
             }
             backupSection(
                 "Restore",
-                "Puts the messages of a backup back on the phone. Messages that are there already are left out, " +
-                    "so a backup can be restored twice.",
+                "Messages that are on the phone already are left out.",
             ) {
                 if (model.role.held == true) {
                     button("Restore…", ButtonVariant.Default, enabled = !busy) { id("restore"); selfStart(); onClick { model.restore() } }
@@ -815,8 +818,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             backupSection(
                 "Switch to another app",
-                "Your messages stay on the phone, where every messages app finds them. In the phone's settings, " +
-                    "choose another app for SMS; kpui stops receiving messages then.",
+                "Your messages stay on the phone, where every messages app finds them.",
             ) {
                 button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
             }

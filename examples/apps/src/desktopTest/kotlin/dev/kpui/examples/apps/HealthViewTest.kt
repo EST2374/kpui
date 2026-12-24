@@ -208,7 +208,12 @@ class HealthViewTest {
         val window = window(model)
         window.click("settings")
         window.slide()
+        // A tap anywhere on the row turns it, and one on its switch turns it back.
+        window.click("show-Water-row")
+        assertFalse(HealthCard.Water in model.cards)
         window.click("show-Water")
+        assertTrue(HealthCard.Water in model.cards)
+        window.click("show-Water-row")
         window.click("back")
         window.slide()
         assertFalse(window.shows("of 2 l"))

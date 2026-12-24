@@ -725,7 +725,7 @@ class PhoneSettingsTest {
         val (window, _) = open(phone)
         window.click("setting-Notifications")
         window.slideDone()
-        assertTrue(window.showsStart("The kpui apps may show notifications"))
+        assertFalse(window.showsStart("The kpui apps may"), "allowed is the rule and gets no sentence")
         assertTrue(window.shows("Missed calls"))
         assertTrue(window.shows("Phone · Silent"))
         assertTrue(window.shows("Weather · Off"))

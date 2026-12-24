@@ -317,7 +317,7 @@ class SubscribedCalendarsTest {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }
-        for ((closed, words) in listOf(true to "also while the calendar is closed", false to "while the calendar is open")) {
+        for ((closed, words) in listOf(true to "Also while the calendar is closed.", false to "Only while the calendar is open.")) {
             val settings = SettingsStore.inMemory()
             val model = CalendarModel(
                 JoinedCalendars.withSubscriptions(MemoryCalendars(emptyList()), source), asker, SetClockTime(now, zone), settings,
@@ -336,6 +336,10 @@ class SubscribedCalendarsTest {
                 tap("notifies")
                 assertFalse(model.notifies)
                 assertEquals(false, settings.boolean(CalendarModel.NOTIFIES))
+                tap("notifies-row")
+                assertTrue(model.notifies, "the whole row takes the tap")
+                tap("notifies-row")
+                assertFalse(model.notifies)
                 tap("name-${model.calendars.single().id}")
                 assertTrue(window.find { it.key == "edit-remind-days" }.isNotEmpty())
             } finally {

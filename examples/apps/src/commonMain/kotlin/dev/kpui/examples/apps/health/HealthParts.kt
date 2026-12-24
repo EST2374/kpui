@@ -156,12 +156,14 @@ internal fun ParentElement.settingLine(name: String, value: String) = div {
     text(value) { size(15.px); color(theme.palette.accent) }
 }
 
-internal fun ParentElement.settingSwitch(key: String, name: String, says: String, on: Boolean, change: (Boolean) -> Unit) = div {
-    row(); itemsCenter(); gap(16.px); py(8.px)
+internal fun ParentElement.settingSwitch(key: String, name: String, says: String?, on: Boolean, change: (Boolean) -> Unit) = div {
+    // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
+    id("$key-row"); row(); itemsCenter(); gap(16.px); py(8.px); minH(44.px); cursorPointer()
+    onClick { change(!on) }
     div {
         col(); flex1(); minW(0.px); gap(2.px)
         text(name) { size(16.px) }
-        text(says) { size(13.px); color(theme.palette.textMuted) }
+        if (says != null) text(says) { size(13.px); color(theme.palette.textMuted) }
     }
     switch(on, style = { id(key); label(name) }) { change(it) }
 }

@@ -242,7 +242,9 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
             }
             settingRow("edit-sound", "Sound", model.soundName(alarm.sound)) { model.pickSound() }
             div {
-                row(); itemsCenter(); h(52.px)
+                // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
+                id("edit-vibrate-row"); row(); itemsCenter(); h(52.px); cursorPointer()
+                onClick { model.changeDraft { it.copy(vibrate = !it.vibrate) } }
                 text("Vibrate") { flex1(); size(16.px) }
                 switch(alarm.vibrate, style = { id("edit-vibrate") }) { on -> model.changeDraft { it.copy(vibrate = on) } }
             }
