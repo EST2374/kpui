@@ -49,6 +49,7 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.steadyPixels
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
@@ -555,17 +556,15 @@ class KpuiView @JvmOverloads constructor(
         val b = box.bounds
         val left = (b.x * density).roundToInt()
         val top = (b.y * density).roundToInt()
-        val right = (b.right * density).roundToInt()
-        val bottom = (b.bottom * density).roundToInt()
-        val width = right - left
-        val height = bottom - top
+        val width = steadyPixels(view.measuredWidth, (b.right * density).roundToInt() - left)
+        val height = steadyPixels(view.measuredHeight, (b.bottom * density).roundToInt() - top)
         if (view.isLayoutRequested || view.measuredWidth != width || view.measuredHeight != height) {
             view.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
             )
         }
-        view.layout(left, top, right, bottom)
+        view.layout(left, top, left + width, top + height)
         val v = box.visible
         // Drawn in place, the scene's clips and layers apply to it as to any element.
         val clip = if (v == b || inPlace) {

@@ -1051,7 +1051,11 @@ for views that were only reused or painted around (V1), with nothing cached anew
 are found by walking the elements, which a reused view keeps: a role that is read as one thing
 (button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
 scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
-children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+children. What takes input inside a button is not part of its label: it becomes a node right
+after it and beside it, not in it, because a browser hides whatever is inside a button. One
+without words takes the button's if it shows a state (a row's switch), else it is left out (a
+checkbox's box). A clickable element without a role that has no words, only controls, is a
+group. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 

@@ -221,6 +221,8 @@ class CalculatorView(
     private fun ParentElement.expressionGlyphs(glyphs: List<Glyph>, fontSize: Float) = div {
         val palette = theme.palette
         id("expression"); row(); wrap(); justifyEnd(); itemsCenter()
+        // A screen reader reads it as one text, not character by character.
+        role(Role.Text); label(glyphs.joinToString("") { it.char.toString() })
         val caret = model.caret
         val lineHeight = (fontSize * 1.25f).px
         for ((k, glyph) in glyphs.withIndex()) {

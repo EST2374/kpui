@@ -446,6 +446,7 @@ class MusicView(
         bg(theme.palette.accent)
         hover { bg(theme.palette.accent.lighten(0.12f)) }
         val pauses = model.playing && model.queueId == list.id
+        label(if (pauses) "Pause ${list.name}" else "Play ${list.name}")
         onClick {
             if (model.queueId == list.id) model.togglePlay() else model.play(list.id, 0)
         }

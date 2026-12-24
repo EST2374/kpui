@@ -1004,6 +1004,11 @@ open class Div : Element(), Styled, ParentElement {
         get() = semantics != null || clickHandler != null || focusable || textInputHandler != null ||
             scrollsX || scrollsY || endsPointerChain
 
+    /** Whether it takes input of its own, so that a screen reader has to reach it also inside a button. */
+    internal val isControl: Boolean
+        get() = clickHandler != null || scrollsX || scrollsY || semantics?.actions != null || semantics?.text != null ||
+            (textInputHandler != null && (this as? TextInput)?.isReadOnly != true)
+
     internal val scrollsX: Boolean get() = style.overflowX == Overflow.Scroll
     internal val scrollsY: Boolean get() = style.overflowY == Overflow.Scroll
 
