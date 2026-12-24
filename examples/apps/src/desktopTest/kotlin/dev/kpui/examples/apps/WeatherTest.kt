@@ -234,6 +234,32 @@ class WeatherTest {
         }
     }
 
+    /** Snow makes the ground, the bushes and the trees white (build/weather/snow). */
+    @Test
+    fun snowLiesOnEverythingOutside() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/snow").also { it.mkdirs() }
+        for (hour in listOf(-5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            // How much greener than red what the 3D scene draws is, in all.
+            fun green(effect: SceneEffect): Int {
+                model.sceneEffect = effect
+                window.renderFrame()
+                window.screenshot(java.io.File(folder, "at${13 + hour}-${effect.name.lowercase()}.png"))
+                return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+                    (0 until op.count * 3).sumOf { k -> Color(op.colors[k]).let { maxOf(0, it.green - maxOf(it.red, it.blue)) } }
+                }
+            }
+            val overcast = green(SceneEffect.Cloudy)
+            val snowy = green(SceneEffect.Snow)
+            assertTrue(snowy < overcast * 0.8f, "at ${13 + hour} o'clock the green goes from $overcast to $snowy")
+        }
+    }
+
     @Test
     fun theSceneMovesWhileItIsSeenAndDrawsNothingOutOfSight() {
         val model = WeatherModel(service, SettingsStore.inMemory(), clock = { now })

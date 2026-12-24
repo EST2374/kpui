@@ -214,6 +214,8 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
     val sky = skyAt(minute, sunrise, sunset, kind)
     val groundTop = h - 46f - under
     land.fit(w, groundTop)
+    val snow = kind == WeatherKind.Snow || kind == WeatherKind.SnowShowers
+    val grass = if (snow) Snow.mix(rgb(0x8FA3C4), 0.35f) else rgb(0x5E9C77)
     quad(Rect(0f, 0f, w, h), linearGradient(90f, sky.top, sky.horizon))
 
     // Stars, then the sun or the moon on its arc, each with a halo.
@@ -274,14 +276,14 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
     }
     // The near hill green under the air of the hour, as in Samsung's landscapes, and the low
     // bank on the left.
-    shape(land.hill, rgb(0x5E9C77).mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
-    shape(land.bank, rgb(0x5E9C77).mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
+    shape(land.hill, grass.mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
+    shape(land.bank, grass.mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
     // The meadow in front, under what the page lays over the scene: it goes on behind the
     // hours as in Samsung's landscapes, a little darker towards the front.
     // As light as the stage's lawn: duller under clouds, as the sun's light is veiled there.
-    val meadow = rgb(0x8ED9B6).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
+    val meadow = (if (snow) rgb(0xD3DDED) else rgb(0x8ED9B6)).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
     if (under > 0f) {
-        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, 0.3f)))
+        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, if (snow) 0.5f else 0.3f)))
     }
     val mistiness = if (kind == WeatherKind.Fog) 0.22f else if (kind.wet || kind == WeatherKind.Overcast) 0.12f else 0.07f
     for (i in 0 until 3) {
@@ -291,7 +293,7 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
     }
 
     // The ground and what the person does on it, in 3D, seen through the hour's air.
-    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear)
+    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear, snow)
 
     // Weather in front of everything.
     when (kind) {

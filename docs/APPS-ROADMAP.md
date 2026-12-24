@@ -1831,10 +1831,14 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   There are four people, the maintainer's wish too: Mila, Noah, Amara and Emil (`ScenePerson`),
   each with a face, hair and build of their own and clothes for every hour. Each place has its
   own, or one picked under Scene in the places' settings is in all of them; two of the others
-  ride along on the train. The page paints in about 1 ms on the JVM where the rooms are and
-  2.3 ms with the train, where all that passes moves, after 0.2 to 1.1 ms before: people have
-  2,000 triangles and the rooms 11,000 instead of 4,400 to 5,400 altogether. The files add
-  1.9 MB to a package. Not yet measured on a phone.
+  ride along on the train. The 3D of a frame takes about 1 ms on the JVM where the rooms are and
+  1.6 ms with the train, where all that passes moves (2.5 before the core left out what lies
+  beside the canvas): people have 2,000 triangles and the rooms 11,000 instead of 4,400 to 5,400
+  altogether. The files add 1.4 MB to a package. Not yet measured on a phone.
+  When it snows, snow lies on everything outside: the lawn and the hills, the bushes, the trees,
+  the town, the train and the roofs. Most of it is the same models with other colours
+  (`Model3D.recolored`), white where they face up; only the heaps on the two roofs are modelled.
+  "Snow" is one of the scene's weathers in the settings, to look at it in summer.
 
 ### W6 · Camera
 

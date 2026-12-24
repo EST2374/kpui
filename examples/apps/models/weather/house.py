@@ -10,6 +10,7 @@ EAVES = 3.0        # where the roof sits on the walls
 RISE = 1.34        # and how much higher it is in the middle
 
 TRIM = rgb(0xFBF8F3)
+SNOW = rgb(0xCFD9EA)  # as the app paints it on everything outside
 OAK, WALNUT = rgb(0xD39A66), rgb(0x8A5D46)
 
 
@@ -316,6 +317,25 @@ def outside(folder, keep):
     return export("house-garden", folder, keep)
 
 
+def snow(name):
+    """What lies on the roof's front edge and on the chimney when it snows, in soft heaps."""
+    pick = random.Random(12)
+    model = Model(name)
+    slope = math.atan2(RISE, HALF)
+    run = math.hypot(HALF, RISE) + 0.6
+    heaps = []
+    for s in (-1, 1):
+        count = 13
+        for k in range(count + 1):
+            t = run * k / count
+            thick = 0.05 if k == count else pick.uniform(0.095, 0.15)
+            x, y = s * math.cos(slope) * t, EAVES + RISE + 0.02 - math.sin(slope) * t + 0.17
+            heaps.append(ball((x, y, FRONT + 0.16), (0.27, thick, 0.2), 2))
+    model.add(melt(heaps, 0.035, 620, smooth=5), SNOW)
+    model.add(cut_down(ball((1.75, 4.5, -0.5), (0.29, 0.085, 0.28), 3), 90), SNOW)
+    return model.shade(strength=0.35, reach=0.25, ground=False)
+
+
 def build(folder, keep=False):
     """What every room has, as files in folder: name to path."""
     return {
@@ -324,4 +344,5 @@ def build(folder, keep=False):
         "sill": file("house-sill", folder, keep, sill("Sill")),
         "lights": file("house-lights", folder, keep, lights("Lights")),
         "garden": outside(folder, keep),
+        "snow": file("house-snow", folder, keep, snow("Snow")),
     }

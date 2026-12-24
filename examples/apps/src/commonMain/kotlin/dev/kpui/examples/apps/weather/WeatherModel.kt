@@ -51,6 +51,7 @@ enum class SceneEffect(val label: String, val kind: WeatherKind?) {
     Cloudy("Cloudy", WeatherKind.Overcast),
     Rain("Rain", WeatherKind.Rain),
     HeavyRain("Heavy rain", WeatherKind.HeavyRain),
+    Snow("Snow", WeatherKind.Snow),
 }
 
 class WeatherModel(

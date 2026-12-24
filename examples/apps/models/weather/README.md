@@ -27,7 +27,7 @@ it, in `examples/apps/build/weather/`.
 Add a `Who` to `CAST` in `person.py`: skin, hair and how it is worn, build, beard or glasses, and
 the colours for the night, the armchair, the desk and the park. Movements are made for the bones
 and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Each takes about
-450 KB of files, 600 KB of source as base64 text.
+400 KB of files, 550 KB of source as base64 text.
 
 ## Rules
 
@@ -40,4 +40,7 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
   is a file of its own and drawn on a `layer` above it.
 - What stands still costs next to nothing after the first frame, what moves is worked out in
   every frame: people have about 2,000 triangles, and all that passes the train about 4,000.
+- Snow is not in the files but for the heaps on the roofs (`snow`): the app paints what stands
+  outside white where it faces up (`Outside` in `WeatherModels.kt`), so a floor in the same file as a
+  roof needs its place left out there.
 - A movement starts where it ends.

@@ -17,8 +17,12 @@ enum class ScenePerson(val label: String) {
 /** The files from Blender (`examples/apps/models/weather`), each read when first asked for and once for the whole app. */
 internal object WeatherModels {
     /** The lawn, mottled: each corner of its grid a little lighter, yellower or deeper, so the grass is not one flat green. */
-    val lawn = Mesh().also { lawn ->
-        val grass = rgb(0x5F9876)
+    val lawn = lawn(rgb(0x5F9876), rgb(0x86B377), rgb(0x377359))
+
+    /** The same under snow, with a blue hollow here and there. */
+    val snowyLawn by lazy { lawn(Snow, Snow.mix(Color.White, 0.3f), rgb(0xA9BCD8)) }
+
+    private fun lawn(grass: Color, light: Color, deep: Color) = Mesh().also { lawn ->
         val segments = 24
         val width = 90f
         val depth = 34f
@@ -27,7 +31,7 @@ internal object WeatherModels {
                 val x = -width / 2f + width * column / segments
                 val z = depth / 2f - depth * row / segments - 8f
                 val k = row * 101 + column
-                val color = grass.mix(rgb(0x86B377), hash(k, 70) * 0.45f).mix(rgb(0x377359), hash(k, 71) * 0.35f)
+                val color = grass.mix(light, hash(k, 70) * 0.45f).mix(deep, hash(k, 71) * 0.35f)
                 lawn.vertex(x, 0f, z, 0f, 1f, 0f, color)
             }
         }
@@ -47,36 +51,40 @@ internal object WeatherModels {
     }
     val officeShadow by lazy { Mesh().add(Mesh.box(7.1f, 3.4f, 3.5f, Color.Black)) }
 
-    val house by model { HouseModels.house }
+    // Snow lies on the roof and on the slab before the room, not in it.
+    val house = outside({ it.y > 2.9f || it.z > 1.66f }) { HouseModels.house }
     val houseWindow by model { HouseModels.window }
     val houseSill by model { HouseModels.sill }
     val houseLights by model { HouseModels.lights }
-    val garden by model { HouseModels.garden }
+    val garden = outside { HouseModels.garden }
+    val houseSnow by model { HouseModels.snow }
 
     val bedroom = RoomModels({ BedroomModels.paper }, { BedroomModels.frames }, { BedroomModels.wall }, { BedroomModels.things })
     val quilt by model { BedroomModels.quilt }
     val kitchen = RoomModels({ KitchenModels.paper }, { KitchenModels.frames }, { KitchenModels.wall }, { KitchenModels.things })
     val living = RoomModels({ LivingModels.paper }, { LivingModels.frames }, { LivingModels.wall }, { LivingModels.things })
     val cat by model { LivingModels.cat }
+    val officeShell = outside({ it.y > 2.75f || it.z > 1.66f }) { OfficeModels.shell }
     val office = RoomModels({ OfficeModels.shell }, { OfficeModels.frames }, { OfficeModels.wall }, { OfficeModels.things })
     val officeLights by model { OfficeModels.lights }
+    val officeSnow by model { OfficeModels.snow }
 
-    val ballast by model { TrainModels.ballast }
-    val sleepers by model { TrainModels.sleepers }
+    val ballast = outside(depth = 0.75f) { TrainModels.ballast }
+    val sleepers = outside(depth = 0.5f) { TrainModels.sleepers }
     val rails by model { TrainModels.rails }
-    val town by model { TrainModels.town }
-    val townFronts by model { TrainModels.fronts }
+    val town = outside { TrainModels.town }
+    val townFronts = outside { TrainModels.fronts }
     val townGlass by model { TrainModels.glass }
     val townLit by model { TrainModels.lit }
-    val line by model { TrainModels.line }
-    val verge by model { TrainModels.verge }
+    val line = outside { TrainModels.line }
+    val verge = outside { TrainModels.verge }
     val carriageInside by model { TrainModels.inside }
     val carriageLamps by model { TrainModels.lamps }
-    val carriage by model { TrainModels.shell }
+    val carriage = outside({ it.y > 2.6f }) { TrainModels.shell }
 
-    val parkPath by model { ParkModels.path }
-    val parkFront by model { ParkModels.front }
-    val park by model { ParkModels.park }
+    val parkPath = outside(depth = 0.7f) { ParkModels.path }
+    val parkFront = outside { ParkModels.front }
+    val park = outside { ParkModels.park }
     val parkLamp by model { ParkModels.lamp }
 
     private val people = arrayOf(
@@ -117,6 +125,30 @@ internal class PersonModels(
     val sleeper by model(sleeper)
     val riser by model(riser)
     val worker by model(worker)
+}
+
+/** The colour of lying snow, darker than white as the sun and the sky light it on top of that. */
+internal val Snow = rgb(0xCFD9EA)
+
+/** Something that stands outside, as it is and with snow on it, each made when first asked for. */
+internal class Outside(plain: Lazy<Model3D>, snowy: Lazy<Model3D>) {
+    private val plain by plain
+    private val snowy by snowy
+
+    /** It at an hour when snow lies, or none. */
+    fun under(snow: Boolean): Model3D = if (snow) snowy else plain
+}
+
+// Snow lies on what faces up [where] it falls, [depth] thick: all of it white at 1. The files hold
+// no snow, only the colours change, so that a winter costs no download.
+private fun outside(where: (Point3D) -> Boolean = { true }, depth: Float = 1f, text: () -> Array<String>): Outside {
+    val plain = model(text)
+    return Outside(plain, lazy {
+        plain.value.recolored { place, up, color ->
+            val lies = ((up.y - 0.1f) / 0.45f).coerceIn(0f, 1f)
+            if (lies == 0f || !where(place)) color else color.mix(Snow, lies * lies * (3f - 2f * lies) * depth)
+        }
+    })
 }
 
 // A .glb file kept as pieces of base64, read when first asked for.

@@ -43,7 +43,8 @@ internal class DayStage {
     /**
      * Draws it into [scope], with the ground's front edge at [groundTop] on the canvas, for
      * [activity] of [person] at [minute] of a day from [sunrise] to [sunset], [phase] seconds into
-     * the animation, under [sky]; [clear] when the sun or the moon shows.
+     * the animation, under [sky]; [clear] when the sun or the moon
+     * shows, [snow] when it lies on everything outside.
      */
     fun draw(
         scope: PaintScope,
@@ -56,6 +57,7 @@ internal class DayStage {
         phase: Float,
         sky: Sky,
         clear: Boolean,
+        snow: Boolean,
     ): Unit = with(scope) {
         val view = StageView(width, height, groundTop)
         val lamp = sky.lamps
@@ -63,14 +65,14 @@ internal class DayStage {
         headAt = null; potAt = null; screenAt = null
         scene3d(view.camera, dayLight(minute, sunrise, sunset, sky, clear, view.distance, lamp, activity)) {
             smoothEdges = true
-            ground(WeatherModels.lawn)
+            ground(if (snow) WeatherModels.snowyLawn else WeatherModels.lawn)
             val who = WeatherModels.of(person)
             when (activity) {
-                Activity.ToWork -> train(person, phase, lamp, view.reach, 1f)
-                Activity.Home -> train(person, phase, lamp, view.reach, -1f)
-                Activity.Sport -> park(who, phase, lamp, view.reach)
-                Activity.Work -> office(who, phase, sky)
-                else -> house(activity, who, phase, sky)
+                Activity.ToWork -> train(person, phase, lamp, snow, view.reach, 1f)
+                Activity.Home -> train(person, phase, lamp, snow, view.reach, -1f)
+                Activity.Sport -> park(who, phase, lamp, snow, view.reach)
+                Activity.Work -> office(who, phase, sky, snow)
+                else -> house(activity, who, phase, sky, snow)
             }
         }
 
@@ -103,14 +105,14 @@ internal class DayStage {
     // the walls, what hangs and lies there, the furniture, who is in the room, and the lamps.
     // -----------------------------------------------------------------------------------------
 
-    private fun Scene3DScope.house(activity: Activity, who: PersonModels, phase: Float, sky: Sky) {
+    private fun Scene3DScope.house(activity: Activity, who: PersonModels, phase: Float, sky: Sky, snow: Boolean) {
         val room = when (activity) {
             Activity.Sleep, Activity.WakeUp -> WeatherModels.bedroom
             Activity.Breakfast -> WeatherModels.kitchen
             else -> WeatherModels.living
         }
         castShadow(WeatherModels.houseShadow)
-        model(WeatherModels.house, layer = -1)
+        model(WeatherModels.house.under(snow), layer = -1)
         model(room.paper, layer = -1)
         mesh(window.under(sky), lit = false, layer = 0)
         model(WeatherModels.houseWindow, layer = 1)
@@ -118,7 +120,8 @@ internal class DayStage {
         model(WeatherModels.houseSill, layer = 2)
         model(room.wall, layer = 2)
         model(room.things, layer = 3)
-        model(WeatherModels.garden, castsShadow = true, layer = 3)
+        model(WeatherModels.garden.under(snow), castsShadow = true, layer = 3)
+        if (snow) model(WeatherModels.houseSnow, layer = 3)
         when (activity) {
             Activity.Sleep -> {
                 model(moving(who.sleeper, "Sleep", phase), layer = 4)
@@ -142,15 +145,16 @@ internal class DayStage {
         if (lit) project(Point3D(-1.4f, 2.35f, 0.3f))?.let(lampsAt::add)
     }
 
-    private fun Scene3DScope.office(who: PersonModels, phase: Float, sky: Sky) {
+    private fun Scene3DScope.office(who: PersonModels, phase: Float, sky: Sky, snow: Boolean) {
         val room = WeatherModels.office
         castShadow(WeatherModels.officeShadow)
-        model(room.paper, layer = -1)
+        model(WeatherModels.officeShell.under(snow), layer = -1)
         mesh(officeWindow.under(sky), lit = false, layer = 0)
         model(room.frames, layer = 1)
         model(room.wall, layer = 2)
         model(room.things, layer = 3)
-        model(WeatherModels.garden, castsShadow = true, layer = 3)
+        model(WeatherModels.garden.under(snow), castsShadow = true, layer = 3)
+        if (snow) model(WeatherModels.officeSnow, layer = 3)
         model(moving(who.worker, "Type", phase), place.reset().translate(-1.25f, FLOOR, 0.15f).rotateY(58f), layer = 3)
         model(WeatherModels.officeLights, lit = !sky.lamps, layer = 5)
         if (sky.lamps) for (x in OFFICE_LAMPS) project(Point3D(x, 2.35f, 0.3f))?.let(lampsAt::add)
@@ -162,20 +166,20 @@ internal class DayStage {
     // -----------------------------------------------------------------------------------------
 
     /** The train stays in the middle and the town goes by, to the left on the way to work ([ahead] 1), to the right on the way home (-1). */
-    private fun Scene3DScope.train(person: ScenePerson, phase: Float, lamp: Boolean, reach: Float, ahead: Float) {
-        model(WeatherModels.ballast, layer = -1)
+    private fun Scene3DScope.train(person: ScenePerson, phase: Float, lamp: Boolean, snow: Boolean, reach: Float, ahead: Float) {
+        model(WeatherModels.ballast.under(snow), layer = -1)
         model(WeatherModels.rails, layer = 1)
         val gone = -ahead * (phase * TRAIN_SPEED) % TOWN_LENGTH
         val towns = ceil((reach * 1.5f + TOWN_LENGTH / 2f) / TOWN_LENGTH).toInt()
         for (k in -towns..towns) {
             place.reset().translate(gone + k * TOWN_LENGTH, 0f, 0f)
-            model(WeatherModels.town, place, layer = 0)
-            model(WeatherModels.townFronts, place, layer = 1)
+            model(WeatherModels.town.under(snow), place, layer = 0)
+            model(WeatherModels.townFronts.under(snow), place, layer = 1)
             if (lamp) model(WeatherModels.townGlass, place, layer = 2)
             model(if (lamp) WeatherModels.townLit else WeatherModels.townGlass, place, lit = !lamp, layer = if (lamp) 3 else 2)
-            model(WeatherModels.line, place, layer = 4)
-            model(WeatherModels.sleepers, place, layer = 0)
-            model(WeatherModels.verge, place, layer = 8)
+            model(WeatherModels.line.under(snow), place, layer = 4)
+            model(WeatherModels.sleepers.under(snow), place, layer = 0)
+            model(WeatherModels.verge.under(snow), place, layer = 8)
         }
         // The carriage in its layers, its far side first, and as many before and after it as are in sight.
         val carriages = ceil((reach - CARRIAGE / 2f) / CARRIAGE).toInt().coerceAtLeast(0)
@@ -183,7 +187,7 @@ internal class DayStage {
             place.reset().translate(k * CARRIAGE, 0f, 0f)
             model(WeatherModels.carriageInside, place, layer = 5)
             model(WeatherModels.carriageLamps, place, lit = !lamp, layer = 6)
-            model(WeatherModels.carriage, place, castsShadow = true, layer = 7)
+            model(WeatherModels.carriage.under(snow), place, castsShadow = true, layer = 7)
         }
         model(moving(WeatherModels.of(person).worker, "Ride", phase), place.reset().translate(-0.42f, DECK, -0.05f).rotateY(82f), layer = 6)
         // Two of the others ride along, at the next windows, and sit still.
@@ -195,12 +199,12 @@ internal class DayStage {
         }
     }
 
-    private fun Scene3DScope.park(who: PersonModels, phase: Float, lamp: Boolean, reach: Float) {
+    private fun Scene3DScope.park(who: PersonModels, phase: Float, lamp: Boolean, snow: Boolean, reach: Float) {
         // The path lies under everything else, the flower beds in front lie over it; only what is
         // tall throws a shadow.
-        model(WeatherModels.parkPath, layer = -1)
-        model(WeatherModels.parkFront, layer = 1)
-        model(WeatherModels.park, castsShadow = true)
+        model(WeatherModels.parkPath.under(snow), layer = -1)
+        model(WeatherModels.parkFront.under(snow), layer = 1)
+        model(WeatherModels.park.under(snow), castsShadow = true)
         model(WeatherModels.parkLamp, lit = !lamp)
         if (lamp) project(Point3D(0f, 2.95f, -0.4f))?.let(lampsAt::add)
         val span = 2f * reach + 2f

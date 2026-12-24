@@ -60,6 +60,22 @@ def shell(name):
     return model.shade(strength=0.65, reach=0.7, ground=False)
 
 
+def snowed(name):
+    """What lies on the roof's front edge, on the panels and on the fan when it snows."""
+    pick = random.Random(21)
+    model = Model(name)
+    top = ROOF + 0.3
+    wide = HALF + 0.3
+    count = 24
+    heaps = [ball((-wide + 2 * wide * k / count, top + 0.02, 1.72), (0.24, pick.uniform(0.07, 0.125) if 0 < k < count else 0.05, 0.2), 2) for k in range(count + 1)]
+    model.add(melt(heaps, 0.035, 480, smooth=5), SNOW)
+    for k in range(3):
+        x = -2.5 + k * 1.05
+        model.add(tube([(x - 0.46, top + 0.625, 0.18), (x - 0.2, top + 0.645, 0.18), (x + 0.15, top + 0.635, 0.18), (x + 0.46, top + 0.62, 0.18)], [0.03, 0.055, 0.05, 0.028], 7), SNOW)
+    model.add(cut_down(ball((1.3, top + 0.49, -0.2), (0.47, 0.085, 0.36), 3), 90), SNOW)
+    return model.shade(strength=0.35, reach=0.25, ground=False)
+
+
 def towers():
     """The towers of the town outside: for each from where to where, how high, and whether it stands in the near row."""
     pick = random.Random(17)
@@ -342,6 +358,7 @@ def build(folder, keep=False):
         "frames": file("office-frames", folder, keep, skyline("Skyline")),
         "wall": file("office-wall", folder, keep, wall("Wall")),
         "lights": file("office-lights", folder, keep, lights("Lamps")),
+        "snow": file("office-snow", folder, keep, snowed("Snow")),
         "things": file(
             "office", folder, keep, (chair("Chair"), x, y, z, turn), (desk("Desk"), x + s * far, y, z + c * far, turn),
             (shelf("Shelf"), 1.55, FLOOR, BACK + 0.24), (cooler("Cooler"), -2.8, FLOOR, BACK + 0.24), (big_plant("Plant"), 2.7, FLOOR, 0.5),
