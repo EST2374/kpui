@@ -208,6 +208,21 @@ class LottieTest {
     }
 
     @Test
+    fun aCurvesHandleWithANumberMissingIsDrawn() {
+        // "to" and "ti" bend the way between two keys and have an x and a y. A file with one
+        // of them cut down to a number, or to none, ended the frame that painted it.
+        fun moved(handles: String): Float {
+            val json = mover().replace("\"s\":[10,25],", "\"s\":[10,25],$handles,")
+            return middleX(vectors(Lottie.parse(json), 15f).single())
+        }
+        assertEquals(50f, moved("\"to\":[0,0],\"ti\":[0,0]"), 0.01f, "no handles: straight there")
+        for (handles in listOf("\"to\":[5],\"ti\":[-5,0]", "\"to\":[5,0],\"ti\":[-5]", "\"to\":[5],\"ti\":[]", "\"to\":[],\"ti\":[5]")) {
+            val x = moved(handles)
+            assertTrue(x > 10f && x < 90f, "$handles: $x")
+        }
+    }
+
+    @Test
     fun whatIsNotDrawnYetIsReadAndLeftOut() {
         // An image that is not in the file, a text that says nothing and a merge: read, and nothing drawn for them.
         val extra = """,{"ty":2,"ind":5,"ip":0,"op":30,"st":0,"refId":"img","ks":{}},

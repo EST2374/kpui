@@ -316,9 +316,10 @@ internal class LottieProp(private val fixed: FloatArray, private val keys: Array
          */
         fun along(from: FloatArray, to: FloatArray, out: FloatArray, into: FloatArray, t: Float, result: FloatArray) {
             val x0 = from[0]; val y0 = from[1]
-            val x1 = x0 + out[0]; val y1 = y0 + out[1]
+            // A handle a damaged file gives fewer than two numbers of has none where they are missing.
+            val x1 = x0 + out.getOrElse(0) { 0f }; val y1 = y0 + out.getOrElse(1) { 0f }
             val x3 = to[0]; val y3 = to[1]
-            val x2 = x3 + into[0]; val y2 = y3 + into.getOrElse(1) { 0f }
+            val x2 = x3 + into.getOrElse(0) { 0f }; val y2 = y3 + into.getOrElse(1) { 0f }
             val steps = 32
             val lengths = FloatArray(steps + 1)
             var px = x0
