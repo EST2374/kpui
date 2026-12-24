@@ -27,8 +27,11 @@ Rules that hold for all three:
 - **A report is never lost on the way.** When the service does not answer or says no, the form
   stays as written, says why in one line, and its button becomes "Send by e-mail". When no mail
   app takes the mail, the form shows the address to write to and a button that copies the text.
-- **No insults.** A report with an insult, a slur or a swear word in it (German and English) stays
-  in the form, whichever of the three ways it would go: the form names the word and sends nothing
+- **The form says who learns the sender's address.** By mail the project sees it, as with any mail,
+  and the form says so before. Anonymous is only the service: it gets the report without a name or an
+  address, unless the sender leaves one for an answer.
+- **No insults.** A report with an insult, a slur, a swear word or a threat in it (German and English,
+  also disguised, as "k1ll yours3lf") stays in the form, whichever of the three ways it would go: the form names the word and sends nothing
   until it is gone. "Dumm", "blöd" or "terrible" are opinions and pass. The list is `Insults.kt`,
   what it must let through is in `InsultsTest`. It is a reminder on the sender's device: somebody
   who writes the mail by hand or calls the service without the app is not held up by it.

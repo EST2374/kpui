@@ -316,8 +316,8 @@ class FeedbackButton(
         val by = way
         caption(
             when (by) {
-                FeedbackWay.Server -> "Wishes, bugs, anything. It goes straight to the people who make kpui. No account needed."
-                else -> "Wishes, bugs, anything. It opens as an e-mail in your mail app, which you look over and send. No account needed."
+                FeedbackWay.Server -> "Wishes, bugs, anything. It goes straight to the people who make kpui, without your name or e-mail address. No account needed."
+                else -> "Wishes, bugs, anything. It opens as an e-mail in your mail app, which you look over and send. No account needed, but we will see your e-mail address."
             },
         )
         div {
@@ -430,7 +430,7 @@ class FeedbackButton(
         insulting = insults.isNotEmpty()
         if (insulting) {
             val named = insults.take(3).joinToString(", ") { "\"$it\"" }
-            problem = "Please say it without insults: $named. Nothing was sent, your text is still here."
+            problem = "Please say it without insults or threats: $named. Nothing was sent, your text is still here."
         }
         return !insulting
     }

@@ -63,7 +63,7 @@ class FeedbackTest {
     fun withoutAServiceAReportOpensAsAMailAndNeedsNoAccount() {
         val form = form()
         assertEquals(FeedbackWay.Mail, Feedback.way)
-        assertTrue(form.window.shows("No account needed."))
+        assertTrue(form.window.shows("your e-mail address."), "who writes a mail is not anonymous")
         assertTrue(form.window.shows("Send by e-mail"))
         form.window.click("feedback-bug")
         form.button.text = "The list jumps when I delete a note.\nIt happens every time."
@@ -132,7 +132,7 @@ class FeedbackTest {
         val form = form("Maps")
         assertEquals(FeedbackWay.Server, Feedback.way)
         // A long text wraps, and `shows` reads a line: its words are looked for in two.
-        assertTrue(form.window.shows("It goes straight to the people") && form.window.shows("No account needed."))
+        assertTrue(form.window.shows("It goes straight to the people") && form.window.shows("your name or e-mail"))
         assertTrue(form.window.shows("Send") && !form.window.shows("Send by e-mail"))
         form.button.text = "  Show \"bike lanes\"\ton the map\n"
         form.button.contact = " anna@example.org "
@@ -230,7 +230,7 @@ class FeedbackTest {
         form.window.renderFrame()
         form.window.click("feedback-send")
         form.window.settle()
-        assertTrue(form.window.shows("Please say it without insults: \"Idioten\"."))
+        assertTrue(form.window.shows("Please say it without insults or threats:"))
         form.window.click("feedback-github")
         form.window.settle()
         assertTrue(posted.isEmpty() && opened.isEmpty() && mailed.isEmpty(), "nothing leaves the form")
