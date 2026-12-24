@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Corners
@@ -287,6 +288,48 @@ class PipelinesTest {
     }
 
     @Test
+    fun blendedLayers() {
+        check("blended-layers", 320, 200) {
+            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+            // Every mode over stripes and over nothing, a third of them faded, with soft corners.
+            val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
+            pushLayer(1f)
+            for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
+                quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
+            }
+            for (mode in 1..BlendMode.Add.ordinal) {
+                val x = 4f + 39f * ((mode - 1) % 8)
+                val y = 4f + 70f * ((mode - 1) / 8)
+                pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
+                quad(Rect(x, y, 34f, 58f), Corners.all(6f), linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
+                popLayer()
+            }
+            popLayer()
+            // A mode within a group with a mode of its own, and what is drawn after each.
+            pushLayer(1f)
+            quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
+            pushLayer(0.9f, BlendMode.Multiply)
+            quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
+            pushLayer(1f, BlendMode.Difference)
+            quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
+            popLayer()
+            quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
+            popLayer()
+            quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+            popLayer()
+            // A group cut by another: what is outside of it goes, and what it half covers goes by half.
+            pushLayer(1f)
+            quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+            pushLayer(1f, BlendMode.Mask)
+            quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
+            quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+            popLayer()
+            popLayer()
+        }
+    }
+
+    @Test
     fun turnedLayers() {
         // A layer's picture is made upright and put into the frame turned, with a filter between
         // its pixels, where Skia draws the shapes turned: edges and letters differ by a part of
@@ -380,6 +423,29 @@ class PipelinesTest {
         }
     }
 
+    /** Fills by the even-odd rule: rings, a star that crosses itself, its stroke, and paths to cut with. */
+    @Test
+    fun evenOddPaths() {
+        fun rings() = Path().apply {
+            for (r in listOf(40f, 28f, 16f, 5f)) {
+                moveTo(50f - r, 50f).arcTo(r, r, 0f, false, true, 50f + r, 50f).arcTo(r, r, 0f, false, true, 50f - r, 50f).close()
+            }
+        }
+        fun star() = Path().moveTo(50f, 8f).lineTo(75f, 85f).lineTo(10f, 38f).lineTo(90f, 38f).lineTo(25f, 85f).close()
+        val sunset = listOf(LinearGradient.Stop(0f, rgb(0xFAC74D)), LinearGradient.Stop(1f, rgb(0x59338C)))
+        check("even-odd", 320, 200) {
+            vector(rings().evenOdd(), 0f, 0f, 1f, 1f, rgb(0x2F6FEB), null, 0f)
+            vector(star().evenOdd(), 100f, 0f, 1f, 1f, rgb(0xD63B30), null, 0f)
+            // Beside it by the rule it starts with, and as a line, which knows no rule.
+            vector(star(), 200f, 0f, 1f, 1f, rgb(0xD63B30), null, 0f)
+            vector(star().evenOdd(), 0f, 100f, 1f, 1f, null, rgb(0x1B1D21), 2f)
+            val page = Path().moveTo(105f, 105f).lineTo(195f, 105f).lineTo(195f, 195f).lineTo(105f, 195f).close()
+            val cut = Path().apply { for (r in listOf(40f, 20f)) moveTo(150f - r, 150f).lineTo(150f, 150f - r).lineTo(150f + r, 150f).lineTo(150f, 150f + r).close() }
+            path(page, 0f, 0f, PathPaint(PathGradient.linear(105f, 105f, 195f, 195f, sunset), listOf(PathClip(listOf(cut.evenOdd())))))
+            path(star().evenOdd(), 210f, 100f, PathPaint(PathGradient.linear(0f, 0f, 100f, 100f, sunset)))
+        }
+    }
+
     /**
      * What a canvas draws hundreds of in a frame, without a path or an atlas mask for any. This
      * picture is little but edges, on which the two smooth differently (Skia by how much of a
@@ -412,6 +478,35 @@ class PipelinesTest {
         assertEquals(0, frame.skipped)
         assertEquals(0, frame.glyphs.count, "no line is a mask in the atlas")
         assertTrue(frame.triangles.count < 40 * 30 + 14 * 100, "${frame.triangles.count} triangles")
+    }
+
+    /** Paths with a soft edge, filled, stroked, scaled and cutting others: blurred on the CPU, into the atlas. */
+    @Test
+    fun softPaths() {
+        fun box(x: Float, y: Float, w: Float, h: Float) =
+            Path().moveTo(x, y).lineTo(x + w, y).lineTo(x + w, y + h).lineTo(x, y + h).close()
+        fun star() = Path().moveTo(50f, 8f).lineTo(75f, 85f).lineTo(10f, 38f).lineTo(90f, 38f).lineTo(25f, 85f).close()
+        val sunset = listOf(LinearGradient.Stop(0f, rgb(0xFAC74D)), LinearGradient.Stop(1f, rgb(0x59338C)))
+        val blue = rgb(0x2F6FEB)
+        // Skia blurs with averages of its own, a few steps of 255 off a Gaussian here and there.
+        val frame = check("soft-paths", 400, 300, mean = 1.0, worst = 24) {
+            for ((i, blur) in listOf(1f, 3f, 8f, 24f).withIndex()) vector(star().blurred(blur), 100f * i, 0f, 1f, 1f, rgb(0xD63B30), null, 0f)
+            // Its outline alone, a small path drawn large, and an even-odd one.
+            vector(star().blurred(4f), 0f, 100f, 1f, 1f, null, rgb(0x1B1D21), 3f)
+            vector(box(1f, 1f, 6f, 6f).blurred(1f), 110f, 105f, 10f, 10f, rgb(0x0F9D6E), null, 0f)
+            path(star().evenOdd().blurred(6f), 200f, 100f, PathPaint(PathGradient.linear(0f, 0f, 100f, 100f, sunset)))
+            // Cut by a sharp clip, which stays sharp.
+            path(box(315f, 115f, 70f, 70f).blurred(16f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(listOf(box(300f, 100f, 50f, 90f))))))
+            // Clips that are soft themselves: a shape, a hole, two shapes, a shape and a hole, a soft and a sharp one.
+            val page = { x: Float -> box(x, 210f, 64f, 80f) }
+            fun cut(x: Float, vararg clips: PathClip) = path(page(x), 0f, 0f, PathPaint(PathGradient.linear(x, 210f, x + 64f, 290f, sunset), clips.toList()))
+            cut(8f, PathClip(listOf(box(20f, 225f, 40f, 50f).blurred(12f))))
+            cut(88f, PathClip(holes = listOf(box(100f, 225f, 40f, 50f).blurred(12f))))
+            cut(168f, PathClip(listOf(box(175f, 220f, 25f, 40f).blurred(8f), box(200f, 240f, 25f, 40f).blurred(8f))))
+            cut(248f, PathClip(listOf(box(270f, 240f, 20f, 20f)), listOf(box(258f, 225f, 44f, 50f).blurred(10f))))
+            cut(328f, PathClip(listOf(box(335f, 220f, 50f, 60f).blurred(10f))), PathClip(holes = listOf(box(350f, 200f, 10f, 100f))))
+        }
+        assertEquals(0, frame.skipped)
     }
 
     /** Paths with a gradient or cut by others (Lottie): the atlas finishes their masks on the CPU. */
