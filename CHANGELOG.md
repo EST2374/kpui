@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
+  colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
   sorted, and what moves is put between what stands still in longer runs. The picture is the same;
   the 3D of the weather's train takes 1.6 ms a frame instead of 2.5 on a desktop JVM.
