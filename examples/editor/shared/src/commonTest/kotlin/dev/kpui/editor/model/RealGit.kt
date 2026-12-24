@@ -147,6 +147,7 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     assertEquals("side\n", fs.read("$app/One.kt"))
     checkExchange(git, root, ::run)
     checkLog(git, root, ::run)
+    checkMerges(git, root, ::run)
 }
 
 // Push, pull and fetch without a terminal, with a second clone whose user works on the same branch.
@@ -221,4 +222,52 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     assertEquals(listOf("$app/old.kt", "$app/new ä*.kt"), listOf(lines.first().path, lines.last().path))
     assertEquals(listOf("Rename it", renamed.author, 10), listOf(lines.last().subject, lines.last().author, lines.last().date.length))
     assertNull(git.annotate(app, "$app/nowhere.kt", status))
+}
+
+// Merging, renaming and deleting branches, from a commit where nothing is changed.
+private suspend fun checkMerges(git: Git, root: String, run: (command: String) -> Unit) {
+    suspend fun names() = git.branches(root).filter { !it.isRemote }.map { it.name }.toSet()
+    suspend fun now() = git.files(root)!!
+    run("git checkout -q -f -B trunk && git clean -q -f -d && echo base > Both.kt && git add . && git commit -q -m base")
+    run("git checkout -q -b feat/topic && echo t > Topic.kt && git add . && git commit -q -m topic && git commit -q --allow-empty -m more && git checkout -q trunk")
+    val topic = GitBranch("feat/topic")
+    // A tag of the same name is not what is meant.
+    run("git tag feat/topic trunk")
+    assertEquals(2, git.onlyOn(root, topic))
+    assertNull(git.merge(root, topic))
+    run("test -e Topic.kt && test \"$(git rev-parse HEAD)\" = \"$(git rev-parse heads/feat/topic)\"")
+    assertEquals(0, git.onlyOn(root, topic))
+    // With commits on both sides there is one for the merge, with Git's own message.
+    run("git commit -q --allow-empty -m trunk && git checkout -q feat/topic && echo u > Topic.kt && git commit -q -a -m again && git checkout -q trunk")
+    assertNull(git.merge(root, topic))
+    assertEquals("Merge branch 'feat/topic' into trunk", git.lastMessage(root))
+
+    // Both changed the same line: the merge waits, and can be given up.
+    run("git checkout -q feat/topic && echo theirs > Both.kt && git commit -q -a -m theirs && git checkout -q trunk && echo ours > Both.kt && git commit -q -a -m ours")
+    assertEquals(true, git.merge(root, topic)?.contains("Both.kt"))
+    assertEquals(true to GitChange.Conflicted, now().let { it.merging to it.of("$root/Both.kt") })
+    assertNull(git.abortMerge(root))
+    assertEquals(false to emptyMap(), now().let { it.merging to it.changes })
+    run("test \"$(cat Both.kt)\" = ours")
+    assertEquals(true, git.abortMerge(root)?.contains("MERGE_HEAD"))
+    // What is not committed is not overwritten.
+    run("echo mine > Both.kt")
+    assertEquals(true, git.merge(root, topic)?.contains("Both.kt"))
+    assertEquals(false, now().merging)
+    run("test \"$(cat Both.kt)\" = mine && git checkout -q -- Both.kt")
+
+    assertNull(git.renameBranch(root, topic, "feat/better"))
+    assertEquals(true, git.renameBranch(root, GitBranch("feat/better"), "trunk")?.contains("already exists"))
+    assertEquals(true, git.renameBranch(root, GitBranch("trunk"), "a..b")?.contains("a..b"))
+    assertNull(git.renameBranch(root, GitBranch("trunk"), "stem"))
+    assertEquals("stem", now().branch)
+    assertEquals(setOf("feat/better", "stem"), names() intersect setOf("feat/topic", "feat/better", "trunk", "stem"))
+
+    // The current one stays; of another it is known what goes with it.
+    assertEquals(true, git.deleteBranch(root, GitBranch("stem"))?.contains("stem"))
+    assertEquals(1, git.onlyOn(root, GitBranch("feat/better")))
+    run("git tag kept feat/better")
+    assertEquals(0, git.onlyOn(root, GitBranch("feat/better")))
+    assertNull(git.deleteBranch(root, GitBranch("feat/better")))
+    assertEquals(false, "feat/better" in names())
 }

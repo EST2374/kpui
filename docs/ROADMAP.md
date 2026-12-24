@@ -3204,8 +3204,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before
     and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
-    Fetch run in the terminal. Not done: merging, deleting and renaming branches. Pictures
-    `branches-*`.
+    Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
+    the current one, rename or delete it; where commits are on no other branch, it says how many
+    are lost first. A merge that stops at a conflict goes on where the commit is made, or is
+    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
   - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
     a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
     them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back

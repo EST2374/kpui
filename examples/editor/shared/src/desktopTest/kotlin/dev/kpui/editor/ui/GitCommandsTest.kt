@@ -108,12 +108,44 @@ class GitCommandsTest {
         override suspend fun textAt(root: String, path: String, id: String): String? =
             "package shop\n\nclass Cart(val items: List<Item>) {\n    val total = items.sumOf { it.price }${if (id == "b1c2d3e4f5") " - discount" else ""}\n}\n"
 
-        override suspend fun branches(root: String): List<GitBranch> = listOf(
+        var all = listOf(
             GitBranch("feat/discount", isCurrent = true, upstream = "origin/feat/discount", age = "2 hours ago"),
             GitBranch("main", upstream = "origin/main", age = "3 days ago"), GitBranch("fix/cart-total", age = "5 weeks ago"),
             GitBranch("origin/feat/discount", isRemote = true, age = "2 days ago"), GitBranch("origin/main", isRemote = true, age = "3 days ago"),
             GitBranch("origin/feat/coupons", isRemote = true, age = "6 days ago"),
         )
+
+        override suspend fun branches(root: String): List<GitBranch> = all
+
+        // One of them is changed in the same lines, one has nothing new.
+        override suspend fun merge(root: String, branch: GitBranch): String? {
+            against?.let { return it }
+            asked += "merge ${branch.name}"
+            if (branch.name == "main") status = status.copy(commit = "c9")
+            if (branch.name != "fix/cart-total") return null
+            status = status.copy(merging = true, changes = status.changes + (cart to GitChange.Conflicted))
+            return "Automatic merge failed"
+        }
+
+        override suspend fun abortMerge(root: String): String? {
+            asked += "abort"
+            status = status.copy(merging = false, changes = status.changes + (cart to GitChange.Modified))
+            return null
+        }
+
+        override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? {
+            against?.let { return it }
+            all = all.map { if (it == branch) it.copy(name = name) else it }
+            if (branch.isCurrent) status = status.copy(branch = name)
+            return null
+        }
+
+        override suspend fun onlyOn(root: String, branch: GitBranch): Int = if (branch.name == "main") 0 else 3
+
+        override suspend fun deleteBranch(root: String, branch: GitBranch): String? {
+            all = all - branch
+            return null
+        }
 
         override suspend fun switch(root: String, branch: GitBranch): String? {
             against?.let { return it }
@@ -386,6 +418,98 @@ class GitCommandsTest {
         window.press(Keys.Enter)
         until(window, "the second") { git.asked.size == 2 && !picker.isOpen }
         assertEquals(listOf("new fix/cart", "new try-something"), git.asked)
+    }
+
+    @Test
+    fun mergesRenamesAndDeletesBranches() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        fun names() = picker.branches.map { it.name }
+        fun more(branch: String) {
+            val line = window.boundsOf("branch:$branch")
+            window.click(line.right - 15f, line.center.y)
+            window.renderFrame()
+            assertEquals(branch, picker.chosen?.name)
+        }
+        // The current branch can only get another name, one of a remote only be taken in.
+        more("feat/discount")
+        assertTrue(window.shows("Rename…") && !window.shows("Delete") && !window.shows("Go to this branch"))
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertTrue(picker.isOpen && picker.chosen == null, "back to the list")
+        more("origin/feat/coupons")
+        assertTrue(window.shows("Merge into feat/discount") && !window.shows("Rename…") && !window.shows("Delete"))
+        window.click("merge")
+        until(window, "the answer") { window.shows("origin/feat/coupons has nothing new") }
+
+        // With the keys: down to the second line, right, down to the merge.
+        window.press(Keys.Down)
+        window.press(Keys.Down)
+        window.press(Keys.Right)
+        assertEquals("main", picker.chosen?.name)
+        window.press(Keys.Down)
+        window.press(Keys.Enter)
+        until(window, "the merge") { window.shows("Merged main into feat/discount") }
+        assertEquals(listOf("merge origin/feat/coupons", "merge main"), git.asked)
+
+        more("main")
+        window.click("rename")
+        window.renderFrame()
+        assertTrue(window.shows("origin/main keeps its name."))
+        git.against = "fatal: a branch named 'trunk' already exists"
+        window.window.keyDown("a", Modifiers(control = true))
+        window.window.textInput("trunk")
+        window.press(Keys.Enter)
+        until(window, "the refusal") { window.shows("fatal: a branch named 'trunk' already exists") }
+        git.against = null
+        window.click("renameYes")
+        until(window, "the new name") { "trunk" in names() }
+        assertTrue(window.shows("main is trunk now") && picker.chosen == null)
+
+        // What only this branch has is lost with it, and that is said before.
+        more("fix/cart-total")
+        window.click("delete")
+        until(window, "the question") { window.shows("3 commits are on no other branch, and lost with this one.") }
+        assertTrue("fix/cart-total" in names())
+        // Enter once more is no yes.
+        window.press(Keys.Enter)
+        assertTrue(window.shows("Rename…"))
+        window.click("delete")
+        until(window, "the question again") { window.find { it.key == "deleteYes" }.isNotEmpty() }
+        window.click("deleteYes")
+        until(window, "the deletion") { "fix/cart-total" !in names() && window.shows("Deleted fix/cart-total") }
+        assertTrue(picker.isOpen)
+    }
+
+    @Test
+    fun aMergeThatStopsGoesOnInTheCommit() {
+        val (ide, window) = open(commit = false)
+        disk.contents["$root/.git/MERGE_MSG"] = "Merge branch 'fix/cart-total'\n"
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        picker.commands(picker.branches.first { it.name == "fix/cart-total" })
+        window.renderFrame()
+        window.click("merge")
+        until(window, "the commit") { ide.commitOpen && ide.commits!!.message == "Merge branch 'fix/cart-total'" }
+        assertFalse(picker.isOpen)
+        until(window, "what to do") { window.shows("1 file is in conflict.") }
+        assertNull(ide.commits!!.refused)
+        // Another one has to wait.
+        picker.open()
+        picker.merge(GitBranch("main"))
+        until(window, "the refusal") { picker.refused == "A merge waits to be committed already" }
+        picker.close()
+        pass(window, 300)
+        window.click("abortMerge")
+        pass(window, 300)
+        window.click("abortYes")
+        until(window, "the end") { window.shows("Gave up the merge") }
+        assertEquals(listOf("merge fix/cart-total", "abort"), git.asked)
+        assertEquals("", ide.commits!!.message)
+        assertTrue(window.find { it.key == "abortMerge" }.isEmpty())
     }
 
     @Test
@@ -736,6 +860,11 @@ class GitCommandsTest {
         drawer(window, "drawerBranch")
         until(window, "the branches") { window.shows("fix/cart-total") }
         assertEquals(44f, window.boundsOf("branch:main").height)
+        ide.branches!!.commands(GitBranch("fix/cart-total"))
+        window.renderFrame()
+        assertEquals(44f, window.boundsOf("delete").height)
+        window.click("branchBack")
+        window.renderFrame()
         window.click("branch:main")
         until(window, "the other branch") { ide.gitStatus?.branch == "main" }
     }
@@ -768,6 +897,14 @@ class GitCommandsTest {
             until(window, "the branches") { window.shows("fix/cart-total") }
             settle(window)
             window.screenshot(File(out, "git-phone-branches-$name.png"))
+            ide.branches!!.commands(GitBranch("fix/cart-total"))
+            settle(window)
+            window.screenshot(File(out, "git-phone-branch-$name.png"))
+            window.click("merge")
+            until(window, "the conflict") { window.shows("1 file is in conflict.") }
+            settle(window)
+            window.screenshot(File(out, "git-phone-conflict-$name.png"))
+            git.status = git.status.copy(merging = false, changes = git.status.changes + (cart to GitChange.Modified))
         }
     }
 
@@ -791,6 +928,13 @@ class GitCommandsTest {
             window.window.textInput("ca")
             pass(window, 600)
             window.screenshot(File(out, "branches-$name.png"))
+            ide.branches!!.query = ""
+            ide.branches!!.commands(GitBranch("fix/cart-total"))
+            pass(window, 300)
+            window.screenshot(File(out, "branches-commands-$name.png"))
+            ide.branches!!.delete(GitBranch("fix/cart-total"))
+            until(window, "the question") { window.shows("3 commits are on no other branch") }
+            window.screenshot(File(out, "branches-delete-$name.png"))
             ide.branches!!.close()
             window.window.keyDown("9", Modifiers(alt = true))
             until(window, "the log") { ide.log?.commits?.isNotEmpty() == true }

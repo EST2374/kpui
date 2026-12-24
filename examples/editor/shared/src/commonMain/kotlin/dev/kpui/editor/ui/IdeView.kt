@@ -643,6 +643,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val picker = branches ?: BranchPicker(git, root).also {
             it.save = { saved(editors.keys.toList()) }
             it.onChanged = { otherFiles() }
+            it.onConflict = { openCommit() }
             branches = it
         }
         paletteOpen = false

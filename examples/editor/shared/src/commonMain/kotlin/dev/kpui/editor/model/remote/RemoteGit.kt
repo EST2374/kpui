@@ -50,16 +50,18 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 git.rollback(root, below(path), status)
             }
             "gitBranches" -> git.branches(root).map { GitMessages.write(it) }
-            "gitSwitch" -> {
-                val name = text(params, "name")
-                val remote = params["remote"].asBoolean() == true
-                val branch = git.branches(root).firstOrNull { it.name == name && it.isRemote == remote } ?: return "There is no branch $name any more"
-                git.switch(root, branch)
+            "gitSwitch", "gitMerge", "gitRenameBranch", "gitDeleteBranch" -> {
+                val branch = branch(git, params) ?: return "There is no branch ${text(params, "name")} any more"
+                when (method) {
+                    "gitSwitch" -> git.switch(root, branch)
+                    "gitMerge" -> git.merge(root, branch)
+                    "gitRenameBranch" -> text(params, "to").let { refusedName(it) ?: git.renameBranch(root, branch, it) }
+                    else -> git.deleteBranch(root, branch)
+                }
             }
-            "gitCreateBranch" -> {
-                val name = text(params, "name")
-                if (name.startsWith("-")) "'$name' is not a valid branch name" else git.createBranch(root, name)
-            }
+            "gitOnlyOn" -> branch(git, params)?.let { git.onlyOn(root, it) } ?: 0
+            "gitAbortMerge" -> git.abortMerge(root)
+            "gitCreateBranch" -> text(params, "name").let { refusedName(it) ?: git.createBranch(root, it) }
             "gitExchange" -> {
                 val what = GitExchange.entries.firstOrNull { it.name == params["what"].asString() } ?: throw invalid("Unknown exchange")
                 git.exchange(root, what)
@@ -83,6 +85,15 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
             else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
         }
     }
+
+    // Only one that there is.
+    private suspend fun branch(git: Git, params: Any?): GitBranch? {
+        val name = text(params, "name")
+        val remote = params["remote"].asBoolean() == true
+        return git.branches(root).firstOrNull { it.name == name && it.isRemote == remote }
+    }
+
+    private fun refusedName(name: String): String? = if (name.startsWith("-")) "'$name' is not a valid branch name" else null
 
     private fun text(params: Any?, name: String): String = params[name].asString() ?: throw invalid("No $name")
 
@@ -121,8 +132,21 @@ internal class RemoteGit(
     override suspend fun branches(root: String): List<GitBranch> =
         request("gitBranches", mapOf("path" to root)).asList().orEmpty().mapNotNull { GitMessages.branch(it) }
 
-    override suspend fun switch(root: String, branch: GitBranch): String? =
-        change("gitSwitch", mapOf("path" to root, "name" to branch.name, "remote" to branch.isRemote))
+    override suspend fun switch(root: String, branch: GitBranch): String? = change("gitSwitch", named(root, branch))
+
+    override suspend fun merge(root: String, branch: GitBranch): String? = change("gitMerge", named(root, branch))
+
+    override suspend fun abortMerge(root: String): String? = change("gitAbortMerge", mapOf("path" to root))
+
+    override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
+        change("gitRenameBranch", named(root, branch) + ("to" to name))
+
+    override suspend fun onlyOn(root: String, branch: GitBranch): Int = request("gitOnlyOn", named(root, branch)).asInt() ?: 0
+
+    override suspend fun deleteBranch(root: String, branch: GitBranch): String? = change("gitDeleteBranch", named(root, branch))
+
+    private fun named(root: String, branch: GitBranch): Map<String, Any?> =
+        mapOf("path" to root, "name" to branch.name, "remote" to branch.isRemote)
 
     override suspend fun createBranch(root: String, name: String): String? = change("gitCreateBranch", mapOf("path" to root, "name" to name))
 

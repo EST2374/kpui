@@ -164,6 +164,17 @@ class RemoteProjectTest {
         // A merge that the phone does not know of is not committed by it.
         run("echo a > src/App.kt && git commit -q -a -m a && git switch -q main && echo b > src/App.kt && git commit -q -a -m b && ! git merge -q side > /dev/null 2>&1")
         assertTrue(answer { far.commit(root, listOf(app), status, "no merge") }.orEmpty().startsWith("A merge was started"))
+        assertNull(answer { far.abortMerge(root) })
+        // Its own stops at the same place, for the phone to go on with.
+        assertTrue(answer { far.merge(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
+        assertTrue(answer { far.files(root) }!!.merging)
+        assertNull(answer { far.abortMerge(root) })
+        assertEquals(1, same("lost commits") { it.onlyOn(root, GitBranch("side")) })
+        assertEquals("'-D' is not a valid branch name", answer { far.renameBranch(root, GitBranch("side"), "-D") })
+        assertNull(answer { far.renameBranch(root, GitBranch("side"), "aside") })
+        assertEquals("There is no branch side any more", answer { far.deleteBranch(root, GitBranch("side")) })
+        assertNull(answer { far.deleteBranch(root, GitBranch("aside")) })
+        assertEquals(setOf("main", "feat/phone", "origin/main"), answer { near.branches(root) }.map { it.name }.toSet())
         project.close()
     }
 

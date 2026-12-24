@@ -99,6 +99,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     private var selected: Any? by state(null)
     private var folded: Set<Boolean> by state(emptySet())
     private var asked: String? by state(null)
+    private var aborting: Boolean by state(false)
     private val field = FocusHandle()
     private val list = FocusHandle()
 
@@ -256,14 +257,32 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 done = "Nothing to push"
                 return@work null
             }
-            ((if (what == GitExchange.Pull) saveAll() else null) ?: git.exchange(root, what))?.let { return@work it }
+            val unsaved = if (what == GitExchange.Pull) saveAll() else null
+            if (unsaved != null) return@work unsaved
+            val against = git.exchange(root, what)
+            // Also one that ended in a conflict changed the files.
+            if (what == GitExchange.Pull) onPulled()
             val now = git.files(root)
+            // What to do about it stands over the files.
+            if (against != null) return@work against.takeIf { now?.merging != true || before?.merging == true }
             done = when (what) {
                 GitExchange.Push -> "Pushed to ${now?.upstream ?: before?.remote.orEmpty()}"
                 GitExchange.Pull -> if (now?.commit == before?.commit) "Nothing new on ${now?.upstream}" else "Pulled from ${now?.upstream}"
                 GitExchange.Fetch -> if (now == null || now.behind == 0) "Nothing new" else commits(now.behind) + " to pull"
             }
-            if (what == GitExchange.Pull) onPulled()
+            null
+        }
+    }
+
+    /** Gives up the merge that waits, with what was solved of it. */
+    fun abortMerge() {
+        if (busy) return
+        done = null
+        work {
+            (saveAll() ?: git.abortMerge(root))?.let { return@work it }
+            message = ""
+            done = "Gave up the merge"
+            onPulled()
             null
         }
     }
@@ -308,6 +327,10 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 text(now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
                 button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); if (phone) { size(44.px); textSize(20.px) } else h(24.px); onClick { onClose() } }
             }
+            val conflicts = now?.changes?.values?.count { it == GitChange.Conflicted } ?: 0
+            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Both versions are marked there: keep what is right, then commit.") {
+                px(12.px); pb(6.px); shrink0(); textColor(CodeColors.forTheme(theme).warning); textSize(12.px)
+            }
             when {
                 now == null -> div { flex1(); px(12.px); py(6.px); text("Asking Git…") { textColor(palette.textMuted) } }
                 now.changes.isEmpty() -> div { flex1(); px(12.px); py(6.px); text("Nothing changed since the last commit") { textColor(palette.textMuted) } }
@@ -338,6 +361,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                         tooltip("Commit (Ctrl+Enter in the message)")
                         onClick { commit() }
                     }
+                    if (now?.merging == true) button("Abort merge…") {
+                        id("abortMerge"); enabled(!busy); if (phone) h(44.px); onClick { aborting = true }
+                    }
                     val push = now?.push
                     val run = inTerminal
                     if (push != null) button(push.name) {
@@ -345,7 +371,8 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                         tooltip(if (run == null) push.command else "${push.command}, in the terminal")
                         onClick { if (run == null) exchange(GitExchange.Push) else run(push.command) }
                     }
-                    if (now != null && now.behind > 0) button("Pull ${commits(now.behind)}") {
+                    // Git takes in nothing more before the merge that waits is committed.
+                    if (now != null && now.behind > 0 && !now.merging) button("Pull ${commits(now.behind)}") {
                         id("pull"); enabled(!busy); if (phone) h(44.px)
                         tooltip("What ${now.upstream} has and this branch does not")
                         onClick { if (run == null) exchange(GitExchange.Pull) else run("git pull") }
@@ -353,6 +380,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 }
             }
             rollbackDialog(this)
+            abortDialog(this)
         }
     }
 
@@ -444,6 +472,22 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                         asked = null
                         rollback(path)
                     }
+                }
+            }
+        }
+    }
+
+    private fun abortDialog(box: Div) = box.dialog(aborting, onClose = { aborting = false }, title = "Give up the merge?") {
+        id("abort"); w(420.px); maxW(90.percent)
+        text("The files are again as they were before it. What you solved of its conflicts is lost.") { textColor(theme.palette.textMuted) }
+        div {
+            row(); gap(8.px); justifyEnd()
+            button("Cancel") { id("abortCancel"); onClick { aborting = false } }
+            button("Abort merge", ButtonVariant.Danger) {
+                id("abortYes"); autoFocus()
+                onClick {
+                    aborting = false
+                    abortMerge()
                 }
             }
         }

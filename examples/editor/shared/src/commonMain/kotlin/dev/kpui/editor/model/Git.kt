@@ -15,7 +15,7 @@ interface Git {
      */
     suspend fun committed(path: String, status: GitStatus): String?
 
-    /** Whether [commit], [rollback], [switch] and [createBranch] work here; `false` by default. */
+    /** Whether [commit], [rollback], [switch], [merge] and the others that change something work here; `false` by default. */
     val commits: Boolean get() = false
 
     /**
@@ -55,6 +55,30 @@ interface Git {
     /** Makes the branch [name] where the project is now and goes to it. Returns what Git said against it, or `null`. */
     suspend fun createBranch(root: String, name: String): String? =
         throw UnsupportedOperationException("Branches cannot be made here")
+
+    /**
+     * Merges [branch] into the current one, with a commit where that has something of its own.
+     * Returns what Git said against it, or `null`. Where both changed the same lines the files
+     * say so and the merge waits to be committed ([GitStatus.merging]), or to be given up
+     * ([abortMerge]).
+     */
+    suspend fun merge(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("Nothing can be merged here")
+
+    /** Gives up the merge that waits: the files are as they were before it. Returns what Git said against it, or `null`. */
+    suspend fun abortMerge(root: String): String? =
+        throw UnsupportedOperationException("Nothing can be merged here")
+
+    /** Gives [branch], one that is here, the name [name]; what it is pushed to keeps its own. Returns what Git said against it, or `null`. */
+    suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
+        throw UnsupportedOperationException("Branches cannot be renamed here")
+
+    /** How many commits only [branch] has, and no other branch here or on a remote and no tag: they are lost with it. */
+    suspend fun onlyOn(root: String, branch: GitBranch): Int = 0
+
+    /** Deletes [branch], one that is here, with what is only on it ([onlyOn]). Returns what Git said against it, or `null`. */
+    suspend fun deleteBranch(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("Branches cannot be deleted here")
 
     /**
      * Does [what] with the repository that the branch follows, without a terminal: a password
@@ -352,6 +376,26 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         else refusal(root, "checkout", "--quiet", branch.name, "--")
 
     override suspend fun createBranch(root: String, name: String): String? = refusal(root, "checkout", "--quiet", "-b", name)
+
+    // By the whole name, which no tag and no commit has as well; the message then has to be told the short one.
+    override suspend fun merge(root: String, branch: GitBranch): String? {
+        val into = git(root, "symbolic-ref", "--quiet", "--short", "HEAD")?.trim()
+        val message = (if (branch.isRemote) "Merge remote-tracking branch '" else "Merge branch '") + branch.name + "'" +
+            // As Git writes it itself: where else would it go.
+            if (into == null || into == "main" || into == "master") "" else " into $into"
+        return refusal(root, "merge", "--quiet", "--message=$message", (if (branch.isRemote) REMOTES else HEADS) + branch.name)
+    }
+
+    override suspend fun abortMerge(root: String): String? = refusal(root, "merge", "--abort")
+
+    override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
+        refusal(root, "branch", "--move", "--", branch.name, name)
+
+    override suspend fun onlyOn(root: String, branch: GitBranch): Int =
+        git(root, "rev-list", "--count", HEADS + branch.name, "--not", "--exclude=" + branch.name, "--branches", "--remotes", "--tags")?.trim()?.toIntOrNull() ?: 0
+
+    override suspend fun deleteBranch(root: String, branch: GitBranch): String? =
+        refusal(root, "branch", "--quiet", "--delete", "--force", "--", branch.name)
 
     override suspend fun exchange(root: String, what: GitExchange): String? {
         val status = files(root) ?: return "The project is in no Git repository"
