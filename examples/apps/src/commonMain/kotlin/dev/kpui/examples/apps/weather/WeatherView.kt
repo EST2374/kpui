@@ -326,14 +326,13 @@ class WeatherView(
         if (next.isEmpty()) return forecast.now.kind.label + "."
         val most = next.groupingBy { it.kind }.eachCount().maxByOrNull { it.value }!!.key
         val low = next.minOf { it.temperature }
-        val wettest = next.maxByOrNull { it.rain ?: 0 }
         val lead = when (most) {
             WeatherKind.Overcast -> "Mostly cloudy"
             WeatherKind.PartlyCloudy -> "Partly cloudy"
             WeatherKind.Clear, WeatherKind.MostlyClear -> "Mostly clear"
             else -> most.label
         }
-        val rain = if (wettest != null && (wettest.rain ?: 0) >= 50) " Rain likely around ${forecast.clock(wettest.time)}." else ""
+        val rain = forecast.likelyRain(next, model.clockNow())?.let { " $it." } ?: ""
         return "$lead. Low ${units.degrees(low)}.$rain"
     }
 

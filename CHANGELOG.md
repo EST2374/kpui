@@ -184,6 +184,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Div.filesOver { bg(...) }` for its look, `Div.onFilesOver { }` for anything else. Hosts tell
   of the drag with `Window.dragFiles` and `Window.dragFilesExit`; a test with
   `Window.dragFiles("id")`.
+- The weather's line above the hours says when the rain it speaks of is tomorrow's: "Rain likely
+  around 11:00 tomorrow", where an afternoon used to read "around 11:00".
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
