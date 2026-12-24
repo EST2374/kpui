@@ -2082,6 +2082,49 @@ class WindowTest {
     }
 
     @Test
+    fun aWordMarkedBesideTheCaretLeavesTheCaretWhereItIs() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        // How Gboard follows a hardware keyboard: it marks the word it saw, when the next letter is typed already.
+        window.textInput("m")
+        window.textInput("i")
+        window.setCompositionRange(0, 1)
+        assertEquals(ImeText("mi", 2, 2, 0, 1), window.imeText)
+        window.redraw()
+        assertTrue(window.finishComposition())
+        window.textInput("n")
+        assertEquals("min", view.text)
+        // The word marked whole, and a key after it.
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput(" ")
+        assertEquals("min ", view.text)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.keyDown(Keys.Backspace)
+        assertEquals("min", view.text)
+        // Within a word, too.
+        window.setImeSelection(1, 1)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput("a")
+        assertEquals("main", view.text)
+        // Marked after the caret, and deleted around the caret instead of around the word.
+        window.setImeSelection(2, 2)
+        window.setCompositionRange(3, 4)
+        assertEquals(ImeText("main", 2, 2, 3, 4), window.imeText)
+        window.deleteSurroundingText(1, 0)
+        assertEquals("min", view.text)
+        assertEquals(ImeText("min", 1, 1), window.imeText)
+        // What is composed next takes the place of the marked word, and the caret goes with it.
+        window.setCompositionRange(2, 3)
+        window.setComposition("st")
+        assertEquals(ImeText("mist", 4, 4, 2, 4), window.imeText)
+    }
+
+    @Test
     fun anInputMethodDeletesAroundTheSelectionAndTheComposition() {
         val (window, view, _) = window {
             div { textInput(text, { text = it }) { w(150.px) } }

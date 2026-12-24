@@ -208,12 +208,56 @@ class LottieTest {
     }
 
     @Test
+    fun aCurvesHandleWithANumberMissingIsDrawn() {
+        // "to" and "ti" bend the way between two keys and have an x and a y. A file with one
+        // of them cut down to a number, or to none, ended the frame that painted it.
+        fun moved(handles: String): Float {
+            val json = mover().replace("\"s\":[10,25],", "\"s\":[10,25],$handles,")
+            return middleX(vectors(Lottie.parse(json), 15f).single())
+        }
+        assertEquals(50f, moved("\"to\":[0,0],\"ti\":[0,0]"), 0.01f, "no handles: straight there")
+        for (handles in listOf("\"to\":[5],\"ti\":[-5,0]", "\"to\":[5,0],\"ti\":[-5]", "\"to\":[5],\"ti\":[]", "\"to\":[],\"ti\":[5]")) {
+            val x = moved(handles)
+            assertTrue(x > 10f && x < 90f, "$handles: $x")
+        }
+    }
+
+    @Test
     fun whatIsNotDrawnYetIsReadAndLeftOut() {
         // An image that is not in the file, a text that says nothing and a merge: read, and nothing drawn for them.
         val extra = """,{"ty":2,"ind":5,"ip":0,"op":30,"st":0,"refId":"img","ks":{}},
             {"ty":5,"ind":6,"ip":0,"op":30,"st":0,"ks":{},"t":{}}"""
         val animation = Lottie.parse(mover(extra = extra))
         assertEquals(1, vectors(animation, 3f).size)
+    }
+
+    @Test
+    fun aFileThatAsksForMoreThanIsEverSeenStillGivesItsPicture() {
+        val square = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[50,50]},"s":{"k":[10,10]},"r":{"k":0}},{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}]}"""
+        fun uses(id: String) = """{"ty":0,"ip":0,"op":30,"st":0,"refId":"$id","ks":{},"w":100,"h":100}"""
+        fun file(assets: String, layers: String) = """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[$assets],"layers":[$layers]}"""
+        fun paths(json: String): Int {
+            val scene = Scene()
+            Lottie.parse(json).paint(scene, 0f, 0f, 0f, 100f, 100f)
+            return scene.ops.count { it is DrawOp.Vector }
+        }
+        // A precomposition used a hundred times is drawn a hundred times, as before.
+        assertEquals(100, paths(file("""{"id":"one","layers":[$square]}""", List(100) { uses("one") }.joinToString(","))))
+        // Thirty precompositions that each use the next one twice: a thousand million squares,
+        // from a file of thirty lines. The picture came never; now it ends where enough is drawn.
+        val doubling = (0 until 30).joinToString(",") { """{"id":"c$it","layers":[${uses("c${it + 1}")},${uses("c${it + 1}")}]}""" } +
+            "," + """{"id":"c30","layers":[$square]}"""
+        assertTrue(paths(file(doubling, uses("c0"))) in 1..100_000)
+        // Three repeaters in a row repeat each other: a thousand copies of a thousand of a thousand.
+        val repeater = """{"ty":"rp","c":{"k":1000},"o":{"k":0},"tr":{"p":{"k":[0.01,0]},"a":{"k":[0,0]},"s":{"k":[100,100]},"r":{"k":0},"so":{"k":100},"eo":{"k":100}}}"""
+        val repeated = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[50,50]},"s":{"k":[10,10]},"r":{"k":0}},{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}},$repeater,$repeater,$repeater]}"""
+        assertTrue(paths(file("", repeated)) in 1..100_000)
+        // And the same as a matte, which is collected on a way of its own.
+        val matted = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{},"tt":1,"shapes":[
+            {"ty":"rc","p":{"k":[50,50]},"s":{"k":[80,80]},"r":{"k":0}},{"ty":"fl","c":{"k":[0,0,1,1]},"o":{"k":100}}]}"""
+        assertTrue(paths(file(doubling, """${uses("c0").dropLast(1)},"td":1},$matted""")) <= 100_000)
     }
 
     /** The paths that [layers] fill, with their paints. */

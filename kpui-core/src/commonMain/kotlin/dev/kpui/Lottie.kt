@@ -319,9 +319,10 @@ internal class LottieProp(private val fixed: FloatArray, private val keys: Array
          */
         fun along(from: FloatArray, to: FloatArray, out: FloatArray, into: FloatArray, t: Float, result: FloatArray) {
             val x0 = from[0]; val y0 = from[1]
-            val x1 = x0 + out[0]; val y1 = y0 + out[1]
+            // A handle a damaged file gives fewer than two numbers of has none where they are missing.
+            val x1 = x0 + out.getOrElse(0) { 0f }; val y1 = y0 + out.getOrElse(1) { 0f }
             val x3 = to[0]; val y3 = to[1]
-            val x2 = x3 + into[0]; val y2 = y3 + into.getOrElse(1) { 0f }
+            val x2 = x3 + into.getOrElse(0) { 0f }; val y2 = y3 + into.getOrElse(1) { 0f }
             val steps = 32
             val lengths = FloatArray(steps + 1)
             var px = x0
@@ -1125,6 +1126,21 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         tones = outer
     }
 
+    // What this picture may still cost: a layer drawn and a shape worked out count one each. A
+    // file of thirty lines can ask for more than is ever seen (a precomposition used twice in
+    // one that is used twice, thirty times over; three repeaters of a thousand copies in a
+    // row), and what is over is left out of such a picture, which would never come otherwise.
+    private var work = MAX_WORK
+
+    private fun spend(): Boolean {
+        if (work <= 0) return false
+        work--
+        return true
+    }
+
+    // What [pictured] may still look at.
+    private var looks = MAX_WORK
+
     fun comp(comp: LottieComp, frame: Float, matrix: Matrix2D) {
         if (comp.blends) scene.pushLayer(1f)
         // The first layer is on top: drawn last.
@@ -1140,7 +1156,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     private fun layer(comp: LottieComp, index: Int, frame: Float, base: Matrix2D) {
         val layer = comp.layers[index]
         var opacity = layer.transform.opacity(frame)
-        if (opacity <= 0f) return
+        if (opacity <= 0f || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         var cut = emptyList<PathClip>()
         if (layer.matte != null) {
@@ -1153,7 +1169,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         if (opacity <= 0f) return
         val layered = opacity < 1f || layer.blend != BlendMode.Normal
         if (layered) scene.pushLayer(opacity, layer.blend)
-        cut(cut, cut.any { it.isSoft } || pictured(layer, frame)) { withEffects(layer, frame, base, matrix) }
+        cut(cut, { cut.any { it.isSoft } || pictured(layer, frame) }) { withEffects(layer, frame, base, matrix) }
         if (layered) scene.popLayer()
     }
 
@@ -1163,9 +1179,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
      * a font's letters are among them, which no path cuts: with [together] they are drawn into a
      * layer, and that is cut.
      */
-    private inline fun cut(by: List<PathClip>, together: Boolean, block: () -> Unit) {
+    private inline fun cut(by: List<PathClip>, together: () -> Boolean, block: () -> Unit) {
         if (by.isEmpty()) return block()
-        if (together) {
+        if (together()) {
             scene.pushLayer(1f)
             block()
             scene.pushLayer(1f, BlendMode.Mask)
@@ -1181,13 +1197,18 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         clips = outer
     }
 
-    /** Whether an image or letters of a system font are in what [layer] draws at [frame]. */
+    /**
+     * Whether an image or letters of a system font are in what [layer] draws at [frame]. Asked
+     * only where something cuts the layer, and of [looks] layers in all: in a file whose
+     * precompositions use each other twice, thirty deep, a thousand million layers are in the
+     * first one. Beyond that the answer is yes, which draws the layer the careful way.
+     */
     private fun pictured(layer: LottieLayer, frame: Float): Boolean = when (layer.type) {
         IMAGE -> true
         TEXT -> layer.text?.needsFont(frame, ::width) == true
         PRECOMP -> layer.comp?.let { inner ->
             val innerFrame = innerFrame(layer, inner, frame)
-            inner.layers.any { !it.hidden && !it.isMatte && innerFrame >= it.inPoint && innerFrame < it.outPoint && pictured(it, innerFrame) }
+            inner.layers.any { !it.hidden && !it.isMatte && innerFrame >= it.inPoint && innerFrame < it.outPoint && (--looks < 0 || pictured(it, innerFrame)) }
         } == true
         else -> false
     }
@@ -1245,11 +1266,11 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         toned(layer, frame) {
             if (layer.type == SHAPE || layer.type == SOLID) {
                 val paints = paints(layer, frame, matrix)
-                cut(cut, paints.size > 1 && cut.any { it.isSoft }) {
+                cut(cut, { paints.size > 1 && cut.any { it.isSoft } }) {
                     for (p in paints.indices.reversed()) draw(paints[p])
                 }
             } else {
-                cut(cut, cut.any { it.isSoft } || pictured(layer, frame)) { content(layer, frame, matrix) }
+                cut(cut, { cut.any { it.isSoft } || pictured(layer, frame) }) { content(layer, frame, matrix) }
             }
         }
     }
@@ -1266,7 +1287,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                     scene.popClip()
                 } else {
                     val edge = if (clip) listOf(PathClip(listOf(rectangle(layer.compWidth, layer.compHeight, matrix).blurred(blur)))) else emptyList()
-                    cut(edge, blur > 0f || pictured(layer, frame)) { comp(inner, innerFrame, matrix) }
+                    cut(edge, { blur > 0f || pictured(layer, frame) }) { comp(inner, innerFrame, matrix) }
                 }
             }
             IMAGE -> layer.image?.let { image(it, matrix) }
@@ -1518,7 +1539,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         comp: LottieComp, layer: LottieLayer, frame: Float, base: Matrix2D,
         byBrightness: Boolean, above: Float, into: ArrayList<MatteShape>, region: Region, depth: Int,
     ) {
-        if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint) return
+        if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         var opacity = above * layer.transform.opacity(frame)
         val outer = blur
@@ -1604,6 +1625,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val firstGeometry = geometries.size
         val firstPaint = paints.size
         for (i in 0 until count) {
+            if (!spend()) return
             when (val item = items[i]) {
                 is LottieGroup -> {
                     var inner = matrix
@@ -2127,6 +2149,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         const val KAPPA = 0.5522848f
         const val CURVE_STEPS = 24
         const val MAX_COPIES = 1000
+
+        /** Layers and shapes in one picture; the fullest animations of the tests need a few thousand. */
+        const val MAX_WORK = 100_000
 
         /** Precompositions in each other that a matte is looked for in. */
         const val MAX_DEPTH = 32

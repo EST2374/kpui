@@ -969,8 +969,12 @@ class Scene {
      * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
      * and shadows are left out. For colours of large areas, not for reading pixels: round
      * corners count as square, and a layer that grows into place as grown.
+     *
+     * While a layer is open, it is asked for the ground of what is drawn into that layer, whose
+     * opacity then comes to both: a page that is fading in has its own colour from the start.
      */
     internal fun colorAt(x: Float, y: Float): Color {
+        var nextOpen = findOpenLayers() - 1
         val f = floats
         var at = 0
         var int = 0
@@ -1000,9 +1004,11 @@ class Scene {
                     var kept = opacities
                     if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
                     kept[layers++] = opacity
+                    val isOpen = nextOpen >= 0 && openLayers!![nextOpen] == i
+                    if (isOpen) nextOpen--
                     // What is turned lies elsewhere than its numbers say, and what mixes with
                     // what is under it shows in other colours than its own.
-                    opacity *= if (f[at + 4] != 0f || f[at + 5] != 0f) 0f else f[at]
+                    opacity *= if (f[at + 4] != 0f || f[at + 5] != 0f) 0f else if (isOpen) 1f else f[at]
                 }
                 POP_LAYER -> opacity = opacities!![--layers]
                 else -> if (outside == 0 && opacity > 0f) when (kind) {
@@ -1040,6 +1046,24 @@ class Scene {
 
     // The opacities around the open layers while [colorAt] walks them.
     private var opacities: FloatArray? = null
+
+    // Where the layers begin that nothing has closed yet, the innermost first; how many is what
+    // [findOpenLayers] returns.
+    private var openLayers: IntArray? = null
+
+    private fun findOpenLayers(): Int {
+        var found = 0
+        var closed = 0
+        for (i in size - 1 downTo 0) when (kinds[i].toInt()) {
+            POP_LAYER -> closed++
+            PUSH_LAYER -> if (closed > 0) closed-- else {
+                var kept = openLayers
+                if (kept == null || found == kept.size) kept = (kept?.copyOf(found * 2) ?: IntArray(8)).also { openLayers = it }
+                kept[found++] = i
+            }
+        }
+        return found
+    }
 
     private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
         x >= left && y >= top && x < left + width && y < top + height
