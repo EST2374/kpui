@@ -136,7 +136,7 @@ class HealthView(
             val hours = today?.hours
             if (hours != null && today.seconds > 0) {
                 div { h(12.px); flexNone() }
-                hourBars(hours, 40f, model.time)
+                hourBars(hours, 40f, model.time) { useName(it) }
             }
         }
     }
@@ -223,7 +223,7 @@ class HealthView(
         val hours = use?.hours
         if (hours != null && use.seconds > 0) {
             div { h(16.px); flexNone() }
-            hourBars(hours, 72f, model.time)
+            hourBars(hours, 72f, model.time) { useName(it) }
         }
         val unlocks = use?.unlocks ?: 0
         val night = use?.night

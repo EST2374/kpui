@@ -131,6 +131,24 @@
 }</code></pre>
 <p>Style selector: <code>progresscircle</code>.</p>
 
+<h2 id="bar-chart">Bar chart</h2>
+<p><code>barChart(values, labels)</code> shows one series of values as bars from a common ground line: the steps of a week, the hours of a day. The labels stand below, one for each bar or fewer that share the width evenly; <code>goal</code> draws a line at its height, and <code>max</code> says what fills the bars' <code>height</code>, which is otherwise the highest value. With <code>onSelect</code>, the last parameter, a bar can be chosen by a tap in its column or with the arrow keys, and <code>selected</code> is the one in the accent colour. <code>describe</code> says a bar in words, in a bubble where the pointer rests and to a screen reader, which finds each bar by it. Bars glide to new values.</p>
+<pre class="code"><code class="language-kotlin">class BarChartSample : View() {
+    private val days = listOf(&quot;Mon&quot;, &quot;Tue&quot;, &quot;Wed&quot;, &quot;Thu&quot;, &quot;Fri&quot;, &quot;Sat&quot;, &quot;Sun&quot;)
+    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 0f)
+    private var day by state(3)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        text(&quot;${days[day]}: ${steps[day].toInt()} steps&quot;)
+        barChart(
+            steps, days, selected = day, goal = 8000f,
+            describe = { &quot;${days[it]}, ${steps[it].toInt()} steps&quot; },
+        ) { day = it }
+    }
+}</code></pre>
+<p>Style selectors: <code>barchart</code>, <code>barchart.bar</code>, <code>barchart.bar.selected</code> on the chosen one, <code>barchart.goal</code>, whose upper border is the line, and <code>barchart.label</code> for the line of labels.</p>
+
 <h2 id="time-picker">Time picker</h2>
 <p><code>timePicker(hour, minute, part, onPartChange) { h, m -&gt; }</code> chooses a time of day on a dial, as a phone's alarm clock does: the time in large type over a round dial with the hours on two rings (1 to 12 outside, 13 to 00 inside) or the minutes. A tap or a drag on the dial chooses, and letting go of an hour turns it to the minutes; a tap on the hours or the minutes in the time turns it back. It is controlled twice: the time, and <code>part</code>, which says whether the dial shows <code>TimePart.Hours</code> or <code>TimePart.Minutes</code>. Set the part back to the hours when the picker opens for another time. With the keyboard, Up and Down change the focused part by one, and a screen reader hears two values it can raise and lower. The clock counts 24 hours.</p>
 <pre class="code"><code class="language-kotlin">class TimePickerSample : View() {

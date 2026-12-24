@@ -189,8 +189,9 @@ data class Theme(
  * `timepicker.dial`, `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
  * `datepicker.day.today`, `datepicker.day.selected`, `segmented`, `segmented.segment`,
  * `segmented.segment.selected`, `select`, `select.option.selected`, `progresscircle`,
- * `qrcode`, `badge`, `badge.dot`, `searchfield`, `searchfield.input`, `navhost`, `navhost.screen`. Any
- * other name is a class you apply with [styleClass].
+ * `qrcode`, `barchart`, `barchart.bar`, `barchart.bar.selected`, `barchart.goal`,
+ * `barchart.label`, `badge`, `badge.dot`, `searchfield`, `searchfield.input`, `navhost`,
+ * `navhost.screen`. Any other name is a class you apply with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */

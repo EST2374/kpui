@@ -529,6 +529,21 @@ class QrCodeSample : View() {
     }
 }
 
+class BarChartSample : View() {
+    private val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 0f)
+    private var day by state(3)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        text("${days[day]}: ${steps[day].toInt()} steps")
+        barChart(
+            steps, days, selected = day, goal = 8000f,
+            describe = { "${days[it]}, ${steps[it].toInt()} steps" },
+        ) { day = it }
+    }
+}
+
 class ProgressCircleSample : View() {
     private var loading by state(true)
 
@@ -1083,6 +1098,15 @@ class GuideSamplesTest {
     fun theQrCodeSampleShowsItsCode() {
         val window = HeadlessWindow(400, 300) { QrCodeSample() }
         assertTrue(window.semantics().nodes.any { it.role == Role.Image && it.label == "Invitation as a QR code" })
+        window.dispose()
+    }
+
+    @Test
+    fun theBarChartSampleShowsTheDayThatIsTapped() {
+        val window = HeadlessWindow(400, 240) { BarChartSample() }
+        assertTrue(window.shows("Thu: 11020 steps"))
+        window.click(1)
+        assertTrue(window.shows("Tue: 9120 steps"))
         window.dispose()
     }
 

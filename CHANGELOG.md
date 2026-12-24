@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `barChart(values, labels)` shows a series as bars, with a goal's line, a bar
+  that can be chosen and what each says for the pointer and for screen readers. Style rules
+  `barchart`, `barchart.bar`, `barchart.bar.selected`, `barchart.goal` and `barchart.label`.
 - `kpui-components`: `qrCode(code, label)` shows a QR code, black on white in any theme and on
   whole pixels of the screen; `QrCode.of(text)` makes one of up to 2331 bytes. Style rule `qrcode`.
 - `kpui-core`: `PaintScope.scale` says how many pixels of the screen one unit of a canvas is, for

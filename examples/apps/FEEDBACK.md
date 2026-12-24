@@ -2021,8 +2021,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `HeadlessWindow.semantics()`; `semantics().find(...)` finds a text whole.
 245. **Bars are drawn by hand each time (steps).** The battery's page, the app usage and now the hours
     and the week are bars with rounded tops, a line for a goal and a label below, once on a
-    `canvas` without anything to tap or to read out, once as boxes with a role each. *Would help:* a
-    `barChart(values, labels)` with a marked bar, a goal line, taps and the spoken values.
+    `canvas` without anything to tap or to read out, once as boxes with a role each. *Done:*
+    `barChart(values, labels)` in the components, with a marked bar, a goal line, taps, arrow keys
+    and the spoken values; Health's hours and week and the steps' widget use it.
 246. **A slider given a height loses its thumb (steps).** The thumb is placed for the height that
     `thumbSize` gives: with `style = { h(44.px) }`, a finger's size, the bar moves to the middle and
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
