@@ -135,6 +135,11 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun commitsAndRollsBack() = runBlocking {
+        checkCommits(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
     fun watchReportsAddedAndWrittenFiles() = runBlocking {
         val changes = Channel<String>(Channel.UNLIMITED)
         val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!

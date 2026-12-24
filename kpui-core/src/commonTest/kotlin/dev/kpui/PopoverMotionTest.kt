@@ -457,8 +457,79 @@ class PopoverMotionTest {
         assertEquals(152f, painted()!!.y, "it does not jump back up before it leaves")
         frame(30)
         assertTrue(painted()!!.y > 152f)
-        frame(200)
+        frame(270)
         assertNull(painted())
+    }
+
+    /** An open sheet 160 px tall at the bottom of the window, let go of [at] this far down after a drag at [speed]. */
+    private fun sheetLetGo(at: Float, speed: Float) {
+        start {
+            div {
+                sizeFull()
+                popover(open, onClose = { closes++; open = false }, placement = Placement.Bottom, modal = true) {
+                    h(160.px); bg(green)
+                }
+            }
+        }
+        view.open = true
+        frame()
+        frame(400)
+        window.mouseDown(100f, 50f)
+        // A slow drag down past the slop, 8 px.
+        window.mouseMove(100f, 60f)
+        window.mouseMove(100f, 58f + at)
+        frame(16)
+        assertEquals(40f + at, painted()!!.y)
+        window.withReleaseVelocity(0f, speed) { window.mouseUp(100f, 58f + at) }
+    }
+
+    @Test
+    fun aSheetLetGoToCloseLeavesAsFastAsTheFingerWas() {
+        sheetLetGo(at = 60f, speed = 400f)
+        assertEquals(1, view.closes)
+        // It is on its way since the frame the finger lifted after, and goes on without a jerk.
+        frame(8)
+        val first = painted()!!.y - 100f
+        assertTrue(first >= 3f && first < 7f, "3.2 px are the finger's speed, was $first")
+        frame(300)
+        assertNull(painted())
+        assertFalse(window.hasOpenPopover)
+    }
+
+    @Test
+    fun aSheetLetGoShortOfClosingFirstGoesOnTheFingersWay() {
+        sheetLetGo(at = 30f, speed = 600f)
+        assertEquals(0, view.closes)
+        frame(8)
+        assertTrue(painted()!!.y > 70f, "down with the finger, before it turns: ${painted()!!.y}")
+        frame(400)
+        assertEquals(40f, painted()!!.y)
+    }
+
+    @Test
+    fun aFlickUpKeepsASheetHoweverFarItWasPulled() {
+        sheetLetGo(at = 100f, speed = -1_500f)
+        assertEquals(0, view.closes)
+        frame(8)
+        val first = painted()!!.y
+        assertTrue(first <= 128f && first > 40f, "up at the finger's speed: $first")
+        frame(400)
+        assertEquals(40f, painted()!!.y)
+    }
+
+    @Test
+    fun aSheetCaughtOnItsWayBackStaysUnderTheFinger() {
+        sheetLetGo(at = 38f, speed = 0f)
+        frame(16)
+        val at = painted()!!.y
+        assertTrue(at > 50f && at < 78f)
+        window.mouseDown(100f, 90f)
+        window.mouseMove(100f, 98f)
+        frame()
+        assertEquals(at, painted()!!.y, 0.01f)
+        window.mouseMove(100f, 108f)
+        frame()
+        assertEquals(at + 10f, painted()!!.y, 0.01f)
     }
 
     @Test

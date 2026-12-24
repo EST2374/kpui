@@ -13,6 +13,26 @@ private class GridView(val terminal: Terminal) : View() {
     }
 }
 
+/** The same grid, where words that start with `/` open. */
+private class LinkedGridView(val terminal: Terminal) : View() {
+    val opened = ArrayList<String>()
+    var asked = 0
+    var known by state(true)
+
+    override fun render(): Element = div {
+        size(200.px, 200.px)
+        val shown = known
+        terminalGrid(terminal) {
+            w(85.px); h(170.px)
+            links { line ->
+                asked++
+                if (!shown) emptyList()
+                else Regex("/\\S+").findAll(line).map { TerminalLink(it.range.first, it.range.last + 1) { opened += it.value } }.toList()
+            }
+        }
+    }
+}
+
 /** A grid whose box is as wide as [columns] cells. */
 private class NarrowingGridView(val terminal: Terminal) : View() {
     var columns by state(10)
@@ -373,4 +393,129 @@ class TerminalGridTest {
         assertEquals("$esc[A$esc[A", s.sent.toString())
     }
 
+
+    private class Linked(val window: Window, val host: FakeHost, val terminal: Terminal, val view: LinkedGridView, val sent: StringBuilder)
+
+    private fun linked(): Linked {
+        val host = FakeHost()
+        val terminal = Terminal(10, 10, 100)
+        val sent = StringBuilder()
+        terminal.onSend = { sent.append(it.decodeToString()) }
+        val view = LinkedGridView(terminal)
+        val window = Window(host, view)
+        window.draw(200f, 200f, 1f, 0L)
+        return Linked(window, host, terminal, view, sent)
+    }
+
+    // The underlines, as column, row and width in cells.
+    private fun Linked.underlines(): List<Triple<Int, Int, Int>> =
+        window.draw(200f, 200f, 1f, 0L).ops.filterIsInstance<DrawOp.Quad>()
+            .filter { it.fill == TerminalPalette.Dark.foreground && it.bounds.height <= 2f }
+            .map { Triple((it.bounds.x / cellWidth + 0.5f).toInt(), (it.bounds.y / cellHeight).toInt(), (it.bounds.width / cellWidth + 0.5f).toInt()) }
+
+    private fun Linked.click(column: Int, row: Int, modifiers: Modifiers = Modifiers.None) {
+        window.mouseMove(x(column), y(row), modifiers)
+        window.mouseDown(x(column), y(row), modifiers = modifiers)
+        window.mouseUp(x(column), y(row), modifiers = modifiers)
+    }
+
+    @Test
+    fun aLinkIsUnderlinedUnderThePointerAndAClickOpensIt() {
+        val s = linked()
+        s.terminal.write("at /a.kt x")
+        assertEquals(emptyList(), s.underlines())
+        s.window.mouseMove(x(4), y(0))
+        assertEquals(listOf(Triple(3, 0, 5)), s.underlines())
+        assertEquals(Cursor.Pointer, s.host.lastCursor)
+        s.click(4, 0)
+        assertEquals(listOf("/a.kt"), s.view.opened)
+        // Beside it nothing opens, and the pointer is the grid's own again.
+        s.window.mouseMove(x(9), y(0))
+        assertEquals(emptyList(), s.underlines())
+        assertEquals(Cursor.Default, s.host.lastCursor)
+        s.click(9, 0)
+        assertEquals(1, s.view.opened.size)
+        s.window.mouseMove(x(4), y(0))
+        s.window.mouseExit()
+        assertEquals(emptyList(), s.underlines())
+    }
+
+    @Test
+    fun aLinkGoesOnWhereTheLineIsWrapped() {
+        val s = linked()
+        s.terminal.write("see /abcdefghijklmnopq z")
+        s.window.mouseMove(x(1), y(1))
+        assertEquals(listOf(Triple(4, 0, 6), Triple(0, 1, 10), Triple(0, 2, 2)), s.underlines())
+        s.click(1, 2)
+        assertEquals(listOf("/abcdefghijklmnopq"), s.view.opened)
+    }
+
+    @Test
+    fun wideCharactersBeforeALinkCountTwoCells() {
+        val s = linked()
+        s.terminal.write("漢字 /漢.c")
+        s.window.mouseMove(x(7), y(0))
+        assertEquals(listOf(Triple(5, 0, 5)), s.underlines())
+        s.click(9, 0)
+        assertEquals(listOf("/漢.c"), s.view.opened)
+    }
+
+    @Test
+    fun draggingOverALinkSelectsItsText() {
+        val s = linked()
+        s.terminal.write("at /a.kt x")
+        s.window.mouseMove(x(3), y(0))
+        s.window.mouseDown(x(3), y(0))
+        // A hand that shakes: still a click, but not once it went on.
+        s.window.mouseMove(x(3) + 1f, y(0))
+        s.window.mouseMove(x(7), y(0))
+        s.window.mouseUp(x(7), y(0))
+        assertEquals(emptyList(), s.view.opened)
+        s.window.mouseDown(x(3), y(0))
+        s.window.mouseMove(x(3) + 1f, y(0))
+        s.window.mouseUp(x(3) + 1f, y(0))
+        assertEquals(listOf("/a.kt"), s.view.opened)
+    }
+
+    @Test
+    fun aProgramWithTheMouseGetsTheClickUnlessShiftIsHeld() {
+        val s = linked()
+        s.terminal.write("at /a.kt x$esc[?1000h$esc[?1006h")
+        s.window.mouseMove(x(4), y(0))
+        assertEquals(emptyList(), s.underlines())
+        s.click(4, 0)
+        assertEquals(emptyList(), s.view.opened)
+        assertTrue(s.sent.isNotEmpty())
+        s.click(4, 0, Modifiers(shift = true))
+        assertEquals(listOf("/a.kt"), s.view.opened)
+    }
+
+    @Test
+    fun theLinkUnderAPointerThatRestsFollowsTheOutput() {
+        val s = linked()
+        s.terminal.write("/one\r\n")
+        s.window.mouseMove(x(1), y(0))
+        assertEquals(1, s.underlines().size)
+        val asked = s.view.asked
+        s.underlines()
+        assertEquals(asked, s.view.asked, "a frame that changed nothing does not look again")
+        // Twelve lines more: another one is under the pointer now.
+        s.terminal.write("plain\r\n".repeat(12))
+        assertEquals(emptyList(), s.underlines())
+        s.click(1, 0)
+        assertEquals(emptyList(), s.view.opened)
+    }
+
+    @Test
+    fun aViewThatRendersAgainIsAskedAgain() {
+        val s = linked()
+        s.view.known = false
+        s.terminal.write("/one")
+        s.window.mouseMove(x(1), y(0))
+        assertEquals(emptyList(), s.underlines())
+        s.view.known = true
+        assertEquals(1, s.underlines().size)
+        s.click(1, 0)
+        assertEquals(listOf("/one"), s.view.opened)
+    }
 }
