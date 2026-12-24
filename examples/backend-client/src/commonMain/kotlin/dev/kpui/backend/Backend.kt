@@ -14,6 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.URI
+import java.net.URISyntaxException
 import java.nio.channels.OverlappingFileLockException
 
 /**
@@ -289,7 +291,7 @@ class Backend(
     private suspend fun enter(server: String, ask: suspend (BackendApi) -> Session): Boolean {
         val address = normalize(server)
         if (address == null) {
-            signInError = "Enter the server's address, such as https://kpui.example.org"
+            signInError = if (unprotected(server)) UNPROTECTED else "Enter the server's address, such as https://kpui.example.org"
             return false
         }
         signingIn = true
@@ -597,6 +599,8 @@ class Backend(
     companion object {
         private const val SEARCH_AGAIN_NANOS = 60 * 1_000_000_000L
         private const val NO_SERVER = "There is no kpui server at this address. Check it for a typing mistake."
+        internal const val UNPROTECTED = "This address starts with http://, which would send your password for others on the network to read. " +
+            "Enter the server's https:// address."
         internal const val CODE_REFUSED = "This code is wrong, or was used already. Take the one that the app shows now."
         private var made: Backend? = null
 
@@ -649,14 +653,46 @@ class Backend(
 
         /**
          * The address as the client uses it: `https://` when none is given (`http://` only for this
-         * machine or the emulator's host), without a trailing slash; `null` when it is none.
+         * machine or the emulator's host), without a trailing slash. `null` when it is none, and
+         * when it asks for `http://` to anywhere else ([unprotected]): the name, the password and
+         * every token after them would cross the network for anyone on the way to read.
          */
         fun normalize(server: String): String? {
             val text = server.trim().trimEnd('/')
-            if (text.isEmpty() || ' ' in text) return null
-            if (text.startsWith("https://") || text.startsWith("http://")) return text
-            val local = text.startsWith("localhost") || text.startsWith("127.0.0.1") || text.startsWith("10.0.2.2")
-            return (if (local) "http://" else "https://") + text
+            if (text.isEmpty() || text.any(Char::isWhitespace)) return null
+            val scheme = SCHEME.find(text)?.groupValues?.get(1)?.lowercase()
+            val address = when (scheme) {
+                "https", "http" -> scheme + text.substring(scheme.length)
+                null -> (if (isHere("http://$text")) "http://" else "https://") + text
+                else -> return null
+            }
+            return address.takeUnless(::unprotected)
+        }
+
+        /**
+         * Whether [server] is written with `http://` and leads away from this device: an address
+         * [normalize] refuses and [UrlTransport] does not talk to.
+         */
+        fun unprotected(server: String): Boolean {
+            val address = server.trim()
+            return address.startsWith("http://", ignoreCase = true) && !isHere(address)
+        }
+
+        private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://")
+
+        // This machine, and the machine an Android emulator runs on: the only places Android's
+        // apps reach without https (network_security_config.xml), and the desktop keeps to them.
+        private val HERE = setOf("localhost", "127.0.0.1", "[::1]", "10.0.2.2")
+
+        // By the host the address really leads to, not by how it starts: `localhost.example.org`
+        // and `localhost@example.org` are somewhere else.
+        private fun isHere(address: String): Boolean {
+            val host = try {
+                URI(address).host
+            } catch (e: URISyntaxException) {
+                null
+            }
+            return host?.lowercase() in HERE
         }
     }
 }
