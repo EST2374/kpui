@@ -4,7 +4,6 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
@@ -134,21 +133,13 @@ class AndroidCalendarPlatform(private val context: Context) : CalendarPlatform {
     // kpui's own maps, which look the words up.
     override val openPlace: (String) -> Unit = { place ->
         val maps = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))).setClass(context, MapsActivity::class.java)
-        try {
-            context.startActivity(maps)
-        } catch (e: ActivityNotFoundException) {
-            Log.w("kpui-calendar", "No maps", e)
-        }
+        startOrTell(context, "No map app on this device can show the place", maps)
     }
 
     // The phone's contacts app, as the launcher's search opens somebody.
     override val openPerson: (String) -> Unit = { person ->
         val contact = person.toLongOrNull()?.let { ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, it) }
-        try {
-            if (contact != null) context.startActivity(Intent(Intent.ACTION_VIEW, contact))
-        } catch (e: ActivityNotFoundException) {
-            Log.w("kpui-calendar", "No contacts app", e)
-        }
+        if (contact != null) startOrTell(context, "No app on this device can show contacts", Intent(Intent.ACTION_VIEW, contact))
     }
 
     companion object {

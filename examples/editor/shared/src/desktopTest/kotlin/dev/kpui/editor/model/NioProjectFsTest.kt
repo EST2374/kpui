@@ -148,11 +148,15 @@ class NioProjectFsTest {
     fun asksGitWhatChanged() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
         try {
-            checkGit(NioProjectFs, root.toString()) { command ->
+            val shell = { command: String ->
                 val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
                 val said = process.inputStream.bufferedReader().readText()
                 assertEquals(0, process.waitFor(), "$command: $said")
             }
+            checkGit(NioProjectFs, root.toString(), shell)
+            root.toFile().deleteRecursively()
+            Files.createDirectory(root)
+            checkCommits(NioProjectFs, root.toString(), shell)
         } finally {
             root.toFile().deleteRecursively()
         }

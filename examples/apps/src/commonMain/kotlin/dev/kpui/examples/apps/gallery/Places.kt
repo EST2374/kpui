@@ -31,6 +31,7 @@ enum class PlacesState {
  * Positions are grouped in cells of [CELL] degrees (about 2 km): the geocoder is asked about one
  * photo of a cell and the answer holds for the cell. Where it has no answer (no geocoder, no
  * network, the sea), the place is named by its coarse coordinates and asked again next time.
+ * It is asked at all only while the user wants the names ([GalleryModel.townNames]).
  *
  * The file is a line per fact, appended as they are found and rewritten without stale lines
  * when a read is complete: `p id bytes lat lon` (a position), `n id bytes` (none),
@@ -157,13 +158,14 @@ class PlaceIndex(private val file: File? = null) {
     /**
      * The places of [media] (newest first), each an [Album] with the key [Album.place]: by town
      * where it is known, else by coarse coordinates; the places with the most photos first.
+     * Without [towns] all of them go by their coordinates, also where a town is known.
      */
-    fun places(media: List<MediaItem>): List<Album> {
+    fun places(media: List<MediaItem>, towns: Boolean = true): List<Album> {
         val byName = LinkedHashMap<String, ArrayList<MediaItem>>()
         for (item in media) {
             if (item.video) continue
             val p = positionOf(item) ?: continue
-            byName.getOrPut(nameOf(p)) { ArrayList() } += item
+            byName.getOrPut(if (towns) nameOf(p) else coarse(p)) { ArrayList() } += item
         }
         return byName.entries
             .sortedWith(compareByDescending<Map.Entry<String, List<MediaItem>>> { it.value.size }.thenBy { it.key })
