@@ -194,6 +194,66 @@ class NotesTest {
     }
 
     @Test
+    fun whatIsRemovedFromANoteCanBeTakenBack() {
+        val store = MemoryNoteStore(listOf(Note("trip.md", "- [x] Tent\n- [x] Map\n- [ ] Rope\n\n| Day | Where |\n| --- | --- |\n| Monday | Lake |", now)))
+        val (window, model) = open(store)
+        window.click("note-trip.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val draft = model.draft!!
+        val written = draft.body()
+        // A stray tap on the cross of an item.
+        window.click("remove-${draft.blocks[2].id}")
+        window.renderFrame()
+        assertFalse("Rope" in draft.body())
+        assertTrue(window.shows("Item removed"))
+        window.clickText("Undo")
+        window.renderFrame()
+        assertEquals(written, draft.body())
+        assertFalse(window.shows("Item removed"))
+        // Every ticked item at once, and the note is saved as it is again.
+        window.click("note-menu")
+        window.renderFrame()
+        window.clickText("Remove ticked items")
+        window.renderFrame()
+        assertTrue(window.shows("2 items removed"))
+        window.clickText("Undo")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(written, draft.body())
+        assertTrue("- [x] Tent" in store.on(Shelf.Notes).values.single().text)
+        // What was written in a table's last row or column.
+        val table = draft.blocks.last { Markdown.tableOf(it.text) != null }
+        draft.removeTableRow(table.id)
+        assertEquals("Row removed", draft.removed)
+        draft.undoRemoval()
+        draft.removeTableColumn(table.id)
+        assertEquals("Column removed", draft.removed)
+        draft.undoRemoval()
+        assertEquals(written, draft.body())
+        // An empty row is nothing to bring back.
+        draft.addTableRow(table.id)
+        draft.removeTableRow(table.id)
+        assertNull(draft.removed)
+    }
+
+    @Test
+    fun theUndoOfARemovedItemGoesWithTimeAndWithWriting() {
+        val (window, model) = open(MemoryNoteStore(listOf(Note("list.md", "- [ ] One\n- [ ] Two\n- [ ] Three", now))))
+        window.click("note-list.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val draft = model.draft!!
+        draft.remove(draft.blocks[0].id)
+        assertEquals("Item removed", draft.removed)
+        window.advance(NotesModel.UNDO_MILLIS)
+        assertNull(draft.removed)
+        // An undo after more was written would take that away.
+        draft.remove(draft.blocks[0].id)
+        draft.edit(draft.blocks[0].id, "Three and a half")
+        assertNull(draft.removed)
+        draft.undoRemoval()
+        assertEquals("- [ ] Three and a half", draft.body())
+    }
+
+    @Test
     fun aNoteMovedToTheTrashCanBeTakenBack() {
         val store = MemoryNoteStore(SampleNotes.notes, SampleNotes.trash)
         val settings = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned))
@@ -204,7 +264,7 @@ class NotesTest {
         window.renderFrame()
         window.clickText("Move to trash")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(NotesScreen.List, model.nav.top)
         assertTrue(window.shows("Door code moved to trash"))
@@ -244,13 +304,13 @@ class NotesTest {
         window.renderFrame()
         window.click("delete-books.md")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.renderFrame()
         assertFalse("books.md" in store.on(Shelf.Trash))
         window.click("empty-trash")
         window.renderFrame()
         assertTrue(window.shows("Empty the trash?"))
-        window.click("confirm-empty")
+        window.click("confirm-action")
         window.renderFrame()
         assertTrue(store.on(Shelf.Trash).isEmpty())
         assertTrue(window.shows("The trash is empty."))
@@ -936,17 +996,17 @@ class NotesTest {
         val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
         window.export()
         val total = SampleNotes.notes.size
-        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertEquals(ExportResult(2, total, "There is not enough free space. Delete something you no longer need and try again."), model.exported)
         assertTrue(window.shows("Export failed after 2 of $total"))
-        assertTrue(window.shows("No space left"))
+        assertTrue(window.shows("enough free space."))
         assertFalse(model.exporting)
         // The picker itself failing is reported the same way, and the next export can start.
         val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
         window2.export()
-        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertEquals(ExportResult(0, total, "Something unexpected went wrong (No picker)."), model2.exported)
         assertFalse(model2.exporting)
         assertTrue(window2.shows("Export failed after 0 of $total"))
-        assertTrue(window2.shows("No picker"))
+        assertTrue(window2.shows("went wrong"))
     }
 
     @Test

@@ -441,6 +441,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             col(); flex1(); center(); gap(12.px); px(32.px)
             icon(CameraIcons.Camera) { size(64.px); stroke(1.4f); color(Dim) }
             text(reason) { color(White); textCenter() }
+            div {
+                col(); itemsCenter(); gap(12.px); mt(8.px)
+                pill("camera-again", "Try again", filled = true) { model.tryAgain() }
+                if (model.canStartOver) pill("camera-back", "Take photos with the back camera", filled = false) { model.startOver() }
+            }
         }
     }
 

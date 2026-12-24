@@ -10,7 +10,6 @@ import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.SystemAppearance
 import dev.kpui.examples.apps.PlatformAsker
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -124,8 +123,9 @@ private class Shown<T>(first: T) : Entity() {
  * and [zoomTo] on their own afterwards, a frame at a time. Tiles and search come from the
  * servers named in the settings ([tileServer], [searchServer]) through [http]; either can be
  * changed or emptied there, which is how the servers' operators ask apps to be built. What
- * their usage policies ask beyond that is kept in [WebTiles] and [Nominatim]; here it is that
- * the search runs only when [submit] sends it off, never while [type] changes the words.
+ * their usage policies ask beyond that is kept in [WebTiles], [Nominatim] and
+ * [PlaceSuggestions]; here it is that Nominatim is asked only when [submit] sends the words
+ * off, while the suggestions for what is being typed ([type]) come from the route server.
  */
 class MapsModel(
     private val http: MapHttp,
@@ -251,7 +251,13 @@ class MapsModel(
     var backdrop: Int? by state(null)
         private set
 
-    private var search: MapSearch? = null
+    /** The search the map's field and the directions' fields send words to; `null` when the settings name none. */
+    internal var placeSearch: MapSearch? = null
+        private set
+
+    /** Who suggests places while words are typed; `null` when that is switched off, or no server can. */
+    internal var suggestions: PlaceSuggestions? = null
+        private set
 
     /** Counts the times failed tiles were given another try; the map reads it to ask for them again. */
     var retries: Int by state(0)
@@ -289,24 +295,40 @@ class MapsModel(
     var searchOpen: Boolean by state(false)
         private set
 
-    /** Whether an answer is on its way. */
-    var searching: Boolean by state(false)
-        private set
+    // What was found for them.
+    private val finder = PlaceFinder(this)
 
-    /** What the last search found; `null` before one was sent off and after the words changed. */
-    var results: List<MapPlace>? by state(null)
-        private set
+    /** Whether an answer is on its way. */
+    val searching: Boolean get() = finder.searching
+
+    /** The places found for the words in the field; `null` while there are none. */
+    val results: List<MapPlace>? get() = finder.results
 
     /** Why there are no results, in words; `null` when there is nothing to say. */
-    var searchNote: String? by state(null)
+    val searchNote: String? get() = finder.note
+
+    /**
+     * Whether places are suggested while words are typed, which sends them to the route server.
+     * Until the user decides, only with the map's own search: who put in a server of their own
+     * is asked before another one learns what they look for.
+     */
+    var suggesting: Boolean by state(suggestsBy(searchServer))
         private set
+
+    private fun suggestsBy(server: String): Boolean = settings.boolean(SUGGEST) ?: (server == MapDefaults.SEARCH)
 
     /** The places chosen from earlier searches, the last one first. */
     var recents: List<MapPlace> by state(settings.lines(RECENTS).mapNotNull(MapPlace::ofLine))
         private set
 
-    /** Whom the search's answers are owed to; `null` without a search. */
-    val searchCredit: String? get() = search?.credit
+    /** Whom [results] are owed to. */
+    val searchCredit: String? get() = finder.credit
+
+    /** Where places are looked for first: the map's middle, once it shows less than a country. */
+    internal val searchNear: GeoPoint? get() = if (camera.zoom >= NEAR_ZOOM) camera.center else null
+
+    /** The places chosen before that [typed] may mean, the last one first. */
+    fun recentsFor(typed: String): List<MapPlace> = recents.filter { it.matches(typed) }.take(MAX_MATCHING)
 
     // ---- the place shown ----
 
@@ -366,9 +388,6 @@ class MapsModel(
     /** Whether there is a place on the disk for the map's tiles. */
     internal val keepsTiles: Boolean get() = store != null
 
-    /** The search the directions' fields use: the map's own. */
-    internal val placeSearch: MapSearch? get() = search
-
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
 
@@ -402,7 +421,6 @@ class MapsModel(
 
     // Where [turn] ends.
     private var aim = 0f
-    private var searchJob: Job? = null
     private var restJob: Job? = null
     private var lastRetry = 0L
 
@@ -642,7 +660,7 @@ class MapsModel(
             val y = dy - camera.screenY(east, south)
             // To the right of the mark stands the name; how wide it is only the view knows, and
             // half its size a letter is near enough for a finger.
-            val name = if (label.named) label.beside + label.text.length * label.size * 0.5f else 0f
+            val name = if (label.named) label.beside + label.text.length * label.size * 0.5f else label.marksEnd - label.mark / 2f
             val beside = if (x > 0f) (x - name).coerceAtLeast(0f) else x
             val away = hypot(beside, y)
             if (away <= TAP_REACH && away < nearest) {
@@ -979,18 +997,15 @@ class MapsModel(
         searchOpen = true
     }
 
-    /** The words changed to [text]. Nothing is searched yet: that is [submit]. */
+    /** The words changed to [text]: the places that fit show as they are typed ([PlaceFinder.type]). */
     fun type(text: String) {
         if (text == query) return
         query = text
         searchOpen = true
-        results = null
-        searchNote = null
-        searchJob?.cancel()
-        searching = false
+        finder.type(text)
     }
 
-    /** Sends the search off. Coordinates ("47.07, 15.44") are a place without asking anyone. */
+    /** Sends the words off to the search. Coordinates ("47.07, 15.44") are a place without asking anyone. */
     fun submit() {
         val words = query.trim()
         if (words.isEmpty()) return
@@ -999,33 +1014,13 @@ class MapsModel(
             choose(MapPlace("Coordinates", point.label(), point, kind = PlaceKind.Pin), remember = false)
             return
         }
-        val search = search
-        if (search == null) {
-            results = null
-            searchNote = "The search is switched off in the settings."
-            return
-        }
-        searchJob?.cancel()
-        searching = true
-        searchNote = null
-        searchJob = launch {
-            try {
-                val found = search.search(words)
-                results = found
-                searchNote = if (found.isEmpty()) "Nothing found for \"$words\"." else null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = null
-                searchNote = "The search did not answer."
-            }
-            searching = false
-        }
+        finder.submit(words)
     }
 
     /** Shows [chosen], one of the results or of the last places, and closes the panel. */
     fun choose(chosen: MapPlace, remember: Boolean = true) {
         if (remember) remember(chosen)
+        finder.stop()
         searchOpen = false
         show(chosen)
         if (chosen.kind == PlaceKind.Stop && routes != null) {
@@ -1317,6 +1312,14 @@ class MapsModel(
         settings[TILES] = this.tileServer
         settings[SEARCH] = this.searchServer
         settings[ROUTES] = this.routeServer
+        suggesting = suggestsBy(this.searchServer)
+        connect()
+    }
+
+    /** Suggests places while words are typed, or waits for Enter. */
+    fun suggest(on: Boolean) {
+        suggesting = on
+        settings[SUGGEST] = on
         connect()
     }
 
@@ -1348,7 +1351,7 @@ class MapsModel(
             "{z}" in tileServer -> WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles)
             else -> null
         }
-        search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
+        placeSearch = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
             Nominatim(searchServer, http, language, clock)
         } else {
             null
@@ -1358,8 +1361,9 @@ class MapsModel(
         } else {
             null
         }
-        results = null
-        searchNote = null
+        // Without a search, nothing that is typed leaves the app.
+        suggestions = if (suggesting && placeSearch != null && routes != null) PlaceSuggestions(routeServer, http, language, clock) else null
+        finder.clear()
     }
 
     /**
@@ -1427,6 +1431,7 @@ class MapsModel(
     }
 
     override fun release() {
+        finder.release()
         journey.release()
         directions.release()
         departures.release()
@@ -1502,9 +1507,16 @@ class MapsModel(
         private const val FRICTION = 0.92f
         private const val MAX_RECENTS = 8
 
+        // How many of them show over the suggestions.
+        private const val MAX_MATCHING = 3
+
+        // From where on the map shows a part of a country.
+        private const val NEAR_ZOOM = 8f
+
         private const val CAMERA = "camera"
         private const val TILES = "tiles"
         private const val SEARCH = "search"
+        private const val SUGGEST = "suggest"
         private const val ROUTES = "routes"
         private const val RECENTS = "recents"
         private const val LOCATING = "locating"

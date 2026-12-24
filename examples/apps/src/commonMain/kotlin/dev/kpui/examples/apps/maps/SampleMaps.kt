@@ -111,7 +111,7 @@ object SampleTown {
  * A web server that is none: it answers a tile's address with what [picture] draws for the
  * tile (PNG bytes; `null` for a tile it does not have), a vector tile's address (`.pbf`) with
  * [SampleTown]'s own, any other address with the TileJSON that names those, and a search with
- * [SampleTown]'s places, in the words of a tile server and of Nominatim, cache headers
+ * [SampleTown]'s places, in the words of a tile server, of Nominatim and of MOTIS, cache headers
  * included. The desktop's `--sample` and the tests put it where [UrlHttp] goes, so that
  * everything between the servers and the screen is the real code.
  */
@@ -151,6 +151,9 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
     /** The search addresses among [asked]. */
     val searchesAsked: List<String> get() = synchronized(this) { asked.filter { "/search?" in it } }
 
+    /** The addresses among [asked] that wanted suggestions for words being typed. */
+    val suggestionsAsked: List<String> get() = synchronized(this) { asked.filter { "/geocode?" in it } }
+
     /** The route addresses among [asked]. */
     val plansAsked: List<String> get() = synchronized(this) { asked.filter { "/plan?" in it } }
 
@@ -172,6 +175,10 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
     @Volatile
     var notices = false
 
+    /** What lines are called instead, by their usual names: some towns' have no numbers but long names. */
+    @Volatile
+    var lineNames: Map<String, String> = emptyMap()
+
     /** The addresses of single runs among [asked]. */
     val tripsAsked: List<String> get() = synchronized(this) { asked.filter { "/trip?" in it } }
 
@@ -183,16 +190,17 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
         if (offline) throw IOException("No connection")
         if (refusal != 0) return HttpAnswer(refusal, ByteArray(0))
         if ("/search?" in url) return search(url)
+        if ("/geocode?" in url) return geocode(url)
         if ("/plan?" in url) {
-            val answer = planAnswer ?: SampleRoutes.plan(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices))
+            val answer = planAnswer ?: SampleRoutes.plan(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices, lineNames))
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if ("/trip?" in url) {
-            val answer = SampleRoutes.trip(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices)) ?: return HttpAnswer(404, ByteArray(0))
+            val answer = SampleRoutes.trip(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices, lineNames)) ?: return HttpAnswer(404, ByteArray(0))
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if ("/stoptimes?" in url) {
-            return HttpAnswer(200, SampleRoutes.departures(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices)).toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+            return HttpAnswer(200, SampleRoutes.departures(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices, lineNames)).toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if (described(url)) {
             val about = HashMap<String, String>()
@@ -237,6 +245,18 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
         return HttpAnswer(200, json.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
     }
 
+    // What the words may become, as MOTIS says it: their last one may be half typed.
+    private fun geocode(url: String): HttpAnswer {
+        val words = url.substringAfter("text=", "").substringBefore('&').let { URLDecoder.decode(it, "UTF-8") }
+        val json = SampleTown.places.filter { it.matches(words) }.joinToString(",", "[", "]") { place ->
+            val stop = "Station" in place.name
+            val about = if (stop) "\"type\":\"STOP\",\"modes\":[\"BUS\",\"SUBURBAN\",\"SUBWAY\"]" else "\"type\":\"PLACE\",\"category\":\"none\""
+            "{$about,\"tokens\":[],\"name\":\"${place.name}\",\"id\":\"${place.name}\",\"lat\":${place.point.latitude},\"lon\":${place.point.longitude}," +
+                "\"areas\":[{\"name\":\"${place.detail}\",\"adminLevel\":8,\"matched\":false,\"unique\":true,\"default\":true}],\"score\":0}"
+        }
+        return HttpAnswer(200, json.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+    }
+
     private companion object {
         val TILE = Regex("/(\\d+)/(\\d+)/(\\d+)\\.(?:png|pbf)")
     }
@@ -258,8 +278,15 @@ internal object SampleRoutes {
     private const val WALK_SPEED = 1.3
     private const val RIDE_SPEED = 8.0
 
-    /** How the lines run today: the trams' [delay] in minutes, the runs [cancelled], and whether there are [notices]. */
-    class Today(val delay: Int = 0, val cancelled: Set<String> = emptySet(), val notices: Boolean = false)
+    /** How the lines run today: the trams' [delay] in minutes, the runs [cancelled], whether there are [notices], and the lines' other [names]. */
+    class Today(
+        val delay: Int = 0,
+        val cancelled: Set<String> = emptySet(),
+        val notices: Boolean = false,
+        val names: Map<String, String> = emptyMap(),
+    ) {
+        fun name(line: String): String = names[line] ?: line
+    }
 
     private const val WORKS = "[{\"cause\":\"CONSTRUCTION\",\"effect\":\"MODIFIED_SERVICE\",\"headerText\":\"Bus 7: works on View Street\"," +
         "\"descriptionText\":\"<p>The bus goes by Harbour Road between Town Hall &amp; Harbour.<br><br>It may take 5&#160;minutes longer.</p>\"," +
@@ -336,8 +363,8 @@ internal object SampleRoutes {
                     val stop = place(stopName(east, north), SampleTown.point(east, north), departure = time, scheduledDeparture = planned, track = track, alerts = said)
                     val off = mode == "BUS" && turn % 5 == 3L
                     found.add(
-                        time to "{\"place\":$stop,\"mode\":\"$mode\",\"realTime\":${late > 0},\"headsign\":\"$headsign\",\"displayName\":\"$name\"," +
-                            "\"routeShortName\":\"$name\",\"routeColor\":\"$color\",\"routeTextColor\":\"ffffff\",\"cancelled\":$off,\"tripCancelled\":$off}",
+                        time to "{\"place\":$stop,\"mode\":\"$mode\",\"realTime\":${late > 0},\"headsign\":\"$headsign\",\"displayName\":\"${today.name(name)}\"," +
+                            "\"routeShortName\":\"${today.name(name)}\",\"routeColor\":\"$color\",\"routeTextColor\":\"ffffff\",\"cancelled\":$off,\"tripCancelled\":$off}",
                     )
                 }
                 turn++
@@ -413,7 +440,7 @@ internal object SampleRoutes {
             "TRAM", place(stopName(boardX, 0.0), SampleTown.point(boardX, 0.0), departure = start + late, scheduledDeparture = start, track = "1"),
             place("Town Hall", hall, arrival = end + late, scheduledArrival = end, track = "2", alerts = LIFT.takeIf { today.notices }),
             start + late, end + late, line(boardX, 0.0, 0.0, 0.0), scheduledStart = start, scheduledEnd = end,
-            realTime = today.delay > 0, line = "1", color = "c0392b", headsign = if (boardX < 0) "Lighthouse" else "Central Station",
+            realTime = today.delay > 0, line = today.name("1"), color = "c0392b", headsign = if (boardX < 0) "Lighthouse" else "Central Station",
             stops = between(boardX, 0.0, 0.0, 0.0, start + late, end + late), trip = name, cancelled = name in today.cancelled,
         )
     }
@@ -424,7 +451,7 @@ internal object SampleRoutes {
         return leg(
             "BUS", place("Town Hall", hall, departure = start, track = "4", alerts = LIFT.takeIf { today.notices }),
             place(stopName(0.0, alightY), SampleTown.point(0.0, alightY), arrival = end),
-            start, end, line(0.0, 0.0, 0.0, alightY), line = "7", color = "6a3d9a",
+            start, end, line(0.0, 0.0, 0.0, alightY), line = today.name("7"), color = "6a3d9a",
             headsign = if (alightY < 0) "Harbour" else "Hitbox Stadium", stops = between(0.0, 0.0, 0.0, alightY, start, end),
             trip = name, cancelled = name in today.cancelled, alerts = WORKS.takeIf { today.notices },
         )
