@@ -186,8 +186,10 @@ class StepLogTest {
         assertEquals(40, log.total(wednesday))
         assertTrue(find(15, nine + 85_000, nine + 95_000))
         assertEquals(50, log.total(wednesday))
+        assertEquals(40L to 50L, log.counted to log.found, "who saw how many")
         // The next walk begins with nothing.
         log.watch()
+        assertEquals(0L to 0L, log.counted to log.found)
         assertTrue(read(1050, at(wednesday, 10)))
         assertEquals(60, log.total(wednesday))
     }
