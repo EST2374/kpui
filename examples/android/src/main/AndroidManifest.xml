@@ -694,6 +694,14 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- What was chosen on the launcher's page "Your apps", for kpui's apps in packages of their
+             own: it answers only those with the same signature. -->
+        <provider
+            android:name=".ChoicesProvider"
+            android:authorities="${applicationId}.apps"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
             android:name=".WeatherForecastWidget"

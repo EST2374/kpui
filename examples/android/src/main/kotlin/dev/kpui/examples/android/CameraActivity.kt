@@ -2,7 +2,6 @@ package dev.kpui.examples.android
 
 import android.app.Activity
 import android.content.ClipData
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -73,6 +72,7 @@ class CameraActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        ChosenApps.refresh(this)
         model.resume()
     }
 
@@ -139,8 +139,7 @@ class CameraActivity : Activity() {
             is ScannedCode.Event -> AppJob.Calendar
             else -> null
         }
-        val chosen = job?.let { ChosenApps.made(intent, it, this) } ?: intent
-        startOrTell(this, NO_APP, chosen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (!ChosenApps.open(this, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), job)) tell(this, NO_APP)
     }
 
     /** An iCalendar time ("20261224T180000", "...Z" in UTC, or a day) in milliseconds, or `null`. */
@@ -163,7 +162,7 @@ class CameraActivity : Activity() {
     /** The last photo in the chosen photos app, else in kpui's viewer, among the others of the library (G6). */
     private fun review(uri: Uri) {
         val open = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(ChosenApps.made(open, AppJob.Photos, this) ?: open.setComponent(ComponentName(this, PhotoViewerActivity::class.java)))
+        ChosenApps.open(this, open, AppJob.Photos, PhotoViewerActivity::class.java)
     }
 
     /** The photo or video for the app that asked, then back to it. */

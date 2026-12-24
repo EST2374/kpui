@@ -134,8 +134,7 @@ class AndroidCalendarPlatform(private val context: Context) : CalendarPlatform {
     // The maps chosen in the launcher ("Your apps"), else kpui's own, which look the words up.
     override val openPlace: (String) -> Unit = { place ->
         val maps = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))
-        val chosen = ChosenApps.made(maps, AppJob.Maps, context) ?: maps.setClass(context, MapsActivity::class.java)
-        startOrTell(context, "No map app on this device can show the place", chosen)
+        if (!ChosenApps.open(context, maps, AppJob.Maps, MapsActivity::class.java)) tell(context, "No map app on this device can show the place")
     }
 
     // The phone's contacts app, as the launcher's search opens somebody.

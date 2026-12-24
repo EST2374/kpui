@@ -731,8 +731,13 @@ piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
 - **kpui's other apps follow.** A place in the calendar, a place or a date in a message or a QR
   code, and the camera's last photo open in the app chosen here (`ChosenApps`). Without a choice
   each goes on as before, as it does when the chosen app does not answer.
-- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1); an
-  app in a package of its own does not hear the choice, but none of those opens another app yet.
+- **Across packages.** An app in another package than the launcher asks it for the choice whenever
+  it comes to the front (`ChoicesProvider`, `content://<package>.apps`). Which apps somebody uses
+  is private, so only an app with the same signature gets an answer; one that F-Droid signed with
+  a key of its own goes on as without a choice. With two kpui launchers on the phone the home
+  screen in use counts (`choicesThatCount`).
+- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1). Of
+  the released apps none opens another yet; the calendar, the messages and the camera do.
 - Tests: `AppChoicesTest`.
 
 ## How each item is checked
