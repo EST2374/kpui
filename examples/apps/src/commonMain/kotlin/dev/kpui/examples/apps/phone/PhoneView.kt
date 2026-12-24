@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactEditorModel
@@ -32,6 +33,9 @@ private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Co
 
 /** An e-mail address, one row of a contact's page. */
 private class Email(val address: PhoneNumber)
+
+/** The birthday in words, a row of a contact's page. */
+private class Birthday(val words: String)
 
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
@@ -123,6 +127,7 @@ class PhoneView(
                 }
             }
         }
+        if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
         div {
             col(); flex1(); minH(0.px)
             when (model.tab) {
@@ -257,7 +262,7 @@ class PhoneView(
         if (contacts.loaded && shown.isEmpty()) {
             div {
                 col(); flex1(); center()
-                text(if (contacts.query.isBlank()) if (model.contactsOnly) "No contacts yet." else "No contacts with a number yet." else "No contact matches.") {
+                text(if (contacts.query.isBlank()) "No contacts yet." else "No contact matches.") {
                     color(palette.textMuted)
                 }
             }
@@ -425,9 +430,10 @@ class PhoneView(
             rows += contact
             rows.addAll(contact.numbers)
             for (email in contact.emails) rows += Email(email)
+            if (contact.birthday.isNotEmpty()) rows += Birthday(Birthdays.words(contact.birthday))
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
-            list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else r.toString() } },
+            list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
                 estimatedHeight = 64.px, block = { id("contact-page"); flex1() }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
@@ -448,6 +454,7 @@ class PhoneView(
                     }
                     is PhoneNumber -> if (model.contactsOnly) copyRow("number-${row.number}", row.number, row.label) else numberRow(row)
                     is Email -> copyRow("email-${row.address.number}", row.address.number, row.address.label)
+                    is Birthday -> copyRow("birthday", row.words, "Birthday")
                     is CallEntry -> pageCallRow(row)
                     else -> div {
                         px(24.px); pt(20.px); pb(6.px)
@@ -512,6 +519,9 @@ class PhoneView(
                 text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
                 for (email in editor.emails) emailEditor(editor, email)
                 addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
+                text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                val birthday = editor.typedBirthday
+                if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
                 when (editor.problem) {
                     EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
                     EditorProblem.NotAllowedForGood -> {
@@ -607,6 +617,38 @@ class PhoneView(
                 }
             }
         }
+    }
+
+    /** The birthday's three fields, and under them the day in words, so that day and month cannot be mixed up. */
+    private fun ParentElement.birthdayEditor(editor: ContactEditorModel, typed: Triple<String, String, String>) = div {
+        val palette = theme.palette
+        val (day, month, year) = typed
+        val valid = editor.birthday
+        id("editor-birthday"); col(); gap(8.px); p(8.px); flexNone()
+        drop(palette.surface)
+        if (editor.birthdayFixed) {
+            div {
+                col(); gap(2.px); px(8.px); py(6.px)
+                text(Birthdays.words(valid.orEmpty())) { size(16.px) }
+                text("kept by another app") { size(13.px); color(palette.textMuted) }
+            }
+            return@div
+        }
+        div {
+            row(); itemsCenter(); gap(6.px)
+            fun field(key: String, value: String, hint: String, focus: Boolean, onChange: (String) -> Unit) = textField(value, placeholder = hint, style = {
+                id("editor-birthday-$key"); label(hint); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                bg(palette.window); border(0.px, palette.window)
+                if (focus) autoFocus()
+            }, onChange = onChange)
+            field("day", day, "Day", focus = day.isEmpty() && month.isEmpty() && year.isEmpty()) { editor.setBirthday(it, month, year) }
+            field("month", month, "Month", focus = false) { editor.setBirthday(day, it, year) }
+            field("year", year, "Year", focus = false) { editor.setBirthday(day, month, it) }
+            roundIcon("editor-remove-birthday", AppIcons.Close, "Remove the birthday") { editor.removeBirthday() }
+        }
+        if (!valid.isNullOrEmpty()) editorNote(Birthdays.words(valid))
+        else if (valid == null && !editor.birthdayUnfinished) editorNote("There is no such day.", danger = true)
+        else editorNote("In numbers. The year has four digits, or stays empty.")
     }
 
     /** A line of explanation in the editor. */

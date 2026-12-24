@@ -300,6 +300,19 @@ class SystemBarsTest {
     }
 
     @Test
+    fun theRootCanSayItForEachBarByItself() {
+        val (window, _) = window {
+            div {
+                col(); sizeFull(); bg(Color.Transparent)
+                reportContentBehindBars(dark = false, darkBehindButtons = true, color = Color.Transparent)
+            }
+        }
+        window.redraw()
+        assertEquals(false, window.isDarkBehindStatusBar())
+        assertEquals(true, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
     fun aSceneTellsTheColourAtAPoint() {
         val scene = Scene()
         assertEquals(0, scene.colorAt(5f, 5f).alpha)

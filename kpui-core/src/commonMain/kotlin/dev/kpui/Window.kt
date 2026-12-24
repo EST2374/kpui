@@ -349,6 +349,9 @@ class Window(private val host: WindowHost, private val root: View) {
     var contentIsDark: Boolean? = null
         internal set
 
+    /** [contentIsDark] behind the bar with the system's buttons, which may lie on other ground. */
+    internal var contentIsDarkBehindButtons: Boolean? = null
+
     /** The colour of the content behind this window's system bars, see [contentIsDark]. */
     var contentColor: Color? = null
         internal set
@@ -1631,21 +1634,23 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     internal fun isDarkBehindStatusBar(): Boolean? {
         val y = barTop / 2f
-        if (barTop <= 0f) return contentIsDark ?: SystemAppearance.contentIsDark
-        return isDarkAt(width * 0.12f, y, width * 0.88f, y)
+        val said = contentIsDark ?: SystemAppearance.contentIsDark
+        return if (barTop <= 0f) said else isDarkAt(width * 0.12f, y, width * 0.88f, y, said)
     }
 
     /** [isDarkBehindStatusBar] for the bar with the system's buttons, at the foot or at a side. */
-    internal fun isDarkBehindNavigationBar(): Boolean? = when {
-        // The keyboard is part of the safe area; the bar is at the foot of it.
-        barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it) }
-        barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
-        barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
-        else -> contentIsDark ?: SystemAppearance.contentIsDark
+    internal fun isDarkBehindNavigationBar(): Boolean? {
+        val said = contentIsDarkBehindButtons ?: contentIsDark ?: SystemAppearance.contentIsDark
+        return when {
+            // The keyboard is part of the safe area; the bar is at the foot of it.
+            barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
+            barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
+            barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
+            else -> said
+        }
     }
 
-    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float): Boolean? {
-        val said = contentIsDark ?: SystemAppearance.contentIsDark
+    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float, said: Boolean?): Boolean? {
         val first = scene.colorAt(x0, y0)
         val second = scene.colorAt(x1, y1)
         if (first.alpha < 0xFF || second.alpha < 0xFF) return said

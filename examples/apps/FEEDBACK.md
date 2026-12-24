@@ -1508,7 +1508,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
     bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
-    picks its signs by that; the activity sets nothing any more.
+    picks its signs by that; the activity sets nothing any more. Where the scene does not say,
+    over a wallpaper, `reportContentBehindBars(dark, darkBehindButtons, color)` tells the two apart.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1836,6 +1837,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
     that names every button without words. And what lies behind an open folder or a dialog is
     still read: nothing says that a page is covered for now.
+235. **A `navHost`'s `back` is not asked on its first screen (W8, W7).** `navHost(nav, back =
+    model::back)` reads as if every back went through the model, which closes its search, its
+    card and its route before it pops. But the host registers its handler only while
+    `nav.canPop`, and rightly so, or Android would never leave the app; so with a route open
+    over the map, back closed Maps. The tests called `model.back()` and were content. *Now:* the
+    map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
+    *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
+    model.somethingOpen })`), and tests that press `window.back()`.
 236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
     that turning the home screen's pages is a little jerky. The finger's place was a state of
     the view that holds all pages, so each move rendered, laid out and painted every icon of
@@ -1850,6 +1859,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
     rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
     the inspector could say which views render in every frame of a gesture.
+236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
+    stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
+    every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
+    turned in the hand draws this and not the map". Neither did anything: a state property notifies
+    its entity, and every view that read anything of the model rendered with every step (four
+    views a step instead of one, found by a test that counted them). *Now:* what moves is in small
+    entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
+    that a change reaches every reader of the entity, and a way for a test to name the views that
+    rendered (`FrameStats` only counts them; the inspector knows).
 237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
     even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
     of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
@@ -1863,6 +1881,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
     Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
     phone comes first, not last.
+237. **kpui reads QR codes and cannot show one (account).** The camera app knows what a code says; for
+    the key of an authenticator app the account page needed the other direction, some 250 lines in
+    `QrCode.kt` that have nothing to do with accounts. An invite, a Wi-Fi password or a contact on
+    the screen want the same. *Would help:* `qrCode(text)` in the components, which draws modules
+    on whole device pixels and keeps the white edge in dark themes.
 238. **The screen did not know how seldom the island draws (isle).** On a phone a calm island
     draws 30 frames a second, 20 once nobody touches it, but nothing said so to Android, which
     has a view as large as the window refresh at 60 Hz or faster whatever it does. With
@@ -1878,20 +1901,28 @@ to press, and the `VirtualClock` let a test wait out the long press.
     asks `shows(...)` still found its words. The view now starts a coroutine that takes the card out
     once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
     elements at an opacity of 0 having no hitboxes.
-235. **A `navHost`'s `back` is not asked on its first screen (W8, W7).** `navHost(nav, back =
-    model::back)` reads as if every back went through the model, which closes its search, its
-    card and its route before it pops. But the host registers its handler only while
-    `nav.canPop`, and rightly so, or Android would never leave the app; so with a route open
-    over the map, back closed Maps. The tests called `model.back()` and were content. *Now:* the
-    map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
-    *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
-    model.somethingOpen })`), and tests that press `window.back()`.
-236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
-    stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
-    every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
-    turned in the hand draws this and not the map". Neither did anything: a state property notifies
-    its entity, and every view that read anything of the model rendered with every step (four
-    views a step instead of one, found by a test that counted them). *Now:* what moves is in small
-    entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
-    that a change reaches every reader of the entity, and a way for a test to name the views that
-    rendered (`FrameStats` only counts them; the inspector knows).
+240. **A home-screen widget made with kpui is a picture, and its rows are written twice (calendar).**
+    `renderBitmap` draws the widget, but Android wants every tap and every spoken row as a view
+    of its own in a `RemoteViews`. The calendar lays invisible rows over the picture, with the
+    heights and margins of the kpui view repeated in four XML files; when one side changes the
+    other must follow, and only a finger notices. *Would help:* the picture together with the
+    places of its elements (`renderWidget(...)`: the bitmap, and for each element with an `id`, a
+    label and an `onClick` its box), from which a host makes the transparent views itself.
+241. **A notification's button reaches only a process that already listens (calendar).** Android
+    starts the app for the press of "Done" on a task's reminder, without any activity.
+    `Kpui.notifications.respond` keeps a response until somebody asks for its channel, which is right
+    for a tap and here means that nothing happens until the app is opened. The handler must be there
+    from the process's start; the application is shared with apps that have no calendar, so an empty
+    `ContentProvider` (`CalendarStart`) registers it. *Would help:* a handler named in the manifest,
+    or a line in the log when a button's response finds nobody.
+242. **A field of one line runs pasted lines together (account).** An invite is three lines of text,
+    the server's address in the second and the token in the third. Pasted into a `textField` the
+    line breaks go with nothing in their place, so the address ends in the next line's first word.
+    Workaround: `Invite.read` expects that. *Would help:* a space for each line break, as address
+    bars do it, or the pasted text as it was in a hook before the field cleans it.
+243. **No popover is a page (launcher).** The launcher's settings are a page over whatever is open,
+    which should come and go with motion, keep presses from what is under it and hold menus of its
+    own: a modal popover but for its place. `Placement.Bottom` stops 8 px below the window's top,
+    and `Placement.Start`, the only one from edge to edge, is meant for a drawer, so it needs the
+    window's width given and a motion of its own. *Would help:* a `Placement.Fill`, and a `page`
+    beside `sheet` and `drawer` that takes it.

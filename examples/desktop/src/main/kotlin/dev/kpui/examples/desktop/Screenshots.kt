@@ -253,7 +253,23 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
     }
-    // On its side the sheet keeps to the window, and its rows scroll under the title.
+    // Who gets a search of the web, chosen from a list.
+    launcher("launcher-settings-search-engine") { window, model ->
+        model.openSettings()
+        window.advance(600)
+        window.renderPng()
+        window.window.click("search-engine")
+        window.advance(600)
+    }
+    // Its lower groups, scrolled to.
+    launcher("launcher-settings-more") { window, model ->
+        model.openSettings()
+        window.advance(600)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 2000f)
+        window.advance(100)
+    }
+    // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()
         window.advance(600)
@@ -1029,10 +1045,10 @@ private fun appShots(shot: Shot) {
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
     // with laps, the timer running and its keys, and an alarm that rings.
-    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false) {
+    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true) {
         val vienna = java.util.TimeZone.getTimeZone("Europe/Vienna")
         // Saturday, 5 December 2026, 9:41 in Vienna.
-        val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna)
+        val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna, is24Hour)
         val model = dev.kpui.examples.apps.clock.ClockModel(dev.kpui.SettingsStore.inMemory(), time)
         setUp(model, time)
         model.tick()
@@ -1080,6 +1096,13 @@ private fun appShots(shot: Shot) {
         t.millis += 60_000L
         m.fire()
     }, ringing = true)
+    clock("clock-ringing-12-hours", ThemeMode.Dark, { m, t ->
+        // 12:43 PM, as wide as a time gets.
+        t.millis += (3 * 60 + 1) * 60_000L
+        m.requestAlarm(12, 43, label = "Tea", skipUi = true)
+        t.millis += 60_000L
+        m.fire()
+    }, ringing = true, is24Hour = false)
 
     // The calendar (W12): its four pages on a phone, the month and the week on a wide window, an
     // event with its editor, the calendars, and an event's alarm among the clock's.
@@ -1096,6 +1119,8 @@ private fun appShots(shot: Shot) {
             if (page != model.page) model.openPage(page)
             window.advance(0)
             step(model)
+            // A file is read on a thread of its own.
+            if (name.startsWith("calendar-file")) while (model.importing?.there == null) { Thread.sleep(5); window.advance(0) }
             window.renderFrame()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
         }
@@ -1105,6 +1130,36 @@ private fun appShots(shot: Shot) {
         calendar(name, 390, 800, ThemeMode.Light, page)
         calendar("$name-dark", 390, 800, ThemeMode.Dark, page)
     }
+    // Its home-screen widget as it is added, larger, in two cells by two, and with nothing to show.
+    for (dark in listOf(false, true)) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val now = today * 1440 + 9 * 60 + 41
+        val source = dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today)
+        val (events, colors) = kotlinx.coroutines.runBlocking { source.events(today, today + 90) to source.calendars().associate { it.id to it.color } }
+        shot("calendar-widgets" + if (dark) "-dark" else "", 390, 850, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    col(); sizeFull(); bg(if (dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((w, h) in listOf(350 to 170, 350 to 270, 165 to 165, 350 to 110)) {
+                        val plan = dev.kpui.examples.apps.calendar.CalendarWidgetPlan.of(events, now, w.toFloat(), h.toFloat(), true) { colors.getValue(it.calendar) }
+                        div { w(w.px); h(h.px); flexNone(); child(dev.kpui.examples.apps.calendar.CalendarWidget(plan.takeIf { h != 110 }, dark)) }
+                    }
+                }
+            }
+        }) {}
+    }
+    // A file of events that another app sent.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        fun event(uid: String, title: String, day: Int, vararg more: String) =
+            (listOf("BEGIN:VEVENT", "UID:$uid", "SUMMARY:$title", "DTSTART:202612${day.toString().padStart(2, '0')}T080000", "DTEND:202612${day.toString().padStart(2, '0')}T094000") + more + "END:VEVENT").joinToString("\n")
+        val file = listOf(
+            "BEGIN:VCALENDAR\nVERSION:2.0", event("a", "Maths exam", 10, "LOCATION:Room 210"), event("b", "Physics lab", 11, "RRULE:FREQ=WEEKLY;COUNT=6", "LOCATION:Lab 3"),
+            event("c", "Open day", 12).replace("T080000", "").replace("T094000", "").replace("DTEND:20261212", "DTEND:20261213"), "END:VCALENDAR",
+        ).joinToString("\n")
+        calendar("calendar-file" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+            model.importFile("school.ics") { file.encodeToByteArray() }
+        }
+    }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
@@ -1113,28 +1168,43 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // A task that is due again every week, and the editor on one that gets a day.
+    calendar("calendar-task", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model -> model.open(model.openTasks.first { it.repeats }) }
+    calendar("calendar-task-new", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model ->
+        model.newTask()
+        model.editor!!.apply { setTitle("Hand in the form"); setDated(true) }
+    }
     calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
     // The calendars that a desktop keeps itself, and where they are kept in step with a server.
     fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
         val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
         val folder = kotlin.io.path.createTempDirectory("kpui-calendars").toFile()
-        val source = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        val stored = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        // A calendar that a city publishes, beside them.
+        val bins = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Waste collection\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Paper\r\n" +
+            "DTSTART;VALUE=DATE:20261203\r\nRRULE:FREQ=WEEKLY;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        val web = dev.kpui.examples.apps.calendar.SubscribedCalendars(
+            java.io.File(folder, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER),
+            { _, _ -> dev.kpui.examples.apps.calendar.FetchedCalendar(bins.encodeToByteArray()) }, { java.util.TimeZone.getTimeZone("UTC") }, time::now,
+        )
         kotlinx.coroutines.runBlocking {
-            source.saveCalendar(null, "School", 0x3367D6)
-            source.saveCalendar(null, "Family", 0xB2475E)
+            stored.saveCalendar(null, "School", 0x3367D6)
+            stored.saveCalendar(null, "Family", 0xB2475E)
+            web.subscribe("webcal://city.example.org/waste.ics")
         }
+        val source = dev.kpui.examples.apps.calendar.JoinedCalendars.withSubscriptions(stored, web)
         val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
-        val sync = dev.kpui.examples.apps.calendar.CalendarSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val sync = dev.kpui.examples.apps.calendar.CalendarSync(stored, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
         val model = dev.kpui.examples.apps.calendar.CalendarModel(source, object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true })
+        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true }, subscriptions = web)
         shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it), sync) }) { window ->
             model.resume()
             // The folder is read on another thread.
             val end = System.currentTimeMillis() + 5_000
-            while (model.calendars.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            while (model.calendars.size < 4 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
             step(window, model)
             window.renderFrame()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
@@ -1147,7 +1217,33 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
         window.click("new-calendar")
     }
+    ownCalendar("calendar-web-dark", 390, 800, ThemeMode.Dark) { _, model -> model.askSubscribe("webcal://school.example.org/4b.ics") }
     ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
+    // The birthdays of the contacts: one of them, and what there is to set.
+    for ((name, mode) in listOf("calendar-birthday" to ThemeMode.Light, "calendar-birthdays-dark" to ThemeMode.Dark)) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val settings = SettingsStore.inMemory()
+        val birthdays = dev.kpui.examples.apps.calendar.BirthdayCalendar(object : dev.kpui.examples.apps.calendar.BirthdaySource {
+            override suspend fun all() = listOf("Anna Berger" to "1996-12-04", "Ben" to "--12-02", "Grandma" to "1948-12-20").map { (who, born) -> dev.kpui.examples.apps.calendar.Birthday.of(who, who, born)!! }
+        }, settings).also { it.add() }
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(
+            dev.kpui.examples.apps.calendar.JoinedCalendars.withBirthdays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), birthdays), object : PlatformAsker {
+                override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+                override suspend fun openSettings() {}
+            }, dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L), settings, birthdays = birthdays,
+        )
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (mode == ThemeMode.Light) model.on(today + 2).first { it.title.startsWith("Anna") }.let(model::open) else model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            if (mode == ThemeMode.Dark) {
+                window.click("name-birthdays:all")
+                window.advance(1_000)
+            }
+        }
+    }
     // The contacts that a desktop keeps itself.
     fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
         val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()
@@ -1260,6 +1356,31 @@ private fun appShots(shot: Shot) {
             window.advance(0)
         }
     }
+    // No syncing until one of the two is updated: an app too old for its server, and a server too old for the app.
+    fun outdatedNotes(name: String, mode: ThemeMode, account: Boolean = false, age: dev.kpui.backend.FakeServer.() -> Unit) {
+        val server = dev.kpui.backend.FakeServer { 1_796_000_000_000L }
+        server.addUser("anna", "secret-password")
+        val app = dev.kpui.backend.AppInfo("notes", "1.0.0", "Android") {}
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Phone", "android"), dev.kpui.backend.MemoryVault(), app = app) { server.transport("Phone") }
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        val sync = dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it), sync) }) { window ->
+            model.start()
+            window.advance(0)
+            kotlinx.coroutines.runBlocking {
+                backend.signIn("kpui.example.org", "anna", "secret-password")
+                server.age()
+                sync.sync.syncNow()
+            }
+            if (account) model.openAccount()
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        sync.release()
+    }
+    outdatedNotes("notes-app-outdated", ThemeMode.Light) { contract = "1.2.0"; oldest = "1.0.0" }
+    outdatedNotes("notes-app-outdated-account", ThemeMode.Light, account = true) { contract = "1.2.0"; oldest = "1.0.0" }
+    outdatedNotes("notes-server-outdated-dark", ThemeMode.Dark) { contract = null; unknown += "notes" }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
     // The feedback button of every app (Feedback.kt), here the notes': its form, a bug filled in.
     run {

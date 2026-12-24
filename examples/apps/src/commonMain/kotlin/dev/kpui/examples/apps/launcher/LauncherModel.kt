@@ -126,8 +126,8 @@ interface AppCatalog {
     /** Opens one of the [settingsPages]. */
     fun openSettings(page: SettingsPage) {}
 
-    /** Searches the web for [query] in the user's browser. */
-    fun searchWeb(query: String) {}
+    /** Searches the web for [query] with [engine], in the user's browser. */
+    fun searchWeb(query: String, engine: SearchEngine) {}
 
     /** Shows [contact] in the user's contacts app. */
     fun showContact(contact: Contact) {}
@@ -433,6 +433,8 @@ data class LauncherSettings(
     val iconSize: IconSize = IconSize.Normal,
     /** How a badge looks, where [badges] are on. */
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
+    /** Where a search of the web goes. */
+    val searchEngine: SearchEngine = SearchEngine.Startpage,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -445,6 +447,7 @@ data class LauncherSettings(
         "labels" to if (homeLabels) "on" else "off",
         "icon-size" to iconSize.name.lowercase(),
         "badge-style" to badgeStyle.name.lowercase(),
+        "search-engine" to searchEngine.name.lowercase(),
     )
 
     companion object {
@@ -461,6 +464,7 @@ data class LauncherSettings(
                 homeLabels = map["labels"]?.let { it != "off" } ?: default.homeLabels,
                 iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
+                searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
             )
         }
     }
@@ -519,6 +523,31 @@ data class AppDrag(
  * that keeps it readable on whatever is there.
  */
 enum class WallpaperTone { Dark, Light, Unknown }
+
+/**
+ * What the wallpaper has just behind one of the system's bars, which can differ from the
+ * picture as a whole: a white sky over a dark wood. [Uneven] is light in one half and not in
+ * the other, or lies between; white signs read there with a shade behind them.
+ */
+enum class BarGround {
+    Dark, Light, Uneven;
+
+    companion object {
+        // Black is easier to read than white from a luminance of 0.18 on, by WCAG's contrast.
+        private const val DARK = 0.18
+        private const val LIGHT = 0.3
+
+        /**
+         * From the mean luminance of the strip's two halves. Each counts by itself: dark signs
+         * on a dark half cannot be read.
+         */
+        fun of(first: Double, second: Double): BarGround = when {
+            first > LIGHT && second > LIGHT -> Light
+            first < DARK && second < DARK -> Dark
+            else -> Uneven
+        }
+    }
+}
 
 /** The clock on the home screen: the time and the date as the platform writes them. */
 fun interface LauncherClock {
@@ -660,13 +689,15 @@ class LauncherModel(
     var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
         private set
 
-    /** Whether the settings sheet is open, over the edit mode. */
+    /** Whether the settings are open, a page over the whole screen and the edit mode. */
     var settingsOpen by state(false)
         private set
 
-    /** Whether the page for the shape and the colour of the apps is open, which the settings lead to. */
-    var lookOpen by state(false)
-        private set
+    /** The pages of the settings, the list of them first. */
+    val settingsNav = Nav(LauncherSettingsPage.List)
+
+    /** Whether the settings show their page for the shape and the colour of the apps. */
+    val lookOpen: Boolean get() = settingsOpen && settingsNav.top == LauncherSettingsPage.Look
 
     /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
@@ -761,8 +792,30 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
-    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the dark page over all of it. */
-    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen && !lookOpen
+    /**
+     * What the wallpaper has behind the status bar and behind the system's buttons, or `null`
+     * where the launcher may not look at the picture; its tone has to do then.
+     */
+    var behindStatusBar by state<BarGround?>(null)
+    var behindButtons by state<BarGround?>(null)
+
+    /** Whether kpui's own status bar lies over the launcher, which brings its own shade. */
+    var ownStatusBar by state(false)
+
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the settings' dark page. */
+    val darkSigns: Boolean get() = !drawerOpen && !settingsOpen && isLight(behindStatusBar)
+
+    /** [darkSigns] for the system's buttons. */
+    val darkButtons: Boolean get() = !drawerOpen && !settingsOpen && isLight(behindButtons)
+
+    /**
+     * Whether the status bar's white signs need a shade behind them: Android calls a picture
+     * dark that has a white sky, and says nothing at all of many live ones.
+     */
+    val shadesStatusBar: Boolean get() = !ownStatusBar && behindStatusBar != BarGround.Dark && !isLight(behindStatusBar)
+
+    private fun isLight(ground: BarGround?): Boolean =
+        if (ground == null) wallpaperTone == WallpaperTone.Light else ground == BarGround.Light
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
@@ -947,7 +1000,7 @@ class LauncherModel(
             is SearchResult.AllowContacts -> return askForContacts()
             is SearchResult.Person -> catalog.showContact(result.contact)
             is SearchResult.Settings -> catalog.openSettings(result.page)
-            is SearchResult.Web -> catalog.searchWeb(result.query)
+            is SearchResult.Web -> catalog.searchWeb(result.query, settings.searchEngine)
         }
         closeSoon()
     }
@@ -1093,7 +1146,7 @@ class LauncherModel(
     val kidsApps: List<LauncherApp>
         get() = kids.apps.mapNotNull { app(it) }
 
-    /** Opens the kids mode's setup from the settings sheet, which closes. */
+    /** Opens the kids mode's setup from the settings, which close. */
     fun openKidsSetup() {
         settingsOpen = false
         editing = false
@@ -1220,7 +1273,6 @@ class LauncherModel(
         cancelDrag()
         openFolder = null
         settingsOpen = false
-        lookOpen = false
         if (editing) stopEditing()
         page = 0
     }
@@ -1261,7 +1313,6 @@ class LauncherModel(
         menu = null
         cancelDrag()
         settingsOpen = false
-        lookOpen = false
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
@@ -1436,7 +1487,6 @@ class LauncherModel(
     fun stopEditing() {
         editing = false
         settingsOpen = false
-        lookOpen = false
         widgetPickerOpen = false
         pendingRemoval = null
     }
@@ -1461,11 +1511,14 @@ class LauncherModel(
         pendingRemoval = null
     }
 
-    /** Opens the settings sheet, in the edit mode. */
+    /** Opens the settings, in the edit mode. */
     fun openSettings() {
         // The kids mode shows only its tiles: nothing else of the launcher opens under it.
         if (kids.active) return
         editing = true
+        if (settingsOpen) return
+        // Not when they close: the page would change while it still slides out.
+        settingsNav.reset(listOf(LauncherSettingsPage.List))
         settingsOpen = true
     }
 
@@ -1473,18 +1526,16 @@ class LauncherModel(
         settingsOpen = false
     }
 
-    /** Opens the page for the shape and the colour in the place of the settings sheet. */
+    /** Opens the settings' page for the shape and the colour. */
     fun openLook() {
         if (kids.active) return
-        settingsOpen = false
-        editing = true
-        lookOpen = true
+        openSettings()
+        if (!lookOpen) settingsNav.push(LauncherSettingsPage.Look)
     }
 
-    /** Closes that page, back to the settings it was opened from. */
+    /** Closes that page, back to the list of settings. */
     fun closeLook() {
-        lookOpen = false
-        openSettings()
+        settingsNav.pop()
     }
 
     /** Changes the settings and saves them. */
@@ -2410,8 +2461,8 @@ class SampleCatalog : AppCatalog {
         launched.add("settings:${page.id}")
     }
 
-    override fun searchWeb(query: String) {
-        launched.add("web:$query")
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        launched.add("web:${engine.address(query) ?: query}")
     }
 
     override fun showContact(contact: Contact) {

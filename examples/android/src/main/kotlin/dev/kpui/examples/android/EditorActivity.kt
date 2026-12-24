@@ -6,7 +6,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import dev.kpui.*
+import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.backend.HomeNetwork
 import dev.kpui.editor.model.DocumentProjectFs
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.IdeSession
@@ -14,6 +16,7 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.SafDocumentTree
 import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
@@ -41,13 +44,14 @@ import java.security.SecureRandom
 class EditorActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("editor", MODE_PRIVATE) }
     private val home by lazy { EditorHome(::pickFolder, ::askForComputer) }
+    private lateinit var view: KpuiView
     private var ide: IdeView? = null
     private var remote: RemoteProject? = null
     private val scope by lazy { CoroutineScope(Kpui.uiDispatcher + SupervisorJob()) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setKpuiContent { home }
+        view = setKpuiContent { home }
         val handed = intent.data
         if (handed != null) {
             // A file handed over with a grant, by an app that starts this activity with one.
@@ -173,7 +177,12 @@ class EditorActivity : Activity() {
     private suspend fun connect(address: String, token: String) {
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
-        val project = RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
+        val barred = !mayReach(host)
+        val project = try {
+            RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
+        } catch (failure: RemoteException) {
+            if (barred) throw RemoteException(BARRED) else throw failure
+        }
         // What was open before is kept as onPause keeps it, to come back to.
         keep()
         remote?.close()
@@ -186,6 +195,15 @@ class EditorActivity : Activity() {
         }
         val session = preferences.getString(REMOTE_SESSION, null)?.let(IdeSession::decode)?.takeIf { it.root == project.root }
         show(project.root, session, if (session == null) emptyMap() else histories(remote = true), project.fs, project.servers)
+    }
+
+    // Android 17 lets an app reach a computer in the user's own network only once the user allows
+    // it, and ends the connection in a timeout until then. Not over a USB cable, where the
+    // computer's port is one of the phone's own.
+    private suspend fun mayReach(host: String): Boolean {
+        val home = PhoneHomeNetwork.of(this) ?: return true
+        if (home.allowed || !HomeNetwork.has("tcp://$host")) return true
+        return view.ask(PermissionRequest(listOf(home.permission))).allGranted
     }
 
     private fun holdsPermission(uri: Uri): Boolean =
@@ -228,6 +246,7 @@ class EditorActivity : Activity() {
         const val REMOTE = "remote"
         const val REMOTE_SESSION = "remoteSession"
         const val TOKEN = "remoteToken"
+        const val BARRED = "The computer is in your own network. Allow this app the nearby devices: connect again, or in the phone's settings for this app under Permissions."
         private val random = SecureRandom()
 
         fun secureBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }

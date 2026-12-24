@@ -1,7 +1,6 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppColor
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
@@ -114,6 +113,17 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
     "camera" -> SettingsIcons.Camera
     "files" -> SettingsIcons.Folder
     else -> SettingsIcons.Note
+}
+
+/** The name of a group of settings, over its [card]. */
+internal fun ParentElement.heading(title: String) = text(title) {
+    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
+}
+
+/** Rows that share a card; the lines between them come from the gap, through which the window shows. */
+internal fun ParentElement.card(rows: Div.() -> Unit) = div {
+    col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
+    rows()
 }
 
 /**
@@ -942,16 +952,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
-    private fun ParentElement.heading(title: String) = text(title) {
-        px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
-    }
-
-    // Rows share a card; lines between them come from the gap, through which the window shows.
-    private fun ParentElement.card(rows: Div.() -> Unit) = div {
-        col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
-        rows()
-    }
-
     private fun ParentElement.settingRow(setting: PhoneSetting) {
         val state = model.phone
         val main = setting.main?.takeIf { model.control(it) == Control.Here }
@@ -1002,10 +1002,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         tint = violet,
         on = null,
         title = "Shape and colour",
-        detail = "${AppLook.shape.title} · " + when (val color = AppLook.color) {
-            null -> "Each app its own colour"
-            else -> AppColor.named.firstOrNull { it.second == color }?.first ?: "A colour of your own"
-        },
+        detail = lookSummary(),
         onTap = { model.nav.push(SettingsScreen.Look) },
     ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
 

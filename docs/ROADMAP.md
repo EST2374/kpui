@@ -2936,6 +2936,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     background, and after the process was stopped the editor connected again by itself with
     the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
     server the form says so, and Cancel goes back to the phone's folder.
+  - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
+    for it before it connects to a computer there (not through `adb reverse`), and the form says
+    what is missing when it was refused. Not yet tried on a phone.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency), a language server connection that comes back
     after it was lost (the files' does). The phone keeps the token in the framework's secrets
@@ -3255,8 +3258,8 @@ does not depend on remembering it per app:
 - Every server an app talks to is a setting with a default that needs no account and is in the
   EU or self-hostable, and the app's privacy page names it with its operator and policy (as the
   messenger's C10 does). Defaults to start from, each to be confirmed in its PR: the launcher's
-  web search (today `google.com`) goes to a search engine the user picks, defaulting to a
-  European one (Ecosia, Qwant or Startpage); weather from the national service or Open-Meteo
+  web search goes to a search engine the user picks, defaulting to a European one (done:
+  Startpage, with Ecosia, Qwant and others to choose); weather from the national service or Open-Meteo
   (W5); maps from OpenStreetMap tiles of a European host (W8); push through UnifiedPush with a
   distributor the user chooses (ntfy, self-hosted or an EU instance), never Firebase; contacts
   and calendar sync over CardDAV and CalDAV to a server of the user's choice (Nextcloud, or an

@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
@@ -614,6 +615,74 @@ class LauncherTest {
         host.renderPng()
         assertEquals(true, window.contentIsDark)
         assertTrue(window.scene.ops.any { it is DrawOp.GlyphShadow })
+    }
+
+    @Test
+    fun eachBarFollowsItsOwnPartOfTheWallpaper() {
+        // A dark picture as a whole, with a white sky.
+        model.wallpaperTone = WallpaperTone.Dark
+        model.behindStatusBar = BarGround.Light
+        model.behindButtons = BarGround.Dark
+        assertTrue(model.darkSigns)
+        assertFalse(model.darkButtons)
+        host.renderPng()
+        assertEquals(false, window.contentIsDark)
+
+        // And the other way round.
+        model.wallpaperTone = WallpaperTone.Light
+        model.behindStatusBar = BarGround.Dark
+        model.behindButtons = BarGround.Light
+        assertFalse(model.darkSigns)
+        assertTrue(model.darkButtons)
+
+        // The drawer darkens both.
+        model.openDrawer()
+        assertFalse(model.darkSigns || model.darkButtons)
+    }
+
+    @Test
+    fun whiteSignsGetAShadeOnlyWhereTheyMayNotBeReadable() {
+        // Seldom known, since Android shows the picture only to apps that may manage all files.
+        for (tone in listOf(WallpaperTone.Dark, WallpaperTone.Unknown)) {
+            model.wallpaperTone = tone
+            assertTrue(model.shadesStatusBar, "$tone")
+        }
+        model.wallpaperTone = WallpaperTone.Light
+        assertFalse(model.shadesStatusBar, "dark signs on a light picture")
+        model.behindStatusBar = BarGround.Uneven
+        assertTrue(model.shadesStatusBar)
+        model.ownStatusBar = true
+        assertFalse(model.shadesStatusBar, "kpui's own bar brings its shade")
+        model.ownStatusBar = false
+        model.behindStatusBar = BarGround.Dark
+        assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theShadeOverTheSystemsWallpaperEndsJustBelowTheStatusBar() {
+        val before = SystemAppearance.safeArea
+        SystemAppearance.safeArea = Edges(34f, 0f, 48f, 0f)
+        try {
+            val home = HeadlessWindow(390, 800) { LauncherView(model, systemWallpaper = true) }
+            fun shades() = home.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient && it.bounds.y == 0f }.map { it.bounds }
+            home.renderPng()
+            // A quarter more than the bar, on whole pixels.
+            assertEquals(listOf(Rect(0f, 0f, 390f, 43f)), shades())
+            model.behindStatusBar = BarGround.Dark
+            home.renderPng()
+            assertEquals(emptyList(), shades())
+            home.dispose()
+        } finally {
+            SystemAppearance.safeArea = before
+        }
+    }
+
+    @Test
+    fun eachHalfOfTheStripBehindABarCounts() {
+        assertEquals(BarGround.Light, BarGround.of(0.9, 0.5))
+        assertEquals(BarGround.Dark, BarGround.of(0.0, 0.1))
+        assertEquals(BarGround.Uneven, BarGround.of(0.9, 0.05))
+        assertEquals(BarGround.Uneven, BarGround.of(0.25, 0.25), "in between")
     }
 
     private fun openMenuOn(id: String) {
@@ -1754,6 +1823,7 @@ class LauncherTest {
         model.startEditing()
         model.openSettings()
         settle()
+        host.scrollSettingsTo("allow-lock")
         window.click("allow-lock")
         assertEquals(listOf("lock-access"), catalog.launched)
 
@@ -2023,19 +2093,33 @@ class LauncherTest {
     }
 
     @Test
-    fun theSettingsAreABottomSheetThatATapBesideCloses() {
+    fun theSettingsAreAPageOverTheHomeScreen() {
+        model.wallpaperTone = WallpaperTone.Light
         model.startEditing()
         host.renderPng()
+        assertTrue(model.darkSigns)
         window.click("open-settings")
         host.renderPng()
-        val sheet = window.boundsOf("settings")
-        assertEquals(800f, sheet.bottom, 1f, "along the bottom edge")
-        assertEquals(390f, sheet.width, 1f, "full width")
-        // Over the home screen, which the scrim takes the tap from.
-        tap(195f, sheet.y / 2f)
+        val page = window.boundsOf("settings")
+        assertEquals(Rect(0f, 0f, 390f, 800f), page, "the whole screen")
+        assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
+        for (group in listOf("Clock", "Icons", "All apps")) assertTrue(window.shows(group), group)
+
+        // A tap or a swipe between the rows is not for the home screen under it.
+        tap(195f, window.boundsOf("clock-large").bottom + 24f)
+        fingerDown(300f, 200f)
+        for (step in 1..6) fingerMove(300f - step * 40f, 200f)
+        window.touchUp(0, 60f, 200f, host.timeNanos / 1_000_000)
+        host.renderPng()
+        assertTrue(model.settingsOpen && model.editing)
+        assertEquals(0, model.page)
+
+        // The arrow at the top goes back to where the settings were opened.
+        window.click("back")
         host.renderPng()
         assertFalse(model.settingsOpen)
         assertTrue(model.editing, "the edit mode stays")
+        assertTrue(window.find { it.key == "settings-rows" }.isEmpty())
         assertNull(model.drag)
     }
 
@@ -2047,14 +2131,49 @@ class LauncherTest {
         model.openSettings()
         host.renderPng()
         val rows = window.boundsOf("settings-rows")
-        assertTrue(window.boundsOf("settings").height <= 384f, "the sheet fits the window")
-        assertFalse(window.find { it.key == "double-tap-lock" }.single().isVisible, "the last row is below, to scroll to")
-        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 1000f)
-        host.renderPng()
-        assertTrue(window.boundsOf("double-tap-lock").bottom <= rows.bottom + 1f, "and comes into view")
+        assertEquals(384f, window.boundsOf("settings").height, "the page fits the window")
+        assertTrue(window.find { it.key == "guide-again" }.none { it.isVisible }, "the last rows are below, to scroll to")
+        host.scrollSettingsTo("double-tap-lock")
         window.click("double-tap-lock")
         host.renderPng()
         assertTrue(model.settings.doubleTapLock)
+        host.scrollSettingsTo("guide-again")
+        assertTrue(window.boundsOf("guide-again").width <= 640f, "not across the whole width: a label stays near its choices")
+        assertTrue(window.boundsOf("guide-again").y >= rows.y, "under the title")
+    }
+
+    @Test
+    fun theSettingsStayWhereTheyWereScrolledUnderAPageOfTheirs() {
+        model.openSettings()
+        host.renderPng()
+        val rows = window.boundsOf("settings-rows")
+        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 2000f)
+        host.renderPng()
+        val before = window.boundsOf("look-open")
+        window.click("look-open")
+        settle()
+        assertTrue(model.lookOpen)
+        assertTrue(window.back())
+        settle()
+        assertTrue(model.settingsOpen && !model.lookOpen, "one page back, not all the way")
+        assertEquals(before, window.boundsOf("look-open"))
+        // Closed for a look at what changed and opened again, they are where they were left.
+        model.closeSettings()
+        settle()
+        model.openSettings()
+        settle()
+        assertEquals(before, window.boundsOf("look-open"))
+    }
+
+    @Test
+    fun aRowOfTheSettingsHasRoomForAFinger() {
+        model.openSettings()
+        host.renderPng()
+        for (key in listOf("clock-shown", "icon-size-small", "badges-off", "search-top")) {
+            // The track around a choice belongs to it as far as the eye goes: 44 with it.
+            assertTrue(window.boundsOf(key).height >= 38f, key)
+        }
+        assertTrue(window.boundsOf("search-engine").height >= 44f)
     }
 
     /** A launcher on [store] whose settings put the drawer in the user's order, its drawer open. */
@@ -2707,4 +2826,17 @@ class LauncherTest {
             SystemAppearance.safeArea = Edges.Zero
         }
     }
+}
+
+/** Scrolls the launcher's settings down until all of the row [key] is in sight, as a finger would. */
+internal fun HeadlessWindow.scrollSettingsTo(key: String) {
+    val rows = window.boundsOf("settings-rows")
+    // Step by step: what is far out of sight is not painted, so nobody knows yet where it is.
+    repeat(20) {
+        val row = window.find { it.key == key }.singleOrNull()
+        if (row != null && row.isVisible && row.visibleBounds == row.bounds) return
+        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 100f)
+        renderPng()
+    }
+    error("$key is not in the settings")
 }

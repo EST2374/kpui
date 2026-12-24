@@ -1997,7 +1997,7 @@ is behind the bars then is the business of the paint, not of each app:
 - The Android host turns off the system's scrim behind the buttons and gives each bar light or
   dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
   a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
-  decides.
+  decides, for both bars or for each by itself (`darkBehindButtons`).
 
 A window that is not the activity's own, as a status bar of kpui's own, has no bars
 (`KpuiView.isOverlay`, `Window.hasSystemBars`).

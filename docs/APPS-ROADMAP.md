@@ -1469,13 +1469,22 @@ Then:
   - New contacts go to the server from then on. "Copy to the server" takes the phone's others
     along; the originals stay in their account, Android shows both as one, and the phone app
     changes both (what it adds goes to the server's).
-  - Left out: groups, several address books on the phone (they show as one), ringtones, and
-    contacts without a number in the phone app's list, which the phone's other apps show.
+  - Left out: groups, several address books on the phone (they show as one), and ringtones.
+  - The phone app and the launcher's search show contacts without a number too, for example one
+    that came from the computer with an e-mail address only; its page has the address to copy
+    and no call button. The app's own editor saves such a contact.
   - Android 17 changed two things for it. An app reaches a server in the user's own network only
     with the permission "Nearby devices" (`ACCESS_LOCAL_NETWORK`; without it a call ends in a
     timeout): the account screen of all apps asks for it when the server is there, and says so
     when it is missing (`HomeNetwork`). And `ContactsContract.Data` no longer tells the account of
     a row, which "Copy to the server" asked it for; it is read from `RawContacts` now.
+  - The editor has the birthday too, typed as day, month and year or without the year
+    (`Birthdays`), and the contact's page shows it. It is the vCard's `BDAY` and Android's
+    birthday event, so the calendar and other programs find it.
+  - Other programs (DAVx⁵, Thunderbird, a phone without kpui) reach the same contacts and
+    calendars over CardDAV and CalDAV. The account screen of every app that syncs makes the
+    password each of them needs, shows it once with the server and the name to copy, and lists
+    and deletes them (`AppPasswordsView`, the server's API tokens).
   - [ ] On the S24, whose store is Samsung's own.
 
 ## More apps
@@ -2889,7 +2898,7 @@ that "remind me on that day to do this" rings.
   files (`StoredCalendars`, one folder a calendar, the layout vdirsyncer and khal use), so the
   desktop has a calendar of its own at last, with or without an account
   (`installToolbox` puts it into the application menu). An event is written back with
-  everything another program put into it, attendees and tasks included; two devices that
+  everything another program put into it, attendees included; two devices that
   changed different things of one event keep both (`IcalMerge`), and of the same thing the
   later change stays. Series follow the whole of iCalendar's rules (`RecurrenceRule`), in the
   zone the event names. On Android these calendars stand beside the phone's
@@ -2897,10 +2906,73 @@ that "remind me on that day to do this" rings.
   through the clock like any other, and sync once in an hour while the app is closed
   (`CalendarSyncJob`). Run against a real server with three devices in two time zones
   (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
-- Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, opening `.ics` files, and a home-screen widget (W5's agenda could come next). Of the
-  sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
-  clock is each phone's own.
+  Without the permission for the phone's calendars the app shows only its own, and says so above
+  them with a button to allow it; closed, the notice stays only in the list of calendars.
+- [x] **On the home screen** (`CalendarWidget`, `CalendarWidgets` on Android): the date, what
+  is on now and what comes next, today and on the days after, as many as the widget has room
+  for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
+  writes a new one. It is drawn anew when the calendar changes, whichever app or sync changed
+  it, and at the minute an event ends or a day begins, without waking the phone. The picture
+  is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
+  aloud (FEEDBACK 234).
+- [x] **Calendar files** (`CalendarFile`): an `.ics` file, a school's timetable or a ticket, opens
+  from a mail, a chat or the files (Android's "Open with" and "Share"; on the desktop the menu
+  entry of `installToolbox` takes such files), or with "Add from a file" in the menu. The app
+  shows what is in it and adds nothing until it is told to which calendar. Series come with
+  the times that were moved, called off or added, and keep the hours of their own time zone.
+  What is in the calendar already is left out, and in the app's own calendars a newer file
+  replaces what an older one brought, by the events' `UID`.
+  The other way round, "Share" on an event's page hands it to another app as such a file, on the
+  desktop to a file the user names: one time of a series, or all of it with what was moved and
+  called off. The reminders and the people who are asked stay out (`IcalItem.forOthers`).
+- [x] **Calendars from the web** (`SubscribedCalendars`): a school's timetable, public holidays,
+  the days the bins are emptied. "Add from the web" takes the link a publisher gives, and a
+  `webcal:` link in the browser or a mail opens the app with it filled in; the user still says
+  yes. The calendar only shows, with a name and a colour the user can change, and says where it
+  is from and as of when. It is fetched anew while the app is open (every 15 minutes) and by the
+  hourly job (`CalendarSyncJob`) while it is closed; the server's `ETag` saves the download when
+  nothing changed. The last state stays on the device: without a connection, or when the server
+  answers with something that is no calendar, the events stay and the list says since when
+  it was not updated. Such an address can be the key to a private calendar, so messages name only
+  its server. No permission is needed, here as with the app's own calendars. The publisher's
+  reminders are left out, and a subscription belongs to the device it was made on. The user says
+  for the whole calendar when it reminds, such as at 18:00 on the day before the bins are
+  emptied (`CalendarLeads`), and one event of it, or of any other calendar that cannot be
+  written to, can ring in the clock.
+- [x] **The computer reminds** (`DesktopReminders`, Linux): a notification at the time set in an
+  event, which a click opens. No program of kpui's waits for that. While an event ahead reminds,
+  or there is something to fetch, the installed calendar keeps a timer with the user's systemd
+  (`kpui-calendar-….timer` under `~/.config/systemd/user`), which starts it without a window for
+  under a second: at the minute the next one is due, and once an hour to sync and to fetch the
+  calendars from the web, so that an event written on the phone reminds here too. What was due
+  while the computer was off comes at the next login, up to half a day late. "Remind of events"
+  under "Calendars" switches it off and takes the timer away, as `uninstallToolbox` does. Without
+  systemd, or run from the build, the open calendar reminds itself; Windows and macOS do not
+  remind. There is one calendar window for a folder now: a file, a link or a reminder opens in
+  the one that runs. "Alarm" shows only where the clock app can ring, so not in the installed
+  calendar, whose alarms nothing would have rung.
+- [x] **Tasks** (`IcalTask`, `TaskState`), what is to be done and ticked off, beside "remind me
+  then": with a day or a time they are due, or without one. "Tasks" lists them by what comes first,
+  the overdue ones on top and the done ones folded away; on their day they stand among the events,
+  and what is overdue stands with today until it is done. The editor makes one as it makes an event
+  or a reminder, with a repeat, a notification, whose "Done" ticks it off without the app being
+  opened, and the clock's alarm. They are the `VTODO`s of the app's own calendars, so they sync with
+  kpui-backend, and those that Nextcloud Tasks, Tasks.org or Thunderbird wrote show and keep what
+  else those put into them. A task that repeats is there once: ticked off it is due again the next
+  time from today on, as Tasks.org does it, and a tick can be taken back. Android's own store knows no tasks, so
+  on a phone without an account the first one makes a calendar "Tasks" of the app's.
+  The home-screen widget shows those that are due.
+- [x] **Birthdays** (`BirthdayCalendar`) of the contacts, once the user adds them under "Calendars" or
+  in the menu: "Anna turns 30", or "Anna's birthday" where the contact has no year, each year on the
+  day. Nothing is copied; what is corrected in the contacts is so in the calendar. They remind in the
+  morning, or before, to find a present, can ring in the clock, stand in the widget and the search, and
+  lead to the contact. On the phone they are read from its contacts, whichever account those are in
+  (`AndroidBirthdays`), after asking for the permission; on the computer from the folder of kpui's
+  contacts, or any folder `contacts` with vCards beside the calendar's (`StoredBirthdays`).
+- Left out on purpose: invitations and guests, attachments, and time zones of single events in
+  the editor; of tasks, which one belongs under which other, and priorities, which are kept but not
+  shown, and tasks in a calendar file or in a calendar from the web. Which events ring in the clock is each phone's
+  own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a
   rule the editor does not know, the notifications at their minute, and the clock ringing over the
