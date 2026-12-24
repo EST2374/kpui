@@ -1050,8 +1050,12 @@ class KpuiView @JvmOverloads constructor(
             event.startTracking()
             return true
         }
+        // A keyboard that marked the word at the caret, as Gboard does while one types on a
+        // hardware keyboard, lets the keys through. They edit the text beside the word, as in an EditText.
+        val name = keyName(keyCode, event)
+        if (current.composition != null && (name != null || typedBy(event) != null)) current.finishComposition()
         var handled = false
-        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0, typedBy(event)) }
+        name?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0, typedBy(event)) }
         val char = event.unicodeChar
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
             val typed = typedText(char)
