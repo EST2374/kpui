@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Access
+import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -40,7 +42,15 @@ object ClockIcons {
  * timer, switched by a bar at the bottom; an alarm's editor and the city list over them. What
  * rings covers everything ([RingingView]).
  */
-class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : View() {
+class ClockView(
+    val model: ClockModel,
+    val themes: Themes = clockThemes(),
+    /**
+     * Whether the app may show notifications, where that is asked for (Android 13 on): without
+     * them an alarm sounds and nothing on the screen stops it, so the pages say so.
+     */
+    private val notifications: AccessModel? = null,
+) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Clock")
 
@@ -108,6 +118,19 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         icon(path) { size(24.px); stroke(1.8f) }
     }
 
+    /** Asks for the notifications as soon as something would ring without them ([rings]). */
+    private fun ParentElement.notificationsNotice(rings: Boolean) {
+        val access = notifications ?: return
+        val forGood = access.access == Access.DeniedForGood
+        if (!rings || !forGood && access.access != Access.Denied) return
+        div {
+            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(12.px); mb(12.px); pl(16.px); pr(6.px); py(8.px); flexNone()
+            drop(theme.palette.surface, 14f)
+            text("Allow notifications. Without them nothing shows on the screen to stop what rings.") { flex1(); minW(0.px); size(14.px) }
+            button(if (forGood) "Settings" else "Allow", ButtonVariant.Ghost) { id("clock-allow"); onClick { access.request() } }
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // Alarms
     // -----------------------------------------------------------------------------------------
@@ -118,6 +141,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         whatsNew { mx(12.px); mb(12.px) }
         moving { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
+        notificationsNotice(rings = next != null)
         text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
             px(20.px); pb(12.px); size(14.px); color(palette.textMuted)
         }
@@ -445,6 +469,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private fun Div.timerPage() {
         val palette = theme.palette
         header("Timer")
+        notificationsNotice(rings = model.timerSet)
         if (model.timerSet) {
             val remaining = model.timerRemaining
             val length = model.timerLength.coerceAtLeast(remaining).coerceAtLeast(1L)
