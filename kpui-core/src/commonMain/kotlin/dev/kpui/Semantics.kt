@@ -292,8 +292,16 @@ class AccessibilityText(
     }
 }
 
-/** The semantics of a window's last painted frame, see [Window.semantics]. */
-class SemanticsTree internal constructor(private val byId: Map<Int, SemanticsNode>, val roots: List<Int>) {
+/**
+ * The semantics of a window's last painted frame, see [Window.semantics]. What lies behind a modal
+ * popover or an element with [Div.modal] is not in it.
+ */
+class SemanticsTree internal constructor(
+    private val byId: Map<Int, SemanticsNode>,
+    val roots: List<Int>,
+    /** The ids of what lies behind something modal: out of reach, but still there. */
+    internal val behind: Set<Int> = emptySet(),
+) {
     /** Every node, in reading order. */
     val nodes: Collection<SemanticsNode> get() = byId.values
 
@@ -370,14 +378,40 @@ internal class SemanticsBuilder(private val window: Window) {
     /** The controls met while the texts of the element they are in went into [label]. */
     private val inside = ArrayList<Div>()
 
-    fun build(root: Element, popovers: List<Div>): SemanticsTree {
+    // What lies behind something modal is walked as well, only to keep its ids: it is the same to
+    // a screen reader once the dialog is closed.
+    private val behind = HashSet<Int>()
+    private var covered = false
+
+    /** Builds the tree of [root] and of the open [popovers]; those before [firstInReach], and the root with them, lie behind a modal one. */
+    fun build(root: Element, popovers: List<Div>, firstInReach: Int): SemanticsTree {
+        covered = firstInReach >= 0
         walk(root, 0f, 0f, parent = null, merging = false, visible = window.windowBounds)
-        for (box in popovers) visitNode(box, parent = null)
-        return SemanticsTree(nodes, roots)
+        for (i in popovers.indices) {
+            covered = i < firstInReach
+            visitNode(popovers[i], parent = null)
+        }
+        return SemanticsTree(nodes, roots, behind)
+    }
+
+    /** Walks the children of [element], whose content starts at ([x], [y]), when they are nodes under [parent]. */
+    private fun walkChildren(element: Div, x: Float, y: Float, parent: SemanticsNode?, visible: Rect) {
+        val children = element.children
+        val around = covered
+        val first = element.firstInReach()
+        for (i in children.indices) {
+            covered = around || i < first
+            walk(children[i], x, y, parent, merging = false, visible)
+        }
+        covered = around
     }
 
     /** Adds [node] under [parent] (the top when `null`). */
     private fun attach(node: SemanticsNode, parent: SemanticsNode?) {
+        if (covered) {
+            behind.add(node.id)
+            return
+        }
         nodes[node.id] = node
         if (parent == null) roots.add(node.id) else parent.childIds.add(node.id)
     }
@@ -422,7 +456,7 @@ internal class SemanticsBuilder(private val window: Window) {
                 element.links?.forEach { visitNode(it, parent) }
             }
             is Div -> {
-                if (!element.isLaidOut || element.node.style.display == Display.None) return
+                if (!element.isLaidOut || element.node.style.display == Display.None || element.isInert) return
                 if (element.isSemanticNode) {
                     if (merging) {
                         if (element.isControl) {
@@ -461,8 +495,12 @@ internal class SemanticsBuilder(private val window: Window) {
                     label.append(explicit)
                     return
                 }
+                if (!merging) {
+                    walkChildren(element, left, top, parent, visible)
+                    return
+                }
                 val children = element.children
-                for (i in children.indices) walk(children[i], left, top, parent, merging, visible)
+                for (i in children.indices) walk(children[i], left, top, parent, merging = true, visible)
             }
         }
     }
@@ -541,7 +579,7 @@ internal class SemanticsBuilder(private val window: Window) {
         attach(node, parent)
         for (control in controls) visitNode(control, parent, within = text)
         if (!merges) {
-            for (child in element.children) walk(child, childX, childY, node, merging = false, visible = visible)
+            walkChildren(element, childX, childY, node, visible)
             if (node.focused && (role == Role.List || role == Role.Tree || role == Role.TabList)) passFocusToSelected(node)
         }
     }

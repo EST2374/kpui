@@ -15,6 +15,8 @@ import kotlin.test.assertTrue
  * stays, since nobody looks for it.
  */
 class WordListTest {
+    private fun WordList.completions(typed: String, limit: Int): List<String> = goingOn(typed, keys, 50).filter { it.cost == 0f }.take(limit).map { it.word }
+
     private val keys = KeyNeighbours.of(KeyboardLanguage.German)
 
     private fun real(): WordList? {
@@ -40,7 +42,6 @@ class WordListTest {
         assertEquals(-1, list.frequency("zzz"))
         assertEquals(listOf("Haus", "hausen"), list.completions("ha", 3))
         assertEquals(listOf("hausen"), list.completions("Haus", 3), "longer than what is typed")
-        assertEquals(listOf("und"), list.completions("", 1))
     }
 
     @Test
@@ -127,6 +128,19 @@ class WordListTest {
         for ((typed, meant) in listOf("nivht" to "nicht", "hrute" to "heute", "strase" to "Straße", "vielleivht" to "vielleicht")) {
             assertEquals(meant, list.space(typed))
         }
+    }
+
+    @Test
+    fun aWordIsFoundByItsBeginningThoughASlipIsInIt() {
+        val list = WordList(listOf("travel" to 130, "treat" to 110, "train" to 125, "gravel" to 60, "wort" to 100))
+        assertEquals("travel", list.goingOn("tra", keys, 3).first().word)
+        assertEquals(listOf("travel"), list.goingOn("trsv", keys, 3).map { it.word }.take(1), "s for a")
+        assertEquals("travel", list.goingOn("rtav", keys, 3).first().word, "two letters swapped")
+        assertEquals("travel", list.goingOn("trve", keys, 3).first().word, "a letter left out")
+        assertEquals("travel", list.goingOn("trsv", keys, 3, landings(4)).first().word, "though the finger was in the middle of its key")
+        assertTrue(list.goingOn("wort", keys, 3).isEmpty(), "nothing goes on from it")
+        assertTrue(list.goingOn("xyq", keys, 3).isEmpty())
+        assertTrue(list.goingOn("", keys, 3).isEmpty())
     }
 
     @Test
