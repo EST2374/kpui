@@ -96,6 +96,38 @@ class PagerTest {
         assertEquals(null, again["A0"])
     }
 
+    @Test
+    fun aSwipeDoesNotClickWhatItBeganOn() {
+        val clicks = ArrayList<Int>()
+        val (window, view, _) = window { view ->
+            pager(count = 3, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                div { size(200.px); onClick { clicks += index }; text("Page $index") }
+            }
+        }
+        // The page follows the finger, so what it pressed is still under it when it lifts after a rest.
+        fun swipe(from: Float, to: Float, at: Long) {
+            window.touchDown(0, from, 30f, at)
+            window.redraw(at)
+            window.touchMove(0, (from + to) / 2f, 30f, at + 200)
+            window.redraw(at + 200)
+            window.touchMove(0, to, 30f, at + 400)
+            window.redraw(at + 400)
+            window.touchUp(0, to, 30f, at + 900)
+        }
+        swipe(150f, 20f, 1_000)
+        assertEquals(1, view.page)
+        assertEquals(emptyList(), clicks, "a page that turned was not tapped")
+        window.redraw(3_000)
+        window.redraw(4_000)
+        swipe(100f, 40f, 5_000)
+        assertEquals(1, view.page)
+        assertEquals(emptyList(), clicks, "nor one that was let go of halfway")
+        window.redraw(7_000)
+        window.redraw(8_000)
+        swipe(30f, 33f, 9_000)
+        assertEquals(listOf(1), clicks, "a finger that trembles taps")
+    }
+
     // -----------------------------------------------------------------------------------------
     // What is shown and what is built
     // -----------------------------------------------------------------------------------------

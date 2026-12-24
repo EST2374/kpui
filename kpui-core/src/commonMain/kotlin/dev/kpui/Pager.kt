@@ -262,6 +262,9 @@ class Pager internal constructor(
         mem.dragging = false
         val width = mem.pageWidth
         if (width.isNaN() || width <= 0f) return
+        // The page followed the finger, so what was pressed is still under it: without this a
+        // slow swipe opened what it began on.
+        if (abs(mem.dragX - event.position.x) > event.window.touchSettings.slop) event.window.claimPress()
         val target = snapTarget(mem.position, event.velocityX, event.window.touchSettings.minFlingVelocity, count)
         // The page the release decided on is the caller's to take; while the pager glides
         // there, it follows its own position, and a caller that refuses snaps it back.
