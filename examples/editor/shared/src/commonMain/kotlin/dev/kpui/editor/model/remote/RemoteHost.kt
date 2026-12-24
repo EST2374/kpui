@@ -31,7 +31,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [root]. A client is as good as someone at this computer's keyboard: the build files and Git
  * hooks that it can write are run here. So the token is worth as much as a password, and the
  * keys that seal a connection come from it too.
- * [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from it. [log]
+ * [randomBytes] must be a secure source (`SecureRandom`), since the nonces and each
+ * connection's secret number come from it. [log]
  * hears who connected and what was refused.
  */
 class RemoteHost(
@@ -64,20 +65,28 @@ class RemoteHost(
     suspend fun serve(transport: LspTransport) {
         try {
             val nonce = RemoteProtocol.nonce(randomBytes)
-            val answer = answerOfStranger(transport, nonce) ?: return
+            // A number for this connection alone, forgotten with it: what is recorded stays closed.
+            val secret = RemoteProtocol.secret(randomBytes)
+            var key = ""
+            val answer = answerOfStranger(transport, nonce) { RemoteProtocol.publicKey(secret).also { key = it } } ?: return
             val clientNonce = answer["nonce"].asString()
+            val clientKey = answer["key"].asString()
             val purpose = answer["purpose"].asString()
             val wanted = answer["server"].asString()
             val client = answer["client"].asString()
-            val proof = RemoteProtocol.clientProof(token, nonce, clientNonce.orEmpty(), purpose, wanted, client)
-            if (!RemoteProtocol.isNonce(clientNonce) || !RemoteProtocol.same(answer["proof"].asString(), proof)) {
+            val exchange = if (clientNonce != null && RemoteProtocol.isNonce(clientNonce)) {
+                RemoteProtocol.exchange(nonce, clientNonce, key, clientKey, secret, clientKey)
+            } else {
+                null
+            }
+            if (exchange == null || !RemoteProtocol.same(answer["proof"].asString(), RemoteProtocol.clientProof(token, exchange, purpose, wanted, client))) {
                 log("Refused a client with a wrong token")
                 // In the open: a client that does not know the token could not read it sealed.
                 refuse(transport, RemoteProtocol.WRONG_TOKEN)
                 return
             }
             transport.trust()
-            val keys = RemoteProtocol.keys(token, nonce, clientNonce.orEmpty())
+            val keys = RemoteProtocol.keys(token, exchange)
             val sealed = SealedTransport(transport, sendKey = keys.host, receiveKey = keys.client) {
                 log("Ended a connection: a message did not come as the client sealed it")
             }
@@ -128,7 +137,9 @@ class RemoteHost(
 
     // Greets a client and waits for its proof, but neither for ever nor for any number of them:
     // each connection keeps a thread and a socket, and whoever can reach the port can open one.
-    private suspend fun answerOfStranger(transport: LspTransport, nonce: String): Map<String, Any?>? {
+    // The host's public number is worked out only once the client has its place, and before its
+    // time runs: it takes longer than all the rest of a greeting.
+    private suspend fun answerOfStranger(transport: LspTransport, nonce: String, key: () -> String): Map<String, Any?>? {
         if (!strangers.tryAcquire()) {
             log("Refused a client: too many others have not shown the token yet")
             return null
@@ -136,8 +147,9 @@ class RemoteHost(
         try {
             // On the wall clock, as the client's side of the handshake.
             return withContext(Dispatchers.Default) {
+                val shown = key()
                 withTimeoutOrNull(strangerMillis) {
-                    transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
+                    transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce, "key" to shown)))
                     RemoteProtocol.receiveObject(transport)
                 }
             }

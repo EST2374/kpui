@@ -5,6 +5,7 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.asObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -59,7 +60,7 @@ class SealedTest {
     @Test
     fun aSealedConnectionCarriesMessagesThatTheWireCannotRead() = runTest {
         val wire = Wire()
-        val keys = RemoteProtocol.keys(TOKEN, "00".repeat(16), "11".repeat(16))
+        val keys = RemoteProtocol.keys(TOKEN, exchange())
         val phone = SealedTransport(wire.client, sendKey = keys.client, receiveKey = keys.host)
         val computer = SealedTransport(wire.host, sendKey = keys.host, receiveKey = keys.client)
         phone.send("fun main() {}")
@@ -74,10 +75,17 @@ class SealedTest {
         assertTrue(wire.seen.none { "main" in it || "Gr" in it }, "${wire.seen}")
         // The same text twice does not look the same twice.
         assertTrue(wire.seen[0] != wire.seen[1])
-        // The keys are one connection's, and one direction's.
-        val other = RemoteProtocol.keys(TOKEN, "00".repeat(16), "22".repeat(16))
-        assertTrue(!keys.client.contentEquals(keys.host) && !keys.client.contentEquals(other.client) && !keys.host.contentEquals(other.host))
-        assertTrue(!keys.client.contentEquals(RemoteProtocol.keys("another", "00".repeat(16), "11".repeat(16)).client))
+        // The keys are one connection's, and one direction's: another nonce, another secret
+        // number or another token gives others.
+        val others = listOf(
+            RemoteProtocol.keys(TOKEN, exchange(client = "22".repeat(16))),
+            RemoteProtocol.keys(TOKEN, exchange(hostSecret = 3)),
+            RemoteProtocol.keys(TOKEN, exchange(clientSecret = 4)),
+            RemoteProtocol.keys("another", exchange()),
+        )
+        assertTrue(!keys.client.contentEquals(keys.host))
+        for (other in others) assertTrue(!keys.client.contentEquals(other.client) && !keys.host.contentEquals(other.host))
+        assertContentEquals(keys.client, RemoteProtocol.keys(TOKEN, exchange()).client)
         assertEquals(32, keys.client.size)
     }
 
@@ -95,7 +103,7 @@ class SealedTest {
         )
         for ((what, meddle) in meddling) {
             val wire = Wire()
-            val keys = RemoteProtocol.keys(TOKEN, "00".repeat(16), "11".repeat(16))
+            val keys = RemoteProtocol.keys(TOKEN, exchange())
             var noticed = 0
             val phone = SealedTransport(wire.client, sendKey = keys.client, receiveKey = keys.host)
             val computer = SealedTransport(wire.host, sendKey = keys.host, receiveKey = keys.client)
@@ -145,10 +153,64 @@ class SealedTest {
     }
 
     @Test
+    fun aRecordedConnectionStaysClosedToWhoeverLearnsTheTokenLater() = runTest {
+        // The two secret numbers are what the test keeps and a listener never sees.
+        val made = ArrayList<ByteArray>()
+        val keeping = { size: Int -> counting(size).also { if (size == X25519.SIZE) made += it } }
+        val files = Files(mapOf("/work/app/a.txt" to "the text of a file"))
+        val host = RemoteHost("/work/app", files, TOKEN, emptyList(), keeping)
+        val wires = ArrayList<Wire>()
+        val project = RemoteProject.connect(wireTo(host, wires), TOKEN, backgroundScope, keeping)
+        assertEquals("the text of a file", project.fs.read("/work/app/a.txt"))
+        project.close()
+        val recorded = wires.single().seen
+        val hello = Json.parse(recorded[0]).asObject()!!
+        val answer = Json.parse(recorded[1]).asObject()!!
+        val (hostNonce, hostKey) = hello["nonce"] as String to hello["key"] as String
+        val (clientNonce, clientKey) = answer["nonce"] as String to answer["key"] as String
+        assertEquals(2, made.size)
+        assertEquals(hostKey, RemoteProtocol.publicKey(made[0]))
+        assertEquals(clientKey, RemoteProtocol.publicKey(made[1]))
+        // Neither secret number went over the wire, nor what the two give together.
+        val all = recorded.joinToString("\n")
+        val shared = Sha256.hex(X25519.shared(made[0], X25519.publicKey(made[1]))!!)
+        for (secret in listOf(Sha256.hex(made[0]), Sha256.hex(made[1]), shared)) assertTrue(secret !in all)
+
+        // With the token and one of the numbers the recording opens: the host's welcome is its first sealed message.
+        val known = RemoteProtocol.exchange(hostNonce, clientNonce, hostKey, clientKey, made[0], clientKey)!!
+        assertTrue("/work/app" in SealedTransport.open(RemoteProtocol.keys(TOKEN, known).host, 0, recorded[2]).orEmpty())
+        assertEquals(answer["proof"], RemoteProtocol.clientProof(TOKEN, known, RemoteProtocol.FILES, null))
+        // With the token and everything that was on the wire, but a number of one's own, it does
+        // not, and the recorded proof says nothing about a guess of the token either.
+        val own = ByteArray(32) { 42 }
+        val guesses = listOf(
+            RemoteProtocol.exchange(hostNonce, clientNonce, hostKey, clientKey, own, clientKey)!!,
+            RemoteProtocol.exchange(hostNonce, clientNonce, hostKey, clientKey, own, hostKey)!!,
+            RemoteProtocol.Exchange("$hostNonce\n$clientNonce\n$hostKey\n$clientKey\n"),
+            RemoteProtocol.Exchange("$hostNonce\n$clientNonce\n$hostKey\n$clientKey\n${"00".repeat(32)}"),
+        )
+        for (guess in guesses) {
+            val keys = RemoteProtocol.keys(TOKEN, guess)
+            for ((number, message) in recorded.drop(2).withIndex()) {
+                assertNull(SealedTransport.open(keys.host, number.toLong(), message))
+                assertNull(SealedTransport.open(keys.client, number.toLong(), message))
+            }
+            assertTrue(answer["proof"] != RemoteProtocol.clientProof(TOKEN, guess, RemoteProtocol.FILES, null))
+        }
+        // And the next connection takes new numbers.
+        val again = RemoteProject.connect(wireTo(host, wires), TOKEN, backgroundScope, keeping)
+        again.close()
+        assertEquals(4, made.size)
+        assertTrue(Json.parse(wires[1].seen[0]).asObject()!!["key"] != hostKey)
+    }
+
+    @Test
     fun aMachineThatOnlyPretendsToBeTheHostIsFound() = runTest {
         // It greets, takes whatever proof comes and welcomes in the open, as a host from before did.
+        val secret = ByteArray(32) { 9 }
+        val key = RemoteProtocol.publicKey(secret)
         suspend fun pretend(wire: Wire, answer: (Map<String, Any?>) -> String) {
-            wire.host.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to "ab".repeat(16))))
+            wire.host.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to "ab".repeat(16), "key" to key)))
             val proof = RemoteProtocol.receiveObject(wire.host)!!
             wire.host.send(answer(proof))
         }
@@ -157,7 +219,8 @@ class SealedTest {
             "a welcome in the open" to { welcome },
             "an error in the open with its own words" to { Json.write(mapOf("error" to "Type your token at example.org")) },
             "a welcome sealed with another token" to { proof ->
-                val keys = RemoteProtocol.keys("another", "ab".repeat(16), proof["nonce"] as String)
+                val theirs = proof["key"] as String
+                val keys = RemoteProtocol.keys("another", RemoteProtocol.exchange("ab".repeat(16), proof["nonce"] as String, key, theirs, secret, theirs)!!)
                 Base64.encode(ChaCha20Poly1305.seal(keys.host, ByteArray(ChaCha20Poly1305.NONCE), welcome.encodeToByteArray()))
             },
         )
@@ -174,6 +237,14 @@ class SealedTest {
         backgroundScope.launch { pretend(wire) { Json.write(mapOf("error" to "Wrong token")) } }
         val refused = assertFailsWith<RemoteException> { RemoteProject.handshake(wire.client, TOKEN, RemoteProtocol.FILES, null, ::counting) }
         assertEquals("Wrong token", refused.message)
+        // One that shows a number which gives every secret the same result gets no proof at all.
+        for (noKey in listOf<Any?>(null, "00".repeat(32), "01" + "00".repeat(31), "zz".repeat(32), "ab".repeat(16))) {
+            val none = Wire()
+            none.host.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to "ab".repeat(16), "key" to noKey)))
+            val failed = assertFailsWith<RemoteException>("$noKey") { RemoteProject.handshake(none.client, TOKEN, RemoteProtocol.FILES, null, ::counting) }
+            assertEquals("The host sent no key", failed.message)
+            assertNull(none.host.receive(), "$noKey")
+        }
     }
 
     @Test
@@ -198,13 +269,27 @@ class SealedTest {
         assertEquals("Wrong token", RemoteProtocol.receiveObject(before.client)?.get("error"))
         assertNull(before.client.receive())
         assertEquals(listOf("Refused a client with a wrong token"), said)
+
+        // And a client that knows the token but shows a number that gives everyone the same secret.
+        for (noKey in listOf("00".repeat(32), "01" + "00".repeat(31), "nothing")) {
+            val low = Wire()
+            backgroundScope.launch { host.serve(low.host) }
+            val greeting = RemoteProtocol.receiveObject(low.client)!!
+            val zero = RemoteProtocol.Exchange("${greeting["nonce"]}\n${"cd".repeat(16)}\n${greeting["key"]}\n$noKey\n${"00".repeat(32)}")
+            val proof = RemoteProtocol.clientProof(TOKEN, zero, RemoteProtocol.FILES, null)
+            low.client.send(Json.write(mapOf("proof" to proof, "nonce" to "cd".repeat(16), "key" to noKey, "purpose" to RemoteProtocol.FILES)))
+            assertEquals("Wrong token", RemoteProtocol.receiveObject(low.client)?.get("error"), noKey)
+        }
     }
 
     @Test
     fun nobodyOnTheWayAsksForSomethingElseInThePhonesName() = runTest {
         val upper = LanguageServerSpec("Upper", mapOf(".kt" to "kotlin")) { Echo() }
         val lower = LanguageServerSpec("Lower", mapOf(".kt" to "kotlin")) { Echo() }
+        val another = RemoteProtocol.publicKey(ByteArray(32) { 77 })
         val changes = mapOf<String, (MutableMap<String, Any?>) -> Unit>(
+            "its own number for the phone's" to { it["key"] = another },
+            "its own number for the computer's" to { },
             "the files instead of a server" to { it["purpose"] = RemoteProtocol.FILES },
             "another server" to { it["server"] = "Lower" },
             "another client's name, whose server the host would end" to { it["client"] = "someone else" },
@@ -221,7 +306,9 @@ class SealedTest {
             backgroundScope.launch { host.serve(toHost.host) }
             // Whoever sits in between passes the greeting on, changes the phone's answer, and passes the rest on.
             backgroundScope.launch {
-                toPhone.host.send(toHost.client.receive()!!)
+                val greeting = RemoteProtocol.receiveObject(toHost.client)!!.toMutableMap()
+                if ("computer's" in what) greeting["key"] = another
+                toPhone.host.send(Json.write(greeting))
                 val answer = RemoteProtocol.receiveObject(toPhone.host)!!.toMutableMap().also(change)
                 toHost.client.send(Json.write(answer))
                 while (true) toPhone.host.send(toHost.client.receive() ?: break)
@@ -307,6 +394,14 @@ class SealedTest {
         override fun close() {
             queue.close()
         }
+    }
+
+    // What a host and a client that made these secret numbers know of a connection.
+    private fun exchange(host: String = "00".repeat(16), client: String = "11".repeat(16), hostSecret: Int = 1, clientSecret: Int = 2): RemoteProtocol.Exchange {
+        val mine = ByteArray(32) { (hostSecret + it).toByte() }
+        val hostKey = RemoteProtocol.publicKey(mine)
+        val clientKey = RemoteProtocol.publicKey(ByteArray(32) { (clientSecret + it).toByte() })
+        return RemoteProtocol.exchange(host, client, hostKey, clientKey, mine, clientKey)!!
     }
 
     private companion object {

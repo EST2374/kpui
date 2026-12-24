@@ -306,8 +306,9 @@ class RemoteProject private constructor(
          * Connects to the host [open] reaches, shows it [token], and returns its project; throws
          * [RemoteException] with a message to show when the host cannot be reached or refuses.
          * The files' messages are read in [scope] (the UI's, in the editor: the editor's own
-         * calls come from there). [randomBytes] gives the client's nonces, which go into the keys
-         * that seal the connection: a program gives its platform's secure source.
+         * calls come from there). [randomBytes] gives the client's nonces and the secret number of
+         * each connection, which go into the keys that seal it: a program gives its platform's
+         * secure source.
          */
         suspend fun connect(
             open: () -> LspTransport,
@@ -379,16 +380,21 @@ class RemoteProject private constructor(
                 }
                 val nonce = hello["nonce"].asString()?.takeIf(RemoteProtocol::isNonce) ?: throw RemoteException("The host sent no nonce")
                 val mine = RemoteProtocol.nonce(randomBytes)
+                val secret = RemoteProtocol.secret(randomBytes)
+                val key = RemoteProtocol.publicKey(secret)
+                val hostKey = hello["key"].asString()
+                val exchange = RemoteProtocol.exchange(nonce, mine, hostKey, key, secret, hostKey) ?: throw RemoteException("The host sent no key")
                 val answer = mutableMapOf<String, Any?>(
-                    "proof" to RemoteProtocol.clientProof(token, nonce, mine, purpose, server, client),
+                    "proof" to RemoteProtocol.clientProof(token, exchange, purpose, server, client),
                     "nonce" to mine,
+                    "key" to key,
                     "purpose" to purpose,
                 )
                 if (server != null) answer["server"] = server
                 if (client != null) answer["client"] = client
                 transport.send(Json.write(answer))
                 val reply = transport.receive() ?: throw RemoteException("The host ended the connection")
-                val keys = RemoteProtocol.keys(token, nonce, mine)
+                val keys = RemoteProtocol.keys(token, exchange)
                 val opened = SealedTransport.open(keys.host, 0, reply) ?: throw RemoteException(refusal(reply), refused = true)
                 val welcome = try {
                     Json.parse(opened).asObject()
