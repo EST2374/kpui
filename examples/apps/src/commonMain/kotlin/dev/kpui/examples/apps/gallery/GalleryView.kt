@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -1693,8 +1694,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.cropPanel(editor: PhotoEditor) {
         div {
-            row(); justifyCenter(); gap(10.px)
+            row(); itemsCenter(); gap(12.px)
             roundButton("edit-turn", GalleryIcons.Rotate, "Turn") { editor.turn() }
+            div {
+                col(); flex1(); gap(2.px)
+                val tilt = editor.edit.tilt
+                div {
+                    id("edit-straight")
+                    row(); justifyCenter(); h(22.px)
+                    // Back to nothing: hard to hit with the slider itself.
+                    if (tilt != 0f) { cursorPointer(); role(Role.Button); label("Do not straighten"); onClick { editor.straighten(0f) } }
+                    text(if (tilt == 0f) "Straighten" else "Straighten  ${tiltText(tilt)}") { size(14.px); color(White) }
+                }
+                slider(tilt, -MAX_TILT..MAX_TILT, step = 0.5f, style = { id("edit-tilt"); label("Straighten") }) { editor.straighten(it) }
+            }
             roundButton("edit-flip", GalleryIcons.Flip, "Mirror") { editor.flip() }
         }
         div {
@@ -1735,6 +1748,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         slider(value, -1f..1f, step = 0.01f) { editor.adjust(editor.adjustment, it) }
     }
+}
+
+/** "+2.5°" or "−4°". */
+private fun tiltText(degrees: Float): String {
+    val halves = (abs(degrees) * 2).roundToInt()
+    return (if (degrees > 0) "+" else "\u2212") + halves / 2 + (if (halves % 2 == 1) ".5" else "") + "\u00b0"
 }
 
 /** The space between the viewer's pages, seen while they follow the finger. */

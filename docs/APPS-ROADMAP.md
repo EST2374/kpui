@@ -854,8 +854,15 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   copy beside the original. Screenshots `photos-viewer`, `photos-edit-crop`,
   `photos-edit-adjust`. Tried on the S24: open, swipe, turn, 1:1, a corner drag, saturation,
   save; the copy appears in `DCIM/Camera` and opens.
-- Left for later: changing the original (`createWriteRequest`), straightening by small
-  angles, filters, keeping the original's other EXIF (camera, place), and a preview drawn by
+- Straightening (2026-12-24): a slider between "Turn" and "Mirror" leans the picture by up to 30
+  degrees to either side, in halves, and enlarges it until no empty corner is left
+  (`PhotoEdit.tilt`); a tap on the number takes it back. A saved copy keeps the camera, the
+  exposure and the place of its original on Android: before, an edited photo was gone from its
+  place under "Search". The preview shows the newest edit while a slider moves, where every step
+  used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
+  against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
+  `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
+- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
