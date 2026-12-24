@@ -16,7 +16,7 @@ form itself says which one it will be:
 | Way | When | What the sender does | Account |
 | --- | --- | --- | --- |
 | The project's feedback service | the build names one (`Feedback.server`) | presses "Send"; the form says "Thank you. Your report has arrived." | none |
-| E-mail | no service is named, or it did not answer | presses "Send by e-mail"; the mail app opens with the report filled in, to look over and send | none (their own mailbox) |
+| E-mail | no service is named, or it did not answer | presses "Send by e-mail"; the mail app opens with the report filled in, to look over and send; the form stays and says "Now press send in your mail app." | none (their own mailbox) |
 | An issue on GitHub | always, as a line under the form | follows "On GitHub? Open it as an issue instead"; the browser opens a new issue, filled in | GitHub |
 
 Rules that hold for all three:
@@ -58,6 +58,7 @@ Nothing, for mail and GitHub. For the service, its address:
   reads).
 - Desktop: `-Dkpui.feedbackServer=https://.../api/v1/feedback` or the environment variable
   `KPUI_FEEDBACK_SERVER`.
+- The web page (`examples/isle-web`): opens the mail and GitHub beside itself; no service.
 - Any other host: `Feedback.server = "https://.../api/v1/feedback"` at its start, beside
   `Feedback.open`, `Feedback.openMail`, `Feedback.platform` and `Feedback.version`.
 

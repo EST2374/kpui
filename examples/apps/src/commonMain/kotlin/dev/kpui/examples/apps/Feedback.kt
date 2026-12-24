@@ -260,6 +260,10 @@ class FeedbackButton(
     var problem: String? by state(null)
         private set
 
+    /** Whether the report lies written in the mail app: the form says that sending it is still to be done there. */
+    var mailed by state(false)
+        private set
+
     // The way the form's main button takes: the service's, until it failed once for this report.
     private var mailInstead by state(false)
 
@@ -284,7 +288,7 @@ class FeedbackButton(
         // Beside the button, not in it: a tap in the form must not reach the button.
         dialog(open, onClose = { close() }, title = "Feedback on $app") {
             id("feedback-form")
-            if (sent) thanks() else form()
+            if (sent) thanks() else if (mailed) sendItThere() else form()
         }
     }
 
@@ -294,6 +298,17 @@ class FeedbackButton(
         div {
             row(); justifyEnd()
             button("Close", ButtonVariant.Primary) { id("feedback-close"); onClick { close() } }
+        }
+    }
+
+    // A form that just closed looked as if the report was on its way, and the mail stayed a draft.
+    private fun Div.sendItThere() {
+        text("Now press send in your mail app.")
+        caption("Your report is written there as an e-mail, but nothing is sent until you send it. If no mail app opened, write to ${Feedback.MAIL}.")
+        div {
+            row(); gap(8.px); justifyEnd(); wrap()
+            button("Open it again") { id("feedback-again"); onClick { mail() } }
+            button("Done", ButtonVariant.Primary) { id("feedback-done"); onClick { close() } }
         }
     }
 
@@ -361,7 +376,7 @@ class FeedbackButton(
 
     /**
      * Sends the report the way the form's main button says: to the service, which answers in
-     * the form, or to the mail app, after which the form closes, emptied for the next one.
+     * the form, or to the mail app, after which the form says that the mail is to be sent there.
      */
     fun send() {
         if (text.isBlank() || sending) return
@@ -384,12 +399,18 @@ class FeedbackButton(
             }
             return
         }
+        mail()
+    }
+
+    // Writes the report in the mail app; it is kept here until the form closes, for another try.
+    private fun mail() {
         val address = Feedback.mailAddress(app, kind, text, details)
         val opener = Feedback.openMail
         val taken = if (opener != null) opener(address) else { Feedback.open(address); true }
         if (taken) {
-            finish()
+            mailed = true
         } else {
+            mailed = false
             noMailApp = true
             problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; \"Copy my text\" takes what you wrote along."
         }
@@ -421,6 +442,9 @@ class FeedbackButton(
     }
 
     private fun close() {
+        // Handed to the mail app: the next report starts empty.
+        if (mailed) text = ""
+        mailed = false
         open = false
         sent = false
         problem = null

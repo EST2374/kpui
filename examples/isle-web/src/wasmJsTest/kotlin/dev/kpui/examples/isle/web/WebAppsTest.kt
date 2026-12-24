@@ -1,5 +1,6 @@
 package dev.kpui.examples.isle.web
 
+import dev.kpui.examples.apps.Insults
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,5 +20,13 @@ class WebAppsTest {
         val host = WebHost("", sampleWeather = true) { error("Nothing is asked of the window while an app is made") }
         val failed = webApps.mapNotNull { app -> runCatching { app.start(host) }.exceptionOrNull()?.let { "${app.entry.id}: $it" } }
         assertEquals(emptyList(), failed)
+    }
+
+    /** The feedback form's words are looked for with patterns, which Kotlin reads by itself in a browser. */
+    @Test
+    fun insultsAreFoundInTheBrowserToo() {
+        for (text in listOf("So ein Idiot hat das gebaut", "1diot", "I d i o t", "Schei\u00dfe", "f*ck", "fuuuck", "Idi\u200Bot", "Halt's Maul"))
+            assertEquals(1, Insults.find(text).size, "$text -> ${Insults.find(text)}")
+        for (text in listOf("Die App ist dumm und nervt", "Der Barsch", "A B C D E", "**wichtig**")) assertEquals(emptyList(), Insults.find(text), text)
     }
 }

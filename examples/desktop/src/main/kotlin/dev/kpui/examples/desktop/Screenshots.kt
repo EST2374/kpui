@@ -1482,6 +1482,17 @@ private fun appShots(shot: Shot) {
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }
+        // Once the mail app has it: sending is still to be done there.
+        shot("feedback-mailed", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.window.clickText("What would you like the app to do?")
+            window.window.textInput("A dark mode for the list of notes.")
+            window.advance(300)
+            window.click("feedback-send")
+            window.advance(300)
+        }
         // The same form where a build names the project's feedback service: it sends by itself.
         dev.kpui.examples.apps.Feedback.server = "https://feedback.example.org/reports"
         shot("feedback-service", 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
