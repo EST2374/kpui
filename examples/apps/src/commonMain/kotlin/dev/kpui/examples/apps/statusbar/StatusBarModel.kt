@@ -356,7 +356,7 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         this.open = open
         closing?.cancel()
         closing = if (open) null else launch {
-            delay(ARRIVED_MILLIS)
+            delay(GLIDE_MILLIS.toLong())
             hide()
         }
     }
@@ -617,14 +617,11 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     }
 
     companion object {
-        /** How long the panel glides the rest of its way. */
+        /** How long the panel glides the rest of its way, whatever speed the finger gave it. */
         const val GLIDE_MILLIS = 320
 
         /** Takes the panel in or out, from a finger's speed or from rest. */
         val SPRING = Spring(GLIDE_MILLIS)
-
-        // When it has arrived even if the finger let go of it on the way back.
-        private const val ARRIVED_MILLIS = GLIDE_MILLIS + 80L
 
         const val DEFAULT_BAR_HEIGHT = 28f
         private const val DEFAULT_SCREEN_HEIGHT = 800f
