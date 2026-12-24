@@ -359,6 +359,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun level (I)Ldev/kpui/Div;
 	public final fun liveRegion (Ldev/kpui/LiveRegion;)Ldev/kpui/Div;
 	public static synthetic fun liveRegion$default (Ldev/kpui/Div;Ldev/kpui/LiveRegion;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun modal (Z)Ldev/kpui/Div;
+	public static synthetic fun modal$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -374,6 +376,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun onDragAfterLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;

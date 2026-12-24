@@ -1156,7 +1156,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
 
         fun Div.viewerParts(item: MediaItem) {
-            id("viewer")
+            // The grid lies behind it, for a screen reader and for Tab too.
+            id("viewer"); modal()
             absolute(); inset(0.px)
             focusable()
             // Opened by another app, back belongs to the system (it returns to that app) unless
