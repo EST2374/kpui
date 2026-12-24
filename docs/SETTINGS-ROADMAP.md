@@ -1,11 +1,12 @@
 # Settings roadmap
 
 kpui Settings (W9 in [APPS-ROADMAP.md](APPS-ROADMAP.md)) lists the phone's settings with their
-state, but a tap on almost any of them leaves kpui: `AndroidPhoneSettings.open` starts the
-system's page, which on the S24 is Samsung's settings app. Only the kpui apps' own switches
-(U2) are changed inside kpui. The maintainer wants this to end (2026-12-20): a setting should
-be changed where it is shown, and a jump into Samsung's settings should become the exception
-that the row announces, not the rule.
+state. When this was planned (2026-12-20), a tap on almost any of them left kpui for the system's
+page, which on the S24 is Samsung's settings app. The maintainer wanted that to end: a setting
+should be changed where it is shown, and a jump into Samsung's settings should be the exception
+that the row announces, not the rule. That is how it is now for everything the tiers A and B
+below allow (SE1 to SE4, SE6); left are the check of every page on the S24 (SE0) and the
+decision about Shizuku (SE5).
 
 An app cannot simply become Android's settings: most switches of the system are guarded by
 permissions that only the system's own apps hold. This roadmap therefore sorts every page that
@@ -113,10 +114,10 @@ leaves kpui. Today 21 of 21.
 - [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
 - [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too; kpui's own schedules open
+- [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
-- [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
+- [x] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow, "More in Android's settings", the narrowest pages and the rows of what stays Android's
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
 SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in with SE2.
@@ -132,6 +133,27 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   quick settings).
 - Each write changes the maintainer's phone: ask first, note the old value, put it back after.
 - Record the results in a table here; a key that One UI ignores moves to C (or to SE5).
+- **The script (2026-12-23):** `examples/android/scripts/settings_measure.py --serial <phone>`
+  asks the phone which activity answers each page kpui opens (AOSP's, Google's or Samsung's)
+  and notes every key kpui reads or writes, without changing anything. With `--write` it
+  writes each key once from the shell, reads it back, compares it with what the system shows
+  (the display's brightness, rotation, font scale, the timeout, location, battery saver, the
+  night mode) and puts the old value back, asking before each key. The report is a set of
+  tables for this section, in `examples/android/build/settings-measure/`. On the emulator
+  (Android 17) all 33 pages answer, and every key the system shows follows the write, except
+  `ui_night_mode`, as found below; everything was put back.
+- **On the S24 (SM-S928B, Android 17, One UI 9.0, 2026-12-23), reading only:** all 33 pages
+  answer, each with the first intent kpui tries, so no row falls back. All but three are
+  activities of the settings app, which on Samsung keeps AOSP's package name
+  (`com.android.settings`) and is Samsung's own: the panels for Wi-Fi, internet, NFC and the
+  volume, the four pages where an access is granted for kpui alone, a kind of notification,
+  and the rest of the rows. The software update is Google's (`gms/.update.SystemUpdateActivity`),
+  the default apps the permission controller's. SIM cards is the one to look at: One UI answers
+  `MANAGE_ALL_SIM_PROFILES_SETTINGS` with `telephonyui/.netsettings.NoPermissionSimCardMgrActivity`,
+  whose name says it may refuse an app; if it does, SIM cards should try the operator's page
+  first on Samsung. The keys read as expected (brightness 42 in adaptive mode, the night mode
+  on, location on). The writes (`--write`) are still open: they change the phone and need the
+  maintainer's yes for that run.
 - **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
   SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
   settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
@@ -284,6 +306,20 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   (AndroidWifi, 2.4 GHz, 10.0.2.16, router 10.0.2.2), 164 MB over Wi-Fi for the Play Store,
   the battery's list, the mobile data page's note that no app used any, and the cache dialog
   after granting all files access; all set back afterwards. Left: kpui's own schedules.
+- **kpui's own Do not disturb schedules built (2026-12-23).** The Do not disturb page lists
+  kpui's schedules, each with its days, times and what it lets through, switched on and off in
+  place, and "Add a schedule". A schedule has a screen of its own: its name, its days, the start
+  and the end on one dial (an end before the start is on the next day) and priority only,
+  alarms only or total silence. Android keeps each as an automatic rule of kpui's
+  (`addAutomaticZenRule`, `TYPE_SCHEDULE_TIME` from Android 15) that names kpui's settings as
+  the page to change it, so Android's own list of modes shows it and opens kpui for it. An app
+  may not hand its rule to the system's schedule provider: Android 17 drops it as the owner
+  (tried on the emulator), so nothing would switch it. kpui switches it itself
+  (`setAutomaticZenRuleState`) and wakes at the next start or end with an exact alarm, on the
+  clock app's `USE_EXACT_ALARM`, set again after a restart, an update and a change of the
+  clock (`QuietScheduleReceiver`). The times are worked out in common code
+  (`QuietSchedule.activeAt`, `minutesToChange`). Eight new cases in `PhoneSettingsTest`, two
+  new screenshots (`settings-dnd`, `settings-schedule-dark`).
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 
@@ -325,6 +361,19 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 - C rows stay jumps for good: the lock screen and biometrics, accounts, the software update,
   SIM management, setting the time by hand, Samsung's own features, and "All settings" as
   the way out.
+
+Built (2026-12-23). The list has rows for what stays Android's, each with the arrow out of a
+box and its own words for the search: SIM cards under Connections, accessibility and the
+software update under Phone, and a group "Security and privacy" with the lock screen and
+biometrics, privacy and accounts. Each opens the narrowest page Android answers: the list of
+SIMs (`ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS`, the operator's page before Android 12), the
+system update (`android.settings.SYSTEM_UPDATE_SETTINGS`, the page about the phone where no
+one answers it), security, privacy and the accounts. Do not disturb access opens kpui's own
+page of it (`android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS` with kpui's package,
+which AOSP answers) instead of the list of every app, as the other accesses already did, and
+each access page is tried, not looked up, since Android 11 hides the settings' activities from
+apps. All checked on the emulator (Android 17): every row lands on its page. Samsung's own
+features stay behind "All settings" until SE0 measures the S24.
 
 ## Risks
 

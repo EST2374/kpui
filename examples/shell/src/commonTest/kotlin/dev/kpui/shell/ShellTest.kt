@@ -19,6 +19,8 @@ class ShellTest {
         override fun invoke(notice: Notice, action: String) { calls.add("invoke ${notice.id} $action") }
         override fun copy(clip: Clip) { calls.add("copy ${clip.text}") }
         override fun connect(wifi: Wifi, password: String?) { calls.add("connect ${wifi.name} $password") }
+        override fun forget(wifi: Wifi) { calls.add("forget ${wifi.name}") }
+        override fun forget(device: BluetoothDevice) { calls.add("forget ${device.name}") }
         override fun activate(item: TrayItem) { calls.add("activate ${item.id}") }
         override fun choose(item: TrayItem, entry: TrayEntry) { calls.add("choose ${entry.label}") }
         override fun applyMonitors(rules: List<MonitorRule>) { calls.add("monitors ${rules.map { it.fields["scale"] }}") }
@@ -90,6 +92,73 @@ class ShellTest {
         platform.posix.mkdir("build", 0x1FFu)
         platform.posix.mkdir("build/shell", 0x1FFu)
         assertTrue(screenshot("build/shell/$name.png"))
+    }
+
+    @Test
+    fun picturesOfTheShapes() {
+        val look = shellThemes(ThemeMode.Dark)
+        val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+        model.notify(notice(1))
+        model.toggle(Page.Home, "status")
+        for (shape in ShellShape.entries) {
+            model.chooseShape(shape, look)
+            look.dark = look.dark.copy(motion = Motion.None)
+            window.picture("home-${shape.name.lowercase()}")
+        }
+        model.open(Panel.Launcher)
+        window.picture("launcher-material")
+        window.dispose()
+    }
+
+    @Test
+    fun theBarShowsWhatItIsToldTo() {
+        val look = shellThemes(ThemeMode.Dark)
+        look.dark = look.dark.copy(motion = Motion.None)
+        val window = HeadlessWindow(1400, 560) { Desktop(BarView(model, look), model, look) }
+        window.render()
+        val volume = window.boundsOf("volume")
+        model.moveOnBar(BarItem.Control, right = false)
+        for (item in listOf(BarItem.Volume, BarItem.Control)) while (model.placeOf(item).side != BarSide.Start) model.moveOnBar(item, right = false)
+        model.showOnBar(BarItem.Launcher, false)
+        model.showOnBar(BarItem.Clock, false)
+        model.colorOnBar(BarItem.Volume, rgb(0xF0803C))
+        model.colorOnBar(BarItem.Workspaces, rgb(0x9A6CF0))
+        model.colorOnBar(BarItem.Session, rgb(0xE5484D))
+        window.render()
+        assertTrue(window.boundsOf("volume").x < 700f && volume.x > 700f)
+        for (gone in listOf("launcher", "clock")) assertEquals(emptyList(), window.find { it.id?.key == gone }, gone)
+        window.picture("bar-own")
+        // The key for the applications opens them all the same, where their button would be.
+        model.open(Panel.Launcher)
+        window.render()
+        assertTrue(window.boundsOf("category-All").x < 300f)
+        window.picture("bar-own-launcher")
+        // The control center hangs from the side its button is on, and the settings where it was.
+        window.click("control")
+        window.render()
+        assertEquals(BarSide.Start, model.panelSide)
+        window.picture("bar-own-control")
+        model.open(Panel.Settings)
+        assertEquals(BarSide.Start, model.panelSide)
+        model.close()
+        // Toasts come up on the right, where nothing is open now.
+        model.notify(notice(1))
+        model.toggle(Page.Home, "status")
+        assertEquals(1, model.shownToasts.size)
+        model.close()
+        window.dispose()
+    }
+
+    @Test
+    fun aRightClickOnTheBarOpensTheSettings() {
+        val window = window()
+        window.render()
+        for (item in BarItem.entries) model.showOnBar(item, false)
+        window.render()
+        window.window.mouseDown(500f, 20f, MouseButton.Right)
+        window.window.mouseUp(500f, 20f, MouseButton.Right)
+        assertEquals(Panel.Settings, model.panel)
+        window.dispose()
     }
 
     private fun notice(id: Int, millis: Long = 0) = Notice(id, "Chat", "Anna", "Are you coming?", actions = listOf("default" to "Open", "reply" to "Reply"), millis = millis)
@@ -328,6 +397,49 @@ class ShellTest {
     }
 
     @Test
+    fun whatCannotBeBroughtBackAsksBeforeItIsForgotten() {
+        val window = window()
+        model.copied(Clip("https://example.org"))
+        window.render()
+        window.click("clipboard")
+        window.render()
+        window.click("clear clipboard")
+        window.render()
+        window.picture("clipboard-asks")
+        assertTrue(model.clips.isNotEmpty(), "asked first")
+        window.click("keep clipboard")
+        window.render()
+        assertTrue(model.clips.isNotEmpty())
+        window.click("clear clipboard")
+        window.render()
+        window.click("clear clipboard for good")
+        window.render()
+        assertTrue(model.clips.isEmpty())
+        // A network's password goes with it, and a device has to be paired again.
+        model.open(Panel.Control)
+        model.turnTo(Page.Network)
+        window.render()
+        window.click("forget wifi")
+        window.render()
+        assertTrue(window.shows("You need its password to connect again"))
+        window.picture("network-asks")
+        assertFalse(system.calls.any { it.startsWith("forget") })
+        window.click("forget for good")
+        window.render()
+        assertEquals("forget Home", system.calls.last())
+        model.turnTo(Page.Bluetooth)
+        window.render()
+        window.click("forget device")
+        window.render()
+        assertTrue(window.shows("You have to pair it again to use it"))
+        window.click("keep")
+        window.render()
+        assertFalse(window.shows("You have to pair it again to use it"))
+        assertEquals("forget Home", system.calls.last(), "nothing more")
+        window.dispose()
+    }
+
+    @Test
     fun theClipboardsSearchHasTheKeyboard() {
         val window = window()
         window.render()
@@ -493,6 +605,46 @@ class ShellTest {
         window.render()
         assertTrue(window.shows("Off"))
         window.dispose()
+    }
+
+    @Test
+    fun onlyWhatChangedOfTheSoundIsAskedFor() {
+        assertEquals(SoundPart.Speakers, soundPart("Event 'change' on sink #54", emptySet()))
+        assertEquals(SoundPart.Streams, soundPart("Event 'new' on sink-input #186", emptySet()))
+        assertEquals(SoundPart.Server, soundPart("Event 'change' on server #4294967295", emptySet()))
+        // Asking makes these itself: an answer to them would never end.
+        assertEquals(null, soundPart("Event 'new' on client #191", emptySet()))
+        assertEquals(null, soundPart("Event 'change' on card #45", emptySet()))
+        // What records a speaker changes with it, a microphone does not.
+        assertEquals(null, soundPart("Event 'change' on source #54", setOf(54)))
+        assertEquals(SoundPart.Microphones, soundPart("Event 'change' on source #55", setOf(54)))
+    }
+
+    @Test
+    fun theSoundKeepsWhatIsNotAskedAnew() {
+        fun volume(percent: Int) = """"volume": {"front-left": {"value_percent": "$percent%"}}"""
+        val sound = Sound()
+        sound.take(SoundPart.Server, """{"default_sink_name": "speaker", "default_source_name": "mic"}""")
+        sound.take(SoundPart.Speakers, """[{"index": 54, "name": "speaker", "description": "Card Speaker", "mute": false, ${volume(65)}},
+            {"index": 60, "name": "hdmi", "description": "Card HDMI", "mute": true, ${volume(30)}}]""")
+        sound.take(SoundPart.Microphones, """[{"index": 54, "name": "speaker.monitor", "description": "Monitor", "mute": false, ${volume(100)}},
+            {"index": 55, "name": "mic", "description": "Microphone", "mute": true, ${volume(40)}}]""")
+        sound.show(model)
+        assertEquals(setOf(54), sound.monitors)
+        assertEquals(0.65f, model.volume)
+        assertEquals(false, model.muted)
+        assertEquals(0.4f, model.microphone)
+        assertEquals(true, model.microphoneMuted)
+        assertEquals(listOf("Speaker", "HDMI"), model.audio.outputs.map { it.name })
+        assertEquals(listOf("mic"), model.audio.inputs.map { it.id })
+
+        sound.take(SoundPart.Server, """{"default_sink_name": "hdmi", "default_source_name": "mic"}""")
+        sound.take(SoundPart.Streams, """[{"index": 7, "mute": false, ${volume(80)}, "properties": {"application.name": "Player"}}]""")
+        sound.show(model)
+        assertEquals(0.3f, model.volume)
+        assertEquals(true, model.muted)
+        assertEquals(0.4f, model.microphone)
+        assertEquals(listOf(AudioStream(7, "Player", 0.8f, false)), model.audio.streams)
     }
 
     @Test

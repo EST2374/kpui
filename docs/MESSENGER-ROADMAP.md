@@ -89,12 +89,6 @@ places where C1's `ChatBackend` goes.
   Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
   provider, so one account serves notes, files and chat. The app still works with any other
   homeserver, federated or not (C2); only the project's own server starts without federation.
-- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
-  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
-  first, so every message, member list and file stays on that server and erasure (GDPR
-  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
-  provider, so one account serves notes, files and chat. The app still works with any other
-  homeserver, federated or not (C2); only the project's own server starts without federation.
 
 ## Framework work this needs
 
@@ -205,8 +199,7 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 - Pictures show in the timeline at their aspect ratio and open full size. Files are saved or
   opened with another app.
 - Sharing a picture from another app to the messenger picks a chat and sends it.
-- kpui decodes PNG on the native desktop only so far. JPEG and WebP, which phones send, must be
-  decoded on every platform the app runs on (FEEDBACK if not).
+- kpui decodes PNG, JPEG and WebP on every platform, which is what phones send.
 
 ### C8 · Notifications without Google
 

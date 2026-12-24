@@ -3,3 +3,5 @@ A gallery for the photos and videos on your phone.
 It shows them by day and by album, zooms, plays videos and opens pictures from other apps. If you allow it only some photos, it shows those.
 
 It has no internet permission, so no picture can leave your phone through it. No cloud, no account, no ads, no tracking.
+
+The search also finds places. Where your photos were taken stays on your phone, and the places show as coordinates. If you would rather see the names of the towns, turn on "Show town names" in the search. Android then looks them up, on most phones at Google. It is told where your photos were taken, but gets no photos. This is off until you turn it on.

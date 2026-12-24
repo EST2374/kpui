@@ -28,6 +28,14 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Other home screens and keyboards, which need no icon: "Your apps" lists them. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
         <!-- Apps with widgets, for the names of the apps in the widget picker. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -98,5 +106,13 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/lock_service" />
         </service>
+
+        <!-- The shape and the colour picked in the launcher's settings, for kpui's keyboard and the
+             apps that are released alone to follow: to read only, and nothing else is in it. -->
+        <provider
+            android:name="dev.kpui.examples.android.LookProvider"
+            android:authorities="${applicationId}.look"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

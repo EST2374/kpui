@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.camera
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
 import kotlin.math.PI
@@ -13,17 +16,18 @@ private val White = Color.White
 private val Dim = rgba(255, 255, 255, 0.7f)
 private val Chip = rgba(255, 255, 255, 0.14f)
 private val Shade = rgba(0, 0, 0, 0.45f)
-private val Accent = KpuiGreen.Dark
+private val Accent get() = AppLook.color?.dark ?: KpuiGreen.Dark
 
 /** Text on [Accent], which is light enough to need dark type (6.9:1). */
-private val OnAccent = KpuiGreen.OnDark
+private val OnAccent get() = AppLook.color?.onDark ?: KpuiGreen.OnDark
 private val Sun = rgb(0xF2C14E)
 private val Record = rgb(0xE5484D)
 
 /** The camera's theme: dark whatever the system says, as a viewfinder is. */
-fun cameraThemes(): Themes = Themes(
-    light = Theme.dark().withAccent(Accent, onAccent = OnAccent),
-    dark = Theme.dark().withAccent(Accent, onAccent = OnAccent),
+fun cameraThemes(): Themes = AppThemes(
+    light = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark),
+    dark = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark),
+    follows = Follows.ShapeAndColour,
     mode = ThemeMode.Dark,
 )
 
@@ -60,17 +64,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     // so that only it is rendered again.
     private val level = LevelView(model)
 
-    // Where a finger went down on the preview, to tell a swipe from a tap; not state, as
-    // nothing on screen shows it.
-    private var downX = 0f
-    private var downY = 0f
-    private var tracking = false
-    private var swiped = false
-    // A drag that began on the exposure slider: whatever it ends on is not a tap or a swipe.
-    private var sliding = false
-
-    // The exposure when a drag on the slider began, and where it began.
-    private var dragFromY = 0f
+    // The exposure when a drag on the slider began; not state, as nothing on screen shows it.
     private var dragFromExposure = 0f
 
     override fun render(): Element = surface(themes) {
@@ -100,36 +94,19 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         val width = previewHeight / aspect
         div {
             id("preview"); relative(); w(width.px); selfCenter(); h(previewHeight.px); flexNone(); overflowHidden()
-            onMouseDown { event ->
-                downX = event.position.x
-                downY = event.position.y
-                tracking = true
-                swiped = false
-                sliding = false
-            }
-            onMouseUp { event ->
-                if (!tracking) return@onMouseUp
-                tracking = false
-                val dx = event.position.x - downX
-                val dy = event.position.y - downY
+            onDrag { drag ->
+                if (drag.phase != GesturePhase.End || drag.cancelled) return@onDrag
                 // A short flick counts too, by its speed.
-                val across = abs(dx) > SWIPE || abs(event.velocityX) > FLICK
-                val along = abs(dy) > SWIPE || abs(event.velocityY) > FLICK
-                if (abs(dx) >= abs(dy) && across) {
-                    swiped = true
+                val across = abs(drag.movedX) > SWIPE || abs(drag.velocityX) > FLICK
+                val along = abs(drag.movedY) > SWIPE || abs(drag.velocityY) > FLICK
+                if (abs(drag.movedX) >= abs(drag.movedY)) {
                     // Content follows the finger: a swipe to the left brings the mode on the right.
-                    model.swipeMode(next = dx < 0)
-                } else if (abs(dy) > abs(dx) && along) {
-                    swiped = true
+                    if (across) model.swipeMode(next = drag.movedX < 0)
+                } else if (along) {
                     model.switchSide()
                 }
             }
             onClick { event ->
-                if (swiped || sliding) {
-                    swiped = false
-                    sliding = false
-                    return@onClick
-                }
                 val b = event.bounds
                 model.focusAt((event.position.x - b.x) / b.width, (event.position.y - b.y) / b.height)
             }
@@ -192,19 +169,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         div {
             id("exposure"); absolute(); left(sliderX.px); top(sliderY.px); w(SLIDER_WIDTH.px); h(SLIDER_HEIGHT.px)
             role(Role.Slider); label("Exposure")
-            onMouseDown { event ->
-                tracking = false
-                sliding = true
-                dragFromY = event.position.y
-                dragFromExposure = model.exposure
+            onDrag { drag ->
+                if (drag.phase == GesturePhase.Start) dragFromExposure = model.exposure
+                model.exposeTo(dragFromExposure - drag.movedY / (SLIDER_HEIGHT - SUN) * range)
             }
-            onMouseMove { event ->
-                if (event.isDragging) {
-                    val moved = (dragFromY - event.position.y) / (SLIDER_HEIGHT - SUN) * range
-                    model.exposeTo(dragFromExposure + moved)
-                }
-            }
-            onMouseUp { }
+            // A tap on it is not one on the preview, which would move the focus.
             onClick { }
             // The line, with a gap where the sun is.
             div { absolute(); left((SLIDER_WIDTH / 2 - 0.75f).px); top(0.px); bottom(0.px); w(1.5f.px); bg(Sun.withAlpha(0.6f)) }
@@ -472,6 +441,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             col(); flex1(); center(); gap(12.px); px(32.px)
             icon(CameraIcons.Camera) { size(64.px); stroke(1.4f); color(Dim) }
             text(reason) { color(White); textCenter() }
+            div {
+                col(); itemsCenter(); gap(12.px); mt(8.px)
+                pill("camera-again", "Try again", filled = true) { model.tryAgain() }
+                if (model.canStartOver) pill("camera-back", "Take photos with the back camera", filled = false) { model.startOver() }
+            }
         }
     }
 

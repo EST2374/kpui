@@ -66,9 +66,10 @@ private fun <T> buildSegmentedButton(
     val bar = Div()
     bar.apply {
         // Columns of one width: the widest label's, or equal shares of a width the bar is given.
-        gridCols(options.size); flexNone()
+        // One row that takes the bar's height, whatever the caller makes of it.
+        gridCols(options.size); gridRows(1); flexNone()
         h(metrics.controlHeight)
-        roundedFull()
+        pillCorners(metrics)
         border(metrics.borderWidth, palette.border)
         bg(palette.surface)
         // The segments' fills are clipped to the bar's round ends.
@@ -93,7 +94,7 @@ private fun <T> buildSegmentedButton(
             val svgPath = icon(option)
             div {
                 id(index)
-                minW(0.px); h((metrics.controlHeight.value - 2 * metrics.borderWidth.value).px)
+                minW(0.px)
                 row(); center(); gap(6.px)
                 px(14.px)
                 if (index > 0) borderL(metrics.borderWidth)

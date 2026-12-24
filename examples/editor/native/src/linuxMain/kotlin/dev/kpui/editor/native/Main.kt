@@ -2,7 +2,9 @@ package dev.kpui.editor.native
 
 import dev.kpui.*
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.PosixBrowser
 import dev.kpui.editor.model.PosixProjectFs
+import dev.kpui.editor.model.PosixShells
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.PosixLspTransport
@@ -66,6 +68,8 @@ fun main(args: Array<String>) {
     val plan = StartPlan.of(paths, { if (isDirectory(it)) true else if (access(it, F_OK) == 0) false else null }) { access(it, F_OK) == 0 }
     val home = getenv("HOME")?.toKString()?.takeIf { it.startsWith('/') } ?: "/"
     val bench = Workbench(PosixProjectFs, servers, home, PosixStore("$home/.config/kpui-editor")) { access(it, F_OK) == 0 }
+    bench.shells = PosixShells
+    bench.onOpenUrl = PosixBrowser::open
     application {
         // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).
         window(title = "kpui Editor", width = 1200, height = 800) { bench }

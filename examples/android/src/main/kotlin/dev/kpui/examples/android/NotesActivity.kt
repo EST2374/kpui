@@ -1,7 +1,6 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -17,6 +16,7 @@ import dev.kpui.Kpui
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
+import dev.kpui.android.drawBehindSystemBars
 import dev.kpui.android.setKpuiContent
 import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.apps.notes.DocumentTree
@@ -63,19 +63,11 @@ class NotesActivity : Activity() {
                 override fun share(subject: String, text: String) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     if (subject.isNotEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, subject)
-                    try {
-                        startActivity(Intent.createChooser(send, null))
-                    } catch (e: ActivityNotFoundException) {
-                        // Nothing takes text: there is nothing to share with.
-                    }
+                    startOrTell(this@NotesActivity, "No app on this device takes text", Intent.createChooser(send, null))
                 }
 
                 override fun openLink(url: String) {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    } catch (e: ActivityNotFoundException) {
-                        // No app opens such an address: the link stays text.
-                    }
+                    startOrTell(this@NotesActivity, "No app on this device can open $url", Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }
 
                 // An address of the phone's own (content://), or a file beside the notes.
@@ -111,6 +103,7 @@ class NotesActivity : Activity() {
                         @Suppress("DEPRECATION")
                         window.decorView.systemUiVisibility = if (!on) 0 else
                             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        if (!on) drawBehindSystemBars()
                     }
                 }
 
