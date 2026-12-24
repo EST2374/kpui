@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
@@ -71,13 +72,23 @@ class ClockView(
             ringingScreen(model, ringing)
             return@surface
         }
-        navHost(model.nav, back = { if (model.nav.top == ClockScreen.EditAlarm) model.closeEditor() else model.nav.pop(); true }) { screen ->
+        navHost(model.nav, back = { if (model.nav.top == ClockScreen.EditAlarm) leaveEditor() else model.nav.pop(); true }) { screen ->
             when (screen) {
                 ClockScreen.Pages -> pages()
                 ClockScreen.EditAlarm -> model.draft?.let { editor(it) }
                 ClockScreen.AddCity -> addCity()
             }
         }
+    }
+
+    /** Closes the alarm's editor without saving; one with something changed asks first. */
+    private fun leaveEditor() {
+        fun leave() {
+            pickingMinutes = false
+            model.closeEditor()
+        }
+        if (!model.draftChanged) leave()
+        else asking = discardChanges(if (model.draftIsNew) "The new alarm is not saved yet." else "What you changed is not saved yet.") { leave() }
     }
 
     private fun Div.pages() {
@@ -243,7 +254,7 @@ class ClockView(
                 id("edit-cancel"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
                 label("Cancel")
                 active { bg(palette.surfacePressed) }
-                onClick { model.closeEditor() }
+                onClick { leaveEditor() }
                 icon(ClockIcons.Close) { size(22.px); stroke(2f) }
             }
             text(if (model.draftIsNew) "New alarm" else "Edit alarm") { flex1(); size(20.px) }

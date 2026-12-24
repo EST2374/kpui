@@ -214,4 +214,30 @@ class ClockViewTest {
         assertFalse(window.shows(words))
         access.release()
     }
+
+    @Test
+    fun leavingAChangedAlarmAsksFirst() {
+        val window = window()
+        window.click("alarm-new")
+        window.slide()
+        window.click("edit-cancel")
+        window.slide()
+        assertNull(model.draft, "nothing changed, nothing to ask")
+        window.click("alarm-new")
+        window.slide()
+        window.click("day-0")
+        window.advance(0)
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.slide()
+        assertEquals(1, model.draft?.days)
+        window.click("edit-cancel")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.slide()
+        assertNull(model.draft)
+        assertTrue(model.alarms.isEmpty())
+    }
 }

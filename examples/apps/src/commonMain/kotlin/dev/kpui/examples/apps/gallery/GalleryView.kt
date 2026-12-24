@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.withAppSnackbars
@@ -46,7 +47,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private var arrangingAt: Point? by state(null)
 
     private fun ask(title: String, detail: String, action: String = "Delete", run: () -> Unit) {
-        asking = Confirmation(title, detail, action, run)
+        asking = Confirmation(title, detail, action, run = run)
     }
 
     // What goes into an album once the user says into which; kept while the dialog fades out.
@@ -1555,14 +1556,22 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // How large the editor's stage is, between its bar and its panel.
     private var editStage by state(Size.Zero)
 
+    /** Closes the editor; one with changes asks first, and one that saves is waited for. */
+    private fun leaveEditor(editor: PhotoEditor) {
+        if (editor.saving) return
+        if (editor.edit.isNone) model.closeEditor()
+        else asking = discardChanges("The photo stays as it was. \"Save copy\" keeps what you changed.") { model.closeEditor() }
+    }
+
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
         col(); sizeFull(); bg(Black)
-        onBack { model.back() }
+        onBack { leaveEditor(editor) }
+        confirmDialog(asking) { asking = null }
         val edit = editor.edit
         div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(12.px); flexNone()
-            roundButton("edit-close", GalleryIcons.Close, "Close") { model.closeEditor() }
+            roundButton("edit-close", GalleryIcons.Close, "Close") { leaveEditor(editor) }
             roundButton("edit-undo", GalleryIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             roundButton("edit-redo", GalleryIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
             div { flex1() }

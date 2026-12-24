@@ -1445,6 +1445,36 @@ class GalleryTest {
     }
 
     @Test
+    fun leavingAnEditedPhotoAsksFirst() {
+        val (window, model, source) = openEditor()
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.advance(300)
+        assertEquals(editor, model.editor)
+        assertFalse(editor.edit.isNone)
+        window.click("edit-close")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertNull(model.editor)
+        assertNotNull(model.viewing, "back on the photo")
+        assertTrue(source.saved.isEmpty())
+        // Without a change the cross closes at once.
+        window.advance(300)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        window.click("edit-close")
+        window.advance(0)
+        assertNull(model.editor)
+    }
+
+    @Test
     fun aCopyThatCannotBeSavedSaysSoAndKeepsTheChanges() {
         val sample = editable()
         var full = true

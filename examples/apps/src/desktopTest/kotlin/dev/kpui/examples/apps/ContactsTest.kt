@@ -355,6 +355,30 @@ class ContactsTest {
     }
 
     @Test
+    fun goingOnInThePhonesEditorAsksBeforeItDropsWhatWasTyped() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        window.click("editor-name")
+        window.window.textInput("!")
+        window.click("editor-elsewhere")
+        window.advance(0)
+        assertTrue(source.edits.isEmpty())
+        window.clickText("Keep editing")
+        window.advance(300)
+        assertTrue(model.editor?.changed == true)
+        window.click("editor-elsewhere")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(listOf<Pair<Long?, String>>(1L to ""), source.edits)
+    }
+
+    @Test
     fun aRefusalOrAFailedSaveKeepsTheEditorOpenAndSaysWhy() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)

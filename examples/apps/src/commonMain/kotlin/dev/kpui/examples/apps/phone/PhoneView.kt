@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
@@ -539,7 +540,14 @@ class PhoneView(
                 if (!model.contactsOnly) div {
                     id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
                     role(Role.Button); active { opacity(0.6f) }
-                    onClick { model.editElsewhere() }
+                    onClick {
+                        // The number goes along; anything else that was typed does not.
+                        val typed = editor.draft
+                        if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
+                        else confirming = discardChanges(
+                            "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
+                        ) { model.editElsewhere() }
+                    }
                     text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
                 }
                 if (editor.id != null) {
