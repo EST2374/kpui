@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsScreen
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.PlaceFinder
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.Polyline
 import dev.kpui.examples.apps.maps.RouteEnd
@@ -387,11 +388,13 @@ class RoutesTest {
 
         directions.type(RouteEnd.From, "museum")
         window.settle()
-        assertEquals(emptyList(), server.searchesAsked, "typing asks nobody")
-        directions.submit(RouteEnd.From)
+        window.advance(PlaceFinder.PAUSE_MILLIS)
         window.settle()
+        // Without Enter: the places come while they are typed.
+        assertEquals(1, server.suggestionsAsked.size)
+        assertEquals(emptyList(), server.searchesAsked)
         assertTrue(window.shows("Canvas Museum"))
-        window.click("suggest-0")
+        window.clickText("Canvas Museum")
         window.answered()
         assertEquals("Canvas Museum", directions.from?.name)
         assertEquals(1, server.plansAsked.size)
@@ -667,6 +670,37 @@ class RoutesTest {
         window.settle()
         assertEquals("Museum", directions.toText)
         assertNull(directions.to)
+
+        // The other field's words are looked for again when it is typed in again.
+        window.advance(5_000)
+        window.click("route-from")
+        window.advance(5_000)
+        window.settle()
+        assertEquals(listOf("Canvas Museum"), directions.results?.map { it.name })
+    }
+
+    @Test
+    fun placesShowWhileAKeyboardComposesThemAndDeletingItAllBringsThePhonesPlaceBack() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        window.click("route-from")
+        window.settle()
+        for (word in listOf("L", "Li", "Lig")) {
+            assertTrue(window.window.setComposition(word))
+            window.settle()
+        }
+        window.advance(PlaceFinder.PAUSE_MILLIS)
+        window.settle()
+        assertTrue(window.shows("Lighthouse"))
+        assertEquals(1, server.suggestionsAsked.size)
+        assertNull(directions.from)
+        window.window.setComposition("")
+        window.settle()
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+        assertNull(directions.results)
     }
 
     @Test

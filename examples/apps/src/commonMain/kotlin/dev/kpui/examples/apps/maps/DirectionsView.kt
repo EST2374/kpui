@@ -278,7 +278,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 if (start) border(3.px, palette.textMuted) else bg(palette.text)
             }
             textField(directions.words(end), placeholder = empty, style = {
-                id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); flex1(); minW(0.px); h(42.px); px(12.px)
+                id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); includeComposition(); flex1(); minW(0.px); h(42.px); px(12.px)
                 onSubmit { directions.submit(end) }
                 onFocusChange { focused -> if (focused) directions.edit(end) }
             }) { directions.type(end, it) }
@@ -295,23 +295,27 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         if (model.canLocate) {
             suggestion("suggest-here", "Your location", "Where the phone is", MapsIcons.Locate) { directions.useHere(end) }
         }
-        val results = directions.results
+        // As in the map's search: what fits the words, the places chosen before first.
+        val typed = directions.typed(end)
+        val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
+        val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = directions.searchNote
-        when {
-            directions.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
-            note != null -> text(note) { p(16.px); size(14.px); color(palette.textMuted) }
-            results != null -> for ((index, place) in results.withIndex()) {
-                suggestion("suggest-$index", place.name, place.detail, MapsIcons.Pin) { directions.pick(end, place) }
-            }
-            else -> {
-                text("Type a place and press Enter, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
-                for ((index, place) in model.recents.withIndex()) {
-                    suggestion("suggest-recent-$index", place.name, place.detail, MapsIcons.Recent) { directions.pick(end, place) }
-                }
-            }
+        if (typed.isEmpty()) {
+            text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
-        if (results != null && results.isNotEmpty()) {
-            model.searchCredit?.let { credit ->
+        for (place in recents) {
+            suggestion("suggest-recent-${place.key}", place.name, place.detail, MapsIcons.Recent) { directions.pick(end, place) }
+        }
+        for (place in results) {
+            suggestion("suggest-${place.key}", place.name, place.detail, MapsIcons.Pin) { directions.pick(end, place) }
+        }
+        if (note != null) {
+            text(note) { p(16.px); size(14.px); color(palette.textMuted) }
+        } else if (directions.searching && results.isEmpty()) {
+            text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+        }
+        if (results.isNotEmpty()) {
+            directions.searchCredit?.let { credit ->
                 text(credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
             }
         }

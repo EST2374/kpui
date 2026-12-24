@@ -111,7 +111,7 @@ object SampleTown {
  * A web server that is none: it answers a tile's address with what [picture] draws for the
  * tile (PNG bytes; `null` for a tile it does not have), a vector tile's address (`.pbf`) with
  * [SampleTown]'s own, any other address with the TileJSON that names those, and a search with
- * [SampleTown]'s places, in the words of a tile server and of Nominatim, cache headers
+ * [SampleTown]'s places, in the words of a tile server, of Nominatim and of MOTIS, cache headers
  * included. The desktop's `--sample` and the tests put it where [UrlHttp] goes, so that
  * everything between the servers and the screen is the real code.
  */
@@ -151,6 +151,9 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
     /** The search addresses among [asked]. */
     val searchesAsked: List<String> get() = synchronized(this) { asked.filter { "/search?" in it } }
 
+    /** The addresses among [asked] that wanted suggestions for words being typed. */
+    val suggestionsAsked: List<String> get() = synchronized(this) { asked.filter { "/geocode?" in it } }
+
     /** The route addresses among [asked]. */
     val plansAsked: List<String> get() = synchronized(this) { asked.filter { "/plan?" in it } }
 
@@ -183,6 +186,7 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
         if (offline) throw IOException("No connection")
         if (refusal != 0) return HttpAnswer(refusal, ByteArray(0))
         if ("/search?" in url) return search(url)
+        if ("/geocode?" in url) return geocode(url)
         if ("/plan?" in url) {
             val answer = planAnswer ?: SampleRoutes.plan(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices))
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
@@ -233,6 +237,18 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
             val corners = if (box == null) "" else ""","boundingbox":["${box.south}","${box.north}","${box.west}","${box.east}"]"""
             """{"lat":"${place.point.latitude}","lon":"${place.point.longitude}","name":"${place.name}",""" +
                 """"display_name":"${place.name}, ${place.detail}"$corners}"""
+        }
+        return HttpAnswer(200, json.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+    }
+
+    // What the words may become, as MOTIS says it: their last one may be half typed.
+    private fun geocode(url: String): HttpAnswer {
+        val words = url.substringAfter("text=", "").substringBefore('&').let { URLDecoder.decode(it, "UTF-8") }
+        val json = SampleTown.places.filter { it.matches(words) }.joinToString(",", "[", "]") { place ->
+            val stop = "Station" in place.name
+            val about = if (stop) "\"type\":\"STOP\",\"modes\":[\"SUBURBAN\"]" else "\"type\":\"PLACE\",\"category\":\"none\""
+            "{$about,\"tokens\":[],\"name\":\"${place.name}\",\"id\":\"${place.name}\",\"lat\":${place.point.latitude},\"lon\":${place.point.longitude}," +
+                "\"areas\":[{\"name\":\"${place.detail}\",\"adminLevel\":8,\"matched\":false,\"unique\":true,\"default\":true}],\"score\":0}"
         }
         return HttpAnswer(200, json.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
     }

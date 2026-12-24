@@ -2274,6 +2274,18 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   name finds no room shows its mark alone, once every name has its place, and says its name when
   tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
   and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
+- **Places while they are typed** (EST: "it should filter and search at once"). The search and
+  both ends of a route show places from the third letter on, without Enter (`PlaceFinder`). Last
+  places that fit show with the key, and what was found is sifted with each further one;
+  `PlaceSuggestions` is asked once the typing pauses for 300 ms. Nominatim's policy forbids
+  search as you type, and Photon's public server is meant for "very occasional searches", so the
+  suggestions come from the MOTIS server that finds the routes, whose `geocode` is made for it:
+  one request a second at most, 32 answers kept, a minute's silence after a refusal, the place on
+  the map sent to a kilometre. It knows stops, towns, addresses and named places. Enter still asks
+  Nominatim, which finds more. A switch in the settings turns the suggestions off; they are off by
+  themselves with a search server of one's own. Against the real server (24 December) the places
+  stood there 0.4 to 0.8 s after the last key, one request for a word typed without a pause.
+  Left: a phone's keyboard, and the battery.
 
 ### W9 · Settings (maybe)
 

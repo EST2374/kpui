@@ -495,7 +495,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private val board = DeparturesPanel(model, cardDrag)
 
     // And what the search's panel last showed, for the same reason.
-    private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
+    private class Paneled(
+        val typed: Boolean,
+        val searching: Boolean,
+        val note: String?,
+        val results: List<MapPlace>,
+        val recents: List<MapPlace>,
+        val credit: String?,
+    )
 
     private var paneled: Paneled? = null
 
@@ -595,46 +602,47 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         roundButton("settings", MapsIcons.Settings, "Map settings") { _ -> model.openSettings() }
     }
 
-    // The panel under the search field: what the search found, or the last places while
-    // nothing is typed. It fades in and out; on its way out it shows what it showed and takes
+    // The panel under the search field: the places that fit what is typed, those chosen before
+    // first, or the last places while nothing is typed. It fades in and out; on its way out it shows what it showed and takes
     // no presses.
     private fun Div.searchPanel() {
         val palette = theme.palette
-        val results = model.results
+        val typed = model.query.isNotBlank()
+        val recents = if (typed) model.recentsFor(model.query) else model.recents
+        val results = model.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = model.searchNote
-        val recents = if (results == null && note == null && !model.searching && model.query.isEmpty()) model.recents else emptyList()
-        val open = model.searchOpen && (model.searching || results != null || note != null || recents.isNotEmpty())
-        if (open) paneled = Paneled(model.searching, note, results, recents, model.searchCredit)
+        val open = model.searchOpen && (model.searching || results.isNotEmpty() || note != null || recents.isNotEmpty())
+        if (open) paneled = Paneled(typed, model.searching, note, results, recents, model.searchCredit)
         val shown = paneled ?: return
         div {
             id("search-panel"); absolute(); left(12.px); right(12.px); top(68.px); col()
             maxH(60.percent); drop(16f); bg(palette.surface); shadowLg(); overflowHidden()
             animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
-            when {
-                shown.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
-                shown.note != null -> text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
-                shown.results != null -> div {
-                    col(); minH(0.px)
-                    if (open) overflowYScroll()
-                    for ((index, place) in shown.results.withIndex()) placeRow("result-$index", place, MapsIcons.Pin, open)
-                }
-                else -> div {
-                    col(); minH(0.px)
-                    if (open) overflowYScroll()
-                    div {
-                        row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
-                        text("Last places") { size(12.px); color(palette.textMuted) }
-                        button("Clear", ButtonVariant.Ghost) {
-                            if (open) {
-                                id("recents-clear"); onClick { model.clearRecents() }
-                            }
+            div {
+                id("search-places"); col(); minH(0.px)
+                if (open) overflowYScroll()
+                if (!shown.typed) div {
+                    row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
+                    text("Last places") { size(12.px); color(palette.textMuted) }
+                    button("Clear", ButtonVariant.Ghost) {
+                        if (open) {
+                            id("recents-clear"); onClick { model.clearRecents() }
                         }
                     }
-                    for ((index, place) in shown.recents.withIndex()) placeRow("recent-$index", place, MapsIcons.Recent, open)
+                }
+                // Keyed by the place, not by its row: an answer that comes while a finger is
+                // down puts another place under it, which the finger did not mean.
+                for (place in shown.recents) placeRow("recent-${place.key}", place, MapsIcons.Recent, open)
+                for (place in shown.results) placeRow("result-${place.key}", place, MapsIcons.Pin, open)
+                if (shown.note != null) {
+                    text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
+                } else if (shown.searching && shown.results.isEmpty()) {
+                    // With places to choose from, the next ones just take their place.
+                    text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
                 }
             }
             // Whose answers these are, as their licence asks.
-            if (!shown.searching && shown.note == null && !shown.results.isNullOrEmpty() && shown.credit != null) {
+            if (shown.results.isNotEmpty() && shown.credit != null) {
                 text(shown.credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
             }
         }
@@ -838,10 +846,19 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     text(if (drawn) "An address needs http(s):// and all of {z}, {x} and {y}, or none of them." else "An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
                 }
             }
-            section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
+            section("Search", "The address of a Nominatim server. It is asked when you send a search off with Enter. Empty for no search.") {
                 textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); w(100.percent) }) { searchField = it }
+                div {
+                    row(); itemsCenter(); gap(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text("Suggest places while typing") { size(15.px) }
+                        text("Sends what you type, and roughly where the map is, to the route server below.") { size(13.px); color(theme.palette.textMuted) }
+                    }
+                    switch(model.suggesting, style = { id("suggest-switch"); label("Suggest places while typing") }) { model.suggest(it) }
+                }
             }
-            section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car. The directions ask it only when you choose the places, the way or the time. Empty for no directions.") {
+            section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car, and places while you type. The directions ask it for ways only when you choose the places, the way or the time. Empty for no directions.") {
                 textField(routeField, placeholder = MapDefaults.ROUTES, style = { id("route-server-field"); w(100.percent) }) { routeField = it }
             }
             div {

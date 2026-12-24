@@ -1956,6 +1956,14 @@ private fun appShots(shot: Shot) {
         model.submit()
         window.advance(0)
     }
+    // Places while they are typed, without Enter: one chosen before, then the suggestions.
+    maps("maps-suggestions", ThemeMode.Light) { model, window ->
+        dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }.let(model::choose)
+        model.closePlace()
+        model.type("isl")
+        window.advance(400)
+        window.renderFrame()
+    }
     maps("maps-place", ThemeMode.Light) { model, window ->
         model.type("museum")
         model.submit()
@@ -2025,6 +2033,12 @@ private fun appShots(shot: Shot) {
     maps("maps-route-from", ThemeMode.Light) { model, window ->
         route(model, window)
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    maps("maps-route-suggestions-dark", ThemeMode.Dark) { model, window ->
+        route(model, window)
+        model.directions.type(dev.kpui.examples.apps.maps.RouteEnd.To, "sta")
+        window.advance(400)
+        window.renderFrame()
     }
     // The phone's place stays the start, and its field is empty for what is typed instead.
     maps("maps-route-here", ThemeMode.Light) { model, window ->

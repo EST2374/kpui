@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -298,6 +299,13 @@ data class MapPlace(
     val box: GeoBox? = null,
     val kind: PlaceKind = PlaceKind.Found,
 ) {
+    /** What tells this place from any other in a list. */
+    internal val key: String get() = "$name@${point.plain()}"
+
+    /** Whether [other] is this place found by another search, which has its point elsewhere in it. */
+    internal fun same(other: MapPlace): Boolean =
+        name == other.name && abs(point.latitude - other.point.latitude) < SAME && abs(point.longitude - other.point.longitude) < SAME
+
     /** One line for the settings; the box is not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
     internal fun line(): String =
         (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
@@ -305,9 +313,29 @@ data class MapPlace(
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
+    /**
+     * Whether [typed] may become this place: each of its words begins one of the name or of
+     * where it is, accents and capitals aside. True for no words at all.
+     */
+    fun matches(typed: String): Boolean {
+        val own = words("$name $detail")
+        return words(typed).all { word -> own.any { it.startsWith(word) } }
+    }
+
     companion object {
         // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
         private const val STOP = "stop"
+
+        // Some 200 metres, in degrees.
+        private const val SAME = 0.002
+
+        private val MARKS = Regex("\\p{Mn}+")
+        private val BETWEEN = Regex("[^\\p{L}\\p{N}]+")
+
+        // The words of [text] as they are compared: "Schloßstraße 1" is "schlossstrasse", "1".
+        private fun words(text: String): List<String> =
+            Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("ß", "ss")
+                .split(BETWEEN).filter { it.isNotEmpty() }
 
         internal fun ofLine(line: String): MapPlace? {
             val parts = line.split('\t')
