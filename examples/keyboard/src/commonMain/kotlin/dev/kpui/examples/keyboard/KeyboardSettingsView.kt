@@ -77,6 +77,9 @@ class KeyboardSettingsView(
                 toggle("copied", "Offer what you copied", "Above the keys for three minutes, to paste with a tap. It is not kept.", model.offersCopied) {
                     model.offersCopied = it
                 }
+                toggle("emoji-words", "Offer emoji for words", "\"Pizza\" brings its slice, to write after the word with a tap.", model.offersEmoji) {
+                    model.offersEmoji = it
+                }
                 toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
                     model.numberRow = it
                 }

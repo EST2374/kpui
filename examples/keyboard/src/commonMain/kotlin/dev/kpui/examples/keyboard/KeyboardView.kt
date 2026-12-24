@@ -438,12 +438,22 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
             pasteChip(copied, palette, model)
             return@div
         }
+        val emoji = model.emojiOffered
         val corrected = shown.any { it.corrects }
         for (slot in KeyboardView.SLOTS) {
             if (slot != KeyboardView.SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
             if (copied != null && slot == KeyboardView.SLOTS.last()) {
                 // The caret is at a word, or after one: its words are of use as well.
                 pasteChip(copied, palette, model)
+                break
+            }
+            if (emoji != null && slot == KeyboardView.SLOTS.last()) {
+                div {
+                    id("suggestion-emoji"); flex1(); hFull(); col(); center()
+                    text(model.written(emoji)) { size(24.px) }
+                    label(emoji.name(model.language)); role(Role.Button)
+                    onClick { model.pickEmoji(emoji) }
+                }
                 break
             }
             val suggestion = shown.getOrNull(slot)

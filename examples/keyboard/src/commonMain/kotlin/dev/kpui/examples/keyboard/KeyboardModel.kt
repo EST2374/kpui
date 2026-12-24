@@ -245,6 +245,16 @@ class KeyboardModel(
     /** Whether what was just copied is offered above the keys, to be pasted with a tap ([copied]). */
     var offersCopied: Boolean by saved(OFFERS_COPIED, true, settings)
 
+    private var emojiForWords: Boolean by saved(OFFERS_EMOJI, true, settings)
+
+    /** Whether a word that stands for a picture is offered it above the keys ([emojiOffered]). */
+    var offersEmoji: Boolean
+        get() = emojiForWords
+        set(value) {
+            emojiForWords = value
+            suggest()
+        }
+
     /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
     var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
 
@@ -301,6 +311,7 @@ class KeyboardModel(
     private val fingers = Apart(emptyMap<Int, Key>())
     private val offered = Apart<Alternates?>(null)
     private val words = Apart(emptyList<Suggestion>())
+    private val picture = Apart<Emoji?>(null)
     private val drawing = Apart<Int?>(null)
     private val clip = Apart<Copied?>(null)
 
@@ -414,6 +425,17 @@ class KeyboardModel(
         get() = words.value
         private set(value) {
             words.value = value
+        }
+
+    /**
+     * The emoji the word being typed, or the one just written, stands for: "Pizza" and its slice.
+     * It takes the last place above the keys, and a tap on it writes it after the word
+     * ([pickEmoji]). `null` where there is none.
+     */
+    var emojiOffered: Emoji?
+        get() = picture.value
+        private set(value) {
+            if (value !== picture.value) picture.value = value
         }
 
     private var suggestDue = false
@@ -1181,6 +1203,7 @@ class KeyboardModel(
             val meant = withContext(background) { look.words() }
             if (swiping != pointer) return
             suggestionsShown = offered(meant, press.shift).map { Suggestion(it) }
+            emojiOffered = null
         }
     }
 
@@ -1269,6 +1292,7 @@ class KeyboardModel(
         autoShift = false
         noSuggestions()
         swiped = offered.map { Suggestion(it) }.also { suggestionsShown = it }
+        emojiOffered = emojiForWord()
     }
 
     private fun needsSpaceAfter(char: Char): Boolean = char.isLetterOrDigit() || char.isLowSurrogate() || char in BEFORE_SPACE
@@ -1541,6 +1565,15 @@ class KeyboardModel(
         updateAutoShift()
     }
 
+    /**
+     * Writes [emoji] after the word it was offered for: that word ends as with a space, which
+     * puts it right where it was mistyped.
+     */
+    fun pickEmoji(emoji: Emoji) {
+        if (composing.isNotEmpty()) space(NEVER)
+        typeEmoji(emoji)
+    }
+
     /** The emoji of the part shown: of [emojiGroup], or those used last, each in the skin tone chosen for it. */
     val emojiShown: List<Emoji>
         get() {
@@ -1622,12 +1655,19 @@ class KeyboardModel(
         emojiQuery = null
         emojiTones = null
         emojiGroup = if (recentEmoji.isEmpty()) EmojiGroup.Smileys else EmojiGroup.Recent
+        needEmoji()
+    }
+
+    // Loaded once; where there is no list to load, it is not asked for again with every word.
+    private fun needEmoji() {
         if (emoji != null || loadingEmoji) return
         loadingEmoji = true
         launch {
-            val list = withContext(background) { loadEmoji() }
+            val list = withContext(background) { loadEmoji() } ?: return@launch
             loadingEmoji = false
-            if (list != null) emoji = list
+            emoji = list
+            // The word that asked for it may stand there still.
+            if (swiping == null) emojiOffered = emojiForWord()
         }
     }
 
@@ -1656,10 +1696,30 @@ class KeyboardModel(
         }
     }
 
-    /** Works out [suggestions] for the word being typed. */
+    /** Works out [suggestions] for the word being typed, and [emojiOffered]. */
     private fun suggestNow() {
         suggestDue = false
         joinWord()
+        suggestWords()
+        emojiOffered = emojiForWord()
+    }
+
+    /** The emoji for the word being typed as a space would write it, or for the word before the caret. */
+    private fun emojiForWord(): Emoji? {
+        if (!offersEmoji || !field.corrects || fragment) return null
+        val word = if (composing.isEmpty()) {
+            target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
+        } else {
+            // A short word is the beginning of many others ("bee" of "been"): its emoji waits for
+            // the space, and the place is a word's until then.
+            (suggestionsShown.firstOrNull { it.corrects }?.word ?: composing).takeIf { it.length >= EMOJI_WHILE_TYPED }
+        }
+        val meant = EmojiWords.of(word ?: return null, language) ?: return null
+        needEmoji()
+        return emoji?.find(meant)
+    }
+
+    private fun suggestWords() {
         swiped?.let {
             if (it != suggestionsShown) suggestionsShown = it
             return
@@ -1775,6 +1835,7 @@ class KeyboardModel(
         suggestJob?.cancel()
         suggestJob = null
         if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
+        emojiOffered = null
     }
 
     /**
@@ -1941,6 +2002,7 @@ class KeyboardModel(
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val SWIPES = "keyboard.swipes"
         const val OFFERS_COPIED = "keyboard.offersCopied"
+        const val OFFERS_EMOJI = "keyboard.offersEmoji"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
         const val KEY_TICK = "keyboard.keyTick"
@@ -1950,6 +2012,9 @@ class KeyboardModel(
         const val RECENT = 40
         const val FOUND = 48
         const val QUERY_LENGTH = 40
+
+        // How long a word is that is offered its emoji before its space.
+        const val EMOJI_WHILE_TYPED = 4
         const val NEVER = Long.MIN_VALUE
         // As LatinIME's: a second space this soon after the first is meant as a point.
         const val DOUBLE_SPACE_MILLIS = 1100L

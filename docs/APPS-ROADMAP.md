@@ -2856,6 +2856,14 @@ among what replaces Samsung's apps; this builds it.
   offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
   source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
   space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
+- **Emoji for words** (2026-12-24, sprint 7; the rest of "Later, maybe" for the strip). A word that stands for a picture
+  is offered it in the last place above the keys, while it is typed or drawn and after its space: "Pizza" and its slice. A
+  tap ends the word as a space does, which puts "pizzs" right too, and writes the emoji after it, in the skin tone
+  chosen for it. The words, some 400 in German and 340 in English (`EmojiWords`), are written for the keyboard: the
+  emoji's own names are those of pictures ("Weinglas") and their search words fit too much. Illness and
+  death have none. Words of two and three letters wait for their space, since "bee" is mostly the beginning of "been". The
+  emoji list is loaded when the first such word is typed, not with the keyboard. A switch in the settings turns it off.
+  `EmojiForWordsTest`.
 
 ### W11 · Log viewer and database client
 
