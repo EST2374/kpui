@@ -69,6 +69,7 @@ public final class dev/kpui/AnimatedImage {
 
 public final class dev/kpui/AnimatedImage$Companion {
 	public final fun gif ([B)Ldev/kpui/AnimatedImage;
+	public final fun png ([B)Ldev/kpui/AnimatedImage;
 	public final fun read ([B)Ldev/kpui/AnimatedImage;
 	public final fun webp ([B)Ldev/kpui/AnimatedImage;
 }
@@ -970,6 +971,7 @@ public abstract class dev/kpui/ImageRequest {
 	public fun <init> ()V
 	public abstract fun getKey ()Ljava/lang/Object;
 	public abstract fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun loadAnimation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1255,6 +1257,9 @@ public final class dev/kpui/LoadedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/ImageRequest;)V
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/LoadedImg;
 	public final fun getRequest ()Ldev/kpui/ImageRequest;
+	public final fun placeholder (Ldev/kpui/ImageRequest;)Ldev/kpui/LoadedImg;
+	public final fun play (Z)Ldev/kpui/LoadedImg;
+	public static synthetic fun play$default (Ldev/kpui/LoadedImg;ZILjava/lang/Object;)Ldev/kpui/LoadedImg;
 }
 
 public final class dev/kpui/LookupKt {
@@ -3658,6 +3663,7 @@ public final class dev/kpui/desktop/FileImage : dev/kpui/ImageRequest {
 	public final fun getFile ()Ljava/io/File;
 	public fun getKey ()Ljava/lang/Object;
 	public fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun loadAnimation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 

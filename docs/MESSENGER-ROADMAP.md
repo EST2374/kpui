@@ -179,8 +179,7 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 - Pictures show in the timeline at their aspect ratio and open full size. Files are saved or
   opened with another app.
 - Sharing a picture from another app to the messenger picks a chat and sends it.
-- kpui decodes PNG and JPEG on every platform, WebP not yet on the native desktop and in the
-  browser. Phones send it too, so it must be decoded wherever the app runs (FEEDBACK if not).
+- kpui decodes PNG, JPEG and WebP on every platform, which is what phones send.
 
 ### C8 · Notifications without Google
 

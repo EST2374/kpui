@@ -89,7 +89,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         div {
             col(); gap(2.px); minW(0.px)
             text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            if (!narrow) caption("glTF, Lottie, GIF and WebP")
+            if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
         }
         button("Open files", ButtonVariant.Primary) {
             id("open")
@@ -289,14 +289,13 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                     is ViewerContent.Vector -> {
                         val box = placed(content.animation.width.toFloat(), content.animation.height.toFloat(), zoom, panX, panY)
                         lottie(content.animation, content.animation.frameAt((seconds * 1000f).toLong()), box.x, box.y, box.width, box.height)
-                        if (moves) nextFrame()
+                        if (moves) nextFrame(model.millisToNextFrame(content.animation, seconds))
                     }
                     is ViewerContent.Frames -> {
                         val shown = content.animation
                         val millis = (seconds * 1000f).toLong()
                         image(shown.frame(shown.frameAt(millis)), placed(shown.width.toFloat(), shown.height.toFloat(), zoom, panX, panY))
-                        // The next picture is due when this one's time is up, not at the screen's next refresh.
-                        if (moves) nextFrame((shown.millisLeft(millis) / model.speed).toLong())
+                        if (moves) nextFrame(model.millisToNextFrame(shown, seconds))
                     }
                     is ViewerContent.Still -> image(content.image, placed(content.image.width.toFloat(), content.image.height.toFloat(), zoom, panX, panY))
                     null -> {}
@@ -504,8 +503,18 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
                 }
                 val time = if (length > 0f) "${tenths(seconds)} / ${tenths(length)} s" else "Stands still"
                 text(time, room + 14f, middle - 8f, textStyle.copy(fontSize = 13f, color = palette.textMuted))
-                // Thirty times a second is enough for a mark that creeps.
-                if (playing) nextFrame(33L)
+                // Thirty times a second is enough for a mark that creeps. Beside a flat picture it
+                // moves with that, in the same frames: the window draws none for the mark alone.
+                // Only one that changes seldom would have it jump.
+                val shown = model.content
+                if (playing) nextFrame(
+                    when {
+                        shown is ViewerContent.Vector -> model.millisToNextFrame(shown.animation, seconds)
+                        shown is ViewerContent.Frames && shown.animation.durationMillis / shown.animation.frameCount <= SELDOM ->
+                            model.millisToNextFrame(shown.animation, seconds)
+                        else -> 33L
+                    },
+                )
             }
         }
     }
@@ -513,6 +522,9 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
     private companion object {
         /** The room for the time at the right. */
         const val TIME = 108f
+
+        /** Above this many milliseconds a picture the mark does not wait for the next one. */
+        const val SELDOM = 100L
 
         /** Half as wide as the mark on the track. */
         const val KNOB = 7f

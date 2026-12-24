@@ -101,7 +101,7 @@ class Model3D internal constructor(
          * A material's picture (its base colour texture) gives each vertex the colour at the
          * place it points to; one that shows more between them, a painted skin, is drawn on
          * the triangles as well. The picture is in the file, or beside it and asked from
-         * [resource] like a buffer. PNG and JPEG are read on every platform, WebP with Skia and on Android; a
+         * [resource] like a buffer. PNG, JPEG and WebP are read on every platform; a
          * picture that is missing or cannot be read is left out and the material keeps its colour.
          *
          * @throws ModelFormatException when the file is not glTF 2.0 or is broken

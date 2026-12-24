@@ -1171,7 +1171,7 @@ internal class TexturePixels(val width: Int, val height: Int, val argb: IntArray
 
 /**
  * The colours of the picture file [bytes] as the platform decodes it, or `null` if it does not:
- * PNG and JPEG everywhere, WebP too with Skia and on Android.
+ * PNG, JPEG and WebP everywhere.
  */
 internal fun decodeTexture(bytes: ByteArray): TexturePixels? {
     val image = try {

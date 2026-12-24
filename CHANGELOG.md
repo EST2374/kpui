@@ -87,6 +87,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `DRAW_DEPTH_FINISH_TRIANGLES`, the shaders `Shaders.FINISH_TRIANGLE_VERTEX` and `_FRAGMENT`). A backend
   of your own draws them as it draws triangles with a picture, from one texture;
   `GpuFrame.drawsDepth` says which commands need a depth buffer.
+- `kpui-core`: `img(request) { play() }` plays a picture that is loaded when it is shown, if it
+  is an animated GIF, WebP or PNG; without `play()` it shows its first frame, as before. `FileImage`
+  and `ContentImage` read such files, a request of an app's own gives the frames through
+  `ImageRequest.loadAnimation`. `LoadedImg.placeholder(request)` shows another picture, a
+  thumbnail for instance, until its own has come. The photo viewer, a note and a message's
+  bubble play them with it.
+- `kpui-core`: `decodeImage` and `AnimatedImage.webp` read WebP on the native desktop and in the
+  browser, too: lossy, lossless, with transparency, still and animated, turned the way up its
+  EXIF orientation says. The pixels are those Skia gives; there is no library to link and no
+  decoder to install for it.
 - `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
   and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
   most glTF models. The pixels are those Skia gives, and there is no library to link and no
@@ -107,6 +117,23 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
   tells the animations of a scene's objects, which play together, from those of one figure.
+- `kpui-core`: the text layers of a Lottie are drawn: set from the left, the right or the middle,
+  tracked, wrapped in a box, filled and stroked, changing at a keyframe, and with the animators
+  that move, turn, grow, fade and colour its letters, words or lines one after the other. The
+  letters are the shapes that the file brings with it; those it has none of come from the
+  system's fonts.
+- `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
+  `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
+  loss, on every platform. A still PNG gives a single frame.
+- Example animation viewer: it plays animated PNGs (`.png`, `.apng`).
+- `kpui-core`: a playing Lottie draws each frame of its file once. The time of the next one was
+  rounded down, so that a frame could come just before it and another right after.
+- Example animation viewer: a Lottie is drawn as often as its file has frames in a second, at
+  every speed, and its timeline in the same frames. The picture followed the screen's refresh
+  rate: a file of 25 frames a second was drawn 144 times a second on a screen of 144 Hz. A GIF
+  or WebP is drawn once for each of its pictures, not twice.
+- `kpui-core`: `PaintScope.nextFrame(afterMillis)` with 1 to 4 ms asks for the next frame. It
+  asked for none, and the canvas stood still until something else brought one.
 - `kpui-core`: a Lottie layer that starts elsewhere than at frame 0, as one that was cut or moved
   in After Effects does, plays its own keyframes at the right time. They were moved by the start.
   What a Lottie animation has outside its stage is no longer drawn.
@@ -269,16 +296,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: animated WebP (roadmap K17). `AnimatedImage.webp(bytes)` reads one, lossy or
   lossless, with soft edges; `AnimatedImage.read(bytes)` takes a GIF or a WebP by its first
   bytes. The file's frames, places, times and blending are read in common code, each frame's
-  pixels by the platform's decoder: Skia on the JVM, Android's own. The native desktop and the
-  browser cannot decode WebP yet and refuse it.
+  pixels by Skia on the JVM and by Android's own decoder.
 - `kpui-core`: Lottie animations (roadmap K17). `Lottie.parse(json)` reads what After
   Effects' Bodymovin and LottieFiles export, `lottie(animation)` plays it at the file's own
   frame rate, and `PaintScope.lottie(animation, frame)` draws a frame on a canvas. Read and
   drawn in common code on every platform: shape layers (paths, rectangles, ellipses, stars,
   groups, fills, strokes, trim paths, repeaters), solids, nulls and parents, precompositions,
   eased, held and curved keyframes, linear and radial gradients with their opacity, masks and
-  track mattes, dashes, the ends and corners of strokes, and images that are in the file. Text,
-  effects, blend modes and a mask's feather are not drawn yet.
+  track mattes, dashes, the ends and corners of strokes, and images that are in the file.
+  Effects, blend modes and a mask's feather are not drawn yet.
 - `kpui-core`: `PaintScope.path(path, PathPaint(...))` fills a path with a colour or a
   `PathGradient`, linear or radial, that lies where one says and not along the path's box, and
   cuts it by other paths (`PathClip`: inside any of some shapes, or outside of all of them;

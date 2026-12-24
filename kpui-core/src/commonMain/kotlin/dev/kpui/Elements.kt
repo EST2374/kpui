@@ -797,8 +797,9 @@ class PaintScope internal constructor(
     fun nextFrame(afterMillis: Long) {
         when {
             !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
-            afterMillis <= 0L -> cx.requestAnimationFrame()
-            else -> cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + afterMillis * 1_000_000L - WAKE_EARLY_NANOS))
+            // The refresh nearest a time this close is the next one.
+            afterMillis * 1_000_000L <= WAKE_EARLY_NANOS -> cx.requestAnimationFrame()
+            else -> cx.wakeViewAfter(afterMillis)
         }
     }
 
@@ -841,7 +842,7 @@ class PaintScope internal constructor(
     }
 
     internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
-        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height, cx.text)
     }
 
     /** A straight stroke of [width] with round ends. */

@@ -324,8 +324,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by `decodeImage`: PNG and JPEG everywhere, WebP with Skia and on
-    Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG, JPEG and WebP everywhere; one
+    that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
@@ -381,11 +381,28 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     frames cut down to what changed, lossy frames with alpha and clearing, a still file with
     alpha) match ImageMagick's decoder cell by cell; the container's rules (offsets in twos,
     blending, clearing, a cut-off file) tested with a stand-in decoder on every platform
-    (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
-    Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
-    `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
-    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
-    frame.
+    (`AnimatedWebpTest`, `AnimatedWebpFilesTest`, `AnimatedImgSkiaTest`). *Done.*
+    *WebP without Skia* (added 2026-12-23): the native desktop has no libwebp to link, and the
+    browser's `ImageDecoder` answers later, so kpui reads both codecs itself there
+    (`WebpLossy.kt`, `WebpLossless.kt`), stills and frames alike. *Acceptance:* files of every
+    kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
+    browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
+    or read, nothing else. *Done.*
+    *Pictures by request* (added 2026-12-23): a GIF, WebP or PNG shown with `img(request)` stood still
+    on its first frame. `play()` has it move, `ImageRequest.loadAnimation` gives the frames (from a
+    file or a `content://` address by themselves), and the photo viewer, the notes and a
+    message's bubble ask for it; grids do not. *Acceptance:* the still picture until the frames
+    are there, one reading for two elements, nothing read for a photo beyond its first bytes,
+    nothing held once nobody shows it (`AnimatedRequestTest`), and the three apps
+    (`MovingPicturesTest`). *Done.*
+    *Animated PNG* (added 2026-12-23): `AnimatedImage.png(bytes)`, the chunks read in common
+    code, each frame's pixels decoded by the platform, which reads PNG everywhere (the browser
+    8 bits a channel, not interlaced). *Acceptance:* files from Pillow's encoder (frames cut
+    down to what changed, soft ones blended, cleared and taken back, a palette, a picture for
+    viewers without animation) come out pixel by pixel as the format's rules have them, which
+    is what Firefox shows; the same rules, a
+    cut-off and a damaged file tested with a stand-in decoder on every platform
+    (`AnimatedPngTest`, `AnimatedPngSkiaTest`). *Done.*
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
     `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a
@@ -399,9 +416,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     than 1 % of the pixels more than 48 of 255 apart (0.0 to 0.34 % now); reading, timing,
     easing and the player in common tests on every platform (`LottieTest`,
     `LottieSkottieTest`). A frame costs 10 to 40 µs on the desktop. *Done.*
-    *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
-    stroke ends other than round, image and text layers, expressions; they need paths with
-    gradients and clips in the scene (FEEDBACK 209).
+    Since then: gradients, dashes, the ends and corners of strokes, masks, track mattes and
+    images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
+    the letters' shapes from the file or, where it has none, with a font of the system
+    (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
+    *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
+    expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A

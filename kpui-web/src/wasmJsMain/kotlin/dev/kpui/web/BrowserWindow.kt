@@ -525,7 +525,7 @@ class BrowserWindow private constructor(
             root: () -> View,
         ): BrowserWindow {
             val canvas = jsElement(canvasId) ?: error("No <canvas id=\"$canvasId\"> in the page")
-            if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodeImage
+            if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodePngImage
             val first = renderer ?: when {
                 jsAsked("cpu") -> BrowserRenderer.Cpu
                 jsAsked("webgl") -> BrowserRenderer.WebGl
@@ -628,7 +628,7 @@ internal fun typedBy(key: String, modifiers: Modifiers): String? {
 }
 
 /** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */
-private fun decodeImage(bytes: ByteArray): Image {
+internal fun decodePngImage(bytes: ByteArray): Image {
     val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG and JPEG are decoded in the browser so far)")
     val out = ByteArray(pixels.argb.size * 4)
     for (i in pixels.argb.indices) {

@@ -1548,15 +1548,34 @@ past which every second, third... frame is left out and the others shown longer)
 (`requestFrameAfter`), so between two frames of a slow animation nothing is drawn at all; one
 that has played as often as its file says asks for nothing more.
 
+A picture by request plays when its element says so: `img(request) { play() }`. The request's
+still picture (its first frame, decoded at the size of the box) comes first, then
+`ImageRequest.loadAnimation` reads the file for its frames; `FileImage` and `ContentImage` look at
+its first bytes before, so that a photo of several megabytes is not read twice. `ImageLoader`
+runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out,
+an animation as long as an element shows it, since its frames can take as much as all the kept
+pictures together and would push out a whole grid of them. Playing is asked for, not assumed,
+because the same request serves a grid's cell, where twenty moving pictures would be a
+nuisance and a cost, and the viewer.
+
 An animated WebP (`AnimatedImage.webp`, `AnimatedWebp.kt`) goes the same way with one step
 handed to the platform. Its container is read in common code: the canvas, the loop count, and
 per frame (`ANMF`) its rectangle, its time, whether it is blended over the picture before or
 replaces it, and whether its rectangle is cleared after it. A frame's pixels are a WebP image of
-their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); writing those two
-codecs again would be thousands of lines, so each frame is wrapped as a still file and decoded
-by `decodeStillPixels`, Skia's or Android's. The frames are composed premultiplied, since soft
-edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
+their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); each frame is wrapped
+as a still file and decoded by `decodeStillPixels`: Skia or Android where there is one of them,
+else kpui's own reader (`Webp.kt`, with `WebpLossy.kt` and `WebpLossless.kt` for the two codecs),
+which also stands behind `decodeImage` there. Its arithmetic is libwebp's to the bit, so
+`WebpTest` holds a sum over the pixels against that of libwebp's decoder. The frames are composed premultiplied, since soft
+edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. All
 readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
+
+An animated PNG (`AnimatedImage.png`, `AnimatedPng.kt`) is read the same way: a frame (`fcTL`
+and the `IDAT` or `fdAT` chunks after it) is a PNG without its header, so it gets the file's
+header with its own size, the palette and the colour space, and goes to `decodeStillPixels`.
+Every platform decodes PNG, so this one plays in the browser and on the native desktop too.
+What the two formats share, laying one decoded rectangle over the last and clearing it or taking
+it back afterwards, is in `LaidFrames`.
 
 A Lottie file (`Lottie.kt`) is vectors, not frames, so it is drawn anew in every frame it
 moves. `Lottie.parse` reads the JSON (the small reader glTF uses) into layers, shape items and
@@ -1578,9 +1597,19 @@ clip and shade natively and keep the native objects with the paint; the GPU rend
 the masks of the path and its clips on the CPU as the atlas makes the tile (`MaskPainter`), and
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
+
+A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
+animator is kept with the text; for a frame each animator says how much it takes hold of each
+letter, by its selector, and the letters get a transform and colours of their own from that. A
+letter whose shape is in the file is then a path like all others, so masks and mattes cut it and
+text can be a matte itself; letters of the same paint that follow each other are one path. One
+that is not in the file is laid out by the window's text system, at its own size and not at the
+one the user reads at (`TextLayoutCache.layoutAtOwnSize`), and turned by a layer.
+
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
-asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
-costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.
+asks for the file's next frame as `PaintScope.nextFrame(afterMillis)` does, so a
+30-frames-a-second animation costs 30 frames a second on a screen of any rate. A frame of the
+test files costs 10 to 40 µs on the desktop's JVM.
 `LottieSkottieTest` holds kpui's frames against Skia's Skottie, pixel by pixel.
 
 ## The GPU renderer (roadmap M5)

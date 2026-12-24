@@ -705,6 +705,10 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /** [wakeView] with the screen's refresh nearest the time [millis] after this frame. */
+    internal fun wakeViewAfter(millis: Long) =
+        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS))
+
     /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
     private fun wakeViews() {
         var kept = 0
