@@ -453,6 +453,68 @@ fun ParentElement.dialog(
 ): Popover = add(dev.kpui.dialog(open, onClose, title, dismissible, style, content))
 
 /**
+ * What a [confirmDialog] asks before something is done: the question ([title]), a line on what
+ * happens ([detail], or `null` where the question says it all), the button that does it
+ * ([action], named after what it does rather than "OK") and what it does ([run]).
+ *
+ * With [danger], as for everything that is lost afterwards, the button is a
+ * [ButtonVariant.Danger] one, otherwise a [ButtonVariant.Primary]. [cancel] names the button
+ * that leaves things as they are.
+ */
+class Confirmation(
+    val title: String,
+    val detail: String?,
+    val action: String,
+    val danger: Boolean = true,
+    val cancel: String = "Cancel",
+    val run: () -> Unit,
+)
+
+/**
+ * Asks before something is done, in a [dialog], while [asking] is not `null`. [onClose] sets it
+ * back to `null`: after the cancel button, a press beside the dialog or Escape, and right before
+ * [Confirmation.run], which can therefore ask the next question. One property and one dialog
+ * serve every question of a view:
+ *
+ * ```
+ * var asking by state<Confirmation?>(null)
+ * ...
+ * button("Delete") {
+ *     onClick { asking = Confirmation("Delete the note?", "It cannot be brought back.", "Delete") { delete(note) } }
+ * }
+ * confirmDialog(asking, onClose = { asking = null })
+ * ```
+ *
+ * The focus starts on the cancel button, so Enter alone does nothing that is lost. The buttons
+ * have the ids `confirm-cancel` and `confirm-action`.
+ *
+ * Style rule: `dialog` for the box.
+ */
+fun confirmDialog(asking: Confirmation?, onClose: () -> Unit, style: Div.() -> Unit = {}): Popover =
+    dialog(asking != null, onClose, asking?.title, style = style) {
+        if (asking != null) {
+            // Its own weight: added to a button, the dialog would take over the button's.
+            if (asking.detail != null) text(asking.detail) { weight(FontWeight.Normal); color(theme.palette.textMuted) }
+            div {
+                // Two long names on a narrow phone, or large text: one button under the other.
+                row(); wrap(); gap(8.px); justifyEnd()
+                button(asking.cancel) { id("confirm-cancel"); onClick { onClose() } }
+                button(asking.action, if (asking.danger) ButtonVariant.Danger else ButtonVariant.Primary) {
+                    id("confirm-action")
+                    onClick {
+                        onClose()
+                        asking.run()
+                    }
+                }
+            }
+        }
+    }
+
+/** Adds a [confirmDialog] to this element. */
+fun ParentElement.confirmDialog(asking: Confirmation?, onClose: () -> Unit, style: Div.() -> Unit = {}): Popover =
+    add(dev.kpui.confirmDialog(asking, onClose, style))
+
+/**
  * A sheet along the bottom edge of the window, full width, over a scrim: the phone's way to
  * offer choices or a short form. It behaves like a [dialog] and keeps clear of the system's
  * navigation bar ([SystemAppearance.safeArea]). When [dismissible], a finger (or the mouse)

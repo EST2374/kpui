@@ -64,7 +64,7 @@ internal fun contentOf(name: String, bytes: ByteArray, beside: (String) -> ByteA
     throw e
 } catch (e: IllegalArgumentException) {
     // What kpui's readers throw; they say what is wrong with the file.
-    throw ViewerException("$name could not be read: ${e.message}", e)
+    throw ViewerException("$name could not be read. It may be damaged, or hold something else (${e.message?.trimEnd('.')}).", e)
 } catch (e: OutOfMemoryError) {
     throw ViewerException("$name is too large to be shown", e)
 }

@@ -12,7 +12,6 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
-import android.widget.Toast
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.drawBehindSystemBars
@@ -117,13 +116,7 @@ class CameraActivity : Activity() {
                 }
             is ScannedCode.Text -> return
         }
-        try {
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: android.content.ActivityNotFoundException) {
-            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
-        }
+        startOrTell(this, NO_APP, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** An iCalendar time ("20261224T180000", "...Z" in UTC, or a day) in milliseconds, or `null`. */
@@ -174,6 +167,8 @@ class CameraActivity : Activity() {
             small != null
         }
         file.delete()
+        // The app that asked gets a cancelled answer, which says nothing to the user.
+        if (!ok) tell(this, "It could not be handed to the other app. There may be too little free space")
         setResult(if (ok) RESULT_OK else RESULT_CANCELED, result)
         finish()
     }

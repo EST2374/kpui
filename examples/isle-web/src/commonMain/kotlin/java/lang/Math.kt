@@ -30,8 +30,13 @@ object Math {
 object System {
     fun currentTimeMillis(): kotlin.Long = now().toLong()
 
+    /** Counts evenly from some moment, also when the clock is set. */
+    fun nanoTime(): kotlin.Long = (steady() * 1_000_000).toLong()
+
     /** A page has no such properties. */
     fun getProperty(@Suppress("UNUSED_PARAMETER") name: String): String? = null
 }
 
 private fun now(): Double = js("Date.now()")
+
+private fun steady(): Double = js("performance.now()")

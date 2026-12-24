@@ -443,6 +443,28 @@ class DeparturesTest {
     }
 
     @Test
+    fun aStopsCardThrownDownGoesOnDown() {
+        val opened = open()
+        val window = opened.window
+        opened.tapAt(300.0, 0.0)
+        assertEquals("Element Avenue 1", opened.model.place?.name)
+        // Found by its name, since a card on its way out takes no input.
+        fun card() = window.find { it.text == "Element Avenue 1" }.maxOf { it.bounds.y }
+        val rest = card()
+        window.swipe("stop-header", 0f, 120f)
+        assertNull(opened.model.place)
+        window.renderFrame()
+        window.advance(60)
+        window.renderFrame()
+        val gone = card()
+        assertTrue(gone > rest + 150f, "from $rest to $gone")
+        window.settle()
+        // The next stop's card is where it belongs again.
+        opened.tapAt(300.0, 0.0)
+        assertEquals(rest, card(), 0.5f)
+    }
+
+    @Test
     fun aStopUnderItsCardMovesUpAndDirectionsStartFromTheCard() {
         // The town's middle further up, so that the avenue lies low on the map.
         val opened = open(SettingsStore.inMemory(mapOf("camera" to "0.5\t${0.5 - 250.0 / (256 shl 16)}\t16.0")))

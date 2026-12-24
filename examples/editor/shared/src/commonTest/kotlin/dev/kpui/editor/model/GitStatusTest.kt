@@ -47,4 +47,19 @@ class GitStatusTest {
         val status = GitStatus.parse("# branch.oid 0b2e38c4dfe6060978eaf65908cd8d7db2425bc2\u0000# branch.head (detached)\u0000", "/a", "", "/a/.git")!!
         assertEquals("0b2e38c4", status.branch)
     }
+
+    @Test
+    fun knowsWhatIsGoneAndWhatIsNotPushed() {
+        val status = GitStatus.parse(
+            listOf(
+                "# branch.oid 0b2e38c4dfe6060978eaf65908cd8d7db2425bc2", "# branch.head main", "# branch.upstream origin/main", "# branch.ab +2 -1",
+                "1 .D N... $hashes Gone.kt", "1 D. N... $hashes Removed.kt", "1 AD N... $hashes Never.kt", "",
+            ).joinToString("\u0000"), "/a", "", "/a/.git",
+        )!!
+        assertEquals(setOf("/a/Gone.kt", "/a/Removed.kt", "/a/Never.kt"), status.changes.filterValues { it == GitChange.Deleted }.keys)
+        assertEquals(Triple("origin/main", 2, 1), Triple(status.upstream, status.ahead, status.behind))
+        // The branch it was pushed to is not there any more: no counts.
+        val gone = GitStatus.parse("# branch.oid 0b2e\u0000# branch.head x\u0000# branch.upstream origin/x\u0000", "/a", "", "/a/.git")!!
+        assertEquals(Triple("origin/x", 0, 0), Triple(gone.upstream, gone.ahead, gone.behind))
+    }
 }

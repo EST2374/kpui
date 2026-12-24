@@ -1,7 +1,6 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import dev.kpui.android.ActivityResultRequest
@@ -53,17 +52,10 @@ class AndroidMessageBackups(private val activity: Activity, private val asker: A
     }
 
     override fun openDefaultApps() {
-        try {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-        } catch (e: ActivityNotFoundException) {
-            // A phone without that page: the settings' start, where "Apps" leads to it.
-            try {
-                activity.startActivity(Intent(Settings.ACTION_SETTINGS))
-            } catch (e: ActivityNotFoundException) {
-                // No settings app at all: nothing to open.
-            }
-        } catch (e: SecurityException) {
-            // Refused by the system: the button does nothing rather than end the app.
-        }
+        // On a phone without that page, the settings' start, where "Apps" leads to it.
+        startOrTell(
+            activity, "This phone does not show the page. Look for \"default apps\" in its settings",
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_SETTINGS),
+        )
     }
 }

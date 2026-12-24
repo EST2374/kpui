@@ -72,8 +72,8 @@ object PosixShells : Shells {
 
     override val name: String = shell.substringAfterLast('/')
 
-    override suspend fun start(folder: String, columns: Int, rows: Int): Shell =
-        withContext(Dispatchers.IO) { PtyShell(PosixPty(PtyShell.command(folder, shell), columns, rows)) }
+    override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell =
+        withContext(Dispatchers.IO) { PtyShell(PosixPty(PtyShell.command(folder, shell, command), columns, rows)) }
 }
 
 /** [command] started at a new pseudo-terminal, with the editor's environment. */
