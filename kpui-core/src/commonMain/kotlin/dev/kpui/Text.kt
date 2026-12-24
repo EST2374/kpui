@@ -141,7 +141,7 @@ interface TextLayout {
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
         val text: String, val style: TextStyle, val maxWidth: Float, val maxLines: Int, val ellipsis: Boolean,
-        val runs: List<StyleRun>? = null,
+        val runs: List<StyleRun>? = null, val ownSize: Boolean = false,
     )
 
     private var current = HashMap<Key, TextLayout>()
@@ -176,6 +176,18 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
         current[key]?.let { return it }
         // The runs keep their sizes: a text system takes the size of the whole text.
         val layout = previous[key] ?: system.layout(text, scaled(style), runs, maxWidth, maxLines, ellipsis)
+        current[key] = layout
+        return layout
+    }
+
+    /**
+     * [text] on one line at the size [style] says, whatever [fontScale] is: text that is part of
+     * a picture, such as a Lottie animation, and must keep its place in it.
+     */
+    internal fun layoutAtOwnSize(text: String, style: TextStyle): TextLayout {
+        val key = Key(text, style, Float.POSITIVE_INFINITY, 1, false, ownSize = true)
+        current[key]?.let { return it }
+        val layout = previous[key] ?: system.layout(text, style, Float.POSITIVE_INFINITY, 1, false)
         current[key] = layout
         return layout
     }

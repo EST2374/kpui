@@ -58,7 +58,7 @@ class ScreenReaderTest {
             """.trimIndent() in dump,
             dump,
         )
-        assertTrue("TabList\n  Tab \"App.kt\" selected\n  Tab \"README.md\"\n" in dump, dump)
+        assertTrue("TabList\n  Tab \"App.kt\" selected\n  Button \"Close App.kt\"\n  Tab \"README.md\"\n  Button \"Close README.md\"\n" in dump, dump)
         // The code is a text field named after its file, not a button of line numbers.
         val code = window.code()
         assertEquals("App.kt", code.label)

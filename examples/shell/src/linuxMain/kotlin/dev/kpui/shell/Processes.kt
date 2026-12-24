@@ -2,6 +2,7 @@ package dev.kpui.shell
 
 import kotlinx.cinterop.*
 import platform.linux.sockaddr_un
+import platform.linux.statvfs
 import platform.posix.*
 
 /** The first line of a small file such as those of /sys and /proc; null where there is none. */
@@ -137,6 +138,14 @@ internal fun exists(path: String): Boolean = access(path, F_OK) == 0
 internal fun makeDirectories(path: String) {
     for ((index, char) in path.withIndex()) if (char == '/' && index > 0) mkdir(path.substring(0, index), 0x1C0u /* 0700 */)
     mkdir(path, 0x1C0u)
+}
+
+/** The bytes in use and in all of the disk [path] is on, as `df` counts them. */
+internal fun usedAndSize(path: String): Pair<Double, Double>? = memScoped {
+    val disk = alloc<statvfs>()
+    if (statvfs(path, disk.ptr) != 0) return null
+    val block = disk.f_frsize.toDouble()
+    (disk.f_blocks - disk.f_bfree).toDouble() * block to disk.f_blocks.toDouble() * block
 }
 
 internal fun environment(name: String): String? = getenv(name)?.toKString()?.takeIf { it.isNotEmpty() }

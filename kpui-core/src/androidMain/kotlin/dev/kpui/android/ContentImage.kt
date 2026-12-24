@@ -11,8 +11,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.util.Size
+import dev.kpui.AnimatedImage
 import dev.kpui.Image
 import dev.kpui.ImageRequest
+import java.io.InputStream
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +30,9 @@ import kotlinx.coroutines.withContext
  * With [thumbnail], Android 10 and later give the system's thumbnail (`loadThumbnail`), which
  * the media store keeps and which is much faster than decoding a 12 MP photo for a grid's cell;
  * before, it decodes like the full picture.
+ *
+ * An animated GIF, WebP or PNG of up to 32 MB moves where the element plays it
+ * (`img(...) { play() }`); a [thumbnail] stands still.
  */
 class ContentImage(
     context: Context,
@@ -49,6 +54,19 @@ class ContentImage(
             return bitmap?.let { Image(it.width, it.height, it) }
         } finally {
             handle?.dispose()
+        }
+    }
+
+    override suspend fun loadAnimation(): AnimatedImage? {
+        if (thumbnail) return null
+        return withContext(Dispatchers.IO) {
+            val bytes = resolver.openInputStream(uri)?.use { stream ->
+                val head = stream.readUpTo(AnimatedImage.HEAD_BYTES)
+                // One byte more than allowed tells a file that is too large; a content URI does not say its size.
+                if (AnimatedImage.mayMove(head)) head + stream.readUpTo(AnimatedImage.MAX_FILE_BYTES - head.size + 1) else null
+            }
+            if (bytes == null || bytes.size > AnimatedImage.MAX_FILE_BYTES) return@withContext null
+            AnimatedImage.read(bytes).takeIf { it.frameCount > 1 }
         }
     }
 
@@ -114,6 +132,20 @@ class ContentImage(
     override fun toString(): String = "ContentImage($uri${if (thumbnail) ", thumbnail" else ""})"
 
     private companion object {
+        /** The next [count] bytes, or as many as there are (`readNBytes` is Android 13's). */
+        fun InputStream.readUpTo(count: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(minOf(count, 64 * 1024))
+            var left = count
+            while (left > 0) {
+                val read = read(buffer, 0, minOf(left, buffer.size))
+                if (read < 0) break
+                out.write(buffer, 0, read)
+                left -= read
+            }
+            return out.toByteArray()
+        }
+
         /**
          * The largest power of two to divide the picture's sides by that still covers the box:
          * decoders sample by powers of two, quickly. The EXIF orientation may turn the picture

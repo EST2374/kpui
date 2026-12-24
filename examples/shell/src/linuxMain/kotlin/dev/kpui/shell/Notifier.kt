@@ -31,6 +31,8 @@ internal class Notifier(
             "type='signal',path='/org/mpris/MediaPlayer2',member='PropertiesChanged'",
         ),
         onCall = ::answer,
+        // The applications that are still there register anew once the watcher's name is taken.
+        onReconnect = { registered.clear(); refreshTray(); onMedia() },
         onSignal = ::signal,
     )
 

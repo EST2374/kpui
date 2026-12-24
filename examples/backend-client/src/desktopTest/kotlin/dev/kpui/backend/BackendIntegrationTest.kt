@@ -2,9 +2,13 @@ package dev.kpui.backend
 
 import dev.kpui.SettingsStore
 import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import java.util.zip.ZipInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -20,7 +24,11 @@ import kotlin.test.assertTrue
  *     ./gradlew :examples:backend-client:desktopTest --tests '*BackendIntegrationTest*'
  * ```
  *
+ * With `KPUI_BACKEND_CERTIFICATE`, the SHA-256 of the server's own certificate in hexadecimal
+ * digits, the address may be that of a server at home (`https://192.168.1.5:8443`).
+ *
  * It writes notes into the account, signs two devices in, and deletes its notes again at the end.
+ * If the account is an admin's, it also invites somebody whose account it deletes again.
  */
 class BackendIntegrationTest {
     private val url = System.getenv("KPUI_BACKEND_URL")
@@ -29,12 +37,14 @@ class BackendIntegrationTest {
 
     // The network, with a switch to take a device offline.
     private class Switch(server: String) : HttpTransport {
-        private val real = UrlTransport(server)
+        private val real = UrlTransport(server, System.getenv("KPUI_BACKEND_CERTIFICATE"))
         var online = true
         override suspend fun send(request: HttpRequest): HttpResponse =
             if (online) real.send(request) else throw IOException("offline")
         override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) =
             if (online) real.events(path, token, onEvent) else throw IOException("offline")
+        override suspend fun download(request: HttpRequest, to: OutputStream): HttpResponse =
+            if (online) real.download(request, to) else throw IOException("offline")
     }
 
     private inner class Device(name: String) {
@@ -91,6 +101,45 @@ class BackendIntegrationTest {
             desktop.notes.items.keys.removeAll { it.startsWith(title) }
             desktop.syncNow()
             runBlocking { desktop.backend.signOut() }
+        }
+    }
+
+    @Test
+    fun aGuestIsInvitedAndLeavesWithEverything() {
+        if (url.isNullOrBlank() || user.isNullOrBlank() || password.isNullOrBlank()) return
+        val run = Sync.uuid7().takeLast(8)
+        val admin = Device("Admin $run")
+        admin.signIn()
+        if (!admin.backend.isAdmin) return
+        val guest = Device("Guest $run")
+        fun register(invite: Invite) = runBlocking { guest.backend.register(url, invite.token, "guest-$run", "Guest", "a-long-password") }
+        try {
+            val wrong = runBlocking { admin.backend.invite() }
+            val open = admin.backend.invites!!.single { it.id == wrong.id }
+            assertEquals(user.lowercase(), open.createdBy)
+            assertTrue(runBlocking { admin.backend.withdraw(open) })
+            assertFalse(runBlocking { admin.backend.withdraw(open) })
+            assertFalse(register(wrong))
+
+            assertTrue(register(runBlocking { admin.backend.invite() }), guest.backend.signInError)
+            guest.notes.items["Mine"] = mapOf("title" to "Mine", "body" to "Bread for $run", "pinned" to false)
+            guest.syncNow()
+            val file = ByteArrayOutputStream()
+            runBlocking { guest.backend.authorized { api, token -> api.exportAccount(token, file) } }
+            val files = HashMap<String, String>()
+            ZipInputStream(file.toByteArray().inputStream()).use { zip ->
+                while (true) files[(zip.nextEntry ?: break).name] = zip.readBytes().decodeToString()
+            }
+            assertTrue("README.txt" in files && "guest-$run" in files.getValue("account.json"), "${files.keys}")
+            assertTrue(files.any { (name, text) -> name.startsWith("entities/") && "Bread for $run" in text }, "${files.keys}")
+
+            assertFailsWith<ProblemException> { runBlocking { guest.backend.deleteAccount("not-the-password") } }
+            runBlocking { guest.backend.deleteAccount("a-long-password") }
+            assertFalse(guest.backend.signedIn)
+            assertFalse(runBlocking { guest.backend.signIn(url, "guest-$run", "a-long-password") })
+            assertEquals("Mine", guest.notes.items["Mine"]?.get("title"))
+        } finally {
+            runBlocking { admin.backend.signOut() }
         }
     }
 }

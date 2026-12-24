@@ -106,6 +106,7 @@ internal fun jsGlProgram(gl: JsAny, vertex: String, fragment: String): JsAny = j
         gl.useProgram(program);
         gl.uniform1i(gl.getUniformLocation(program, 'u_instances'), 0);
         gl.uniform1i(gl.getUniformLocation(program, 'u_page'), 1);
+        gl.uniform1i(gl.getUniformLocation(program, 'u_backdrop'), 2);
         return {
             program,
             first: gl.getUniformLocation(program, 'u_first'),
@@ -286,7 +287,7 @@ internal fun jsGlTarget(
  */
 internal fun jsGlDraw(
     gl: JsAny, program: JsAny, instances: JsAny, page: JsAny?, width: Float, height: Float,
-    first: Int, count: Int, vertices: Int,
+    first: Int, count: Int, vertices: Int, backdrop: JsAny? = null,
 ) {
     js(
         """{
@@ -299,6 +300,8 @@ internal fun jsGlDraw(
             // bound while the layer is drawn into.
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_2D, page);
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, backdrop);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, count);
         }""",
     )

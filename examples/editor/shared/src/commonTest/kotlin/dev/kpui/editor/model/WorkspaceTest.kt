@@ -117,6 +117,17 @@ class WorkspaceTest {
     }
 
     @Test
+    fun settingsAreReadBackAndWhatIsNotUnderstoodIsLeftOut() {
+        val settings = EditorSettings(fontSize = 17f, tabSize = 2, appearance = Appearance.Dark, autoSave = false)
+        assertEquals(settings, EditorSettings.decode(settings.encode()))
+        assertEquals(EditorSettings(), EditorSettings.decode(""), "the first start")
+        // Written by hand, or by an editor that knows more: each setting stands for itself.
+        val strange = "fontSize = 500\r\ntabSize=two\nappearance=Sepia\nwrap=true\n\nautoSave = false\r\n"
+        assertEquals(EditorSettings(autoSave = false), EditorSettings.decode(strange))
+        assertEquals(EditorSettings(), EditorSettings.decode("fontSize=NaN"))
+    }
+
+    @Test
     fun aFileOpensOnceAndNewTabsGoRightOfTheOneInFront() {
         val files = OpenFiles()
         files.open("a")

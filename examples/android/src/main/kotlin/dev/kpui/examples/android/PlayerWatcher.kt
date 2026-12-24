@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.SystemClock
 import dev.kpui.Image
 import dev.kpui.examples.apps.statusbar.BarMedia
-import dev.kpui.examples.apps.statusbar.Glyph
 import dev.kpui.examples.apps.statusbar.MediaButton
 import dev.kpui.examples.apps.statusbar.MediaKey
 import java.util.concurrent.Executor
@@ -54,7 +53,7 @@ internal class PlayerWatcher(
     // with every change of anything else.
     private var art: Bitmap? = null
     private var cover: Image? = null
-    private val glyphs = HashMap<String, Glyph?>()
+    private val glyphs = HashMap<String, Image?>()
 
     private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { follow(it.orEmpty()) }
 
@@ -161,10 +160,10 @@ internal class PlayerWatcher(
 
     private fun key(from: MediaController, action: PlaybackState.CustomAction) = "${from.packageName}/${action.icon}"
 
-    private fun drawn(app: App, packageName: String, icon: Int): Glyph? {
+    private fun drawn(app: App, packageName: String, icon: Int): Image? {
         val info = app.info ?: context.packageManager.getApplicationInfo(packageName, 0)
         val resources = context.packageManager.getResourcesForApplication(info)
-        return resources.getDrawable(icon, null)?.toGlyph((GLYPH_SIDE * density).toInt())
+        return resources.getDrawable(icon, null)?.toImage((GLYPH_SIDE * density).toInt())
     }
 
     /** What the music is heard on, by the name its maker or the user gave it; empty for the phone itself. */

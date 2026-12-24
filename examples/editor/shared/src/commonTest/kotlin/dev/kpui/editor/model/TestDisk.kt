@@ -45,6 +45,22 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
         contents[path] = text
     }
 
+    private val watchers = HashMap<String, MutableList<(String) -> Unit>>()
+
+    /** The folders that are watched. */
+    val watched: Set<String> get() = watchers.filterValues { it.isNotEmpty() }.keys
+
+    override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
+        watchers.getOrPut(folder) { ArrayList() }.add(changed)
+        return AutoCloseable { watchers[folder]?.remove(changed) }
+    }
+
+    /** Writes [text] to [path] as another program does, or deletes it with `null`; the watchers of its folder hear of it. */
+    fun writeElsewhere(path: String, text: String?) {
+        if (text == null) contents.remove(path) else contents[path] = text
+        watchers[PathText.parent(path)]?.toList()?.forEach { it(path) }
+    }
+
     override val managesFiles: Boolean get() = true
 
     /** What [delete] was asked to delete, oldest first. */

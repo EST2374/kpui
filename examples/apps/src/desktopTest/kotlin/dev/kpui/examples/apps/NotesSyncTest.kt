@@ -245,4 +245,26 @@ class NotesSyncTest {
         assertEquals(SyncStatus.Off, phone.sync.sync.status)
         assertEquals(setOf("Private"), phone.texts())
     }
+
+    // R9 of docs/UPDATES-ROADMAP.md: the server moved on, and this version of the app did not.
+    @Test
+    fun notesOfAnAppThatIsTooOldStayAndTheListSaysWhy() {
+        accountOnServer()
+        val phone = Device("Phone")
+        phone.signIn()
+        phone.write("Before")
+        phone.syncNow()
+        assertFalse(phone.window.shows("Update to keep syncing"))
+        server.oldest = "1.0.0"
+        phone.write("After")
+        phone.syncNow()
+        assertTrue(phone.window.shows("Update to keep syncing"))
+        assertTrue(phone.window.shows("Before"))
+        assertEquals(setOf("Before", "After"), phone.texts())
+        assertEquals(1, server.items(account, "notes").size)
+        server.oldest = "0.1.0"
+        phone.syncNow()
+        assertFalse(phone.window.shows("Update to keep syncing"))
+        assertEquals(2, server.items(account, "notes").size)
+    }
 }
