@@ -2098,6 +2098,18 @@ private fun appShots(shot: Shot) {
         model.directions.start()
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
     }
+    // What leaves the stop where one changes, from the time the route is there.
+    maps("maps-route-stop", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        val ride = model.directions.options[0].rides.first()
+        model.directions.showStop(ride.to, ride.end)
+        // The server is asked a second after the route at the earliest.
+        repeat(3) {
+            window.advance(500)
+            window.renderFrame()
+        }
+    }
     val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
     maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->
         savedRoutes(model, window)

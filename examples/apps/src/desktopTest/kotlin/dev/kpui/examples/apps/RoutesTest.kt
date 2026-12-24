@@ -457,7 +457,7 @@ class RoutesTest {
         assertEquals(0, directions.chosen)
         val read = window.window.semantics().nodes.map { it.label }
         assertTrue("Tram 1 to Central Station" in read, "$read")
-        assertTrue("${directions.clockTime(offered.rides[0].start)}, 3 min late, Element Avenue 1, platform 1" in read, "$read")
+        assertTrue("${directions.clockTime(offered.rides[0].start)}, 3 min late, Element Avenue 1, platform 1, show its departures" in read, "$read")
         assertTrue(window.shows("Platform 1"))
         assertTrue(window.shows("→ Central Station") || window.shows("→ Lighthouse"))
         assertTrue(window.shows("Null Island Transport"))
@@ -1065,6 +1065,57 @@ class RoutesTest {
         val box = model.directions.options[0].box!!
         val west = model.camera.offsetX(GeoPoint(box.south, box.west))
         assertTrue(west > -550f + 404f, "west $west")
+    }
+
+    @Test
+    fun aStopOfARouteShowsWhatLeavesItWhenTheRouteIsThere() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-1")
+        window.settle()
+        val route = model.directions.shown!!
+        val camera = model.camera
+        val change = route.rides.first()
+
+        // The start is no stop, the change is one; a screen reader hears that it opens.
+        assertTrue(window.window.semantics().dump().contains("${change.to.name}, platform ${change.to.track}, show its departures"), window.window.semantics().dump())
+        window.click("stop-1-to")
+        window.answered()
+        assertFalse(model.directions.open)
+        assertEquals(change.to.name, model.place?.name)
+        val asked = server.departuresAsked.single()
+        val time = java.net.URLEncoder.encode(Instant.ofEpochMilli(change.end).toString(), "UTF-8")
+        assertTrue("time=$time" in asked, "$asked at $time")
+        assertTrue(window.find { it.text?.startsWith("Departures from ${clock(change.end)}, as of ${clock(now)}") == true }.isNotEmpty())
+        assertTrue(model.departures.coming.isNotEmpty() && model.departures.coming.all { it.time >= change.end - 60_000L })
+
+        // Back leads to the route as it was, by the arrow and by the phone's own gesture.
+        assertTrue(window.find { it.key == "place-close" }.isEmpty())
+        window.click("route-return")
+        window.settle()
+        assertTrue(model.directions.open)
+        assertSame(route, model.directions.shown)
+        assertEquals(1, model.directions.chosen)
+        assertNull(model.place)
+        assertEquals(camera, model.camera)
+        window.click("stop-1-from")
+        window.answered()
+        assertEquals(change.from.name, model.place?.name)
+        assertTrue(model.back())
+        window.settle()
+        assertEquals(1, model.directions.chosen)
+        assertEquals(1, server.plansAsked.size, "the route is not asked for again")
+
+        // Whoever looks for another place from there is done with the route.
+        window.click("stop-1-to")
+        window.answered()
+        model.openSearch()
+        model.closeSearch()
+        model.closePlace()
+        window.settle()
+        assertFalse(model.directions.open)
     }
 
     // -----------------------------------------------------------------------------------------

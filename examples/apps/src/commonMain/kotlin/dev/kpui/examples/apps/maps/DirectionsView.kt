@@ -691,7 +691,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         if (directions.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
-            for (index in route.legs.indices) step(route, index)
+            // Without a server there is nobody to ask what leaves a stop.
+            val onStop: ((RouteStop, Long) -> Unit)? = if (model.routes != null) directions::showStop else null
+            for (index in route.legs.indices) step(route, index, onStop = onStop)
             if (route.realTime) text("Times with live data from the operators.") { pt(10.px); size(11.px); color(palette.textMuted) }
             credit()
         }
@@ -700,16 +702,16 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     /**
      * Leg [index] of [route] with the stops it leads between, and the end after the last one. On
      * a journey's current leg, [at] says how far along it the traveller is, and [here] draws
-     * the sign there.
+     * the sign there. A tap on a stop goes to [onStop] with the time the route is there.
      */
-    internal fun Div.step(route: Itinerary, index: Int, at: JourneyPlace? = null, here: Div.() -> Unit = {}) {
+    internal fun Div.step(route: Itinerary, index: Int, at: JourneyPlace? = null, onStop: ((RouteStop, Long) -> Unit)? = null, here: Div.() -> Unit = {}) {
         val leg = route.legs[index]
         val name = when (index) {
             0 -> directions.from?.name?.takeIf { directions.from?.kind != PlaceKind.Here } ?: leg.from.name.endName("Start")
             else -> leg.from.name
         }
         if (leg.mode.transit) {
-            ride(index, leg, name, at, here)
+            ride(index, leg, name, at, onStop, here)
         } else {
             // A walk starts where the leg before ended, which is already shown.
             if (index == 0) stopRow(directions.clockTime(leg.start), 0, name, null, LegMode.Walk.color, filled = false)
@@ -750,11 +752,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     // MOTIS calls the ends of a route "START" and "END".
     private fun String.endName(instead: String) = if (isEmpty() || this == "START" || this == "END") instead else this
 
-    private fun Div.ride(index: Int, leg: RouteLeg, name: String, at: JourneyPlace?, here: Div.() -> Unit) {
+    private fun Div.ride(index: Int, leg: RouteLeg, name: String, at: JourneyPlace?, onStop: ((RouteStop, Long) -> Unit)?, here: Div.() -> Unit) {
         val palette = theme.palette
         // Not left yet: the traveller is before the stop it leaves from.
         if (at != null && !at.aboard) here()
-        stopRow(directions.clockTime(leg.start), leg.delayMinutes, name, leg.from, leg.color, filled = false, scheduled = leg.scheduledStart.takeIf { leg.delayMinutes > 0 })
+        stopRow(directions.clockTime(leg.start), leg.delayMinutes, name, leg.from, leg.color, filled = false, scheduled = leg.scheduledStart.takeIf { leg.delayMinutes > 0 }, key = "stop-$index-from", onTap = onStop?.takeIf { leg.from.name == leg.from.name.endName("") }?.let { { it(leg.from, leg.start) } })
         div {
             id("leg-$index"); row(); gap(10.px)
             div { w(TIME_WIDTH.px); flexNone() }
@@ -790,12 +792,12 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                         text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
                     }
                     if (open) {
-                        for (stop in leg.stops) stopBetween(stop)
+                        for ((number, stop) in leg.stops.withIndex()) stopBetween(stop, key = "stop-$index-$number", onTap = onStop?.let { { it(stop, stop.arrival ?: stop.departure ?: leg.start) } })
                     }
                 }
             }
         }
-        stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 })
+        stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 }, key = "stop-$index-to", onTap = onStop?.takeIf { leg.to.name == leg.to.name.endName("") }?.let { { it(leg.to, leg.end) } })
     }
 
     // What the operators say about the ride: what may change it in full view, a line each that
@@ -820,10 +822,15 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.notice(key: String, alert: ServiceAlert, loud: Boolean) =
         noticeBox(key, alert, loud, key in directions.opened, { directions.toggleNotice(key) }) { directions.openNotice(alert) }
 
-    private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
+    private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false, key: String? = null, onTap: (() -> Unit)? = null) = div {
         row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
         val at = stop.departure ?: stop.arrival
-        readAs(spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null))
+        val words = spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null)
+        if (onTap == null) readAs(words) else {
+            // A finger needs more room than an eye.
+            minH(30.px); itemsCenter()
+            tappable(key!!, words, onTap)
+        }
         text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
         text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
@@ -845,10 +852,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null) = div {
+    private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null, key: String? = null, onTap: (() -> Unit)? = null) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(10.px)
-        readAs(spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null))
+        val words = spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null)
+        if (onTap == null) readAs(words) else tappable(key!!, words, onTap)
         div {
             col(); w(TIME_WIDTH.px); flexNone()
             text(time) { size(14.px); weight(FontWeight.Medium); color(if (late > 0) palette.danger else palette.text) }
@@ -867,6 +875,15 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 text("Platform $track$was") { size(12.px); color(if (stop.trackChanged) palette.danger else palette.textMuted) }
             }
         }
+        if (onTap != null) text("›") { size(16.px); flexNone(); color(palette.textMuted) }
+    }
+
+    // A stop that shows what leaves it.
+    private fun Div.tappable(key: String, words: String, onTap: () -> Unit) {
+        id(key); cursorPointer(); rounded(8.px)
+        role(Role.Button); label(spoken(words, "show its departures"))
+        active { bg(theme.palette.surfacePressed) }
+        onClick { onTap() }
     }
 
     // ---- when ----

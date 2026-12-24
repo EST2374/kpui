@@ -993,6 +993,7 @@ class MapsModel(
     /** Takes the marker and the card away. */
     fun closePlace() {
         place = null
+        directions.unpark()
     }
 
     /** Hands the place shown to another app, as a `geo:` link: a navigation app takes it from there. */
@@ -1030,6 +1031,8 @@ class MapsModel(
 
     /** The search field took the focus: its panel opens, with the last places while there is nothing typed. */
     fun openSearch() {
+        // Another place is looked for: the route behind the card is not what back means then.
+        if (directions.parked) directions.close()
         searchOpen = true
     }
 
@@ -1059,11 +1062,19 @@ class MapsModel(
         finder.stop()
         searchOpen = false
         show(chosen)
-        if (chosen.kind == PlaceKind.Stop && routes != null) {
-            departures.open(chosen)
-            // Into the middle of what the card leaves free.
-            camera = camera.moved(0f, -stopCard(height) / 2f)
-        }
+        if (chosen.kind == PlaceKind.Stop && routes != null) board(chosen)
+    }
+
+    /** Shows [stop] and what leaves it from [time] on. */
+    internal fun showStop(stop: MapPlace, time: Long) {
+        show(stop)
+        board(stop, time)
+    }
+
+    private fun board(stop: MapPlace, time: Long = 0L) {
+        departures.open(stop, time)
+        // Into the middle of what the card leaves free.
+        camera = camera.moved(0f, -stopCard(height) / 2f)
     }
 
     /** Forgets the last places. */
@@ -1460,7 +1471,7 @@ class MapsModel(
             }
             if (departures.unfollow()) return true
             if (place != null) {
-                place = null
+                closePlace()
                 return true
             }
         }

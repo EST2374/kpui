@@ -127,6 +127,13 @@ class Directions internal constructor(
         private set
 
     /**
+     * Whether the directions wait behind the card of one of the route's stops ([showStop]):
+     * closing it leads back to them.
+     */
+    var parked: Boolean by state(false)
+        private set
+
+    /**
      * When the route in detail was saved, while its times are from then ([openSaved]); `null`
      * once the server has said how it runs now, and for a route found just now.
      */
@@ -192,6 +199,7 @@ class Directions internal constructor(
      */
     fun start(destination: MapPlace? = null) {
         open = true
+        parked = false
         collapsed = false
         chosen = null
         expanded = emptySet()
@@ -210,6 +218,7 @@ class Directions internal constructor(
     fun close() {
         maps.journey.forgetLeft()
         open = false
+        parked = false
         collapsed = false
         editing = null
         timeOpen = false
@@ -671,6 +680,7 @@ class Directions internal constructor(
      */
     internal fun restore(saved: SavedJourney) {
         open = true
+        parked = false
         collapsed = false
         editing = null
         saved.from?.let { setEnd(RouteEnd.From, it) }
@@ -744,6 +754,25 @@ class Directions internal constructor(
         if (alone) choices() else chosen = null
     }
 
+    /**
+     * Shows what leaves [stop], one of the route in detail, from [time] on, when the route is
+     * there: what else goes from a change, or after a line that was missed.
+     */
+    fun showStop(stop: RouteStop, time: Long) {
+        if (!open || maps.routes == null) return
+        open = false
+        parked = true
+        maps.showStop(MapPlace(stop.name, "Stop", stop.point, kind = PlaceKind.Stop), time)
+    }
+
+    /** The stop's card is closed: the route is there again as it was left. */
+    internal fun unpark() {
+        if (!parked) return
+        parked = false
+        open = true
+        shown?.box?.let(maps::fitRoute)
+    }
+
     /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
     fun toggleStops(leg: Int) {
         expanded = if (leg in expanded) expanded - leg else expanded + leg
@@ -766,12 +795,13 @@ class Directions internal constructor(
 
     /** One step back: the time dialog, the suggestions, a route's details, then the directions themselves. */
     fun back(): Boolean {
+        // Behind a stop's card ([parked]) a step back is the card's.
+        if (!open) return false
         when {
             timeOpen -> closeTime()
             editing != null -> stopEditing()
             chosen != null -> unchoose()
-            open -> close()
-            else -> return false
+            else -> close()
         }
         return true
     }
