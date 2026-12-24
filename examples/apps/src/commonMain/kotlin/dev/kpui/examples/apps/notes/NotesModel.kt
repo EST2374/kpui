@@ -38,7 +38,7 @@ interface NotesPlatform {
     /** Offers [text] to other apps, with [subject] where they take one (an e-mail's). */
     fun share(subject: String, text: String) {}
 
-    /** Opens [url], a link in a note, in the app that shows it. */
+    /** Opens [url], a link in a note, in the app that shows it: a web page or a mail address ([NotesModel.opens]). */
     fun openLink(url: String) {}
 
     /**
@@ -319,8 +319,15 @@ class NotesModel(
         reading = on
     }
 
-    /** Opens [url], a link in a note. */
-    fun openLink(url: String) = platform.openLink(url)
+    /**
+     * Opens [url], a link in a note, when it is a web page or a mail address ([opens]). A note
+     * can come from somebody else (a shared account, a file that was imported), and its link
+     * says one thing and leads to another: so it never leads to a file, to another app's own
+     * address or to anything else the platform would run with this app's rights.
+     */
+    fun openLink(url: String) {
+        if (opens(url)) platform.openLink(url)
+    }
 
     /** The picture [source] of a note, when the platform can show it. */
     fun image(source: String): dev.kpui.ImageRequest? = platform.image(source)
@@ -664,6 +671,20 @@ class NotesModel(
     }
 
     companion object {
+        /**
+         * Whether [url] is a link the notes open: `http://`, `https://` or `mailto:`, in small
+         * or capital letters, and without a space or an invisible character in it.
+         */
+        fun opens(url: String): Boolean {
+            if (url.any { it.isWhitespace() || it.isISOControl() }) return false
+            val scheme = url.substringBefore(':', "").lowercase()
+            return when (scheme) {
+                "http", "https" -> url.startsWith("//", scheme.length + 1) && url.length > scheme.length + 3
+                "mailto" -> url.length > "mailto:".length
+                else -> false
+            }
+        }
+
         /** How many days a note stays in the trash. */
         const val TRASH_DAYS = 30
 
