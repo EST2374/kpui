@@ -7,6 +7,7 @@ import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
+import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
@@ -124,6 +125,17 @@ class GitCommandsTest {
         override suspend fun createBranch(root: String, name: String): String? {
             asked += "new $name"
             status = status.copy(branch = name)
+            return null
+        }
+
+        override suspend fun exchange(root: String, what: GitExchange): String? {
+            against?.let { return it }
+            asked += what.name
+            status = when (what) {
+                GitExchange.Push -> status.copy(ahead = 0, upstream = status.upstream ?: "${status.remote}/${status.branch}")
+                GitExchange.Pull -> status.copy(behind = 0, commit = "c2")
+                GitExchange.Fetch -> status.copy(behind = 2)
+            }
             return null
         }
 
@@ -514,6 +526,28 @@ class GitCommandsTest {
     }
 
     @Test
+    fun withoutATerminalThePanelSaysHowItWent() {
+        val (ide, window) = open(commit = false)
+        assertFalse(ide.commitOpen)
+        window.window.dispatch(FetchCommits)
+        until(window, "the fetch") { window.shows("2 commits to pull") }
+        assertTrue(ide.commitOpen)
+        window.click("pull")
+        until(window, "the pull") { window.shows("Pulled from origin/feat/discount") }
+        assertTrue(window.find { it.key == "pull" }.isEmpty())
+        ide.pushCommits()
+        until(window, "nothing") { window.shows("Nothing to push") }
+        git.status = git.status.copy(upstream = null, remote = "origin")
+        git.against = "remote: No."
+        ide.pushCommits()
+        until(window, "why not") { window.shows("remote: No.") }
+        git.against = null
+        window.click("push")
+        until(window, "the push") { window.shows("Pushed to origin/feat/discount") }
+        assertEquals(listOf("Fetch", "Pull", "Push"), git.asked)
+    }
+
+    @Test
     fun aMergeGoesInAsAWhole() {
         git.status = git.status.copy(merging = true, changes = mapOf(cart to GitChange.Conflicted, notes to GitChange.Untracked))
         disk.contents["$root/.git/MERGE_MSG"] = "Merge branch 'side'\n\n# Conflicts:\n#\tsrc/Cart.kt\n"
@@ -611,6 +645,129 @@ class GitCommandsTest {
             host?.dispose()
             host = null
             folder.toFile().deleteRecursively()
+        }
+    }
+
+    // The IDE at the size of a phone, with a file open; what is pressed there is taken from the drawer.
+    private fun phone(theme: Theme = Theme.light(), scale: Float = 1f): Pair<IdeView, HeadlessWindow> {
+        val ide = IdeView(GitDisk(), root)
+        val window = HeadlessWindow(412, 892, scale = scale, clock = clock) { Themed(theme, ide) }
+        host = window
+        until(window, "Git") { ide.gitStatus != null }
+        ide.open(cart)
+        until(window, "the file") { window.shows("class Cart {") }
+        return ide to window
+    }
+
+    private fun drawer(window: HeadlessWindow, key: String) {
+        window.click("Project")
+        settle(window)
+        window.click(key)
+        settle(window)
+    }
+
+    // Lets what slides in arrive.
+    private fun settle(window: HeadlessWindow) = repeat(4) {
+        window.renderFrame()
+        window.advance(200)
+        window.renderFrame()
+    }
+
+    @Test
+    fun aPhoneCommitsAndPushesOnAPageOfItsOwn() {
+        git.status = git.status.copy(ahead = 0)
+        val (ide, window) = phone()
+        assertFalse(window.window.handlesBack)
+        drawer(window, "drawerCommit")
+        val tool = ide.commits!!
+        until(window, "the files") { window.shows("Cart.kt") && window.find { it.key == "switch" }.isEmpty() }
+        assertFalse(window.window.acceptsTextInput, "no keyboard over the files")
+        // A file's changes fill the screen, and back leads step by step to the editor.
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("+4") }
+        assertTrue(window.boundsOf("comparison").let { it.width == 412f && it.right <= 412f })
+        assertTrue(window.boundsOf("closeComparison").right <= 412f, "all buttons fit")
+        assertTrue(window.window.back())
+        window.renderFrame()
+        assertNull(tool.shown)
+        assertTrue(ide.commitOpen)
+        tool.message = "From the train"
+        window.click("commit")
+        until(window, "the commit") { git.made.size == 1 && window.shows("Push 1 commit") }
+        window.click("push")
+        until(window, "the push") { window.shows("Pushed to origin/feat/discount") }
+        assertTrue(window.window.back())
+        window.renderFrame()
+        assertFalse(ide.commitOpen)
+        assertTrue(window.shows("class Cart {") && !window.window.handlesBack)
+        // A file that is opened from the page is seen.
+        ide.openCommit()
+        until(window, "the page") { window.shows("todo.md") }
+        ide.open(notes)
+        until(window, "the file") { window.shows("- ship it") }
+        assertFalse(ide.commitOpen)
+    }
+
+    @Test
+    fun aPhoneShowsTheLogAndTheBranches() {
+        val (ide, window) = phone()
+        drawer(window, "drawerLog")
+        until(window, "the commits") { window.shows("Name the items of the cart") }
+        val log = ide.log!!
+        window.clickText("Take the discount off the total")
+        until(window, "the commit") { window.shows("Coupon.kt") }
+        assertTrue(window.shows("Commit b1c2d3e4") && !window.shows("Name the items of the cart"))
+        window.clickText("Coupon.kt")
+        until(window, "what changed") { log.shown != null && window.shows("package shop") }
+        for (left in listOf("copyId", "commits", "switch")) {
+            assertTrue(window.window.back(), left)
+            window.renderFrame()
+            until(window, left) { window.find { it.key == left }.isNotEmpty() }
+        }
+        // One file's history comes from the commands, as does the rest.
+        assertTrue(window.window.isActionAvailable(FileHistory) && window.window.isActionAvailable(PullCommits))
+        assertFalse(window.window.isActionAvailable(ToggleAuthors))
+        ide.openCommit()
+        ide.openLog(cart)
+        until(window, "the history") { window.shows("History of Cart.kt") }
+        window.window.back()
+        window.renderFrame()
+
+        drawer(window, "drawerBranch")
+        until(window, "the branches") { window.shows("fix/cart-total") }
+        assertEquals(44f, window.boundsOf("branch:main").height)
+        window.click("branch:main")
+        until(window, "the other branch") { ide.gitStatus?.branch == "main" }
+    }
+
+    @Test
+    fun phonePictures() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            host?.dispose()
+            git.status = git.status.copy(ahead = 1, behind = 2)
+            val (ide, window) = phone(theme, 2f)
+            window.click("Project")
+            settle(window)
+            window.screenshot(File(out, "git-phone-drawer-$name.png"))
+            window.click("drawerCommit")
+            until(window, "the files") { window.shows("todo.md") }
+            ide.commits!!.message = "Add a discount to the cart"
+            settle(window)
+            window.screenshot(File(out, "git-phone-commit-$name.png"))
+            window.clickText("Cart.kt")
+            until(window, "the comparison") { window.shows("+4") }
+            window.screenshot(File(out, "git-phone-changes-$name.png"))
+            ide.openLog()
+            until(window, "the commits") { window.shows("Name the items of the cart") }
+            window.screenshot(File(out, "git-phone-log-$name.png"))
+            window.clickText("Take the discount off the total")
+            until(window, "the commit") { window.shows("Coupon.kt") }
+            window.screenshot(File(out, "git-phone-details-$name.png"))
+            ide.openBranches()
+            until(window, "the branches") { window.shows("fix/cart-total") }
+            settle(window)
+            window.screenshot(File(out, "git-phone-branches-$name.png"))
         }
     }
 

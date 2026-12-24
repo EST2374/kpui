@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
@@ -15,7 +16,8 @@ import kotlinx.coroutines.Job
  * the files that changed, each with a tick, the message, and the button that commits. The file
  * that is selected shows what changed in it, beside the panel ([DiffView]). New files are not
  * ticked by themselves, as in IntelliJ; the message and the ticks stay while the panel is
- * closed. A push runs in the terminal ([onPush]), where Git can ask for a password.
+ * closed. A push runs in the terminal ([inTerminal]), where Git can ask for a password; without
+ * a terminal, as for a phone's project on a computer, Git does it here and says how it went.
  */
 class CommitTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
     // What the comparison shows, and its buttons.
@@ -25,14 +27,14 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         override val tabSize: Int get() = this@CommitTool.tabSize
         override fun close() = show(null)
 
-        override fun buttons(row: Div) {
+        override fun buttons(row: Div, height: Px) {
             val path = shown ?: return
             val change = status?.changes?.get(path)
             if (change != null && change != GitChange.Untracked && status?.merging != true) row.button("Rollback…", ButtonVariant.Ghost) {
-                id("rollbackFile"); h(26.px); shrink0(); onClick { asked = path }
+                id("rollbackFile"); h(height); shrink0(); onClick { asked = path }
             }
             if (change != GitChange.Deleted) row.button("Open file", ButtonVariant.Ghost) {
-                id("openFile"); h(26.px); shrink0(); onClick { onOpen(path) }
+                id("openFile"); h(height); shrink0(); onClick { onOpen(path) }
             }
         }
     }
@@ -80,8 +82,14 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     /** Called to close the panel. */
     internal var onClose: () -> Unit = {}
 
-    /** Runs the command that pushes; `null` where there is no terminal. */
-    internal var onPush: ((command: String) -> Unit)? by state(null)
+    /** Runs a command that pushes or pulls in the terminal; `null` where there is none. */
+    internal var inTerminal: ((command: String) -> Unit)? by state(null)
+
+    /** Writes what is unsaved in any file, before a pull changes them; says why one cannot be, or `null`. */
+    internal var saveAll: suspend () -> String? = { null }
+
+    /** Called when the files may be others than before. */
+    internal var onPulled: () -> Unit = {}
 
     /** What changed in the file [shown]; lies over the editors. */
     internal val comparison = DiffView(compared)
@@ -176,7 +184,14 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             return
         }
         if (message.isBlank()) launch {
-            val last = git.lastMessage(root) ?: return@launch
+            val last = try {
+                git.lastMessage(root)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+                null
+            } ?: return@launch
             if (amend && message.isBlank()) {
                 message = last
                 amended = last
@@ -231,6 +246,30 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
+    /** Pushes, pulls or fetches without a terminal. */
+    fun exchange(what: GitExchange) {
+        if (busy) return
+        done = null
+        work {
+            val before = git.files(root)
+            if (what == GitExchange.Push && before != null && before.push == null) {
+                done = "Nothing to push"
+                return@work null
+            }
+            ((if (what == GitExchange.Pull) saveAll() else null) ?: git.exchange(root, what))?.let { return@work it }
+            val now = git.files(root)
+            done = when (what) {
+                GitExchange.Push -> "Pushed to ${now?.upstream ?: before?.remote.orEmpty()}"
+                GitExchange.Pull -> if (now?.commit == before?.commit) "Nothing new on ${now?.upstream}" else "Pulled from ${now?.upstream}"
+                GitExchange.Fetch -> if (now == null || now.behind == 0) "Nothing new" else commits(now.behind) + " to pull"
+            }
+            if (what == GitExchange.Pull) onPulled()
+            null
+        }
+    }
+
+    private fun commits(count: Int): String = if (count == 1) "1 commit" else "$count commits"
+
     // Runs a command of Git's that says what it has against it, and asks what changed after it.
     private fun work(command: suspend () -> String?) {
         refused = null
@@ -257,25 +296,27 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         val now = status
         val problem = refused
         val result = done
+        // On a phone it fills the screen, and a finger needs more room than a pointer.
+        val phone = windowSizeClass() == SizeClass.Compact
         return div {
             id("commitTool")
             col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.window)
             onKeyDown { event -> if (event.key == Keys.Escape) onClose() else event.propagate() }
             div {
-                row(); itemsCenter(); gap(8.px); h(32.px); pl(12.px); pr(6.px); shrink0()
-                text(if (now?.merging == true) "Commit merge" else "Commit") { medium(); shrink0() }
+                row(); itemsCenter(); gap(8.px); h(if (phone) 52.px else 32.px); pl(12.px); pr(6.px); shrink0()
+                text(if (now?.merging == true) "Commit merge" else "Commit") { medium(); shrink0(); if (phone) textSize(16.px) }
                 text(now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
-                button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); h(24.px); onClick { onClose() } }
+                button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); if (phone) { size(44.px); textSize(20.px) } else h(24.px); onClick { onClose() } }
             }
             when {
                 now == null -> div { flex1(); px(12.px); py(6.px); text("Asking Git…") { textColor(palette.textMuted) } }
                 now.changes.isEmpty() -> div { flex1(); px(12.px); py(6.px); text("Nothing changed since the last commit") { textColor(palette.textMuted) } }
-                else -> files(this, now)
+                else -> files(this, now, phone)
             }
             div {
                 col(); gap(8.px); p(10.px); shrink0(); borderT(1.px); borderColor(palette.border)
                 textArea(message, "Commit message", minLines = 3, style = {
-                    id("commitMessage"); trackFocus(field); wFull(); maxH(180.px); onSubmit { commit() }
+                    id("commitMessage"); trackFocus(field); wFull(); maxH(if (phone) 120.px else 180.px); onSubmit { commit() }
                 }) { message = it }
                 if (now?.commit != null && !now.merging) {
                     checkbox(amend, "Change the last commit", style = { id("amend") }) { changeAmend(it) }
@@ -292,20 +333,22 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                     row(); itemsCenter(); gap(8.px); wrap()
                     val count = ticked.size
                     button(if (busy) "Working…" else if (count == 0 || now?.merging == true) "Commit" else "Commit $count", ButtonVariant.Primary) {
-                        id("commit"); enabled(!busy && now != null)
+                        id("commit"); enabled(!busy && now != null); if (phone) h(44.px)
                         label(if (count == 1) "Commit 1 file" else "Commit $count files")
                         tooltip("Commit (Ctrl+Enter in the message)")
                         onClick { commit() }
                     }
                     val push = now?.push
-                    val run = onPush
-                    if (push != null && run != null) button(push.name) {
-                        id("push"); enabled(!busy)
-                        tooltip("${push.command}, in the terminal")
-                        onClick { run(push.command) }
+                    val run = inTerminal
+                    if (push != null) button(push.name) {
+                        id("push"); enabled(!busy); if (phone) h(44.px)
+                        tooltip(if (run == null) push.command else "${push.command}, in the terminal")
+                        onClick { if (run == null) exchange(GitExchange.Push) else run(push.command) }
                     }
-                    if (now != null && now.behind > 0) {
-                        text("${now.behind} behind ${now.upstream}") { textColor(palette.textMuted); textSize(12.px); maxLines(1) }
+                    if (now != null && now.behind > 0) button("Pull ${commits(now.behind)}") {
+                        id("pull"); enabled(!busy); if (phone) h(44.px)
+                        tooltip("What ${now.upstream} has and this branch does not")
+                        onClick { if (run == null) exchange(GitExchange.Pull) else run("git pull") }
                     }
                 }
             }
@@ -314,7 +357,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     }
 
     // The changed files and the new ones, each kind under a row that ticks all of it.
-    private fun files(box: Div, now: GitStatus) {
+    private fun files(box: Div, now: GitStatus, phone: Boolean) {
         val palette = theme.palette
         val colors = CodeColors.forTheme(theme)
         val closed = folded
@@ -343,7 +386,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 },
                 onToggle = { row -> (row.key as? Group)?.let { folded = if (it.new in closed) closed - it.new else closed + it.new } },
                 onOpen = { row -> (row.key as? String)?.let { open(it) } },
-                rowHeight = 26.px,
+                rowHeight = if (phone) 44.px else 26.px,
                 style = { flex1(); trackFocus(list); label("Changed files") },
             ) { row ->
                 val group = row.key as? Group

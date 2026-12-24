@@ -18,6 +18,7 @@ import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.IdeSession
@@ -514,7 +515,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /**
      * Shows what changed since the last commit in the place of the project's tree, with the
-     * message to write; does nothing where Git cannot commit (a phone's project on a computer).
+     * message to write; does nothing where Git cannot commit (a computer with an older editor).
      */
     fun openCommit() {
         val git = fs.git?.takeIf { it.commits } ?: return
@@ -530,12 +531,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 focusCode()
             }
             it.onClose = { closeCommit() }
-            it.onPush = if (shells == null) null else { command -> runGit(command) }
+            it.inTerminal = if (shells == null) null else { command -> runGit(command) }
+            it.saveAll = { saved(editors.keys.toList()) }
+            it.onPulled = { otherFiles() }
             commits = it
         }
         tool.follow(settings)
         commitOpen = true
-        tool.focus()
+        // On a phone the keyboard would hide the files.
+        if (!onPhone) tool.focus()
         saveAllUnasked()
         launch {
             settled(editors.keys.toList())
@@ -550,16 +554,32 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         commits?.show(null)
         // The tree colours a new folder as one, which the list of every new file does not name.
         followGit()
-        focusCode()
+        if (!onPhone) focusCode()
     }
 
-    /** Pushes what the branch's remote does not have, in the terminal. */
+    /** Pushes what the branch's remote does not have. */
     fun pushCommits() {
         val git = fs.git?.takeIf { it.commits } ?: return
+        if (shells == null) return exchange(GitExchange.Push)
         launch {
             val push = git.files(root)?.push
             if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
         }
+    }
+
+    // In the terminal, where Git can ask for a password; without one the commit's panel says how it went.
+    private fun exchange(what: GitExchange) {
+        if (shells != null) return if (what == GitExchange.Push) pushCommits() else runGit("git " + what.name.lowercase())
+        openCommit()
+        commits?.exchange(what)
+    }
+
+    // A pull or another branch changed files that this did not write.
+    private fun otherFiles() {
+        indexStale = true
+        symbolsStale = true
+        listing(root) { tree.reload() }
+        followDisk()
     }
 
     /** The project's commits, from the first time they are asked for. */
@@ -586,10 +606,18 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 open(file)
                 focusCode()
             }
+            it.onClose = { hideLog() }
             log = it
         }
+        if (onPhone) closeCommit()
         bottomTool = BottomTool.Log
         return tool
+    }
+
+    // On a phone they lie over the editor, and not beside it: a file that opens is to be seen.
+    private fun leaveGit() {
+        closeCommit()
+        if (bottomTool == BottomTool.Log) hideLog()
     }
 
     // A file that is new to Git has none yet.
@@ -601,7 +629,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun hideLog() {
         log?.show(null)
         bottomTool = null
-        focusCode()
+        if (!onPhone) focusCode()
     }
 
     /** The project's branches, from the first time they are asked for. */
@@ -614,12 +642,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (gitStatus == null) return
         val picker = branches ?: BranchPicker(git, root).also {
             it.save = { saved(editors.keys.toList()) }
-            it.onChanged = {
-                indexStale = true
-                symbolsStale = true
-                listing(root) { tree.reload() }
-                followDisk()
-            }
+            it.onChanged = { otherFiles() }
             branches = it
         }
         paletteOpen = false
@@ -826,6 +849,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun open(path: String, record: Boolean = true) {
         // What lies over the editors makes room for the file.
         commits?.show(null)
+        if (onPhone) leaveGit()
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
         // Back or a jump to another file the next key is typed there, not lost.
@@ -1731,8 +1755,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return box
     }
 
+    // Whether the last layout was the phone's.
+    private var onPhone = false
+
     private fun shell(): Div {
-        if (windowSizeClass() == SizeClass.Compact) return phoneShell()
+        onPhone = windowSizeClass() == SizeClass.Compact
+        if (onPhone) return phoneShell()
         val shown = rows
         val chosen = selected
         val listingProblem = problem
@@ -1844,6 +1872,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
             onCloseProject?.let { close -> onAction<CloseProject> { close() } }
+            if (gitStatus != null && fs.git?.commits == true) {
+                onAction<OpenCommit> { openCommit() }
+                onAction<OpenBranches> { openBranches() }
+                onAction<ToggleLog> { if (bottomTool == BottomTool.Log) hideLog() else openLog(log?.file) }
+                files.activePath?.takeIf { hasHistory(it) }?.let { file ->
+                    onAction<FileHistory> { openLog(file) }
+                    // The names would take a third of a phone's lines.
+                    if (!phone) onAction<ToggleAuthors> { toggleAuthors() }
+                }
+                onAction<PushCommits> { exchange(GitExchange.Push) }
+                onAction<PullCommits> { exchange(GitExchange.Pull) }
+                onAction<FetchCommits> { exchange(GitExchange.Fetch) }
+            }
             if (!phone) {
                 onAction<SplitRight> { splitRight() }
                 onAction<Unsplit> { unsplit() }
@@ -1858,20 +1899,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     // Without it the key is the terminal's, and the menu's entry is grey.
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
                 }
-                if (gitStatus != null && fs.git?.commits == true) {
-                    onAction<OpenCommit> { openCommit() }
-                    onAction<OpenBranches> { openBranches() }
-                    onAction<ToggleLog> { if (bottomTool == BottomTool.Log) hideLog() else openLog(log?.file) }
-                    files.activePath?.takeIf { hasHistory(it) }?.let { file ->
-                        onAction<FileHistory> { openLog(file) }
-                        onAction<ToggleAuthors> { toggleAuthors() }
-                    }
-                    if (shells != null) {
-                        onAction<PushCommits> { pushCommits() }
-                        onAction<PullCommits> { runGit("git pull") }
-                        onAction<FetchCommits> { runGit("git fetch") }
-                    }
-                }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
@@ -1882,7 +1909,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * The layout of a phone (EM2): one file in full screen under a bar; the project in a drawer
      * that the bar's button or a swipe from the left edge opens; the open files in a sheet that
-     * the file's name opens; settings in a sheet. No tool windows and no splits.
+     * the file's name opens; settings in a sheet. What to commit and the log of Git fill the
+     * screen while they are open. No tool windows else and no splits.
      */
     private fun phoneShell(): Div {
         val shown = rows
@@ -1896,8 +1924,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col(); relative()
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = true)
-            phoneBar(this, editor, path)
-            div {
+            val committing = commits?.takeIf { commitOpen }
+            val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
+            if (committing != null || history != null) div {
+                id("phoneGit")
+                col(); flex1(); minW(0.px); minH(0.px)
+                if (committing != null) {
+                    onBack { if (committing.shown != null) committing.show(null) else closeCommit() }
+                    child(if (committing.shown != null) committing.comparison else committing)
+                } else if (history != null) {
+                    onBack { history.back() }
+                    child(if (history.shown != null) history.comparison else history)
+                }
+            } else phoneBar(this, editor, path)
+            if (committing == null && history == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -1916,6 +1956,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             edgeSwipe { drawerOpen = true }
             drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
             switcher(this)
+            branches?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
@@ -1988,7 +2029,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 col(); gap(2.px); px(8.px); pt(4.px); shrink0()
                 text(rootName) { semibold(); textSize(18.px); maxLines(1) }
                 // A phone has no status bar that could name the branch.
-                text(gitStatus?.branch ?: "Project") { maxLines(1); ellipsis(); textColor(palette.textMuted); textSize(12.px) }
+                val branch = gitStatus?.branch
+                if (branch == null || fs.git?.commits != true) {
+                    text(branch ?: "Project") { maxLines(1); ellipsis(); textColor(palette.textMuted); textSize(12.px) }
+                } else {
+                    fun away(open: () -> Unit) {
+                        drawerOpen = false
+                        open()
+                    }
+                    div {
+                        row(); itemsCenter(); gap(4.px)
+                        div {
+                            id("drawerBranch")
+                            row(); itemsCenter(); gap(4.px); h(44.px); flex1(); minW(0.px); rounded(8.px); cursorPointer()
+                            role(Role.Button); label("Branch $branch")
+                            active { bg(palette.surfacePressed) }
+                            text(branch) { maxLines(1); ellipsis(); minW(0.px); textColor(palette.textMuted) }
+                            icon(Icons.ChevronDown) { size(14.px); shrink0(); stroke(2f); color(palette.textMuted) }
+                            onClick { away { openBranches() } }
+                        }
+                        button("Commit", ButtonVariant.Ghost) { id("drawerCommit"); h(44.px); shrink0(); onClick { away { openCommit() } } }
+                        button("Log", ButtonVariant.Ghost) { id("drawerLog"); h(44.px); shrink0(); onClick { away { openLog() } } }
+                    }
+                }
             }
             if (listingProblem != null) {
                 div { p(8.px); text(listingProblem) { color(palette.danger) } }
@@ -2319,17 +2382,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (hasGit) menu("Git", mnemonic = 'g') {
                 if (commitsHere) {
                     action(OpenCommit, mnemonic = 'c')
-                    if (hasShells) action(PushCommits, mnemonic = 'u')
+                    action(PushCommits, mnemonic = 'u')
                     separator()
                     action(ToggleLog, mnemonic = 'o')
                     action(FileHistory, mnemonic = 'h')
                     action(ToggleAuthors, label = if (annotated) "Hide Git blame" else ToggleAuthors.label, mnemonic = 'a')
                     separator()
                     action(OpenBranches, mnemonic = 'b')
-                    if (hasShells) {
-                        action(PullCommits, mnemonic = 'l')
-                        action(FetchCommits, mnemonic = 'f')
-                    }
+                    action(PullCommits, mnemonic = 'l')
+                    action(FetchCommits, mnemonic = 'f')
                     separator()
                 }
                 action(EditAction(EditCommand.NextChange), mnemonic = 'n')

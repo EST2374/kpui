@@ -106,6 +106,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     override fun render(): Element {
         val shown = isOpen
         val typed = query
+        val phone = windowSizeClass() == SizeClass.Compact
         val against = refused
         val working = busy
         return div {
@@ -146,7 +147,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                     id("branchList"); col(); overflowYScroll(); maxH(400.px)
                     for ((i, match) in found.take(MOST).withIndex()) {
                         val branch = match.branch
-                        line(this, "branch:" + branch.name, "Go to ${branch.name}", first = i == 0, enabled = !working, press = { choose(branch) }) {
+                        line(this, "branch:" + branch.name, "Go to ${branch.name}", first = i == 0, phone, enabled = !working, press = { choose(branch) }) {
                             div {
                                 size(14.px); shrink0()
                                 if (branch.isCurrent) icon(Icons.Check) { size(14.px); stroke(2.5f); color(palette.accent) }
@@ -160,7 +161,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                             text(branch.age) { textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0() }
                         }
                     }
-                    if (name != null) line(this, "newBranch", "New branch $name", first = found.isEmpty(), enabled = !working, press = { create(name) }) {
+                    if (name != null) line(this, "newBranch", "New branch $name", first = found.isEmpty(), phone, enabled = !working, press = { create(name) }) {
                         div { size(14.px); shrink0(); center(); text("+") { textColor(palette.textMuted) } }
                         text("New branch") { shrink0() }
                         text(name) { medium(); maxLines(1); ellipsis(); minW(0.px) }
@@ -170,11 +171,11 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         }
     }
 
-    private fun line(list: Div, key: String, name: String, first: Boolean, enabled: Boolean, press: () -> Unit, cells: Div.() -> Unit) {
+    private fun line(list: Div, key: String, name: String, first: Boolean, phone: Boolean, enabled: Boolean, press: () -> Unit, cells: Div.() -> Unit) {
         val palette = theme.palette
         list.div {
             id(key)
-            row(); itemsCenter(); gap(10.px); h(30.px); shrink0(); px(10.px); rounded(4.px); minW(0.px)
+            row(); itemsCenter(); gap(10.px); h(if (phone) 44.px else 30.px); shrink0(); px(10.px); rounded(4.px); minW(0.px)
             cursorPointer(); focusable(); enabled(enabled); role(Role.MenuItem); label(name)
             // What Enter in the field takes.
             if (first) bg(palette.surfaceHover)

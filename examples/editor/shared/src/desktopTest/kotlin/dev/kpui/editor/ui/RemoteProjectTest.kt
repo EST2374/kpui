@@ -2,8 +2,13 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitBranch
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.remote.EditorServer
 import dev.kpui.editor.model.remote.RemoteException
@@ -12,6 +17,7 @@ import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -21,6 +27,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** EM4: the IDE on a phone, with a project that lives on a desktop, over a real TCP connection. */
@@ -83,14 +90,85 @@ class RemoteProjectTest {
         project.close()
     }
 
+    private fun run(command: String) {
+        // Long ago, or "1 second ago" becomes two between two questions.
+        val dates = "GIT_AUTHOR_DATE='2020-01-02 03:04:05 +0100' GIT_COMMITTER_DATE='2020-01-02 03:04:05 +0100'"
+        val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null $dates; $command")
+            .directory(folder).redirectErrorStream(true).start()
+        val said = process.inputStream.bufferedReader().readText()
+        assertEquals(0, process.waitFor(), "$command: $said")
+    }
+
+    // Waits for what a request in the UI's scope answers, whose clock this moves.
+    private fun <T> answer(ask: suspend () -> T): T {
+        val answer = scope.async { ask() }
+        val end = System.currentTimeMillis() + 5000
+        while (!answer.isCompleted) {
+            check(System.currentTimeMillis() < end) { "No answer" }
+            clock.advance(16)
+            Thread.sleep(2)
+        }
+        return runBlocking { answer.await() }
+    }
+
+    @Test
+    fun gitSaysThePhoneWhatItSaysTheDesktop() {
+        val port = serve()
+        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git add . && git commit -q -m first")
+        run("printf 'fun main() {\\n    println(1)\\n}\\n' > src/App.kt && git mv README.md 'Read ü.md' && git commit -q -a -m 'second one' -m 'With a body' && git tag v1 && git branch side")
+        run("git init -q --bare .git/far && git remote add origin .git/far && git push -q -u origin main && git commit -q --allow-empty -m third && echo x > New.kt && echo '// x' >> src/App.kt")
+        val project = connect(port)
+        val far = project.fs.git!!
+        val near = NioProjectFs.git
+        val root = folder.path
+        val app = "$root/src/App.kt"
+        assertTrue(far.commits)
+        assertEquals(1 to "origin", answer { far.files(root) }!!.let { it.ahead to it.remote })
+        val status = answer { near.files(root) }!!
+        // Each question gets the same answer from both.
+        fun <T> same(what: String, ask: suspend (Git) -> T): T = answer { ask(near) }.also { assertEquals(it, answer { ask(far) }, what) }
+        same("status") { it.status(root) }
+        same("files") { it.files(root) }
+        same("committed") { it.committed(app, status) }
+        same("branches") { it.branches(root) }
+        val commits = same("log") { it.log(root, 10) }
+        assertEquals(listOf("third", "second one", "first"), commits.map { it.subject })
+        same("page") { it.log(root, 1, skip = 1) }
+        same("search") { it.log(root, 10, search = "SECOND") }
+        assertEquals(listOf("$root/Read ü.md", "$root/README.md"), same("history") { it.log(root, 10, path = "$root/Read ü.md") }.map { it.path })
+        for (commit in commits) same("changes of ${commit.subject}") { it.changes(root, commit) }
+        same("text") { it.textAt(root, app, commits[2].id) }
+        assertEquals(3, same("authors") { it.annotate(root, app, status) }!!.size)
+        same("message") { it.lastMessage(root) }
+
+        // And what the phone tells it to do is done.
+        assertNull(answer { far.commit(root, listOf(app, "$root/New.kt"), status, "From the phone") })
+        assertEquals("From the phone", answer { near.lastMessage(root) })
+        assertEquals(emptyMap(), answer { near.status(root) }!!.changes)
+        assertNull(answer { far.exchange(root, GitExchange.Push) })
+        assertEquals(0, answer { near.files(root) }!!.ahead)
+        File(app).writeText("other\n")
+        assertNull(answer { far.rollback(root, app, answer { far.files(root) }!!) })
+        assertTrue(File(app).readText().startsWith("fun main"))
+        assertNull(answer { far.createBranch(root, "feat/phone") })
+        assertNull(answer { far.switch(root, GitBranch("side")) })
+        assertEquals("side", answer { near.status(root) }!!.branch)
+        assertTrue(answer { far.createBranch(root, "main") }.orEmpty().contains("already exists"))
+        // Nothing that is no branch, no commit or no file of the project gets as far as Git.
+        assertEquals("There is no branch --orphan any more", answer { far.switch(root, GitBranch("--orphan")) })
+        assertEquals("'-f' is not a valid branch name", answer { far.createBranch(root, "-f") })
+        assertFailsWith<LspException> { answer { far.textAt(root, app, "--batch") } }
+        assertFailsWith<LspException> { answer { far.changes(root, GitCommit("--output=x")) } }
+        assertFailsWith<LspException> { answer { far.commit(root, listOf("/etc/passwd"), status, "no") } }
+        assertFailsWith<LspException> { answer { far.log(root, 1, path = "$root/../x") } }
+        // A merge that the phone does not know of is not committed by it.
+        run("echo a > src/App.kt && git commit -q -a -m a && git switch -q main && echo b > src/App.kt && git commit -q -a -m b && ! git merge -q side > /dev/null 2>&1")
+        assertTrue(answer { far.commit(root, listOf(app), status, "no merge") }.orEmpty().startsWith("A merge was started"))
+        project.close()
+    }
+
     @Test
     fun aPhoneSeesWhatChangedOnTheDesktopSinceTheLastCommit() {
-        fun run(command: String) {
-            val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
-                .directory(folder).redirectErrorStream(true).start()
-            val said = process.inputStream.bufferedReader().readText()
-            assertEquals(0, process.waitFor(), "$command: $said")
-        }
         val port = serve()
         run("git init -q -b main && git config user.name T && git config user.email t@example.org && git add . && git commit -q -m first")
         val app = File(folder, "src/App.kt")

@@ -187,7 +187,7 @@ object OpenCommit : Action {
     override val label: String get() = "Commit…"
 }
 
-/** Pushes the commits that the branch's remote does not have (IntelliJ's Ctrl+Shift+K), in the terminal. */
+/** Pushes the commits that the branch's remote does not have (IntelliJ's Ctrl+Shift+K), in the terminal where there is one. */
 object PushCommits : Action {
     override val label: String get() = "Push"
 }
@@ -197,7 +197,7 @@ object OpenBranches : Action {
     override val label: String get() = "Branches…"
 }
 
-/** Takes over what others pushed to the branch (IntelliJ's Ctrl+T), in the terminal. */
+/** Takes over what others pushed to the branch (IntelliJ's Ctrl+T), in the terminal where there is one. */
 object PullCommits : Action {
     override val label: String get() = "Pull"
 }
@@ -217,7 +217,7 @@ object ToggleAuthors : Action {
     override val label: String get() = "Annotate with Git blame"
 }
 
-/** Asks the remotes what is new, without changing a file, in the terminal. */
+/** Asks the remotes what is new, without changing a file. */
 object FetchCommits : Action {
     override val label: String get() = "Fetch"
 }

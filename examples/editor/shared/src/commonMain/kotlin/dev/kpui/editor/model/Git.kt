@@ -57,6 +57,14 @@ interface Git {
         throw UnsupportedOperationException("Branches cannot be made here")
 
     /**
+     * Does [what] with the repository that the branch follows, without a terminal: a password
+     * that no helper of Git's knows cannot be asked for, and is what Git then has against it.
+     * Returns that, or `null` when it is done.
+     */
+    suspend fun exchange(root: String, what: GitExchange): String? =
+        throw UnsupportedOperationException("Nothing can be exchanged here")
+
+    /**
      * The commits that led to where the project at [root] is, the last one first: [count] of
      * them after the first [skip]. With a [search] only those with it in their message, and the
      * one whose id starts so; with a [path] only those that changed this file, under the names it
@@ -79,6 +87,18 @@ interface Git {
 
     /** The message of the last commit of the project at [root], or `null` before the first. */
     suspend fun lastMessage(root: String): String? = null
+}
+
+/** What a repository can do with the one it came from. */
+enum class GitExchange {
+    /** Sends the branch's commits there; a branch that is not there yet is made and followed. */
+    Push,
+
+    /** Takes over the commits that are there, merged with those that are only here. */
+    Pull,
+
+    /** Looks what is there, and changes nothing in the files. */
+    Fetch,
 }
 
 /**
@@ -333,6 +353,25 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
 
     override suspend fun createBranch(root: String, name: String): String? = refusal(root, "checkout", "--quiet", "-b", name)
 
+    override suspend fun exchange(root: String, what: GitExchange): String? {
+        val status = files(root) ?: return "The project is in no Git repository"
+        // Nobody could answer: neither where ssh asks nor where Git does itself. A helper that
+        // keeps the passwords comes before the program that is named here to give an empty one.
+        val ssh = git(root, "config", "core.sshCommand")?.trim().orEmpty().ifEmpty { "ssh" }
+        val silent = arrayOf("-c", "core.askPass=true", "-c", "core.sshCommand=$ssh -o BatchMode=yes")
+        val said = when (what) {
+            GitExchange.Push -> {
+                val remote = status.remote
+                if (status.upstream != null) refusal(root, *silent, "push", "--quiet")
+                else if (remote == null) "The repository has no remote to push to"
+                else refusal(root, *silent, "push", "--quiet", "--set-upstream", remote, "HEAD")
+            }
+            GitExchange.Pull -> refusal(root, *silent, "pull", "--quiet", "--no-edit")
+            GitExchange.Fetch -> refusal(root, *silent, "fetch", "--quiet")
+        }
+        return if (said != null && LOCKED_OUT.any { it in said }) "$said\n\nGit may want a password, which only a terminal on that computer can ask for." else said
+    }
+
     override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> {
         val arguments = ArrayList<String>()
         // A signature is printed in between where the user's settings ask for it.
@@ -454,6 +493,9 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
 
         // Fewer letters are more likely a word than a commit's id.
         private const val SHORTEST_ID = 5
+
+        // How Git and ssh say that they were not let in.
+        private val LOCKED_OUT = listOf("Authentication failed", "Permission denied", "could not read Username", "could not read Password", "Host key verification failed")
 
         private const val HEADS = "refs/heads/"
         private const val REMOTES = "refs/remotes/"

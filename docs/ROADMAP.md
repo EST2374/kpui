@@ -3199,15 +3199,20 @@ renderer. It is where the input track and M7's Android part get their acceptance
     index, runs the repository's hooks and shows what they or Git have against it; the last
     commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
     A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
-    Git can ask for a password. In the JVM's and the native program; not yet from a phone in a
-    project on a computer. Not done: choosing single lines of a file.
-    Pictures `commit-*`.
+    Git can ask for a password. Not done: choosing single lines of a file. Pictures `commit-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before
     and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
     Fetch run in the terminal. Not done: merging, deleting and renaming branches. Pictures
     `branches-*`.
+  - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
+    a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
+    them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
+    leads through it step by step. Push, pull and fetch run there without a terminal: Git may
+    ask for nothing then, and where it needs a password the panel says so. A computer with an
+    older editor is only read, as before. Not done: the names beside the lines on a phone, whose
+    column is too wide for it. Pictures `git-phone-*`.
   - [x] Why a language server is gone: a click on it in the status bar shows the last lines it
     wrote before it stopped (`kotlin-lsp` builds expire some weeks after their release), or how
     to install it, and starts it again, as "Restart language server" does for one that is

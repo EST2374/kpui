@@ -23,8 +23,8 @@ internal interface DiffSource {
     /** Shows the editors again. */
     fun close()
 
-    /** Adds what can be done with the file to the [row] over the lines. */
-    fun buttons(row: Div)
+    /** Adds what can be done with the file to the [row] over the lines, in buttons as high as [height]. */
+    fun buttons(row: Div, height: Px)
 }
 
 /**
@@ -90,13 +90,14 @@ internal class DiffView(private val source: DiffSource) : View() {
         val found = diff
         val note = said
         opened
+        val phone = windowSizeClass() == SizeClass.Compact
         return div {
             id("comparison")
             col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.surface)
             label("Changes in ${path?.let { PathText.name(it) }.orEmpty()}")
             if (path == null) return@div
             div {
-                row(); itemsCenter(); gap(8.px); h(32.px); pl(12.px); pr(6.px); shrink0(); borderB(1.px); borderColor(palette.border)
+                row(); itemsCenter(); gap(if (phone) 4.px else 8.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0(); borderB(1.px); borderColor(palette.border)
                 text(PathText.name(path)) { medium(); maxLines(1); minW(0.px); ellipsis() }
                 if (found != null) {
                     val colors = CodeColors.forTheme(theme)
@@ -104,8 +105,8 @@ internal class DiffView(private val source: DiffSource) : View() {
                     if (found.removed > 0) text("−${found.removed}") { textColor(palette.danger); shrink0(); textSize(12.px) }
                 }
                 spacer()
-                source.buttons(this)
-                button("×", ButtonVariant.Ghost) { id("closeComparison"); label("Back to the editor"); h(26.px); shrink0(); onClick { source.close() } }
+                source.buttons(this, if (phone) 40.px else 26.px)
+                button("×", ButtonVariant.Ghost) { id("closeComparison"); label("Back"); if (phone) { size(44.px); textSize(20.px) } else h(26.px); shrink0(); onClick { source.close() } }
             }
             if (found != null && rows.isNotEmpty()) lines(this, found)
             else if (note != null) div { flex1(); center(); text(note) { textColor(palette.textMuted) } }

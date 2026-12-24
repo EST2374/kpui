@@ -25,10 +25,10 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         override val tabSize: Int get() = this@LogTool.tabSize
         override fun close() = show(null)
 
-        override fun buttons(row: Div) {
+        override fun buttons(row: Div, height: Px) {
             val file = shown ?: return
             row.text("in ${selected?.shortId.orEmpty()}") { textColor(theme.palette.textMuted); textSize(12.px); shrink0() }
-            row.button("Open file", ButtonVariant.Ghost) { id("openFile"); h(26.px); shrink0(); onClick { open(file.path) } }
+            row.button("Open file", ButtonVariant.Ghost) { id("openFile"); h(height); shrink0(); onClick { open(file.path) } }
         }
     }
 
@@ -61,6 +61,9 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
 
     /** Called to show a file in the editor. */
     internal var onOpen: (path: String) -> Unit = {}
+
+    /** Called to close the log. */
+    internal var onClose: () -> Unit = {}
 
     private var fontSize: Float by state(13f)
     private var tabSize: Int by state(4)
@@ -177,6 +180,9 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
+    /** Goes back by one step on a phone, where the changes, the commit and the list fill the screen in turn. */
+    internal fun back() = if (shown != null) show(null) else if (selected != null) select(null) else onClose()
+
     // The file as it is now, which may have another name or be gone.
     private fun open(path: String) {
         launch {
@@ -191,6 +197,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         val palette = theme.palette
         val said = problem
         val of = file
+        if (windowSizeClass() == SizeClass.Compact) return phonePage(said, of)
         return div {
             id("log")
             row(); flex1(); minW(0.px); minH(0.px); textSize(12.px)
@@ -217,7 +224,38 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
-    private fun commitList(box: Div) {
+    // A phone shows the list, or the commit that was tapped.
+    private fun phonePage(said: String?, of: String?): Element {
+        val palette = theme.palette
+        val commit = selected
+        return div {
+            id("log")
+            col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.window)
+            div {
+                row(); itemsCenter(); gap(8.px); h(52.px); pl(12.px); pr(6.px); shrink0()
+                if (commit != null) {
+                    text("Commit ${commit.shortId}") { medium(); textSize(16.px); maxLines(1); flex1(); minW(0.px) }
+                } else {
+                    textField(query, "Find in the messages", style = { id("logQuery"); flex1(); minW(0.px) }) { search(it) }
+                }
+                button("×", ButtonVariant.Ghost) { id("closeLog"); label(if (commit != null) "Back to the commits" else "Close"); size(44.px); textSize(20.px); shrink0(); onClick { back() } }
+            }
+            if (said != null) text(said) { px(12.px); pb(6.px); textSize(12.px); textColor(palette.danger) }
+            if (commit != null) return@div details(this, phone = true)
+            if (of != null) div {
+                row(); itemsCenter(); gap(8.px); pl(12.px); pr(6.px); shrink0(); textSize(12.px)
+                text("History of ${PathText.name(of)}") { maxLines(1); ellipsis(); flex1(); minW(0.px) }
+                button("Show all", ButtonVariant.Ghost) { id("logAll"); h(40.px); shrink0(); onClick { file = null; read(0) } }
+            }
+            if (commits.isEmpty()) {
+                text(if (reading) "Asking Git…" else if (query.isBlank()) "No commits yet" else "No commit says that") { px(12.px); py(6.px); textColor(palette.textMuted) }
+            } else {
+                commitList(this, phone = true)
+            }
+        }
+    }
+
+    private fun commitList(box: Div, phone: Boolean = false) {
         val palette = theme.palette
         val byId = commits.associateBy { it.id }
         val rows = commits.map { TreeRow(it.id, "", 0) } + if (more) listOf(TreeRow(MORE, "", 0)) else emptyList()
@@ -225,7 +263,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             rows, selected?.id,
             onSelect = { row -> if (row.key == MORE) read(commits.size) else select(byId[row.key]) },
             onToggle = {},
-            rowHeight = 24.px,
+            rowHeight = if (phone) 56.px else 24.px,
             style = { id("commits"); flex1(); trackFocus(list); label("Commits") },
         ) { row ->
             val commit = byId[row.key]
@@ -233,10 +271,19 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 text(if (reading) "Asking Git…" else "Show more") { textColor(palette.accent) }
                 return@tree
             }
-            for (name in commit.names.take(MOST_NAMES)) div {
-                shrink0(); px(5.px); rounded(4.px); border(1.px); borderColor(palette.border); bg(palette.surface)
-                text(name) { textSize(11.px); textColor(palette.accent); maxLines(1) }
+            if (phone) {
+                div {
+                    col(); gap(2.px); flex1(); minW(0.px)
+                    text(commit.subject) { maxLines(1); ellipsis(); if (commit.parents.size > 1) textColor(palette.textMuted) }
+                    div {
+                        row(); itemsCenter(); gap(6.px); minW(0.px); textSize(12.px)
+                        names(this, commit, 2)
+                        text("${commit.author}, ${commit.age}") { textColor(palette.textMuted); maxLines(1); ellipsis(); minW(0.px) }
+                    }
+                }
+                return@tree
             }
+            names(this, commit, MOST_NAMES)
             // A merge says nothing of its own mostly: the commits it brought do.
             text(commit.subject) { maxLines(1); ellipsis(); flex1(); minW(0.px); if (commit.parents.size > 1) textColor(palette.textMuted) }
             text(commit.author) { textColor(palette.textMuted); maxLines(1); ellipsis(); w(120.px); shrink0() }
@@ -244,26 +291,35 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
+    private fun names(row: Div, commit: GitCommit, most: Int) {
+        val palette = theme.palette
+        for (name in commit.names.take(most)) row.div {
+            shrink0(); maxW(160.px); px(5.px); rounded(4.px); border(1.px); borderColor(palette.border); bg(palette.surface)
+            text(name) { textSize(11.px); textColor(palette.accent); maxLines(1); ellipsis() }
+        }
+    }
+
     // What the selected commit says, over its files.
-    private fun details(box: Div) {
+    private fun details(box: Div, phone: Boolean = false) {
         val palette = theme.palette
         val colors = CodeColors.forTheme(theme)
         val commit = selected
         val changed = files
         box.div {
             id("commitDetails")
-            col(); w(340.px); shrink0(); minH(0.px)
+            col(); minH(0.px)
+            if (phone) flex1() else { w(340.px); shrink0() }
             if (commit == null) {
                 text("Select a commit to see what it changed") { px(12.px); py(6.px); textColor(palette.textMuted) }
                 return@div
             }
             div {
-                col(); gap(4.px); px(12.px); pb(6.px); shrink0(); maxH(130.px); overflowYScroll()
+                col(); gap(4.px); px(12.px); pb(6.px); shrink0(); maxH(if (phone) 260.px else 130.px); overflowYScroll()
                 selectableText(if (commit.body.isEmpty()) commit.subject else commit.subject + "\n\n" + commit.body.replace("\t", "    ")) { wFull() }
                 div {
                     row(); itemsCenter(); gap(6.px); textColor(palette.textMuted)
                     text("${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); minW(0.px) }
-                    button("Copy id", ButtonVariant.Ghost) { id("copyId"); h(22.px); textSize(12.px); shrink0(); keepFocus(); onClick { it.window.clipboardText = commit.id } }
+                    button("Copy id", ButtonVariant.Ghost) { id("copyId"); h(if (phone) 40.px else 22.px); textSize(12.px); shrink0(); keepFocus(); onClick { it.window.clipboardText = commit.id } }
                 }
             }
             tree(
@@ -271,7 +327,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 onSelect = { row -> show(row.key as GitCommitFile) },
                 onToggle = {},
                 onOpen = { row -> open((row.key as GitCommitFile).path) },
-                rowHeight = 24.px,
+                rowHeight = if (phone) 44.px else 24.px,
                 style = { id("commitChanges"); flex1(); label("Files of the commit") },
             ) { row ->
                 val one = row.key as GitCommitFile

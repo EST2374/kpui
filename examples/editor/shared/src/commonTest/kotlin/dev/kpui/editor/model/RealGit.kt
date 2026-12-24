@@ -145,7 +145,37 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     run("git checkout -q -- app/One.kt && touch side")
     assertNull(git.switch(root, GitBranch("side")))
     assertEquals("side\n", fs.read("$app/One.kt"))
+    checkExchange(git, root, ::run)
     checkLog(git, root, ::run)
+}
+
+// Push, pull and fetch without a terminal, with a second clone whose user works on the same branch.
+private suspend fun checkExchange(git: Git, root: String, run: (command: String) -> Unit) {
+    val other = ".git/other"
+    val say = "git -C $other -c user.name=O -c user.email=o@example.org"
+    run("git checkout -q -b shared main && git remote remove origin && git remote remove backup")
+    assertEquals("The repository has no remote to push to", git.exchange(root, GitExchange.Push))
+    run("git remote add origin .git/far")
+    assertEquals("origin" to null, git.files(root)!!.let { it.remote to it.upstream })
+    assertNull(git.exchange(root, GitExchange.Push))
+    assertEquals(Triple("origin/shared", 0, 0), git.files(root)!!.let { Triple(it.upstream, it.ahead, it.behind) })
+    run("git clone -q -b shared .git/far $other && echo new > $other/Theirs.kt && $say add . && $say commit -q -m theirs && $say push -q")
+    // To look does not change the files yet.
+    assertNull(git.exchange(root, GitExchange.Fetch))
+    assertEquals(0 to 1, git.files(root)!!.let { it.ahead to it.behind })
+    run("test ! -e Theirs.kt && git commit -q --allow-empty -m ours && git config pull.rebase false")
+    assertEquals(true, git.exchange(root, GitExchange.Push)?.contains("rejected"))
+    // Both have something new: a merge, whose message nobody is asked for.
+    assertNull(git.exchange(root, GitExchange.Pull))
+    run("test -e Theirs.kt")
+    assertEquals(true, git.lastMessage(root)?.startsWith("Merge "))
+    assertNull(git.exchange(root, GitExchange.Push))
+    assertEquals(0 to 0, git.files(root)!!.let { it.ahead to it.behind })
+    // Nobody is asked for a password; ssh is told so, also the one that the settings name.
+    run("printf '#!/bin/sh\\necho \"\$@\" > .git/asked\\necho Permission denied >&2\\nexit 255\\n' > .git/ssh && chmod +x .git/ssh")
+    run("git config core.sshCommand \"\$PWD/.git/ssh -v\" && git remote set-url origin git@example.org:far.git")
+    assertEquals(true, git.exchange(root, GitExchange.Fetch)?.let { "Permission denied" in it && "want a password" in it })
+    run("grep -q -e '-v -o BatchMode=yes' .git/asked && git config --unset core.sshCommand && git remote remove origin")
 }
 
 // The log, in the repository that [run] runs commands in.
