@@ -302,6 +302,12 @@ class Backend(
         signInOutdated = false
         unknownServer = null
         try {
+            // Without the permission the call would only run into its time limit.
+            permissionFor(address)?.let {
+                barredBy = it
+                signInError = BARRED
+                return false
+            }
             val session = try {
                 ask(apiAt(address))
             } catch (e: UnknownServerException) {
@@ -327,7 +333,7 @@ class Backend(
             return false
         } catch (e: IOException) {
             barredBy = permissionFor(address)
-            signInError = if (barredBy != null) "The server is in your own network, which this app may not reach."
+            signInError = if (barredBy != null) BARRED
             else "$address cannot be reached. Check the address, and that the server is running. (${e.message ?: e::class.simpleName})"
             return false
         } catch (e: IllegalArgumentException) {
@@ -744,6 +750,7 @@ class Backend(
         // The server's code for an app that is too old for it (426).
         internal const val CLIENT_OUTDATED = "client.outdated"
 
+        private const val BARRED = "The server is in your own network, which this app may not reach."
         private const val SERVER = "server"
         private const val ACCOUNT = "account"
         private const val DEVICE = "device"

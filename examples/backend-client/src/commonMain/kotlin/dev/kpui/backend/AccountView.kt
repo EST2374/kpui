@@ -60,9 +60,13 @@ class AccountView(
         })
     }
 
+    // The question before this device is signed out.
+    private var confirming by state<Confirmation?>(null)
+
     override fun render(): Element = div {
         shownBy = Kpui.currentWindow()
         col(); flex1(); minH(0.px)
+        confirmDialog(confirming, onClose = { confirming = null })
         val palette = theme.palette
         div {
             row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
@@ -217,7 +221,7 @@ class AccountView(
         }
     }
 
-    /** Asks for the user's own network if [server] is there; whatever the answer, the call then tells. */
+    /** Asks for the user's own network if [server] is there; [Backend] then says what is missing. */
     private suspend fun allowHomeNetwork(server: String) {
         asking = true
         val permission = try {
@@ -297,7 +301,14 @@ class AccountView(
         div {
             row(); gap(10.px); wrap()
             if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
-            button("Sign out", ButtonVariant.Default) { id("sign-out"); onClick { launch { backend.signOut() } } }
+            button("Sign out", ButtonVariant.Default) {
+                id("sign-out")
+                onClick {
+                    confirming = Confirmation(
+                        "Sign out on this device?", "What is on it stays, but no longer syncs. To sign in again you need your password.", "Sign out",
+                    ) { launch { backend.signOut() } }
+                }
+            }
         }
         homeNetworkNote {
             if (!asking) launch {
@@ -349,8 +360,10 @@ class AccountView(
                                 backend.revoke(device); null
                             } catch (e: CancellationException) {
                                 throw e
+                            } catch (e: ProblemException) {
+                                "${device.name} could not be signed out. ${backend.wordsFor(e.problem)}"
                             } catch (e: Exception) {
-                                "${device.name} could not be signed out: ${e.message ?: "no connection"}"
+                                "${device.name} could not be signed out. The server cannot be reached. Check the connection and try again."
                             }
                         }
                     }

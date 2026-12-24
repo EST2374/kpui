@@ -778,6 +778,36 @@ class WorkbenchTest {
     }
 
     @Test
+    fun theFileInFrontTakesTheKeysWithoutAClick() {
+        val fs = disk()
+        val store = MemoryStore()
+        val first = bench(fs, store)
+        val window = open(first, "$kpui/src/App.kt", "$kpui/src/Util.kt", fs = fs)
+        window.type("// ")
+        fun text(bench: Workbench, path: String) = bench.ide!!.editorOf(path)!!.code.document.rope.toString()
+        assertEquals("// fun twice(x: Int) = 2 * x\n", text(first, "$kpui/src/Util.kt"))
+        // One opened by the prompt, which had the keys, and one let go over the window.
+        window.key("o", ctrl)
+        window.type("app")
+        window.key(Keys.Enter)
+        assertEquals("$kpui/src/App.kt", first.ide!!.files.activePath)
+        window.type("1")
+        assertEquals("1fun main() {", text(first, "$kpui/src/App.kt").lineSequence().first())
+        first.openDropped(listOf("/home/me/notes.txt"))
+        settle(window)
+        window.type("2")
+        assertEquals("2remember the milk\n", text(first, "/home/me/notes.txt"))
+        first.keep()
+        window.dispose()
+        // The files of the last time, at the place they were left.
+        val second = bench(fs, store)
+        val again = open(second, kpui)
+        again.type("3")
+        assertEquals("/home/me/notes.txt", second.ide!!.files.activePath)
+        assertEquals("r3emember the milk\n", text(second, "/home/me/notes.txt"), "the 2 was not saved yet")
+    }
+
+    @Test
     fun severalPathsOpenAFolderAndFilesInTabs() {
         val fs = disk()
         val bench = bench(fs)
