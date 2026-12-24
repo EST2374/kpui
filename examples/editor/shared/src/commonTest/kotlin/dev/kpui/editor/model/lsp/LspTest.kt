@@ -41,6 +41,13 @@ class LspTest {
     }
 
     @Test
+    fun aMessageOfTheLargestLengthIsNotThereYet() {
+        val decoder = ContentLengthFraming.Decoder()
+        assertEquals(emptyList(), decoder.feed("Content-Length: ${Int.MAX_VALUE}\r\n\r\n{}".encodeToByteArray()))
+        assertEquals(emptyList(), decoder.feed("{}".encodeToByteArray()))
+    }
+
+    @Test
     fun fileUrisEncodeWhatAUriMayNotHold() {
         assertEquals("file:///home/me/my%20project/K%C3%A4se.kt", FileUris.uriOf("/home/me/my project/Käse.kt"))
         assertEquals("/home/me/my project/Käse.kt", FileUris.pathOf("file:///home/me/my%20project/K%C3%A4se.kt"))

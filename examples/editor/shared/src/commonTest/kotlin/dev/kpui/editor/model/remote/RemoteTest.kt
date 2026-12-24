@@ -102,6 +102,28 @@ class RemoteTest {
     }
 
     @Test
+    fun aHostWaitsForAProofNeitherForEverNorForAnyNumber() = runTest {
+        val said = ArrayList<String>()
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting) { said += it }
+        host.strangerMillis = 300
+        val silent = List(RemoteProtocol.STRANGERS) { Pipe() }
+        val waiting = silent.map { pipe -> backgroundScope.launch { host.serve(pipe.host) } }
+        for (pipe in silent) assertNotNull(pipe.client.receive(), "each is greeted")
+        // One more is sent away at once, without a word.
+        val late = Pipe()
+        host.serve(late.host)
+        assertNull(late.client.receive())
+        assertEquals(1, said.size, "$said")
+        // The silent ones are let go, and then there is room again.
+        waiting.forEach { it.join() }
+        for (pipe in silent) assertNull(pipe.client.receive())
+        host.strangerMillis = RemoteProtocol.STRANGER_MILLIS
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        assertEquals("/work/app", project.root)
+        project.close()
+    }
+
+    @Test
     fun theHostsLanguageServerAnswersThroughItsOwnConnection() = runTest {
         val echo = LanguageServerSpec("Echo", mapOf(".kt" to "kotlin")) { root -> EchoServer(root) }
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(echo), ::counting)
