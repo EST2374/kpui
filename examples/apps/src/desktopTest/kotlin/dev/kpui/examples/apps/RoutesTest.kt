@@ -222,6 +222,26 @@ class RoutesTest {
     }
 
     @Test
+    fun aTrainIsCalledWhatTheSignsAtThePlatformSay() {
+        // As Transitous names them: the route's short name, the name for display, the run's own.
+        fun line(short: String, display: String, run: String): String? {
+            val end = """"name":"A","lat":50.1,"lon":8.6"""
+            val leg = """{"mode":"HIGHSPEED_RAIL","from":{$end},"to":{$end},"startTime":"2026-12-21T20:00:00Z","endTime":"2026-12-21T21:00:00Z",""" +
+                """"routeShortName":"$short","displayName":"$display","tripShortName":"$run"}"""
+            val ride = Transitous.read("""{"itineraries":[{"legs":[$leg]}],"direct":[]}""").transit.single()
+            // A kept journey calls it the same.
+            assertEquals(ride.rides.single().line, Transitous.itinerary(Json.parse(Json.write(Transitous.write(ride))))!!.rides.single().line)
+            return ride.rides.single().line
+        }
+        assertEquals("ICE 276", line("12", "ICE 276", "ICE 276"))
+        assertEquals("NJ 468", line("NJ", "NJ 468", "NJ 468"))
+        assertEquals("OUIGO 7805", line("", "OUIGO 7805", "7805"))
+        assertEquals("RE5", line("RE5", "RE5 (79404)", "079404"))
+        assertEquals("IC1", line("IC1", "IC1", "732"))
+        assertNull(line("", "GN004500", "GN004500"), "a code, said by nobody")
+    }
+
+    @Test
     fun whatIsNotAnAnswerSaysSo() {
         assertFailsWith<RouteException> { Transitous.read("<html>busy</html>") }
         assertFailsWith<RouteException> { Transitous.read("{\"error\":\"x\"}") }
