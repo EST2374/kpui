@@ -1,14 +1,15 @@
 package dev.kpui.editor.model.remote
 
-import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspClient
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -23,9 +24,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * platform accepts them (`EditorServer` on the JVM) and calls it for each, in parallel.
  *
  * Only paths inside [root] are served: a path with a `..` part or outside the folder is
- * refused. Of Git it tells what changed below [root] and what the files there held in the last
- * commit, and no client can ask for more. [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from
- * it. [log] hears who connected and what was refused.
+ * refused. Of Git it says and does what the editor's own commands need for the files below
+ * [root]. A client is as good as someone at this computer's keyboard: the build files and Git
+ * hooks that it can write are run here. So the token is worth as much as a password.
+ * [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from it. [log]
+ * hears who connected and what was refused.
  */
 class RemoteHost(
     val root: String,
@@ -40,11 +43,7 @@ class RemoteHost(
 
     private val base = root.replace('\\', '/').trimEnd('/')
 
-    // What Git said last, to whichever client: it knows the old names of renamed files, which
-    // no client is asked for, since they may lie outside the project.
-    private var gitStatus: GitStatus? = null
-
-    private suspend fun askGit(): GitStatus? = fs.git?.status(root).also { gitStatus = it }
+    private val git = GitHost(root, fs, ::below)
 
     // One place for each client whose proof is still to come.
     private val strangers = Semaphore(RemoteProtocol.STRANGERS)
@@ -76,6 +75,8 @@ class RemoteHost(
                 "managesFiles" to fs.managesFiles,
                 "deletesToTrash" to fs.deletesToTrash,
                 "git" to (fs.git != null),
+                "commits" to (fs.git?.commits == true),
+                "splits" to (fs.git?.splits == true),
             )
             if (server == null) {
                 transport.send(Json.write(welcome))
@@ -127,16 +128,6 @@ class RemoteHost(
                 when (method) {
                     "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
                     "read" -> fs.read(path)
-                    "gitStatus" -> askGit()?.let { status ->
-                        mapOf(
-                            "branch" to status.branch,
-                            "commit" to status.commit,
-                            "folder" to status.folder,
-                            "changes" to status.changes.mapValues { it.value.name },
-                            "renamedFrom" to status.renamedFrom,
-                        )
-                    }
-                    "gitCommitted" -> (gitStatus ?: askGit())?.let { fs.git?.committed(below(path), it) }
                     "write" -> {
                         fs.write(path, params["text"].asString() ?: throw LspException(INVALID, "No text"))
                         null
@@ -157,7 +148,7 @@ class RemoteHost(
                         fs.delete(below(path))
                         null
                     }
-                    else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
+                    else -> git.answer(method, path, params)
                 }
             }
             rpc.onNotification = { method, params ->
@@ -172,7 +163,7 @@ class RemoteHost(
                         }
                         if (runCatching { inside(folder) }.isSuccess) folder?.let(watch)
                         // Git's own folder is above a project that is only a part of its repository.
-                        else launch { if (folder != null && folder == (gitStatus ?: askGit())?.folder) watch(folder) }
+                        else launch { if (folder != null && folder == git.folder()) watch(folder) }
                     }
                     method == "unwatch" -> watches.remove(id)?.close()
                 }
@@ -189,11 +180,27 @@ class RemoteHost(
     private suspend fun relay(client: LspTransport, server: LspTransport) {
         try {
             coroutineScope {
-                val up = launch {
-                    while (true) server.send(client.receive() ?: break)
-                }
                 val down = launch {
                     while (true) client.send(server.receive() ?: break)
+                    // Its error output stays here; why it stopped goes over as an error it shows.
+                    server.lastWords()?.let { words ->
+                        val params = mapOf("type" to LspClient.ERROR, "message" to words)
+                        client.send(Json.write(mapOf("jsonrpc" to "2.0", "method" to "window/showMessage", "params" to params)))
+                    }
+                }
+                val up = launch {
+                    while (true) {
+                        val message = client.receive() ?: break
+                        try {
+                            server.send(message)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (gone: Exception) {
+                            // It stopped; its last words are still to be sent.
+                            down.join()
+                            break
+                        }
+                    }
                 }
                 // Whichever direction ends first ends the other.
                 launch {
@@ -224,6 +231,7 @@ class RemoteHost(
 
     // The project's own folder is served, but it is not the client's to rename or delete.
     private fun below(path: String): String {
+        inside(path)
         if (path.replace('\\', '/').trimEnd('/') == base) throw LspException(INVALID, "That is the project itself: $path")
         return path
     }

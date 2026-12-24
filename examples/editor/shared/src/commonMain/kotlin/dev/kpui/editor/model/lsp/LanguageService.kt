@@ -8,17 +8,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A language server the editor starts for files whose name ends in one of the keys of
  * [languages] (`".kt"`), each mapped to the protocol's language id for them (`"kotlin"`), with
  * a [name] to show. [connect] starts the server (or connects to it) and returns the
  * transport, or `null` when it is not there (not installed); it is called once, when the first
- * such file opens.
+ * such file opens, and again when it is restarted. [help] says how to install it.
  */
 class LanguageServerSpec(
     val name: String,
     val languages: Map<String, String>,
+    val help: String? = null,
     val connect: (rootPath: String) -> LspTransport?,
 ) {
     /** Whether this server is for the file at [path]. */
@@ -35,7 +37,12 @@ class FileProblems(val uri: String, val path: String?, val diagnostics: List<Dia
 sealed class ServerState {
     object Starting : ServerState()
     class Running(val name: String) : ServerState()
-    class Failed(val reason: String) : ServerState()
+
+    /**
+     * Not there, for the short [reason]. [details] are lines to read where there are some: what
+     * the server wrote before it stopped, or how to install one that [isMissing].
+     */
+    class Failed(val reason: String, val details: String? = null, val isMissing: Boolean = false) : ServerState()
 }
 
 /**
@@ -105,6 +112,15 @@ class LanguageService(
         return LspDocument(server, path, uris.uriOf(path), spec.languageIdOf(path), document).also { server.add(it) }
     }
 
+    /**
+     * Starts the server for files like [path] again, whether it stopped, was installed only now
+     * or runs and is stuck; the open files are told to the new one. Does nothing before the
+     * first such file opened.
+     */
+    fun restart(path: String) {
+        specs.firstOrNull { it.handles(path) }?.let { servers[it] }?.restart()
+    }
+
     /** Stops every server. */
     suspend fun stop() {
         for (server in servers.values.toList()) server.client?.stop()
@@ -122,6 +138,9 @@ class LanguageService(
             private set
         private val documents = ArrayList<LspDocument>()
 
+        // Counts the starts: one that a later one overtook must not report anything.
+        private var starts = 0
+
         // The last diagnostics per URI: a file opened later shows those the server published already.
         val diagnostics = HashMap<String, List<Diagnostic>>()
 
@@ -134,41 +153,74 @@ class LanguageService(
 
         fun start() {
             val runIn = started ?: scope().also { started = it }
+            val start = ++starts
+            runIn.launch { connect(runIn, start) }
+        }
+
+        fun restart() {
+            val runIn = started ?: return
+            val old = client
+            val start = ++starts
+            client = null
+            diagnostics.clear()
+            for (document in documents) document.closed()
+            onProblems()
+            state = ServerState.Starting
             runIn.launch {
-                val transport = try {
-                    spec.connect(rootPath)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
-                    return@launch
+                // A project's index is for one server at a time, so the old one goes first; one
+                // that does not answer is not waited for.
+                if (old != null) {
+                    withTimeoutOrNull(GOODBYE_MILLIS) { old.stop() }
+                    old.close()
                 }
-                if (transport == null) {
-                    state = ServerState.Failed("${spec.name} is not installed")
-                    return@launch
-                }
-                val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
-                lsp.onDiagnostics = { uri, found ->
-                    diagnostics[uri] = found
-                    for (document in documents) if (document.uri == uri) document.publish(found)
-                    onProblems()
-                }
-                lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
-                lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
-                lsp.onClose = {
+                connect(runIn, start)
+            }
+        }
+
+        private suspend fun connect(runIn: CoroutineScope, start: Int) {
+            if (start != starts) return
+            val transport = try {
+                spec.connect(rootPath)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
+                return
+            }
+            if (transport == null) {
+                state = ServerState.Failed("${spec.name} is not installed", spec.help, isMissing = true)
+                return
+            }
+            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
+            lsp.onDiagnostics = { uri, found ->
+                diagnostics[uri] = found
+                for (document in documents) if (document.uri == uri) document.publish(found)
+                onProblems()
+            }
+            lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
+            lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
+            lsp.onClose = {
+                if (start == starts) {
                     if (state !is ServerState.Failed) state = ServerState.Failed("${spec.name} stopped")
+                    runIn.launch {
+                        val words = transport.lastWords() ?: lsp.lastError
+                        val now = state
+                        if (words != null && start == starts && now is ServerState.Failed) state = ServerState.Failed(now.reason, words)
+                    }
                 }
-                client = lsp
-                try {
-                    lsp.start(runIn)
-                    state = ServerState.Running(lsp.serverName ?: spec.name)
-                    for (document in documents) document.opened()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    lsp.close()
-                    state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
-                }
+            }
+            client = lsp
+            try {
+                lsp.start(runIn)
+                if (start != starts) return
+                state = ServerState.Running(lsp.serverName ?: spec.name)
+                for (document in documents) document.opened()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // One that ended has said so already, in [LspClient.onClose].
+                if (start == starts && !lsp.isClosed) state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
+                lsp.close()
             }
         }
 
@@ -183,6 +235,11 @@ class LanguageService(
             // The same file may be open twice (in both editor groups); the server hears of it once.
             if (isReady && documents.none { it.uri == document.uri }) client?.didClose(document.uri)
         }
+    }
+
+    private companion object {
+        // How long a server that is restarted may take to say goodbye.
+        const val GOODBYE_MILLIS = 2000L
     }
 }
 
@@ -237,6 +294,17 @@ class LspDocument internal constructor(
     internal fun publish(found: List<Diagnostic>) {
         diagnostics = found
         onDiagnostics(found)
+    }
+
+    // The server is gone or goes: what it said about the file goes with it.
+    internal fun closed() {
+        isOpen = false
+        colouring?.cancel()
+        if (semanticTokens.count > 0) {
+            semanticTokens = SemanticTokens.Empty
+            onSemanticTokens(semanticTokens)
+        }
+        if (diagnostics.isNotEmpty()) publish(emptyList())
     }
 
     internal fun opened() {

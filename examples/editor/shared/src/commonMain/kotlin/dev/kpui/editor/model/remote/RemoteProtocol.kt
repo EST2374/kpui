@@ -19,8 +19,9 @@ import kotlin.random.Random
  *    the purpose being [FILES] or [SERVER] with the `"server"` it wants.
  * 3. The host checks the proof and answers `{"proof": hmac(token, "server:" + n2), "root": ...,
  *    "servers": [{"name": ..., "languages": {".kt": "kotlin"}}], "managesFiles": true,
- *    "deletesToTrash": true, "git": true}`, or `{"error": ...}` and ends the connection. The client checks
- *    that proof, so a machine that only pretends to be the host learns nothing that is written.
+ *    "deletesToTrash": true, "git": true, "commits": true, "splits": true}`, or `{"error": ...}` and ends the
+ *    connection. The client checks that proof, so a machine that only pretends to be the host
+ *    learns nothing that is written.
  *
  * Until its proof is there, the other side is a stranger: it may send [STRANGER_BYTES] in all
  * ([LspTransport.trust]), and a host waits [STRANGER_MILLIS] for it.
@@ -29,7 +30,9 @@ import kotlin.random.Random
  * the host, where it `managesFiles` (a host from before that says nothing) also `createFile`,
  * `createFolder`, `rename` with the new path in `to`, `delete`, and `ping`, which does nothing;
  * and where it knows `git`, `gitStatus` of the project and `gitCommitted`, a file's text in the
- * last commit;
+ * last commit. Where it also `commits`, there is a request for each function of [Git][dev.kpui.editor.model.Git]
+ * (`gitCommit`, `gitLog`, ...); those that change something answer with what Git has against it.
+ * Where it `splits`, `gitCommit` takes the text of files that go in with a part of their changes;
  * `watch` and `unwatch` notifications, and `changed` notifications back. A [SERVER]
  * connection is the named language server's own messages, passed through unchanged, so the
  * phone's client speaks to the desktop's server as if it ran there.

@@ -2,8 +2,6 @@ package dev.kpui.editor.model.remote
 
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.Git
-import dev.kpui.editor.model.GitChange
-import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
@@ -44,6 +42,8 @@ class RemoteProject private constructor(
     private val managesFiles: Boolean,
     private val deletesToTrash: Boolean,
     private val knowsGit: Boolean,
+    private val commits: Boolean,
+    private val splits: Boolean,
     first: JsonRpc,
 ) : AutoCloseable {
     /** The project's files, through the host. */
@@ -117,38 +117,30 @@ class RemoteProject private constructor(
 
         override val deletesToTrash: Boolean get() = this@RemoteProject.deletesToTrash
 
-        override suspend fun createFile(path: String) = once("createFile", mapOf("path" to path))
-
-        override suspend fun createFolder(path: String) = once("createFolder", mapOf("path" to path))
-
-        override suspend fun rename(from: String, to: String) = once("rename", mapOf("path" to from, "to" to to))
-
-        override suspend fun delete(path: String) = once("delete", mapOf("path" to path))
-
-        // Unlike a Git on this machine it throws when the host cannot be reached: that says
-        // nothing about the project.
-        override val git: Git? = if (!knowsGit) null else object : Git {
-            override suspend fun status(root: String): GitStatus? {
-                val status = request("gitStatus", mapOf("path" to root)).asObject() ?: return null
-                val changes = HashMap<String, GitChange>()
-                for ((path, name) in status["changes"].asObject().orEmpty()) {
-                    changes[path] = GitChange.entries.firstOrNull { it.name == name } ?: continue
-                }
-                val renamed = HashMap<String, String>()
-                for ((path, old) in status["renamedFrom"].asObject().orEmpty()) renamed[path] = old.asString() ?: continue
-                return GitStatus(status["branch"].asString().orEmpty(), status["commit"].asString(), status["folder"].asString().orEmpty(), changes, renamed)
-            }
-
-            override suspend fun committed(path: String, status: GitStatus): String? =
-                request("gitCommitted", mapOf("path" to path)).asString()
+        override suspend fun createFile(path: String) {
+            once("createFile", mapOf("path" to path))
         }
+
+        override suspend fun createFolder(path: String) {
+            once("createFolder", mapOf("path" to path))
+        }
+
+        override suspend fun rename(from: String, to: String) {
+            once("rename", mapOf("path" to from, "to" to to))
+        }
+
+        override suspend fun delete(path: String) {
+            once("delete", mapOf("path" to path))
+        }
+
+        override val git: Git? = if (knowsGit) RemoteGit(commits, splits, ::request, ::once) else null
 
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
         // background, and this one is sent once.
-        private suspend fun once(method: String, params: Map<String, Any?>) {
+        private suspend fun once(method: String, params: Map<String, Any?>): Any? {
             request("ping", emptyMap())
-            connection().request(method, params)
+            return connection().request(method, params)
         }
 
         override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
@@ -173,16 +165,16 @@ class RemoteProject private constructor(
     private inner class ServerTransport(private val name: String) : LspTransport {
         private val connecting = Mutex()
         private var transport: LspTransport? = null
-        private var failed = false
+        private var problem: String? = null
         private var closed = false
 
         private suspend fun connected(): LspTransport? = connecting.withLock {
             transport?.let { return it }
-            if (failed || closed) return null
+            if (problem != null || closed) return null
             return try {
                 handshake(open(), token, RemoteProtocol.SERVER, name, randomBytes).first.also { transport = it }
             } catch (failure: RemoteException) {
-                failed = true
+                problem = failure.message ?: "$name is not reachable"
                 null
             }
         }
@@ -192,6 +184,9 @@ class RemoteProject private constructor(
         }
 
         override suspend fun receive(): String? = connected()?.receive()
+
+        // What the server itself wrote comes as a message, see [RemoteHost].
+        override suspend fun lastWords(): String? = problem
 
         override fun close() {
             closed = true
@@ -223,7 +218,11 @@ class RemoteProject private constructor(
             val managesFiles = welcome["managesFiles"].asBoolean() == true
             val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true
             val knowsGit = welcome["git"].asBoolean() == true
-            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, rpc)
+            // A host from before only says what changed.
+            val commits = welcome["commits"].asBoolean() == true
+            // And one that does not know of parts would commit the whole file.
+            val splits = welcome["splits"].asBoolean() == true
+            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, commits, splits, rpc)
         }
 
         /** How long a handshake may take, connecting included, before it counts as no answer. */

@@ -137,6 +137,11 @@ object ReloadProject : Action {
     override val label: String get() = "Reload from disk"
 }
 
+/** Starts the language server of the file in front again, for one that stopped, is stuck or was installed only now. */
+object RestartLanguageServer : Action {
+    override val label: String get() = "Restart language server"
+}
+
 /** Shows or hides the problems the language servers found, in the tool window under the editors. */
 object ToggleProblems : Action {
     override val label: String get() = "Problems tool window"
@@ -155,6 +160,66 @@ object NewTerminal : Action {
 /** Starts a shell in the folder that is selected in the project's tree, or in the file's. */
 object OpenInTerminal : Action {
     override val label: String get() = "Open in terminal"
+}
+
+/** Starts again what was started last; the first time, what the caret is in (IntelliJ's Shift+F10). */
+object RunAgain : Action {
+    override val label: String get() = "Run"
+}
+
+/** Starts the test or the class of tests the caret is in, else the file's program (IntelliJ's Ctrl+Shift+F10). */
+object RunAtCaret : Action {
+    override val label: String get() = "Run what is at the caret"
+}
+
+/** Shows the command that would run, to add arguments or change it, and runs that (IntelliJ's Alt+Shift+F10). */
+object EditRun : Action {
+    override val label: String get() = "Edit command and run…"
+}
+
+/** Ends the program that runs (IntelliJ's Ctrl+F2). */
+object StopRun : Action {
+    override val label: String get() = "Stop"
+}
+
+/** Shows what changed since the last commit, to commit it (IntelliJ's Ctrl+K). */
+object OpenCommit : Action {
+    override val label: String get() = "Commit…"
+}
+
+/** Pushes the commits that the branch's remote does not have (IntelliJ's Ctrl+Shift+K), in the terminal where there is one. */
+object PushCommits : Action {
+    override val label: String get() = "Push"
+}
+
+/** Lists the branches, to go to another or to make one (Ctrl+Shift+B). */
+object OpenBranches : Action {
+    override val label: String get() = "Branches…"
+}
+
+/** Takes over what others pushed to the branch (IntelliJ's Ctrl+T), in the terminal where there is one. */
+object PullCommits : Action {
+    override val label: String get() = "Pull"
+}
+
+/** Shows the project's commits in the tool window under the editors, or hides them (IntelliJ's Alt+9). */
+object ToggleLog : Action {
+    override val label: String get() = "Git log"
+}
+
+/** Shows the commits that changed the file in front, or the one selected in the project's tree. */
+object FileHistory : Action {
+    override val label: String get() = "Git history of the file"
+}
+
+/** Shows beside each line of the file in front who wrote it and when, or hides that again. */
+object ToggleAuthors : Action {
+    override val label: String get() = "Annotate with Git blame"
+}
+
+/** Asks the remotes what is new, without changing a file. */
+object FetchCommits : Action {
+    override val label: String get() = "Fetch"
 }
 
 /** Lists where the name at the caret is used, in the tool window under the editors. */
@@ -288,7 +353,17 @@ object IdeKeys {
             bind("alt-shift-,", ZoomOut)
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
+            bind("alt-9", ToggleLog)
             bind("alt-f12", ToggleTerminal)
+            bind("shift-f10", RunAgain)
+            bind("ctrl-shift-f10", RunAtCaret)
+            bind("alt-shift-f10", EditRun)
+            bind("ctrl-f2", StopRun)
+            bind("primary-k", OpenCommit)
+            bind("primary-shift-k", PushCommits)
+            // IntelliJ's Ctrl+Shift+` is a dead key on many keyboards, the German ones too.
+            bind("primary-shift-b", OpenBranches)
+            bind("primary-t", PullCommits)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
@@ -343,11 +418,14 @@ object IdeKeys {
         Kpui.keymap.context(TERMINAL) {
             bind("alt-f12", ToggleTerminal)
             bind("ctrl-shift-t", NewTerminal)
+            bind("shift-f10", RunAgain)
+            bind("ctrl-f2", StopRun)
             bind("ctrl-f4", CloseTab)
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("alt-1", ToggleProjectTool)
             bind("alt-6", ToggleProblems)
+            bind("alt-9", ToggleLog)
             bind("primary-shift-a", ToggleCommandPalette)
             bind("primary-shift-n", GoToFile)
             bind("primary-shift-f", FindInFilesAction)
