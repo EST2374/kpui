@@ -165,6 +165,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
             host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQUEST_CONFIGURE, null)
         } catch (e: RuntimeException) {
             // Not exported or gone: the widget is not made.
+            tell(activity, "This widget cannot be set up. Its app may have been removed or turned off")
             finish(false)
         }
     }
@@ -242,7 +243,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         try {
             host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, REQUEST_RECONFIGURE, null)
         } catch (e: RuntimeException) {
-            // Gone or not startable: nothing to open.
+            tell(activity, "This widget's settings cannot be opened")
         }
     }
 

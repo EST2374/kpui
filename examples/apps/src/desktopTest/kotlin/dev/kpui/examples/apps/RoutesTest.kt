@@ -292,7 +292,7 @@ class RoutesTest {
         http.answer = HttpAnswer(429, ByteArray(0))
         assertEquals("The route server is busy. Try again in a minute.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
         http.answer = HttpAnswer(503, ByteArray(0))
-        assertEquals("The route server answered 503.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
+        assertEquals("The route server has a problem (503). Try again later.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
         http.offline = true
         assertFailsWith<IOException> { transitous.plan(request) }
     }
@@ -964,9 +964,25 @@ class RoutesTest {
         window.drag("place-directions", 30f)
         assertEquals("Harbour", model.place?.name)
         assertFalse(model.directions.open)
-        // Far enough down, the card goes, and the marker with it.
-        window.drag("place-card", 90f)
+        // Far enough down, the card goes, and the marker with it. Found by
+        // its name, since a card on its way out takes no input.
+        fun card() = window.find { it.text == "Harbour" }.maxOf { it.bounds.y }
+        val rest = card()
+        window.drag("place-card", 0f, 90f)
         assertNull(model.place)
+        // It goes on the way it was thrown while it fades, not back up.
+        window.renderFrame()
+        window.advance(60)
+        window.renderFrame()
+        val gone = card()
+        assertTrue(gone > rest + 100f, "from $rest to $gone")
+        window.settle()
+        // The next place's card is where it belongs again.
+        model.choose(harbour)
+        window.settle()
+        assertEquals(rest, card(), 0.5f)
+        model.closePlace()
+        window.settle()
         assertTrue(window.find { it.key == "marker" }.isEmpty())
     }
 
@@ -1003,7 +1019,8 @@ class RoutesTest {
     }
 
     private companion object {
-        const val MOTION = 260L
+        // The routes' sheet takes the longest, 300 ms.
+        const val MOTION = 340L
     }
 
     private fun Double.fmt() = String.format(java.util.Locale.US, "%.6f", this)
