@@ -20,6 +20,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.android.drawBehindSystemBars
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.CaptureAnswer
 import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.CaptureOutput
 import dev.kpui.examples.apps.camera.OutputPlace
@@ -183,8 +184,11 @@ class CameraActivity : Activity() {
             }
             kept != null
         } else {
-            // No place given: a small picture in the answer, as Android's own camera does.
-            val options = BitmapFactory.Options().apply { inSampleSize = 8 }
+            // No place given: a small picture in the answer, as Android's own camera does. How
+            // small follows the photo: an answer that is too large never arrives.
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, size)
+            val options = BitmapFactory.Options().apply { inSampleSize = CaptureAnswer.divisor(size.outWidth, size.outHeight) }
             val small = BitmapFactory.decodeFile(file.path, options)
             if (small != null) result.putExtra("data", small)
             small != null
