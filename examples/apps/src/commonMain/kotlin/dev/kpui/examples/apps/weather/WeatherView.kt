@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -501,7 +502,8 @@ class WeatherView(
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
             when {
-                model.query.isNotBlank() && results == null -> text("Searching...") { color(palette.textMuted); px(24.px); py(12.px) }
+                // The rows' own height and sides, so that the list is where the places will be.
+                model.query.isNotBlank() && results == null -> loadingRows("Searching") { mx(8.px); px(16.px); h(60.px) }
                 model.searchFailed -> text("No connection. Searching needs the internet.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null && results.isEmpty() -> text("No place of that name.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null -> for (found in results) {

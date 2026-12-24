@@ -209,4 +209,7 @@ apply to kpui's apps. Read a new screen against them once it works, and take out
    the button that pays), look at how two well-made apps do it, and take the order and the places people already know.
 10. **One skeleton.** While something loads, the placeholder has the layout of what comes: the same rows, heights and
     picture sizes, in one style in all apps. Not a spinner here, a "Loading…" there and grey boxes of another shape
-    in a third place.
+    in a third place. The apps' one is in `examples/apps` (`Loading.kt`): `loadingRows("Searching") { h(60.px) }`
+    for a list, with the height and padding of its rows, and `loadingBlock { }` for a card or a picture. It fades in
+    once and then stands still: a placeholder that pulses asks for frames exactly while the phone has nothing to
+    draw. A whole page that opens at once (a document, the camera) keeps its one line of text.

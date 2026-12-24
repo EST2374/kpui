@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.avatar
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
@@ -164,10 +165,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** What a search found (S6): a row per message, with its conversation and the words around the match. */
     private fun Div.hitList() {
         val hits = model.hits
+        if (hits.isEmpty() && !model.searched) {
+            // Rows as the hits will be: a portrait and two lines.
+            loadingRows("Searching", rows = 4, lead = 48.px, round = true) { gap(14.px); h(76.px); px(16.px) }
+            return
+        }
         if (hits.isEmpty()) {
             div {
                 id("no-hits"); col(); flex1(); center()
-                text(if (model.searched) "No message holds “${model.query.trim()}”." else "Searching…") { color(theme.palette.textMuted) }
+                text("No message holds “${model.query.trim()}”.") { color(theme.palette.textMuted) }
             }
             return
         }
