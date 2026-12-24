@@ -100,7 +100,7 @@ private const val INK = "#1b1b1b"
 private const val LINK = "#1a56c4"
 
 @OptIn(UnsafeWasmMemoryApi::class)
-private fun bytesOf(context: JsAny, width: Int, height: Int): ByteArray = withScopedMemoryAllocator { allocator ->
+internal fun bytesOf(context: JsAny, width: Int, height: Int): ByteArray = withScopedMemoryAllocator { allocator ->
     val at = allocator.allocate(width * height * 4)
     copyPixels(wasmMemory, context, at.address.toInt(), width, height)
     val out = ByteArray(width * height * 4)

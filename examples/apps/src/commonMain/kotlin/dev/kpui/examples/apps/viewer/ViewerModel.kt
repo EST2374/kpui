@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.viewer
 
 import dev.kpui.*
 import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -267,7 +268,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = "The files could not be read: ${e.message ?: e}"
+                failure = "The files could not be read. ${reasonOf(e)}"
             }
         }
     }
@@ -292,7 +293,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
             } catch (e: ViewerException) {
                 failure = e.message
             } catch (e: Exception) {
-                failure = "${item.name} could not be read: ${e.message ?: e}"
+                failure = "${item.name} could not be read. ${reasonOf(e)}"
             } catch (e: OutOfMemoryError) {
                 // Of the file's bytes alone, which a phone gives an app far less room for than a desktop.
                 failure = "${item.name} is too large to be shown"

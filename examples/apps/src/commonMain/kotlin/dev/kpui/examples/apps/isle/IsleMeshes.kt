@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.isle
 
 import dev.kpui.*
 import dev.kpui.examples.apps.launcher.LauncherApp
+import kotlin.io.encoding.Base64
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -14,9 +15,6 @@ internal fun scatter(n: Int): Float {
     return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
 }
 
-private fun Mesh.at(x: Float, y: Float, z: Float, turn: Float = 0f): Mesh =
-    Mesh().add(this, Transform3D().translate(x, y, z).rotateY(turn))
-
 /** A triangle with a flat face of its own, turned so that it looks the way ([nx], [ny], [nz]) does. */
 private fun Mesh.face(a: Point3D, b: Point3D, c: Point3D, color: Color) {
     val n = (b - a) cross (c - a)
@@ -27,7 +25,16 @@ private fun Mesh.face(a: Point3D, b: Point3D, c: Point3D, color: Color) {
     )
 }
 
-/** The low-poly models of the island, each built once. One unit is about a storey. */
+// A .glb file kept as pieces of base64, read when first asked for.
+private fun model(text: () -> Array<String>): Lazy<Model3D> = lazy { Model3D.gltf(Base64.decode(text().joinToString(""))) }
+
+/**
+ * The models of the island, each made once. One unit is about a storey. The buildings, what
+ * lies about, what grows, the boat and the clouds are modelled in Blender
+ * (`examples/apps/models/isle`); what changes from frame to frame, the land, the sea, the gulls,
+ * the flame and the apps, is built here. A shape "Shadow" is the outline of a model: a shadow
+ * needs no more, and costs as much as its mesh.
+ */
 internal object IsleMeshes {
     val LighthouseAt = Point3D(-1.75f, 0f, -0.95f)
     val WindmillAt = Point3D(1.65f, 0f, -0.85f)
@@ -37,6 +44,9 @@ internal object IsleMeshes {
     /** Where the lamp, the hub of the blades, the chimney's top are, above their models' feet. */
     const val LAMP = 2.62f
     const val HUB = 1.62f
+
+    /** How far before the mill's middle its sails turn. */
+    const val SAILS = 0.47f
     val Chimney = Point3D(0.28f, 1.22f, -0.12f)
 
     private val Stone = rgb(0x8B8F98)
@@ -84,7 +94,8 @@ internal object IsleMeshes {
                 val shade = scatter(ring * 131 + step)
                 val color = if (ring < 4) grass.mix(grassToo, shade) else sand.darken(0.05f * shade)
                 if (ring > 0) mesh.face(p, r, q, color)
-                mesh.face(p, s, r, if (ring < 4) grass.mix(grassToo, 1f - shade) else color)
+                // The innermost triangles all meet in the middle: in two colours they would be a star.
+                mesh.face(p, s, r, if (ring == 0) grass.mix(grassToo, 0.5f) else if (ring < 4) grass.mix(grassToo, 1f - shade) else color)
             }
         }
     }
@@ -98,8 +109,13 @@ internal object IsleMeshes {
 
     // --- Buildings --------------------------------------------------------------------------
 
-    val lighthouse = Mesh().apply {
-        // A rock under it, then the tower in bands of white and red, a gallery and a roof.
+    val lighthouse by model { IsleModels.lighthouse }
+
+    /** The lamp's glass, lit: a hair outside the dark glass of [lighthouse]. */
+    val lampLit by model { IsleModels.lampLit }
+
+    val lighthouseShadow = Mesh().apply {
+        // A rock under it, then the tower, a gallery and a roof.
         add(Mesh.lathe(listOf(Point(0f, 0f), Point(0.78f, 0f), Point(0.6f, 0.26f), Point(0.36f, 0.42f), Point(0f, 0.45f)), Stone, 7, smooth = false))
         val bands = 5
         fun radius(k: Int) = 0.27f - 0.024f * k
@@ -112,10 +128,6 @@ internal object IsleMeshes {
         add(Mesh.cylinder(0.24f, 0.06f, rgb(0x3A4150), 12), Transform3D().translate(0f, 2.42f, 0f))
         add(Mesh.cone(0.2f, 0.22f, rgb(0xD2503F), 12), Transform3D().translate(0f, 2.76f, 0f))
     }
-
-    val lampLit = lamp(rgb(0xFFE9A8))
-    val lampDark = lamp(rgb(0x6E7C8C))
-    private fun lamp(color: Color) = Mesh.cylinder(0.12f, 0.28f, color, 10).at(0f, 2.48f, 0f)
 
     /**
      * The lighthouse's beam, as one sees light in the air: bright at the lamp and gone at the far
@@ -147,14 +159,18 @@ internal object IsleMeshes {
     val flame = Mesh.cone(0.13f, 0.42f, rgb(0xFF7A2E), 6, smooth = false)
     val flameCore = Mesh.cone(0.075f, 0.27f, rgb(0xFFD75E), 6, smooth = false)
 
-    val windmill = Mesh().apply {
+    val windmill by model { IsleModels.windmill }
+
+    /** Four sails about the z axis. */
+    val blades by model { IsleModels.blades }
+
+    val windmillShadow = Mesh().apply {
         add(Mesh.lathe(listOf(Point(0.44f, 0f), Point(0.27f, 1.45f)), rgb(0xEFE4D2), 8, smooth = false))
         add(Mesh.cone(0.34f, 0.36f, rgb(0x5B6B8C), 8, smooth = false), Transform3D().translate(0f, 1.45f, 0f))
         add(Mesh.cylinder(0.05f, 0.2f, rgb(0x4A3626), 6), Transform3D().translate(0f, HUB, 0.24f).rotateX(90f))
     }
 
-    /** Four blades about the z axis. */
-    val blades = Mesh().apply {
+    val bladesShadow = Mesh().apply {
         for (k in 0 until 4) {
             val turn = Transform3D().rotateZ(k * 90f)
             add(Mesh.box(0.045f, 1.02f, 0.03f, rgb(0x6A4B33)), turn)
@@ -162,24 +178,22 @@ internal object IsleMeshes {
         }
     }
 
-    val house = Mesh().apply {
+    val house by model { IsleModels.house }
+
+    /** The house's windows alone, lit: a hair before the dark ones of [house]. */
+    val houseLights by model { IsleModels.houseLights }
+
+    val houseShadow = Mesh().apply {
         add(Mesh.box(0.98f, 0.56f, 0.74f, rgb(0xF3E7D3)))
         val gable = Path().moveTo(-0.6f, 0f).lineTo(0.6f, 0f).lineTo(0f, -0.5f).close()
         add(Mesh.extrude(gable, 0.9f, rgb(0xC2603F)), Transform3D().translate(0f, 0.56f, 0f))
         add(Mesh.box(0.14f, 0.48f, 0.14f, rgb(0x9B5A44)), Transform3D().translate(Chimney.x, 0.72f, Chimney.z))
     }
 
-    val windowsLit = windows(rgb(0xFFD98A))
-    val windowsDark = windows(rgb(0x7FA3B8))
-    private fun windows(color: Color) = Mesh().apply {
-        add(Mesh.box(0.19f, 0.36f, 0.03f, rgb(0x5E4330)), Transform3D().translate(0f, 0f, 0.37f))
-        for (x in floatArrayOf(-0.3f, 0.3f)) add(Mesh.box(0.17f, 0.17f, 0.02f, color), Transform3D().translate(x, 0.22f, 0.385f))
-        add(Mesh.box(0.02f, 0.17f, 0.2f, color), Transform3D().translate(0.5f, 0.22f, 0f))
-        add(Mesh.box(0.02f, 0.17f, 0.2f, color), Transform3D().translate(-0.5f, 0.22f, 0f))
-    }
+    /** What always lies about: rocks, the logs of the fire with stones round them, a bench. */
+    val things by model { IsleModels.things }
 
-    /** What always lies about: rocks, the logs of the fire with stones round them, a jetty. */
-    val things = Mesh().apply {
+    val thingsShadow = Mesh().apply {
         fun rock(x: Float, z: Float, r: Float, seed: Int) = add(
             Mesh.sphere(r, Stone.mix(rgb(0xA9A79F), scatter(seed)), 6, 3, smooth = false),
             Transform3D().translate(x, r * 0.35f, z).rotateY(scatter(seed + 1) * 90f).scale(1f, 0.75f, 0.85f),
@@ -199,26 +213,12 @@ internal object IsleMeshes {
     }
 
     /** From the shore at the front right out over the water, out from the island along x. */
-    val jetty = Mesh().apply {
-        for (k in 0 until 7) add(Mesh.box(0.15f, 0.04f, 0.42f, Plank.darken(0.10f * scatter(k + 50))), Transform3D().translate(k * 0.185f, 0.02f, 0f))
-        for (k in 0..2) for (z in floatArrayOf(-0.2f, 0.2f)) {
-            add(Mesh.cylinder(0.035f, 0.42f, Bark, 5), Transform3D().translate(0.12f + k * 0.48f, -0.3f, z))
-        }
-    }
+    val jetty by model { IsleModels.jetty }
     val JettyAt = Point3D(1.95f, 0f, 1.75f)
     const val JETTY_TURN = -42f
 
-    val boat = Mesh().apply {
-        val hull = Path().moveTo(-0.46f, -0.18f).lineTo(0.56f, -0.2f).lineTo(0.34f, 0.08f).lineTo(-0.34f, 0.08f).close()
-        add(Mesh.extrude(hull, 0.3f, rgb(0xB9483A)))
-        add(Mesh.box(0.84f, 0.02f, 0.2f, Plank), Transform3D().translate(0f, 0.18f, 0f))
-        add(Mesh.cylinder(0.022f, 1f, Bark, 5), Transform3D().translate(0.04f, 0.16f, 0f))
-        // Thick enough for either side to show, and still a sail.
-        val sail = Path().moveTo(0.1f, -0.3f).lineTo(0.1f, -1.1f).quadTo(0.34f, -0.62f, 0.5f, -0.3f).close()
-        val jib = Path().moveTo(0f, -0.32f).lineTo(0f, -0.96f).lineTo(-0.36f, -0.32f).close()
-        add(Mesh.extrude(sail, 0.02f, rgb(0xFBF7EE)))
-        add(Mesh.extrude(jib, 0.02f, rgb(0xF0C27B)))
-    }
+    /** Its bow looks along x. */
+    val boat by model { IsleModels.boat }
 
     // --- What grows -------------------------------------------------------------------------
 
@@ -231,8 +231,36 @@ internal object IsleMeshes {
         Plant(-0.65f, -0.35f, false, 1.02f), Plant(0.35f, 1.95f, false, 0.7f),
     )
 
-    /** Plant number [index] of [plants], in [season], standing at the origin. */
-    fun plant(index: Int, season: IsleSeason): Mesh = grown.getOrPut(index * 4 + season.ordinal) {
+    private val leafy = arrayOf(
+        model { IsleModels.leafyASpring }, model { IsleModels.leafyASummerA }, model { IsleModels.bareA },
+        model { IsleModels.leafyAAutumnA }, model { IsleModels.leafyAAutumnB }, model { IsleModels.leafyAAutumnC },
+        model { IsleModels.leafyBSpring }, model { IsleModels.leafyBSummerB }, model { IsleModels.bareB },
+        model { IsleModels.leafyBAutumnA }, model { IsleModels.leafyBAutumnB }, model { IsleModels.leafyBAutumnC },
+    )
+    private val pine by model { IsleModels.pine }
+    private val pineSnowy by model { IsleModels.pineSnowy }
+
+    /**
+     * Plant number [index] of [plants], in [season], as it comes from Blender: a pine, green or
+     * under snow, or one of two trees in blossom, in leaf, in one of autumn's three colours, or
+     * bare. [plantTurn] and its size make each one of its own.
+     */
+    fun plant(index: Int, season: IsleSeason): Model3D {
+        if (plants[index].pine) return if (season == IsleSeason.Winter) pineSnowy else pine
+        val shape = if (index % 2 == 0) 0 else 6
+        return when (season) {
+            IsleSeason.Spring -> leafy[shape]
+            IsleSeason.Summer -> leafy[shape + 1]
+            IsleSeason.Winter -> leafy[shape + 2]
+            IsleSeason.Autumn -> leafy[shape + 3 + index % 3]
+        }.value
+    }
+
+    /** How far plant number [index] is turned about itself, in degrees. */
+    fun plantTurn(index: Int): Float = scatter(index * 7 + 5) * 360f
+
+    /** The outline of plant number [index] of [plants] in [season], standing at the origin, turned and as large as it is. */
+    fun plantShadow(index: Int, season: IsleSeason): Mesh = grown.getOrPut(index * 4 + season.ordinal) {
         val plant = plants[index]
         val mesh = Mesh()
         val seed = index * 7
@@ -281,20 +309,10 @@ internal object IsleMeshes {
 
     private val grown = HashMap<Int, Mesh>()
 
-    /** Clouds of a few flat-faced balls. */
-    val clouds = cloudsOf(Color.White)
-    val stormClouds = cloudsOf(rgb(0x7D8794))
-    private fun cloudsOf(color: Color): List<Mesh> = List(3) { k ->
-        Mesh().apply {
-            for (j in 0 until 4) {
-                val r = 0.62f + 0.42f * scatter(k * 11 + j) + if (j == 1 || j == 2) 0.35f else 0f
-                add(
-                    Mesh.sphere(r, color, 8, 5, smooth = false),
-                    Transform3D().translate((j - 1.5f) * 0.95f, 0.15f * scatter(k * 5 + j), 0.4f * (scatter(k * 3 + j) - 0.5f)).scale(1f, 0.62f, 0.8f),
-                )
-            }
-        }
-    }
+    /** Clouds, white, and the same ones heavy with rain. */
+    val clouds: List<Model3D> by lazy { listOf(IsleModels.cloud0, IsleModels.cloud1, IsleModels.cloud2).map { Model3D.gltf(Base64.decode(it.joinToString(""))) } }
+    val stormClouds: List<Model3D> by lazy { clouds.map { cloud -> cloud.recolored { _, _, color -> color.mix(Storm, 0.8f) } } }
+    private val Storm = rgb(0x7D8794)
 
     // --- The apps ---------------------------------------------------------------------------
 

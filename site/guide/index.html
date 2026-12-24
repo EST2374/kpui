@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Using the kpui apps</title>
+  <meta name="description" content="For people who want to use the kpui apps: what there is, how to try them, what each app may see and what leaves your phone.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs guide">
+  <!-- For the apps' users, most of them no developers: plain words, no commands. A new app, a new
+       permission or a new server that an app asks belongs here (examples/apps/AGENTS.md). -->
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a href="../guide/" aria-current="true">Using the apps</a>
+        <a class="keep" href="../try/">Try the apps</a>
+        <a href="../docs/">For developers</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="On this page">
+      <p>On this page</p>
+      <ul>
+        <li><a href="#try">Try them now</a></li>
+        <li><a href="#phone">On your phone</a></li>
+        <li><a href="#all-apps">The apps</a></li>
+        <li><a href="#permissions">What they may see</a></li>
+        <li><a href="#privacy">What leaves your phone</a></li>
+        <li><a href="#help">If something fails</a></li>
+        <li><a href="#feedback">Tell us</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Using the kpui apps</h1>
+<p class="lead">This page is for people who want to use the apps. You need to know nothing about programming.</p>
+<p>kpui is a toolkit for making apps, and the project makes a set of everyday apps with it: a home
+screen, a keyboard, notes, weather and more, for Android phones. They have no ads and no tracking,
+and none of them needs an account.</p>
+
+<h2 id="try">Try them now, without installing anything</h2>
+<p>Open <strong><a href="../try/">the page with all apps</a></strong> in Chrome or Firefox,
+on a computer or a phone. Each app opens like a web page. The contacts, messages, photos and files
+in it are made up, so you can press everything and break nothing.</p>
+<p>Maps, Health and the keyboard are not on that page.</p>
+
+<h2 id="phone">Getting them onto your phone</h2>
+<p><strong>There is no download yet.</strong> The first four apps, the home screen ("Launcher"), the calculator,
+the clock and the photos, are being prepared for their first release. When they are out, they
+will be on a page of this site, est2374.github.io/kpui/apps, which starts to exist with the
+first release. It will explain how to add the apps to F-Droid, a free
+app store without ads, which then keeps them up to date.</p>
+<p>The other apps follow later. Messages and Phone come last: a lost message or a missed call is
+worse than a wrong sum in a calculator, so they are tested longest.</p>
+<p>Please install kpui apps only from the project's own pages. Whoever offers you one elsewhere is
+not this project.</p>
+
+<h2 id="all-apps">What there is</h2>
+<table>
+  <thead><tr><th>App</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Launcher</strong></td><td>Your home screen: pages, folders, widgets, a search for apps and contacts, a kids' mode behind a PIN</td></tr>
+    <tr><td><strong>Keyboard</strong></td><td>German and English, with suggestions, corrections and emoji</td></tr>
+    <tr><td><strong>Phone</strong></td><td>Dial pad, recent calls, the call screen</td></tr>
+    <tr><td><strong>Contacts</strong></td><td>Look up, add and change contacts</td></tr>
+    <tr><td><strong>Messages</strong></td><td>SMS, with a backup you can keep</td></tr>
+    <tr><td><strong>Photos</strong></td><td>Your photos and videos by day and album, with simple edits</td></tr>
+    <tr><td><strong>Camera</strong></td><td>Photos and videos, reads QR codes</td></tr>
+    <tr><td><strong>Notes</strong></td><td>Notes with checklists, tables and pictures</td></tr>
+    <tr><td><strong>Files</strong></td><td>Folders, previews, zip files, a trash you can undo</td></tr>
+    <tr><td><strong>Calculator</strong></td><td>Simple and scientific, and converts units</td></tr>
+    <tr><td><strong>Clock</strong></td><td>Alarms, timer, stopwatch, world clock</td></tr>
+    <tr><td><strong>Calendar</strong></td><td>Month, week, day and list, birthdays, reminders, tasks</td></tr>
+    <tr><td><strong>Health</strong></td><td>Steps, screen time, and how much water you drank</td></tr>
+    <tr><td><strong>Weather</strong></td><td>Now, the next hours and ten days, and widgets for the home screen</td></tr>
+    <tr><td><strong>Maps</strong></td><td>A map, search, and routes on foot, by bike, by car and by public transport</td></tr>
+    <tr><td><strong>PDF reader</strong></td><td>Read and search PDF files</td></tr>
+    <tr><td><strong>Settings</strong></td><td>Your phone's settings in one place, and the look of all kpui apps</td></tr>
+  </tbody>
+</table>
+<p>Chat and Music are demos: Chat has only made-up conversations, and Music has a made-up library.
+Isle is a second home screen on a small island in 3D, made for fun. There are also tools for people
+who write programs (a code editor, a log viewer, a database viewer, an animation viewer).</p>
+<p>All texts in the apps are in English for now.</p>
+
+<h2 id="permissions">What the apps may see, and why</h2>
+<p>An app asks for a permission when you use what needs it, not before. You can say no: that one part
+then does not work, and the rest does.</p>
+<table>
+  <thead><tr><th>App</th><th>What it asks for</th><th>What for</th></tr></thead>
+  <tbody>
+    <tr><td>Launcher</td><td>Contacts</td><td>To find people in its search</td></tr>
+    <tr><td></td><td>Access to notifications</td><td>For the dots and numbers on app icons</td></tr>
+    <tr><td></td><td>Accessibility service</td><td>Only to lock the screen with a double tap and to show kpui's own status bar. It does not read what is on your screen. Both are off until you turn them on</td></tr>
+    <tr><td>Keyboard</td><td>Nothing</td><td></td></tr>
+    <tr><td>Calculator, Notes, PDF reader</td><td>Nothing</td><td></td></tr>
+    <tr><td>Phone, Contacts</td><td>Contacts, calls, the call list</td><td>To call and to show who called</td></tr>
+    <tr><td>Messages</td><td>Text messages, contacts</td><td>To read and send them. For sending, Android makes it your app for text messages</td></tr>
+    <tr><td></td><td>Access to notifications</td><td>Only if you want chats from other apps to show up here too</td></tr>
+    <tr><td>Photos</td><td>Photos and videos</td><td>You may allow only some of them. Where a photo was taken is read when you open the search or a photo's details</td></tr>
+    <tr><td>Camera</td><td>Camera, microphone</td><td>The microphone only for videos</td></tr>
+    <tr><td>Files</td><td>All files</td><td>To show and sort your folders</td></tr>
+    <tr><td>Clock</td><td>Alarms</td><td>To ring on time</td></tr>
+    <tr><td>Calendar</td><td>Calendar, contacts</td><td>Contacts only if you want to see birthdays</td></tr>
+    <tr><td>Health</td><td>Physical activity, usage access</td><td>The first counts steps, the second shows your screen time</td></tr>
+    <tr><td>Weather</td><td>Your rough location</td><td>Only if you tap "Use my location"; you can type a place instead</td></tr>
+    <tr><td>Maps</td><td>Your location</td><td>To show where you are and to follow a journey</td></tr>
+    <tr><td>Settings</td><td>Several, one by one</td><td>Each is explained on a page of its own before Android asks</td></tr>
+  </tbody>
+</table>
+<p>Apps that ring, remind you or tell you of something new (Clock, Calendar, Messages, Phone, Maps,
+Health) also ask whether they may show notifications.</p>
+
+<h2 id="privacy">What leaves your phone</h2>
+<p><strong>The keyboard cannot go online at all.</strong> Android does not let it, because it never asks for
+internet access. What you type stays on the phone. The released launcher, calculator, clock and
+photos will have no internet access either.</p>
+<p>These apps ask a server for something. The last column says what that server learns:</p>
+<table>
+  <thead><tr><th>App</th><th>Asks</th><th>Learns</th></tr></thead>
+  <tbody>
+    <tr><td>Weather</td><td><a href="https://open-meteo.com">Open-Meteo</a>, and in Austria also <a href="https://www.geosphere.at">GeoSphere Austria</a> for warnings</td><td>The place whose weather you look at</td></tr>
+    <tr><td>Maps</td><td><a href="https://openfreemap.org">OpenFreeMap</a> for the map, <a href="https://nominatim.org">Nominatim</a> for the search, <a href="https://transitous.org">Transitous</a> for routes</td><td>The part of the map you look at, the words you search for, where a route begins and ends</td></tr>
+    <tr><td>Weather, Photos</td><td>Android itself, for the name of a place. On most phones that asks Google</td><td>Your rough location if you use it in Weather; where your photos were taken, once you open the search in Photos</td></tr>
+    <tr><td>Messages</td><td>The website behind a link, when you tap to see its preview</td><td>That somebody looked at it</td></tr>
+    <tr><td>Calendar</td><td>The address of a web calendar, if you add one</td><td>That somebody reads it</td></tr>
+    <tr><td>Launcher</td><td>The search engine you pick in its settings (Startpage at first), in your browser</td><td>The words you search the web for, when you tap that row</td></tr>
+  </tbody>
+</table>
+<p>Notes, Calendar and Contacts can keep a phone and a computer the same. For that you need a kpui
+server of your own or of somebody you trust. The project does not run one for the public. If you
+never sign in, your notes, events and contacts stay where they are.</p>
+
+<h2 id="help">If something does not work</h2>
+<ul>
+  <li><strong>The double tap no longer locks the screen, or kpui's status bar is gone.</strong> This happens after
+    an update. Open your phone's settings, then "Accessibility", and turn "kpui Launcher" off and on
+    again.</li>
+  <li><strong>Android says "Restricted setting" and will not let you turn something on.</strong> Android does this
+    with apps that do not come from a store. Hold the app's icon, open "App info", tap the three dots
+    at the top right and choose "Allow restricted settings". Then try again.</li>
+  <li><strong>You want your old home screen, keyboard or messages app back.</strong> Nothing is lost. In your
+    phone's settings under "Apps", then "Default apps", pick the old one. For the keyboard, look for
+    "Keyboard" in the settings' search.</li>
+  <li><strong>An alarm must not fail.</strong> Before you rely on the clock, set an alarm for in five minutes, lock
+    the phone and see that it rings.</li>
+</ul>
+<p>The names in your phone's settings can differ a little from maker to maker.</p>
+
+<h2 id="feedback">Tell us what is wrong or missing</h2>
+<p>Tap the speech bubble at the top of an app (in the launcher it is in the settings) and write what
+you think, in German or English. You need no account: the app opens a mail with your text, and
+you send it. You see everything that goes along before it is sent.</p>
+<p>You can also write to <a href="mailto:kpui2473@gmail.com">kpui2473@gmail.com</a>, or, if you have an account on GitHub,
+<a href="https://github.com/EST2374/kpui/issues/new">open an issue</a>.</p>
+<p>What happens to a report is described in <a href="https://github.com/EST2374/kpui/blob/main/docs/USER-FEEDBACK.md">USER-FEEDBACK.md</a>. What is planned for
+the apps is in the <a href="https://github.com/EST2374/kpui/blob/main/docs/APPS-ROADMAP.md">apps' roadmap</a>, which is written for developers.</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+</body>
+</html>
