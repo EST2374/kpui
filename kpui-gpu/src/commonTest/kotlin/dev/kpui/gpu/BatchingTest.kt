@@ -14,6 +14,7 @@ import dev.kpui.TextShadow
 import dev.kpui.TrianglePicture
 import dev.kpui.TrianglePictures
 import dev.kpui.rgb
+import dev.kpui.rgba
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -353,6 +354,15 @@ class BatchingTest {
         val d = frame.images.data
         assertEquals(listOf(20f, 20f, 80f, 80f, 1f, 1f, 2f, 2f, 8f), (0..8).map { d[it] })
         assertEquals(1f, d[ImageInstance.OPACITY])
+        assertEquals(-1f, d[ImageInstance.TINT], "in its own colours")
+        // The same image in one colour is no draw call of its own.
+        batch {
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            picture(photo, Rect(60f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero, rgba(0xFF000080))
+        }
+        assertEquals("I2", commands())
+        val at = ImageInstance.SIZE
+        assertEquals(listOf(128 / 255f, 1f, 0f, 0f), (ImageInstance.OPACITY..ImageInstance.TINT + 2).map { d[at + it] })
     }
 
     @Test

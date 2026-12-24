@@ -124,7 +124,7 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
             active { opacity(0.7f) }
             onClick { if (!pulling) model.live?.let(model::open) }
             pillBox {
-                note.glyph?.let { img(glyphFor(it)) { size(13.px); flexNone() } }
+                note.glyph?.let { img(it) { size(13.px); flexNone(); tint() } }
                 text(note.live) { size(12.px); weight(FontWeight.Medium); flexNone() }
             }
         }
@@ -176,7 +176,7 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
     private fun ParentElement.glyphs() {
         val live = model.live
         val withIcon = (if (model.pill) model.listed else model.notifications).filter { it.glyph != null && it !== live }.distinctBy { it.app }
-        for (notification in withIcon.take(BAR_GLYPHS)) img(glyphFor(notification.glyph!!)) { size(15.px); flexNone() }
+        for (notification in withIcon.take(BAR_GLYPHS)) img(notification.glyph!!) { size(15.px); flexNone(); tint() }
         if (withIcon.size > BAR_GLYPHS) div { id("more-glyphs"); size(4.px); roundedFull(); bg(theme.palette.text); flexNone() }
     }
 }
@@ -195,8 +195,6 @@ private fun ParentElement.barSides(model: StatusBarModel, start: Div.() -> Unit)
         signs(model.status)
     }
 }
-
-internal fun glyphFor(glyph: Glyph): Image = if (theme.isDark) glyph.onDark else glyph.onLight
 
 /** The phone's signs, from the quietest to the battery. */
 private fun ParentElement.signs(status: BarStatus) {
@@ -553,7 +551,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             val palette = theme.palette
             size(32.px); roundedFull(); row(); center(); flexNone(); bg(palette.text.withAlpha(0.08f))
             val glyph = notification.glyph
-            if (glyph != null) img(glyphFor(glyph)) { size(18.px) }
+            if (glyph != null) img(glyph) { size(18.px); tint() }
             else icon(SettingsIcons.Bell) { size(18.px); stroke(1.8f); color(palette.text) }
         }
 
@@ -590,7 +588,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                         onClick { if (!dragged) model.act(notification, i) }
                         if (pictures) {
                             size(40.px); row(); center(); flexNone(); roundedFull(); bg(palette.text.withAlpha(0.08f))
-                            img(glyphFor(notification.actionGlyphs[i]!!)) { size(20.px) }
+                            img(notification.actionGlyphs[i]!!) { size(20.px); tint() }
                         } else {
                             h(36.px); px(12.px); row(); itemsCenter(); minW(0.px); drop(palette.accent.withAlpha(0.14f), 12f)
                             text(name) { size(13.px); color(palette.accent); ellipsis() }

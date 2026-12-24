@@ -23,6 +23,7 @@ import kotlin.math.sin
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.FilterBlurMode
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
@@ -38,6 +39,7 @@ import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextBlob
+import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
@@ -51,6 +53,8 @@ class SkiaSceneRenderer internal constructor(
     constructor(canvas: Canvas) : this(canvas, SkiaTriangles())
 
     private val paint = Paint().apply { isAntiAlias = true }
+    private var tintFilter: ColorFilter? = null
+    private var tintColor = Color.Transparent
     private val blurs = HashMap<Float, MaskFilter>()
 
     override fun render(scene: Scene) = scene.replay(this)
@@ -195,9 +199,22 @@ class SkiaSceneRenderer internal constructor(
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+    )
+
+    /** A transparent [tint] stands for the image's own colours. */
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
     ) {
         resetPaint()
         paint.color = 0xFF000000.toInt()
+        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipRRect(
@@ -210,6 +227,17 @@ class SkiaSceneRenderer internal constructor(
             SamplingMode.LINEAR, paint, true,
         )
         canvas.restore()
+        paint.colorFilter = null
+    }
+
+    /** The filter that keeps of a picture only its shape, in [color]; the last one is kept, as icons beside each other share it. */
+    private fun tinting(color: Color): ColorFilter {
+        val last = tintFilter
+        if (last != null && tintColor == color) return last
+        return ColorFilter.makeBlend(color.argb, SkiaBlendMode.SRC_IN).also {
+            tintFilter = it
+            tintColor = color
+        }
     }
 
     override fun vector(

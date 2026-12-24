@@ -298,6 +298,9 @@ file that is no GIF throws an <code>IllegalArgumentException</code> that says wh
 too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
 <code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
 three.</p>
+<p><code>img(picture) { tint() }</code> draws only the picture's shape, in the colour of the text around it as an
+icon does, and <code>tint(color)</code> in that colour: for icons that come as pictures, such as those of
+other apps' notifications.</p>
 <p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
 <code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
 <code>play()</code> in its block has it move, and changes nothing for a photo:</p>

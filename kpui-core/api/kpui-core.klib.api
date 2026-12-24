@@ -516,6 +516,7 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     open fun glyphShadow(dev.kpui/GlyphRun, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.glyphShadow|glyphShadow(dev.kpui.GlyphRun;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun line(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float) // dev.kpui/SceneVisitor.line|line(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float){}[0]
     open fun path(dev.kpui/Path, kotlin/Float, kotlin/Float, dev.kpui/PathPaint) // dev.kpui/SceneVisitor.path|path(dev.kpui.Path;kotlin.Float;kotlin.Float;dev.kpui.PathPaint){}[0]
+    open fun picture(dev.kpui/Image, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color) // dev.kpui/SceneVisitor.picture|picture(dev.kpui.Image;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
     open fun platformView(kotlin/Any, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.platformView|platformView(kotlin.Any;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
@@ -643,6 +644,7 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
 
     final class Picture : dev.kpui/DrawOp { // dev.kpui/DrawOp.Picture|null[0]
         constructor <init>(dev.kpui/Image, dev.kpui/Rect, dev.kpui/Rect, dev.kpui/Corners) // dev.kpui/DrawOp.Picture.<init>|<init>(dev.kpui.Image;dev.kpui.Rect;dev.kpui.Rect;dev.kpui.Corners){}[0]
+        constructor <init>(dev.kpui/Image, dev.kpui/Rect, dev.kpui/Rect, dev.kpui/Corners, dev.kpui/Color?) // dev.kpui/DrawOp.Picture.<init>|<init>(dev.kpui.Image;dev.kpui.Rect;dev.kpui.Rect;dev.kpui.Corners;dev.kpui.Color?){}[0]
 
         final val bounds // dev.kpui/DrawOp.Picture.bounds|{}bounds[0]
             final fun <get-bounds>(): dev.kpui/Rect // dev.kpui/DrawOp.Picture.bounds.<get-bounds>|<get-bounds>(){}[0]
@@ -652,6 +654,8 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
             final fun <get-radii>(): dev.kpui/Corners // dev.kpui/DrawOp.Picture.radii.<get-radii>|<get-radii>(){}[0]
         final val source // dev.kpui/DrawOp.Picture.source|{}source[0]
             final fun <get-source>(): dev.kpui/Rect // dev.kpui/DrawOp.Picture.source.<get-source>|<get-source>(){}[0]
+        final val tint // dev.kpui/DrawOp.Picture.tint|{}tint[0]
+            final fun <get-tint>(): dev.kpui/Color? // dev.kpui/DrawOp.Picture.tint.<get-tint>|<get-tint>(){}[0]
     }
 
     final class PlatformView : dev.kpui/DrawOp { // dev.kpui/DrawOp.PlatformView|null[0]
@@ -1490,6 +1494,8 @@ final class dev.kpui/Img : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Img|n
 
     final fun fit(dev.kpui/ObjectFit): dev.kpui/Img // dev.kpui/Img.fit|fit(dev.kpui.ObjectFit){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Img.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
+    final fun tint(): dev.kpui/Img // dev.kpui/Img.tint|tint(){}[0]
+    final fun tint(dev.kpui/Color?): dev.kpui/Img // dev.kpui/Img.tint|tint(dev.kpui.Color?){}[0]
 }
 
 final class dev.kpui/KeyBinding { // dev.kpui/KeyBinding|null[0]
@@ -1682,6 +1688,7 @@ final class dev.kpui/LoadedImg : dev.kpui/Div { // dev.kpui/LoadedImg|null[0]
     final fun fit(dev.kpui/ObjectFit): dev.kpui/LoadedImg // dev.kpui/LoadedImg.fit|fit(dev.kpui.ObjectFit){}[0]
     final fun placeholder(dev.kpui/ImageRequest?): dev.kpui/LoadedImg // dev.kpui/LoadedImg.placeholder|placeholder(dev.kpui.ImageRequest?){}[0]
     final fun play(kotlin/Boolean = ...): dev.kpui/LoadedImg // dev.kpui/LoadedImg.play|play(kotlin.Boolean){}[0]
+    final fun tint(dev.kpui/Color?): dev.kpui/LoadedImg // dev.kpui/LoadedImg.tint|tint(dev.kpui.Color?){}[0]
 }
 
 final class dev.kpui/Lottie { // dev.kpui/Lottie|null[0]
@@ -2509,6 +2516,7 @@ final class dev.kpui/Scene { // dev.kpui/Scene|null[0]
     final fun line(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float) // dev.kpui/Scene.line|line(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float){}[0]
     final fun path(dev.kpui/Path, kotlin/Float, kotlin/Float, dev.kpui/PathPaint) // dev.kpui/Scene.path|path(dev.kpui.Path;kotlin.Float;kotlin.Float;dev.kpui.PathPaint){}[0]
     final fun picture(dev.kpui/Image, dev.kpui/Rect, dev.kpui/Rect, dev.kpui/Corners) // dev.kpui/Scene.picture|picture(dev.kpui.Image;dev.kpui.Rect;dev.kpui.Rect;dev.kpui.Corners){}[0]
+    final fun picture(dev.kpui/Image, dev.kpui/Rect, dev.kpui/Rect, dev.kpui/Corners, dev.kpui/Color) // dev.kpui/Scene.picture|picture(dev.kpui.Image;dev.kpui.Rect;dev.kpui.Rect;dev.kpui.Corners;dev.kpui.Color){}[0]
     final fun platformView(kotlin/Any, dev.kpui/Rect) // dev.kpui/Scene.platformView|platformView(kotlin.Any;dev.kpui.Rect){}[0]
     final fun popClip() // dev.kpui/Scene.popClip|popClip(){}[0]
     final fun popLayer() // dev.kpui/Scene.popLayer|popLayer(){}[0]

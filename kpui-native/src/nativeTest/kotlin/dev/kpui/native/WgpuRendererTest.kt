@@ -159,6 +159,9 @@ class WgpuRendererTest {
             vector(star, 80f, 6f, 1.5f, 1.5f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
             picture(photo, Rect(130f, 10f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
             picture(photo, Rect(190.5f, 6.25f, 120f, 80f), Rect(0f, 0f, 48f, 32f), Corners.all(12f))
+            // Its shape alone, in one colour and in a faint one.
+            picture(photo, Rect(15f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), rgb(0x0F9D6E))
+            picture(photo, Rect(250.5f, 110.25f, 60f, 36f), Rect(0f, 0f, 48f, 32f), Corners.Zero, rgba(0xD63B3080))
             pushLayer(0.5f)
             picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
             popLayer()

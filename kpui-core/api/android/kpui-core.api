@@ -455,10 +455,12 @@ public final class dev/kpui/DrawOp$Glyphs : dev/kpui/DrawOp {
 
 public final class dev/kpui/DrawOp$Picture : dev/kpui/DrawOp {
 	public fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Ldev/kpui/Rect;
 	public final fun getImage ()Ldev/kpui/Image;
 	public final fun getRadii ()Ldev/kpui/Corners;
 	public final fun getSource ()Ldev/kpui/Rect;
+	public final fun getTint-pBnECoE ()Ldev/kpui/Color;
 }
 
 public final class dev/kpui/DrawOp$PlatformView : dev/kpui/DrawOp {
@@ -1047,6 +1049,8 @@ public final class dev/kpui/Img : dev/kpui/Element, dev/kpui/Styled {
 	public final fun getImage ()Ldev/kpui/Image;
 	public fun getStyle ()Ldev/kpui/Style;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
+	public final fun tint ()Ldev/kpui/Img;
+	public final fun tint-QcI4YJc (Ldev/kpui/Color;)Ldev/kpui/Img;
 }
 
 public final class dev/kpui/Inherited {
@@ -1291,6 +1295,7 @@ public final class dev/kpui/LoadedImg : dev/kpui/Div {
 	public final fun placeholder (Ldev/kpui/ImageRequest;)Ldev/kpui/LoadedImg;
 	public final fun play (Z)Ldev/kpui/LoadedImg;
 	public static synthetic fun play$default (Ldev/kpui/LoadedImg;ZILjava/lang/Object;)Ldev/kpui/LoadedImg;
+	public final fun tint-QcI4YJc (Ldev/kpui/Color;)Ldev/kpui/LoadedImg;
 }
 
 public final class dev/kpui/LookupKt {
@@ -2234,6 +2239,7 @@ public final class dev/kpui/Scene {
 	public final fun line-CEF0BCc (FFFFIF)V
 	public final fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public final fun picture-fMo4Jxs (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;I)V
 	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
 	public final fun popLayer ()V
@@ -2290,6 +2296,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
 	public abstract fun popLayer ()V
@@ -2311,6 +2318,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
 	public static fun line-CEF0BCc (Ldev/kpui/SceneVisitor;FFFFIF)V
 	public static fun path (Ldev/kpui/SceneVisitor;Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
+	public static fun picture-4uBMfFY (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFFF)V
@@ -3695,6 +3703,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V
 	public fun popLayer ()V

@@ -1529,7 +1529,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`ZoomPanTest.anAnimatedTranslateMovesTheBoxAndNotOnlyWhatIsInIt`).
 187. **An `img` cannot be tinted (H17).** A notification's icon is a white shape to be drawn in
     the text's colour, as `icon` does with a path. Workaround: each is rendered twice, for dark
-    and for light. *Would help:* `img(image) { tint(color) }`.
+    and for light. *Would help:* `img(image) { tint(color) }`. *Done:* `tint(color)`, and
+    `tint()` for the colour of the text around it; the status bar keeps one picture of each icon.
 188. **Knowing that a press became a drag takes a flag of one's own (H17).** The panel closes by
     a drag that may start on a button, which must then not be clicked; `claimPress` does that
     but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a

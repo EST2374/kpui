@@ -473,6 +473,18 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             x: Float, y: Float, width: Float, height: Float,
             sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        ) = picture(
+            image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+        )
+
+        /** A transparent [tint] stands for the image's own colours. */
+        override fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            tint: Color,
         ) {
             if (width <= 0f || height <= 0f || sourceWidth <= 0f || sourceHeight <= 0f) return
             val s = scale
@@ -495,8 +507,15 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             d[at + 4] = sourceX; d[at + 5] = sourceY; d[at + 6] = sourceWidth; d[at + 7] = sourceHeight
             d[at + 8] = topLeft * s; d[at + 9] = topRight * s; d[at + 10] = bottomRight * s; d[at + 11] = bottomLeft * s
             writeClip(d, at + ImageInstance.CLIP_RECT)
-            d[at + ImageInstance.OPACITY] = 1f
-            d[at + 21] = 0f; d[at + 22] = 0f; d[at + 23] = 0f
+            if (tint.isTransparent) {
+                d[at + ImageInstance.OPACITY] = 1f
+                d[at + ImageInstance.TINT] = -1f; d[at + ImageInstance.TINT + 1] = 0f; d[at + ImageInstance.TINT + 2] = 0f
+            } else {
+                d[at + ImageInstance.OPACITY] = tint.alpha / 255f
+                d[at + ImageInstance.TINT] = tint.red / 255f
+                d[at + ImageInstance.TINT + 1] = tint.green / 255f
+                d[at + ImageInstance.TINT + 2] = tint.blue / 255f
+            }
         }
 
         // A path is drawn as a mask in the atlas, as a glyph is: the fill and the outline each
