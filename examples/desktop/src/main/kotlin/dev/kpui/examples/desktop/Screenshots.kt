@@ -724,6 +724,8 @@ private fun appShots(shot: Shot) {
         // S8: "page" for the page about chat messages, anything else for the app beside the
         // phone's own messages app, with chats seen in its notifications.
         chats: String? = null,
+        // Links in messages (S1): the first one's preview shown, the second's only offered.
+        links: Boolean = false,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
@@ -756,6 +758,14 @@ private fun appShots(shot: Shot) {
             "notice", listOf(dev.kpui.examples.apps.messages.MessagePart.NotFetched(184_000L)),
             dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 20 * 60_000L, outgoing = false, mms = true, read = false,
         ))
+        if (links) {
+            fun said(id: String, text: String, ago: Long, outgoing: Boolean = false) = store.receive(1, dev.kpui.examples.apps.messages.Message(
+                id, listOf(dev.kpui.examples.apps.messages.MessagePart.Text(text)),
+                dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - ago * 60_000L, outgoing = outgoing,
+            ))
+            said("hut", "Shall we stay here? https://sho.rt/hut", 9)
+            said("bus", "Yes! The bus there: www.bus.example/lake", 5, outgoing = true)
+        }
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
         if (picked) {
@@ -814,6 +824,12 @@ private fun appShots(shot: Shot) {
                 override fun openSettings() {}
             },
             io = kotlinx.coroutines.Dispatchers.Unconfined,
+            links = if (links) object : dev.kpui.examples.apps.messages.LinkReader {
+                override fun open(address: String) {}
+                override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
+                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
+                )
+            } else null,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
@@ -879,6 +895,15 @@ private fun appShots(shot: Shot) {
                 window.advance(400)
                 window.renderFrame()
                 window.advance(0)
+            }
+            if (links) {
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.click("preview-hut")
+                repeat(3) {
+                    window.advance(16)
+                    window.renderFrame()
+                }
             }
             if (search != null) {
                 // A search over every conversation (S6).
@@ -949,6 +974,9 @@ private fun appShots(shot: Shot) {
     messages("messages-search", ThemeMode.Light, null, search = "the")
     // A one-time code with its chip, which copies it (S1).
     messages("messages-code", ThemeMode.Light, 5)
+    // Links with their previews, loaded by a tap (S1).
+    messages("messages-links", ThemeMode.Light, 1, links = true, isDefault = true)
+    messages("messages-links-dark", ThemeMode.Dark, 1, links = true)
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
@@ -2114,6 +2142,56 @@ private fun appShots(shot: Shot) {
         model.pinAlbum(folders.last(), true)
         folders.dropLast(1).drop(1).forEach { model.hideAlbum(it, true) }
         model.toggleHidden()
+    }
+    // The user's own albums: among the others, one open, choosing photos for one, the list to
+    // choose from for photos, and a new one still empty.
+    fun trip(model: GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.Album {
+        model.createAlbum("Family", model.media.drop(40).take(9))
+        val made = model.createAlbum("Lisbon 2026", model.media.filter { !it.video }.drop(5).take(17))!!
+        // Past the line that says so.
+        window.advance(5_000)
+        return made
+    }
+    photo("photos-own-albums") { model, window ->
+        trip(model, window)
+        model.back()
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        window.advance(400)
+    }
+    photo("photos-own-album-taken-out") { model, window ->
+        model.back()
+        model.openAlbum(trip(model, window))
+        window.advance(400)
+        model.album!!.items.take(2).forEach(model::select)
+        model.removeFromAlbum(model.selection)
+        model.album!!.items.drop(3).take(2).forEach(model::select)
+        window.advance(400)
+    }
+    photo("photos-own-album-choose") { model, window ->
+        trip(model, window)
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.advance(400)
+        window.click("selection-album")
+        window.advance(400)
+    }
+    photo("photos-own-album-pick") { model, window ->
+        model.back()
+        val album = trip(model, window)
+        model.openAlbum(album)
+        model.pickFor(album)
+        window.advance(400)
+        model.media.drop(1).take(3).forEach(model::select)
+    }
+    photo("photos-own-album-empty") { model, window ->
+        model.back()
+        model.openAlbum(model.createAlbum("Lisbon 2026")!!)
+        window.advance(400)
+        window.click("album-more")
+        window.advance(400)
+        window.clickText("Rename")
+        window.advance(400)
     }
     photos("photos-album", 390, ThemeMode.Light) { model ->
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)

@@ -680,7 +680,20 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: albums of one's own (Samsung's "+") and dragging albums into an order.
+- Left for later: dragging albums into an order.
+- Albums of one's own (2026-12-23): "+" over the albums asks for a name and opens the new
+  album, whose "Add photos" shows all photos that are not in it yet, by day, to choose from.
+  The selection's bar and a photo's menu have "Add to an album" too, with the albums to choose
+  from and a new one. In an own album the selection can be taken out again, and a line at the
+  bottom says what happened, with Undo. Such an album is a list and no folder
+  (`OwnAlbum`): no file is moved, Android asks nothing, a photo can be in several, and
+  deleting the album leaves its photos. Renaming, deleting (after a question), pinning, hiding
+  and a chosen cover work as for the others, and the search finds the photos by the album's
+  name. Kept in the app's settings with each photo's number, time and file name, so that a
+  library the system numbers anew still finds them, and one in the trash is back in its albums
+  when it is restored. The price: other gallery apps do not see these albums, and clearing the
+  app's data loses them. Nine cases in `GalleryOwnAlbumsTest`, screenshots `photos-own-album*`.
+  Left: the look at it on the S24.
 - Pinned and hidden albums (2026-12-22): a long press or a right click on a folder's album
   offers to pin it to the top, in the order they were pinned and with a pin beside the name,
   and to hide it. Hidden ones are behind a line under the albums, which opens them, so none is
@@ -886,7 +899,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
     is behind. Only the default SMS app may write it (S2).
   - The phone holds MMS with text only. The picture path is covered by the tests and the
     screenshot, not by the phone.
-- Left for later, as Google's app has them: search, archived and spam folders, a link preview,
+- Left for later, as Google's app has them: search, archived and spam folders,
   copying a code from a message, and a thread anchored to the bottom when it is short.
 - Copying a code (2026-12-21): a received message with a one-time code ("Your verification
   code is 481 516", "G-482913", "Ihre mTAN … lautet 58371294") has a "Copy code" chip under
@@ -898,6 +911,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   words or references. `MessagesCodeTest` has 23 real-looking messages with codes, in German
   and English, and 19 numbers that are none; screenshot `messages-code`. Not checked on the
   S24 yet (no code arrived there during the work).
+- Links (2026-12-23): web addresses in a message are underlined and open in the browser
+  (`linksIn` in `messages/Links.kt`: `https://…`, `www.…` and `dhl.de/…`, without the sentence's
+  punctuation; what was reported as spam has none). Under the message a chip offers "Preview of
+  sho.rt"; a tap loads the page's title, a line of text and its picture as a card, with the site
+  the link leads to in the end, which a short link hides. Nothing is loaded by itself, as Google's
+  app does it: a link made for one person tells its sender that the number is in use, and one that
+  signs in can be used up by reading it. `links/WebLinks.kt` asks over HTTPS only, without cookies,
+  reads no more than a page's head and never asks an address in the user's own network.
+  `MessagesLinksTest`; screenshots `messages-links*`; read from the cloud against nodejs.org,
+  gitlab.com, crates.io and pub.dev. Left: the look at it on the S24; phone numbers, addresses
+  and dates in a message.
 
 ### S2 · Becoming the default SMS app
 
@@ -1900,6 +1924,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   phone's page at a zoom of 3 is 35 tiles, of which fewer than half load. `PdfTest` double taps
   a page and counts them, screenshot `pdf-zoom`. Left: the check on the S24, above all how fast
   tiles come while panning at six times (FEEDBACK 157).
+- **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
+  which asks for back only while another lies below: with the search open, back closed the
+  document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
 
 ### W8 · Maps (maybe)
 
