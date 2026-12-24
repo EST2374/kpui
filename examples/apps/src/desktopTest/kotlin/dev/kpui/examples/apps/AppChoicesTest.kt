@@ -106,6 +106,20 @@ class AppChoicesTest {
     }
 
     @Test
+    fun kpuisOtherAppsAreToldWhatWasChosen() {
+        assertEquals("sample.maps", catalog.told["Maps"], "someone new keeps their own, also where the calendar opens a place")
+        model.choices.choose(AppJob.Maps, model.choices.kpui(AppJob.Maps)!!)
+        assertEquals("kpui.maps", catalog.told["Maps"])
+        // Told again at the next start, for an update from a launcher that did not say it yet.
+        catalog.chose(emptyMap())
+        newModel()
+        assertEquals("kpui.maps", catalog.told["Maps"])
+        // Who never chose is not decided for: each app goes on as before.
+        newModel(MemoryStore("kpui-launcher 2\ndock sample.phone\npage sample.clock\n"))
+        assertEquals(emptyMap(), catalog.told)
+    }
+
+    @Test
     fun appsThatAreBothOnTheHomeScreenChangePlaces() {
         val model = newModel(
             MemoryStore(

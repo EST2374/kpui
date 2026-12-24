@@ -294,6 +294,7 @@ class AppChoices internal constructor(
         val was = apps(job).firstOrNull { it.id == from }
         if (was != null && !catalog.isKpui(was)) before = before + (job.name to was.id)
         if (from != null) exchange(from, to)
+        catalog.chose(chosen)
         save()
     }
 
@@ -306,5 +307,6 @@ class AppChoices internal constructor(
                 .mapNotNull { job -> apps(job).firstOrNull { !catalog.isKpui(it) }?.let { job.name to it.id } }
             this.chosen = theirs.toMap() + chosen
         }
+        catalog.chose(this.chosen)
     }
 }

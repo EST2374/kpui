@@ -555,6 +555,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun systemChoice(job: AppJob): String? = jobs.systemChoice(job)
     override fun canAskFor(job: AppJob, app: LauncherApp): Boolean = jobs.canAskFor(job, app)
     override fun openSystemChoice(job: AppJob) = jobs.openSystemChoice(job)
+    override fun chose(apps: Map<String, String>) = ChosenApps.keep(apps)
 
     // The clock the user chose ("Your apps"). Without one, kpui's own (W1), where the APK carries
     // it or it is installed as an app of its own: the system would ask which clock to open,

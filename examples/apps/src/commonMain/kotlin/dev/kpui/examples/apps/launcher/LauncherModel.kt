@@ -96,6 +96,12 @@ interface AppCatalog {
     /** Shows the system's own page where the user says which app does [job]. */
     fun openSystemChoice(job: AppJob) {}
 
+    /**
+     * Told which [apps] the user chose for what the launcher decides, as ids by [AppJob.name],
+     * when it starts and after every change: kpui's other apps open the same ones.
+     */
+    fun chose(apps: Map<String, String>) {}
+
     /** Whether [get] leads somewhere: kpui has an app for [job] that this phone could install. */
     fun canGet(job: AppJob): Boolean = false
 
@@ -2566,6 +2572,13 @@ class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
 
     override fun openSystemChoice(job: AppJob) {
         launched.add("choose:${job.name}")
+    }
+
+    /** What [chose] was told last. */
+    var told: Map<String, String> = emptyMap()
+
+    override fun chose(apps: Map<String, String>) {
+        told = apps
     }
 
     override fun canGet(job: AppJob): Boolean = suite

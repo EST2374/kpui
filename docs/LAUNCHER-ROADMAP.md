@@ -718,8 +718,11 @@ piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
 - **What is kept.** Someone new starts with the phone's apps, also where kpui's are installed.
   A launcher from before this page goes on opening kpui's clock and calendar, unless only the
   other one is on the home screen.
-- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1);
-  jumps between kpui's apps (a place in the calendar opens kpui's Maps) do not ask this page.
+- **kpui's other apps follow.** A place in the calendar, a place or a date in a message or a QR
+  code, and the camera's last photo open in the app chosen here (`ChosenApps`). Without a choice
+  each goes on as before, as it does when the chosen app does not answer.
+- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1); an
+  app in a package of its own does not hear the choice, but none of those opens another app yet.
 - Tests: `AppChoicesTest`.
 
 ## How each item is checked
