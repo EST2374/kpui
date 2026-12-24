@@ -28,7 +28,7 @@ new contributors.
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
-| Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
+| Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |

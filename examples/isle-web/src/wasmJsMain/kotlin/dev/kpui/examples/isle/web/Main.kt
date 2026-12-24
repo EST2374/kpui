@@ -25,7 +25,8 @@ import kotlin.js.Promise
  * `?app` the list of them all. The list opens an app by its address, so each can be linked to.
  *
  * The page keeps its settings and what is written in some apps in the browser ([BrowserStorage],
- * [KeptFiles]), and the browser's back button goes back in it ([BrowserWindow.backButton]).
+ * [KeptFiles]), and the browser's back button goes back in it ([BrowserWindow.backButton]). It can
+ * be installed (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
  * Ctrl+Shift+I shows the inspector, as in the other examples.
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
@@ -55,6 +56,7 @@ fun main() {
             takeKeyboard()
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
+            keepForOffline(base, viewerSamples)
         } catch (e: Throwable) {
             showMessage("${shown.name} could not start: ${e.message}")
             throw e

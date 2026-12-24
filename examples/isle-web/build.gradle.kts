@@ -83,8 +83,12 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
 // `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names (karma.config.d/firefox.js).
 val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
 val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
+val pageResources = layout.projectDirectory.dir("src/wasmJsMain/resources")
 tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
     environment("KPUI_WEB_BROWSER", webBrowser.get())
+    // For OfflineTest, whose small site hands out the page's real service worker (karma.config.d/offline.js).
+    environment("KPUI_ISLE_RESOURCES", pageResources.asFile.path)
+    inputs.dir(pageResources)
     firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
     inputs.property("kpui.webBrowser", webBrowser)
 }

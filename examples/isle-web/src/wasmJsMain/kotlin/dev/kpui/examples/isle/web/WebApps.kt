@@ -214,14 +214,16 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(DbView(model), resume = model::start)
     },
     WebApp(entry("viewer", "Animation viewer", "Models from Blender, Lottie and GIF", ToolboxIcons.Viewer, "gltf", "glb", "3d", "lottie", "blender", tool = true), "Media", 275f, wide = true) { host ->
-        val samples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif")
-        val model = ViewerModel(samples.map { name -> ViewerFile(name) { fetchBytes(host.files + "viewer-samples/" + name) } })
+        val model = ViewerModel(viewerSamples.map { path -> ViewerFile(path.substringAfter('/')) { fetchBytes(host.files + path) } })
         RunningApp(ViewerView(model), resume = model::start)
     },
     WebApp(entry("gallery", "Components", "Every component of kpui on one page", ToolboxIcons.Gallery, "gallery", "demo", "widgets", tool = true), "Tools", 150f, wide = true) {
         RunningApp(GalleryView())
     },
 )
+
+/** What the animation viewer shows without a file, by its path in the page's folder. */
+internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
 
 private fun entry(id: String, name: String, about: String, icon: AppIcon, vararg keywords: String, tool: Boolean = false) =
     ToolboxApp(id, name, about, if (tool) ToolboxGroup.Tools else ToolboxGroup.Apps, icon, keywords.toList())
