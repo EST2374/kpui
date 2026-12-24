@@ -110,7 +110,7 @@ leaves kpui. Today 21 of 21.
 
 ## Steps
 
-- [ ] SE0 Measure on the S24 · Depends on: — · the pages and ten keys measured on the S24; SIM cards and the entries the script does not write are open
+- [ ] SE0 Measure on the S24 · Depends on: — · the pages, SIM cards and ten keys measured on the S24; the entries the script does not write are open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
 - [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
 - [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
@@ -160,8 +160,9 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   `ui_night_mode` is kept but not followed, as on the emulator, so dark mode needs the shell on
   One UI too. Two keys changed along with the written ones and did not go back by themselves:
   `screen_auto_brightness_adj` (a brightness set in adaptive mode moves the adaptive curve) and
-  `low_power_sticky`. They were put back by hand, and the script does it now. Still open: a tap
-  on SIM cards, to see whether One UI's page refuses kpui.
+  `low_power_sticky`. They were put back by hand, and the script does it now. SIM cards,
+  tapped in kpui Settings the same day, opens Samsung's SIM manager with everything on it: the
+  page refuses nobody, whatever its name says, so the row stays as it is.
 - **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
   SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
   settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
