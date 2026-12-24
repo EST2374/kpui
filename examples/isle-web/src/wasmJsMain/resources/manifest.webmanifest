@@ -1,0 +1,22 @@
+{
+    "name": "kpui apps",
+    "short_name": "kpui apps",
+    "description": "Notes, calendar, contacts, calculator and the other example apps of kpui.",
+    "id": "./",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#05080f",
+    "theme_color": "#0b1220",
+    "icons": [
+        { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "icon-full-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ],
+    "shortcuts": [
+        { "name": "Notes", "url": "./?app=notes" },
+        { "name": "Calendar", "url": "./?app=calendar" },
+        { "name": "Contacts", "url": "./?app=contacts" },
+        { "name": "Calculator", "url": "./?app=calculator" }
+    ]
+}

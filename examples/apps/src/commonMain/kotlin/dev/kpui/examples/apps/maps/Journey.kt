@@ -416,39 +416,18 @@ class Journey internal constructor(
         val question = question ?: return
         val source = maps.routes ?: return
         if (!travelled.realTime || travelled.legs.drop(leg).none { it.mode.transit }) return
-        val plan = try {
-            source.plan(question)
+        val current = try {
+            source.again(travelled, question, leg)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            return
-        }
-        val same = plan.transit.firstOrNull { sameConnection(it, travelled) }
-        val current = same ?: inquire(source, travelled) ?: return
+            null
+        } ?: return
         if (route === travelled) {
-            if (same != null) laterRide(travelled, same)?.let { switched = it }
+            laterRide(travelled, current)?.let { switched = it }
             route = current
             keepRoute()
         }
-    }
-
-    // The connection is not among the ones the server offers now. That alone says nothing (a
-    // better one may have pushed it off the list), so each line still ahead is asked for itself.
-    private suspend fun inquire(source: RouteSource, travelled: Itinerary): Itinerary? {
-        val rides = HashMap<Int, RouteLeg>()
-        for ((index, ride) in travelled.legs.withIndex()) {
-            val trip = ride.trip
-            if (index < leg || trip == null) continue
-            val run = try {
-                source.trip(trip)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                null
-            }
-            run?.let(ride::updated)?.let { rides[index] = it }
-        }
-        return if (rides.isEmpty()) null else travelled.with(rides)
     }
 
     // The server put a later run of the same line where a change has become too short.
@@ -498,15 +477,6 @@ class Journey internal constructor(
     }
 
     private fun rideName(ride: RouteLeg): String = listOfNotNull(ride.mode.label, ride.line).joinToString(" ")
-
-    // The same lines, and the first of them leaving at the same time by the timetable: the
-    // later ones may have moved with the first one's delay.
-    private fun sameConnection(a: Itinerary, b: Itinerary): Boolean {
-        val ridesA = a.rides
-        val ridesB = b.rides
-        return a.legs.size == b.legs.size && ridesA.size == ridesB.size && ridesA.zip(ridesB).all { (x, y) -> x.line == y.line } &&
-            ridesA.firstOrNull()?.scheduledStart == ridesB.firstOrNull()?.scheduledStart
-    }
 
     // ---- what the card says ----
 

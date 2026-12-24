@@ -2,6 +2,7 @@ package dev.kpui.editor.desktop
 
 import dev.kpui.*
 import dev.kpui.desktop.application
+import dev.kpui.editor.model.Browser
 import dev.kpui.editor.model.DoublePress
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.NioProjectFs
@@ -107,6 +108,7 @@ fun main(args: Array<String>) {
         })
         searchOnDoubleShift(window.frame, bench)
         if (LinuxShells.available) bench.shells = LinuxShells
+        bench.onOpenUrl = Browser::open
         bench.start(plan)
     }
 }

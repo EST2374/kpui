@@ -313,7 +313,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore, guideNewUsers = true)
+            val model = LauncherModel(SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "isle" -> run {
@@ -355,9 +355,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val settings = Kpui.settings(if (folder == null) "calendar" else OWN_CALENDAR_SETTINGS)
             val reminders = if (calendars != null && DesktopNotifications.available) DesktopReminders(calendars, settings) else null
             var opened: DesktopWindow? = null
+            val holidays = calendars?.holidays ?: dev.kpui.examples.apps.calendar.HolidayCalendar(settings)
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                calendars?.all ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), ThisComputer { opened!! }, time, settings,
-                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays,
+                calendars?.all ?: dev.kpui.examples.apps.calendar.JoinedCalendars.withHolidays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), holidays), ThisComputer { opened!! }, time, settings,
+                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays, holidays = holidays,
             )
             fun open(asked: String) {
                 when {
@@ -580,7 +581,10 @@ private fun backend(): dev.kpui.backend.Backend =
         // The desktop's programs are built from the repository.
         dev.kpui.examples.apps.Feedback.open("https://github.com/EST2374/kpui")
     }) { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
-        .also { it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock") }
+        .also {
+            it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock")
+            if (it.savePlace == null) it.savePlace = dev.kpui.backend.FileSavePlace { name -> placeFor(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow, name) }
+        }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =

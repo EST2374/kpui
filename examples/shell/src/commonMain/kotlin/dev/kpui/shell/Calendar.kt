@@ -19,8 +19,42 @@ fun daysIn(year: Int, month: Int): Int = when (month) {
     else -> 31
 }
 
+/**
+ * One time something in the user's calendars takes place. [start] and [end] are the wall clock's
+ * minutes since 1970, [end] the first one after it; what is [allDay] goes from midnight to midnight.
+ * [color] is `0xRRGGBB`. A [task] is due at its start. [link] is what the calendar app knows it by,
+ * null where it can only open itself.
+ */
+data class CalendarEntry(
+    val title: String,
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean = false,
+    val place: String = "",
+    val color: Int = 0x3367D6,
+    val task: Boolean = false,
+    val done: Boolean = false,
+    val link: String? = null,
+) {
+    val firstDay: Long get() = start.floorDiv(1440L)
+    /** The last day it touches; what ends at midnight does not touch the day that begins. */
+    val lastDay: Long get() = if (end > start) (end - 1).floorDiv(1440L) else firstDay
+
+    /** What a list for [day] says about when it is: its hours, and of what began before or goes on after only the end that is on it. */
+    fun hours(day: Long): String {
+        fun clock(minute: Long) = minute.mod(1440L).toInt().let { "${two(it / 60)}:${two(it % 60)}" }
+        return when {
+            allDay || firstDay < day && lastDay > day -> "All day"
+            end <= start -> clock(start)
+            firstDay < day -> "until ${clock(end)}"
+            lastDay > day -> "from ${clock(start)}"
+            else -> "${clock(start)} – ${clock(end)}"
+        }
+    }
+}
+
 /** Days since 1970-01-01 (Howard Hinnant's `days_from_civil`). */
-private fun epochDay(year: Int, month: Int, day: Int): Int {
+internal fun epochDay(year: Int, month: Int, day: Int): Int {
     val y = if (month <= 2) year - 1 else year
     val era = y.floorDiv(400)
     val yearOfEra = y - era * 400

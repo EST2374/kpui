@@ -90,7 +90,7 @@ class AppsTest {
         val window = open(1200, 780) { ChatView(model) }
         val before = model.chats.first { it.id == 1 }.messages.size
 
-        window.clickText("Type a message")
+        window.clickText("Message")
         window.window.textInput("See you there")
         window.window.keyDown(Keys.Enter)
         assertTrue(window.shows("See you there"))
@@ -126,11 +126,11 @@ class AppsTest {
     fun theClockGoesOnAMinuteAtATimeOnceAMessageIsSent() {
         val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
-        window.clickText("Type a message")
+        window.clickText("Message")
         window.window.textInput("First")
         window.click("send")
         window.advance(61_000)
-        window.clickText("Type a message")
+        window.clickText("Message")
         window.window.textInput("A minute later")
         window.click("send")
         val mine = model.chats.first { it.id == 1 }.messages.filter { it.mine }.takeLast(2)
@@ -156,17 +156,17 @@ class AppsTest {
         val window = open(1200, 780) { ChatView(model) }
         assertEquals("chat-1", window.chatRows().first())
 
-        window.clickText("Leo Martins")
-        window.clickText("Type a message")
+        window.clickText("Jonas Weber")
+        window.clickText("Message")
         window.window.textInput("Yes, I'll bring it")
         window.window.keyDown(Keys.Enter)
         // Away to another chat before the answer comes.
         window.clickText("Maya Lindqvist")
         window.advance(5_000)
 
-        assertEquals("chat-7", window.chatRows().first())
-        assertEquals(1, model.chats.first { it.id == 7 }.unread)
-        assertTrue(window.rowShows("chat-7", "1"), "the unread count")
+        assertEquals("chat-3", window.chatRows().first())
+        assertEquals(1, model.chats.first { it.id == 3 }.unread)
+        assertTrue(window.rowShows("chat-3", "1"), "the unread count")
     }
 
     @Test
@@ -176,12 +176,12 @@ class AppsTest {
 
         window.clickText("Maya Lindqvist")
         assertEquals(1, model.selectedId)
-        assertFalse(window.shows("Search or start a new chat"), "the conversation alone")
+        assertFalse(window.shows("Search chats and messages"), "the conversation alone")
 
         // The back arrow is the first thing in the conversation's header.
         window.click("back")
         assertNull(model.selectedId)
-        assertTrue(window.shows("Search or start a new chat"))
+        assertTrue(window.shows("Search chats and messages"))
 
         // The system's back does the same, and with the list showing it is the platform's.
         window.clickText("Maya Lindqvist")
@@ -199,7 +199,7 @@ class AppsTest {
         val window = open(1200, 780) { ChatView(model) }
         // Wide: the list and the first conversation side by side, without a way back.
         val first = model.chats.first().name
-        assertTrue(window.shows("Search or start a new chat"))
+        assertTrue(window.shows("Search chats and messages"))
         assertEquals(2, window.find { it.text == first }.size, "in the list and in the conversation's header")
         assertFalse(window.window.handlesBack)
 
@@ -208,12 +208,12 @@ class AppsTest {
         window.clickText(first)
         assertEquals(model.chats.first().id, model.selectedId)
         // Narrow: the conversation alone, and back returns to the list.
-        assertFalse(window.shows("Search or start a new chat"))
+        assertFalse(window.shows("Search chats and messages"))
         assertTrue(window.window.handlesBack)
 
         window.resize(1200, 780)
         window.renderPng()
-        assertTrue(window.shows("Search or start a new chat"))
+        assertTrue(window.shows("Search chats and messages"))
         assertFalse(window.window.handlesBack)
     }
 
@@ -232,7 +232,7 @@ class AppsTest {
         window.window.scroll(messages.x, messages.y, 0f, -10_000f)
         assertTrue(window.shows("Are we still on"))
         assertFalse(window.shows("Lake loop it is"))
-        window.clickText("Type a message")
+        window.clickText("Message")
         window.window.textInput("On my way")
         window.click("send")
         assertTrue(window.shows("On my way"))
@@ -257,13 +257,13 @@ class AppsTest {
     fun theCrossInTheSearchPillEmptiesTheSearch() {
         val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
-        assertTrue(window.find { it.key == "clear-search" }.isEmpty(), "no cross while the search is empty")
+        assertTrue(window.find { it.key == "clear" }.isEmpty(), "no cross while the search is empty")
         model.search = "kyoto"
         window.renderPng()
-        window.click("clear-search")
+        window.click("clear")
         assertEquals("", model.search)
         window.renderPng()
-        assertTrue(window.find { it.key == "clear-search" }.isEmpty())
+        assertTrue(window.find { it.key == "clear" }.isEmpty())
     }
 
     // -----------------------------------------------------------------------------------------
