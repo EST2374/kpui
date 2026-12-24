@@ -14,8 +14,9 @@ import kotlin.math.max
  * uses and faces for the scripts it shows beyond it. A face is known by the family, weight and
  * slant written in the font file.
  *
- * Styles that name no family, or one that was not registered, get the first of
- * [defaultFamilies] that was, else the family registered first. A family without the weight or
+ * The family `monospace` is, unless one of that name was registered, the first family of fixed
+ * width, as its file says. Styles that name no family, or one that was not registered, get the
+ * first of [defaultFamilies] that was, else the family registered first. A family without the weight or
  * slant asked for gets the closest one, as CSS picks it, and a bold or italic made from it as
  * Skia makes one ([embolden][Face.embolden], [slant][Face.slant]). A character a face lacks comes
  * from the first registered family that has it, in the closest style; an emoji from a colour face
@@ -56,6 +57,11 @@ class WebFonts : FontSystem {
                 if (best < 0 || cblc.u8(at + 45) > cblc.u8(best + 45)) best = at
             }
             best
+        }
+
+        /** Whether it is text of one width: `isFixedPitch` of the `post` table, which emoji fonts without letters set too. */
+        val fixedWidth: Boolean by lazy {
+            Table(file.referenceTable("post")).let { it.size >= 16 && it.u32(12) != 0 } && covers('a'.code)
         }
 
         /** The size in pixels per em of the bitmap strike, or 0. */
@@ -185,6 +191,7 @@ class WebFonts : FontSystem {
             check(faces.isNotEmpty()) { "No fonts registered: call WebFonts.register or load first" }
             val known = families
             val name = family?.let { wanted -> known.firstOrNull { it.equals(wanted, ignoreCase = true) } }
+                ?: (if (family.equals("monospace", ignoreCase = true)) faces.firstOrNull { it.fixedWidth }?.family else null)
                 ?: defaultFamilies.firstNotNullOfOrNull { wanted -> known.firstOrNull { it.equals(wanted, ignoreCase = true) } }
                 ?: known.first()
             styled(closest(name, weight.value, italic), weight.value, italic)

@@ -27,6 +27,7 @@ class EditorServer(
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var socket: ServerSocket? = null
+    private var accepting: Thread? = null
 
     /** The port connections come to, once started. */
     val port: Int get() = socket?.localPort ?: requestedPort
@@ -37,7 +38,7 @@ class EditorServer(
         listening.reuseAddress = true
         listening.bind(InetSocketAddress(address, requestedPort))
         socket = listening
-        Thread({
+        accepting = Thread({
             while (true) {
                 val client = try {
                     listening.accept()
@@ -46,19 +47,29 @@ class EditorServer(
                 } catch (failure: IOException) {
                     continue
                 }
-                scope.launch { host.serve(SocketLspTransport(client)) }
+                scope.launch {
+                    try {
+                        host.serve(SocketLspTransport(client))
+                    } catch (gone: IOException) {
+                        // The client hung up while it was being told something, a refusal for one.
+                    }
+                }
             }
-        }, "editor-server").apply { isDaemon = true }.start()
+        }, "editor-server").apply { isDaemon = true }.also { it.start() }
         return this
     }
 
     /** Stops listening and ends every connection. */
     override fun close() {
         runCatching { socket?.close() }
+        // The port stays open until the thread is out of accept(): a client that came in between
+        // would be let in and never answered.
+        runCatching { accepting?.join(CLOSE_MILLIS) }
         scope.cancel()
     }
 
     companion object {
+        private const val CLOSE_MILLIS = 1000L
         private val random = SecureRandom()
 
         /** Secure random bytes, for [RemoteHost]'s nonces and for tokens. */

@@ -244,8 +244,8 @@ class PagerTest {
         window.mouseUp(60f, 100f)
         // Without a flick the pager keeps the page the position is less than half into, and
         // glides back within its settle time.
-        assertEquals(200f, window.redraw(200L).pageXs()["Page 1"])
-        assertEquals(0f, window.redraw(200L).pageXs()["Page 0"])
+        assertEquals(200f, window.redraw(360L).pageXs()["Page 1"])
+        assertEquals(0f, window.redraw(360L).pageXs()["Page 0"])
         assertEquals(emptyList<Int>(), view.changes, "going back reports nothing")
     }
 
@@ -322,6 +322,24 @@ class PagerTest {
         // The settle glides the rest of the way, and is over within its longest time.
         val midway = window.redraw(60L).pageXs()["Page 1"]!!
         assertTrue(midway in 0f..200f, "page 1 gliding at $midway")
+        assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
+    }
+
+    @Test
+    fun aPageGoesOnAsFastAsTheFingerWas() {
+        val (window, view, _) = window { view ->
+            pager(count = 6, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                text("Page $index")
+            }
+        }
+        window.redraw(0L)
+        window.mouseDown(150f, 100f)
+        window.mouseMove(40f, 100f)
+        assertEquals(90f, window.redraw(16L).pageXs()["Page 1"])
+        window.withReleaseVelocity(-500f, 0f) { window.mouseUp(40f, 100f) }
+        // 4 px in 8 ms are the finger's. A glide of a fixed length began four times as fast.
+        val moved = 90f - window.redraw(24L).pageXs()["Page 1"]!!
+        assertTrue(moved in 3.5f..8f, "moved $moved px")
         assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
     }
 
