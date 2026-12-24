@@ -54,6 +54,7 @@ internal class LinuxShell : ShellSystem {
     private var readAudio: () -> Unit = {}
     private var readMedia: () -> Unit = {}
     private var readBluetooth: () -> Unit = {}
+    private lateinit var agent: BluetoothAgent
     private var readPower: () -> Unit = {}
 
     private val saved = HashMap<String, String>()
@@ -130,12 +131,20 @@ internal class LinuxShell : ShellSystem {
 
         notifier = Notifier(model, scope, session, pictures, { readMedia() }, onCommand)
         notifier.start { read -> watcher(read = read) }
-        val changes = BusListener(
+        val questions = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        scope.launch { for (question in questions) question() }
+        agent = BluetoothAgent(model, { path -> withContext(Threads.reads) { devices.nameOf(path) } }) { questions.trySend(it) }
+        lateinit var changes: BusListener
+        changes = BusListener(
             system = true, names = emptyList(),
             rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
-                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'",
+                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'" +
+                "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${Devices.BLUEZ}'",
+            onCall = { agent.call(it) },
+            onConnect = { agent.register(changes) },
         ) {
             when {
+                it.member == "NameOwnerChanged" -> if (it.args.getOrNull(2) == "") agent.lost() else { agent.register(changes); readBluetooth() }
                 it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
                 it.path.startsWith("/org/freedesktop/UPower") -> readPower()
                 it.path.startsWith(Connections.MANAGER_PATH) -> readNetwork()
@@ -641,6 +650,13 @@ internal class LinuxShell : ShellSystem {
     override fun searchBluetooth(on: Boolean) = later { devices.search(on) }
     override fun connect(device: BluetoothDevice, on: Boolean) = aside { devices.ask(device, if (on) "Connect" else "Disconnect") }
     override fun pair(device: BluetoothDevice) = aside { devices.ask(device, "Pair") }
+    override fun answer(pairing: Pairing, code: String?) {
+        if (code == null) devices.refused = pairing.path
+        later {
+            if (code != null && pairing.kind == Pairing.Kind.Connect) devices.trust(pairing.path)
+            onUi { if (!agent.answer(pairing, code) && code == null) later { devices.cancelPairing(pairing.path) } }
+        }
+    }
     override fun forget(device: BluetoothDevice) = later { devices.forget(device) }
 
     // -----------------------------------------------------------------------------------------

@@ -41,7 +41,8 @@ fun ParentElement.noticeRow(model: ShellModel, notice: Notice, onClose: () -> Un
     if (notice.actions.any { it.first == DEFAULT }) { cursorPointer(); onClick { model.invoke(notice, DEFAULT) } }
 }
 
-private const val DEFAULT = "default"
+/** The action that is a click on the notification itself. */
+internal const val DEFAULT = "default"
 
 /** A notification's body may carry a little HTML; this is its text. */
 fun plainText(markup: String): String = markup

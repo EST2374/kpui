@@ -28,6 +28,8 @@ class ShellTest {
         override fun opened(panel: Panel, page: Page) { panels.add("opened $panel $page") }
         override fun closedPanel() { panels.add("closed") }
         override fun readCalendar() { panels.add("calendar") }
+        override fun pair(device: BluetoothDevice) { calls.add("pair ${device.name}") }
+        override fun answer(pairing: Pairing, code: String?) { calls.add("${pairing.kind} $code") }
     }
 
     private class Desktop(val bar: BarView, model: ShellModel, look: Themes) : View() {
@@ -293,6 +295,88 @@ class ShellTest {
             window.click("day-24")
             window.picture("calendar-events-chosen-${mode.name.lowercase()}")
             window.dispose()
+        }
+    }
+
+    @Test
+    fun aBluetoothDeviceAsksForItsCode() {
+        val window = window()
+        model.toggle(Page.Bluetooth, "status")
+        window.render()
+        val keyboard = model.bluetooth!!.devices.single { !it.paired }
+        model.connect(keyboard)
+        // Typed there, which it tells; there is nothing to answer, only to give up.
+        for (typed in 0..2) model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Show, "004711", typed))
+        window.render()
+        assertTrue(window.shows("Type this code on “Keyboard”, then press Enter there"))
+        assertTrue(model.toasts.isEmpty())
+        model.endPairing("/another")
+        assertEquals(2, model.pairing?.typed)
+        model.endPairing(keyboard.path)
+        assertNull(model.pairing)
+        // It is there on every page, and only six digits are an answer.
+        model.turnTo(Page.Home)
+        model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Number))
+        window.render()
+        window.window.textInput("12a")
+        window.window.keyDown(Keys.Enter)
+        assertEquals(Pairing.Kind.Number, model.pairing?.kind)
+        repeat(3) { window.window.keyDown(Keys.Backspace) }
+        window.window.textInput("001234")
+        window.window.keyDown(Keys.Enter)
+        model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Compare, "123456"))
+        window.render()
+        window.click("pairing no")
+        assertEquals(listOf("pair Keyboard", "Number 001234", "Compare null"), system.calls)
+        window.render()
+        assertEquals(emptyList(), window.find { it.id?.key == "pairing" })
+        window.dispose()
+    }
+
+    @Test
+    fun aDeviceThatAsksByItselfComesAsANotification() {
+        val phone = Pairing("/7", "Phone", Pairing.Kind.Compare, "004711")
+        model.ask(phone)
+        val toast = model.toasts.single()
+        assertEquals("Phone" to "Does it show 004 711?", toast.title to toast.body)
+        model.invoke(toast, "yes")
+        assertEquals(listOf("Compare "), system.calls)
+        assertTrue(model.toasts.isEmpty() && model.history.isEmpty())
+        // Cancelled by the phone: nothing is left to press.
+        model.ask(phone)
+        model.endPairing()
+        assertTrue(model.toasts.isEmpty() && model.history.isEmpty())
+        model.answerPairing("")
+        assertEquals(1, system.calls.size)
+        // A code is typed in the control center.
+        model.ask(phone.copy(kind = Pairing.Kind.Pin, code = ""))
+        model.invoke(model.toasts.single(), "code")
+        assertEquals(Page.Bluetooth, model.page)
+        assertEquals(Panel.Control, model.panel)
+        assertFalse(model.pairing!!.takes("") || model.pairing!!.takes("12345678901234567"))
+        assertTrue(model.pairing!!.takes("0000"))
+    }
+
+    @Test
+    fun picturesOfPairing() {
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            val look = shellThemes(mode)
+            look.dark = look.dark.copy(motion = Motion.None)
+            look.light = look.light.copy(motion = Motion.None)
+            val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+            model.toggle(Page.Bluetooth, "status")
+            for (kind in Pairing.Kind.entries) {
+                model.ask(Pairing("/2", "Keyboard K380", kind, if (kind == Pairing.Kind.Show || kind == Pairing.Kind.Compare) "004711" else "", if (kind == Pairing.Kind.Show) 2 else 0))
+                window.picture("pairing-${kind.name.lowercase()}-${mode.name.lowercase()}")
+            }
+            model.endPairing()
+            window.dispose()
+            model.close()
+            model.ask(Pairing("/7", "Anna's phone", Pairing.Kind.Compare, "004711"))
+            val toasts = HeadlessWindow(TOAST_WIDTH, 160, scale = 2f) { ToastView(model, look) }
+            toasts.picture("pairing-toast-${mode.name.lowercase()}")
+            toasts.dispose()
+            model.endPairing()
         }
     }
 

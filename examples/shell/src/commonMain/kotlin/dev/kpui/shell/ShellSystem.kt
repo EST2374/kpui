@@ -38,6 +38,37 @@ data class Bluetooth(val on: Boolean, val discoverable: Boolean, val searching: 
 
 data class BluetoothDevice(val path: String, val name: String, val kind: String, val paired: Boolean, val connected: Boolean, val battery: Int?)
 
+/**
+ * What has to be said before the device [path] is paired or may connect. [code] is what both sides
+ * show, or what is to be typed on the device, which may tell how many of its keys were [typed].
+ */
+data class Pairing(val path: String, val name: String, val kind: Kind, val code: String = "", val typed: Int = 0) {
+    enum class Kind {
+        /** Whether the device shows the same code. */
+        Compare,
+        /** Nothing to answer: the code is typed on the device. */
+        Show,
+        /** The device's PIN: up to sixteen letters and digits. */
+        Pin,
+        /** The up to six digits the device shows. */
+        Number,
+        /** Whether it may be paired; there is no code. */
+        Allow,
+        /** Whether a device that is paired may connect. */
+        Connect,
+    }
+
+    /** The [code] as it is read aloud: six digits in two halves. */
+    val spoken: String get() = if (code.length == 6) code.take(3) + " " + code.drop(3) else code
+
+    /** Whether [answer] can be one. */
+    fun takes(answer: String): Boolean = when (kind) {
+        Kind.Pin -> answer.length in 1..16
+        Kind.Number -> answer.length in 1..6 && answer.all { it in '0'..'9' }
+        else -> true
+    }
+}
+
 /** A speaker or a microphone the sound can go to or come from. */
 data class AudioDevice(val id: String, val name: String)
 
@@ -183,6 +214,8 @@ interface ShellSystem {
     fun searchBluetooth(on: Boolean) {}
     fun connect(device: BluetoothDevice, on: Boolean) {}
     fun pair(device: BluetoothDevice) {}
+    /** The answer to [pairing]: yes, with the [code] where one was asked for, or null for no. */
+    fun answer(pairing: Pairing, code: String?) {}
     fun forget(device: BluetoothDevice) {}
 
     fun closed(notice: Notice, reason: CloseReason) {}

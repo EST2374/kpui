@@ -1,5 +1,6 @@
 package dev.kpui.shell
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.*
 
 /** Bluetooth (BlueZ), the battery (UPower) and the power profiles, over the system bus. */
@@ -39,12 +40,28 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         readBluetooth()
     }
 
+    /** What the device at [path] is called, or its address where BlueZ does not say. */
+    suspend fun nameOf(path: String): String =
+        bus.properties(BLUEZ, path, DEVICE)?.get("Alias") as? String ?: path.substringAfterLast("/dev_").replace('_', ':')
+
+    /** Lets the device at [path] connect without a question from now on. */
+    suspend fun trust(path: String) { bus.set(BLUEZ, path, DEVICE, "Trusted", "b", true) }
+
+    suspend fun cancelPairing(path: String) { bus.call(BLUEZ, path, DEVICE, "CancelPairing") }
+
+    /** The device whose pairing the user refused: that it failed is no news then. */
+    @Volatile var refused: String? = null
+
     /** Connects, disconnects or pairs, which can take a while; what goes wrong is shown. */
     suspend fun ask(device: BluetoothDevice, method: String) {
         var error: String? = null
-        Bus.callAlone(true, BLUEZ, device.path, DEVICE, method, 40) { error = it }
-        if (method == "Pair" && error == null) {
-            bus.set(BLUEZ, device.path, DEVICE, "Trusted", "b", true)
+        refused = null
+        // Longer for pairing: BlueZ gives the user a minute for a code.
+        Bus.callAlone(true, BLUEZ, device.path, DEVICE, method, if (method == "Pair") 90 else 40) { error = it }
+        if (method == "Pair") onUi { model.endPairing(device.path) }
+        if (refused == device.path) error = null
+        if (method == "Pair" && error == null && refused == null) {
+            trust(device.path)
             Bus.callAlone(true, BLUEZ, device.path, DEVICE, "Connect", 40) { error = it }
         }
         onUi { model.connecting = null; model.trouble = error?.let { "${device.name}: $it" }.orEmpty() }

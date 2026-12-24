@@ -132,6 +132,15 @@ screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen
 It is the driver's own, runs while nothing is drawn, and neither another present mode nor giving
 the swapchain back stops it.
 
+## Pairing over Bluetooth
+
+The shell is BlueZ's agent (`BluetoothAgent`): what cannot be paired without the user is asked in the control
+center, or in a notification while that is closed, since a phone may begin it too. A keyboard's code
+is shown, with the digits typed on it so far; a phone's is compared; an old headset's PIN is typed.
+A device that is refused is told so, and one that may connect does so without a question from then on.
+Of several agents BlueZ asks the one that said last that it is the default one, so another
+Bluetooth program that is open may be asked instead.
+
 ## The calendar's events
 
 They are read from the folder the installed kpui Calendar keeps them in
@@ -156,4 +165,4 @@ and after how many minutes another one of the folder fades in by itself (`wallpa
 
 ## What is missing
 
-An audio visualizer, and Bluetooth devices that want a code typed.
+An audio visualizer.

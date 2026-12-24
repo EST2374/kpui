@@ -641,6 +641,43 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (device.paired) system.connect(device, !device.connected) else system.pair(device)
     }
 
+    /** What a Bluetooth device that is being paired waits for, null while nothing is asked. */
+    var pairing by state<Pairing?>(null)
+        private set
+
+    /**
+     * Asks the user about [question]. The control center shows it on whichever page is open; while
+     * it is closed a notification does, since the device may have begun this and not the user.
+     */
+    fun ask(question: Pairing) {
+        val same = pairing?.let { it.path == question.path && it.kind == question.kind && it.code == question.code } == true
+        pairing = question
+        if (same || panel == Panel.Control) return
+        val (body, buttons) = when (question.kind) {
+            Pairing.Kind.Compare -> "Does it show ${question.spoken}?" to listOf(YES to "Yes, pair", NO to "No")
+            Pairing.Kind.Show -> "Type ${question.spoken} on it, then Enter" to emptyList()
+            Pairing.Kind.Pin, Pairing.Kind.Number -> "It asks for a code" to listOf(CODE to "Enter the code", NO to "Refuse")
+            Pairing.Kind.Allow -> "It wants to pair with this computer" to listOf(YES to "Pair", NO to "Refuse")
+            Pairing.Kind.Connect -> "It wants to connect to this computer" to listOf(YES to "Allow", NO to "Refuse")
+        }
+        notify(Notice(PAIRING, "Bluetooth", question.name, body, "bluetooth", actions = buttons + (DEFAULT to ""), millis = 0))
+    }
+
+    /** Yes to [pairing], with the [code] where it wants one, or no with null. */
+    fun answerPairing(code: String?) {
+        val question = pairing ?: return
+        if (code != null && !question.takes(code)) return
+        endPairing()
+        system.answer(question, code)
+    }
+
+    /** Nothing is asked any more: the device [path], or any, was paired or gave up. */
+    fun endPairing(path: String? = null) {
+        if (path != null && pairing?.path != path) return
+        pairing = null
+        leave(PAIRING, CloseReason.ClosedByApp)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Notifications
     // -----------------------------------------------------------------------------------------
@@ -687,10 +724,18 @@ class ShellModel(val system: ShellSystem) : Entity() {
         val toast = toasts.find { it.id == id }
         toasts = toasts.filter { it.id != id }
         if (reason == CloseReason.ClosedByApp) history = history.filter { it.id != id }
-        if (toast != null) system.closed(toast, reason)
+        if (toast != null && id != PAIRING) system.closed(toast, reason)
     }
 
     fun invoke(notice: Notice, action: String) {
+        if (notice.id == PAIRING) {
+            when (action) {
+                YES -> answerPairing("")
+                NO -> answerPairing(null)
+                else -> if (pairing != null) toggle(Page.Bluetooth, "status")
+            }
+            return
+        }
         system.invoke(notice, action)
         leave(notice.id, CloseReason.Dismissed)
         close()
@@ -826,6 +871,12 @@ class ShellModel(val system: ShellSystem) : Entity() {
         const val OSD_MILLIS = 1_400L
         const val MOST_NOTICES = 50
         const val MOST_TOASTS = 4
+
+        /** The notification of the shell's own, which no application's can be: theirs count from 1. */
+        const val PAIRING = -1
+        const val YES = "yes"
+        const val NO = "no"
+        const val CODE = "code"
         const val MOST_CLIPS = 30
     }
 }
