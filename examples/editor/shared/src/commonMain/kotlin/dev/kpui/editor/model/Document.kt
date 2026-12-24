@@ -867,6 +867,22 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         commit(edits, after, primaryIndex, Group.None)
     }
 
+    /**
+     * Makes [edits] (sorted, not overlapping), which another program made to the file: the text
+     * counts as saved, one step of undo brings back what was here, and the selections move with
+     * the text around them. It is no edit of the user's: [lastEditOffset] stays where it was.
+     */
+    fun takeOver(edits: List<Edit>) {
+        finishComposition()
+        val place = lastEditOffset
+        val time = lastEditTime
+        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
+        commit(edits, after, primaryIndex, Group.None)
+        lastEditOffset = if (place < 0) place else mapThrough(place, edits)
+        lastEditTime = time
+        markSaved()
+    }
+
     // -----------------------------------------------------------------------------------------
     // Undo and redo
     // -----------------------------------------------------------------------------------------

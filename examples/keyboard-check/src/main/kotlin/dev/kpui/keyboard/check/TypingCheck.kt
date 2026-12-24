@@ -137,6 +137,7 @@ class TypingCheck : Instrumentation() {
         val taps = plan(text, keys, sigma * density, Random(seed))
         result.putInt("inGaps", taps.count { it.inGap })
         type(automation, taps, interval, hold, wiggle)
+        result.putInt("refused", refused)
 
         // Whatever is still on its way: the last keys, when the keyboard or the field is behind,
         // and a keyboard's late corrections. Done once nothing has changed for a second.
@@ -177,6 +178,16 @@ class TypingCheck : Instrumentation() {
             }
             result.putString("letterMillis", letters.joinToString(","))
             result.putString("spaceMillis", spaces.joinToString(","))
+        }
+        // When something is missing, whether the first or the last of it, and how the field got it.
+        if (taps.isNotEmpty() && changes.isNotEmpty()) {
+            result.putString("arrivals", changes.joinToString(" ") { "${it[0] - taps.first().down}:${it[1]}" })
+        }
+        if (received != text) {
+            // Keys that are elsewhere by now were missed by the touches, not lost by the keyboard.
+            val now = readKeys().associate { it.label to it.bounds }
+            val moved = keys.filter { key -> now[key.label] != key.bounds }
+            result.putString("moved", moved.joinToString("; ") { "${it.label} ${it.bounds.toShortString()} -> ${now[it.label]?.toShortString()}" })
         }
         activity.finish()
     }
@@ -249,6 +260,9 @@ class TypingCheck : Instrumentation() {
         }
     }
 
+    // Touches the system did not take: the keyboard never saw them.
+    private var refused = 0
+
     private class Finger(val id: Int, val tap: Tap, var x: Float, var y: Float)
 
     /** Sends the touches: finger n comes down [interval] after finger n - 1 and stays for [hold]. */
@@ -314,7 +328,7 @@ class TypingCheck : Instrumentation() {
         val event = MotionEvent.obtain(
             downTime, time, action, fingers.size, properties, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
-        automation.injectInputEvent(event, false)
+        if (!automation.injectInputEvent(event, false)) refused++
         event.recycle()
     }
 

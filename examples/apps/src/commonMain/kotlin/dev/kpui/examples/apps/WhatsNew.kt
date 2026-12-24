@@ -55,21 +55,37 @@ object WhatsNew : Entity() {
  */
 fun ParentElement.whatsNew(look: Div.() -> Unit = {}) {
     val news = WhatsNew.news ?: return
+    notice("whats-new", "What's new", news, look, onClose = { WhatsNew.close() })
+}
+
+/**
+ * A box at the top of an app's first screen that says something once: a [title], a [body],
+ * [more] under it, and a button that closes it, `<key>-close`.
+ */
+internal fun ParentElement.notice(
+    key: String,
+    title: String,
+    body: String,
+    look: Div.() -> Unit,
+    onClose: () -> Unit,
+    more: Div.() -> Unit = {},
+) {
     val box = Div()
     box.apply {
-        id("whats-new"); row(); itemsStart(); gap(8.px); pl(16.px); pr(4.px); py(4.px); flexNone()
+        id(key); row(); itemsStart(); gap(8.px); pl(16.px); pr(4.px); py(4.px); flexNone()
         rounded(16.px); bg(theme.palette.surface); textColor(theme.palette.text)
         look()
         div {
             col(); gap(2.px); flex1(); minW(0.px); py(10.px)
-            text("What's new") { size(14.px); weight(FontWeight.Medium) }
-            text(news) { size(14.px); opacity(0.8f) }
+            text(title) { size(14.px); weight(FontWeight.Medium) }
+            text(body) { size(14.px); opacity(0.8f) }
+            more()
         }
         div {
-            id("whats-new-close"); size(44.px); center(); flexNone(); roundedFull(); cursorPointer()
-            role(Role.Button); label("Close what's new")
+            id("$key-close"); size(44.px); center(); flexNone(); roundedFull(); cursorPointer()
+            role(Role.Button); label("Close ${title.trimEnd('?').replaceFirstChar { it.lowercase() }}")
             active { opacity(0.6f) }
-            onClick { WhatsNew.close() }
+            onClick { onClose() }
             icon("M6 6l12 12M18 6 6 18") { size(18.px); stroke(1.8f) }
         }
     }

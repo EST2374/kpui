@@ -33,8 +33,8 @@ class RecentProjects(paths: List<String> = emptyList(), private val limit: Int =
 }
 
 /**
- * Where the desktop editor keeps what outlives it, by name: the recent projects and each
- * project's open files. The programs give it a folder (`~/.config/kpui-editor/`); tests keep
+ * Where the desktop editor keeps what outlives it, by name: the settings, the
+ * recent projects and each project's open files. The programs give it a folder (`~/.config/kpui-editor/`); tests keep
  * it in memory. Small texts, read and written on the UI thread.
  */
 interface EditorStore {
@@ -47,6 +47,9 @@ interface EditorStore {
     companion object {
         /** The name the recent projects are kept under. */
         const val RECENT = "recent-projects"
+
+        /** The name the settings are kept under ([EditorSettings.encode]). */
+        const val SETTINGS = "settings"
 
         /** The name the session of the project at [root] is kept under: its path's hash, since a path is no file name. */
         fun sessionOf(root: String): String {
