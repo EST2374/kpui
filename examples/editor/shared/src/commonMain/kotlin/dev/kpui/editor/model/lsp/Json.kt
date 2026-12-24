@@ -102,17 +102,28 @@ object Json {
             }
         }
 
+        // How many objects and arrays are open around the value being read.
+        private var depth = 0
+
         fun value(): Any? {
             require(index < text.length) { "JSON ends where a value should be" }
             return when (val c = text[index]) {
-                '{' -> obj()
-                '[' -> array()
+                '{' -> nested { obj() }
+                '[' -> nested { array() }
                 '"' -> string()
                 't' -> word("true", true)
                 'f' -> word("false", false)
                 'n' -> word("null", null)
                 else -> if (c == '-' || c in '0'..'9') number() else throw IllegalArgumentException("Unexpected '$c' at $index")
             }
+        }
+
+        // Each level is a call inside a call: brackets that only open would use up the stack,
+        // which is an error no caller of [Json.parse] expects, where this is one they do.
+        private inline fun <T> nested(read: () -> T): T {
+            require(depth < MAX_DEPTH) { "Nested more than $MAX_DEPTH deep at $index" }
+            depth++
+            return read().also { depth-- }
         }
 
         private fun word(word: String, value: Any?): Any? {
@@ -227,6 +238,9 @@ object Json {
             index++
         }
     }
+
+    /** Deeper than any message nests: a language server's deepest answers follow the nesting of the code. */
+    private const val MAX_DEPTH = 500
 }
 
 // Reading the values of a parsed message. The protocol is loose (a field may be missing, a
