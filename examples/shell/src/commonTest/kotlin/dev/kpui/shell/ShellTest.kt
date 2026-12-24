@@ -19,6 +19,8 @@ class ShellTest {
         override fun invoke(notice: Notice, action: String) { calls.add("invoke ${notice.id} $action") }
         override fun copy(clip: Clip) { calls.add("copy ${clip.text}") }
         override fun connect(wifi: Wifi, password: String?) { calls.add("connect ${wifi.name} $password") }
+        override fun forget(wifi: Wifi) { calls.add("forget ${wifi.name}") }
+        override fun forget(device: BluetoothDevice) { calls.add("forget ${device.name}") }
         override fun activate(item: TrayItem) { calls.add("activate ${item.id}") }
         override fun choose(item: TrayItem, entry: TrayEntry) { calls.add("choose ${entry.label}") }
         override fun applyMonitors(rules: List<MonitorRule>) { calls.add("monitors ${rules.map { it.fields["scale"] }}") }
@@ -391,6 +393,49 @@ class ShellTest {
         window.click("clip-0")
         assertEquals(listOf("copy https://example.org"), system.calls)
         assertNull(model.panel)
+        window.dispose()
+    }
+
+    @Test
+    fun whatCannotBeBroughtBackAsksBeforeItIsForgotten() {
+        val window = window()
+        model.copied(Clip("https://example.org"))
+        window.render()
+        window.click("clipboard")
+        window.render()
+        window.click("clear clipboard")
+        window.render()
+        window.picture("clipboard-asks")
+        assertTrue(model.clips.isNotEmpty(), "asked first")
+        window.click("keep clipboard")
+        window.render()
+        assertTrue(model.clips.isNotEmpty())
+        window.click("clear clipboard")
+        window.render()
+        window.click("clear clipboard for good")
+        window.render()
+        assertTrue(model.clips.isEmpty())
+        // A network's password goes with it, and a device has to be paired again.
+        model.open(Panel.Control)
+        model.turnTo(Page.Network)
+        window.render()
+        window.click("forget wifi")
+        window.render()
+        assertTrue(window.shows("You need its password to connect again"))
+        window.picture("network-asks")
+        assertFalse(system.calls.any { it.startsWith("forget") })
+        window.click("forget for good")
+        window.render()
+        assertEquals("forget Home", system.calls.last())
+        model.turnTo(Page.Bluetooth)
+        window.render()
+        window.click("forget device")
+        window.render()
+        assertTrue(window.shows("You have to pair it again to use it"))
+        window.click("keep")
+        window.render()
+        assertFalse(window.shows("You have to pair it again to use it"))
+        assertEquals("forget Home", system.calls.last(), "nothing more")
         window.dispose()
     }
 

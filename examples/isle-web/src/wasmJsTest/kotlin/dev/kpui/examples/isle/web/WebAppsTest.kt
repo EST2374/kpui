@@ -16,7 +16,7 @@ class WebAppsTest {
     /** Each one is made without the others, as its own page makes it. */
     @Test
     fun everyAppStarts() {
-        val host = WebHost("", sampleWeather = true) { error("Nothing is asked of the window while an app is made") }
+        val host = WebHost("", sample = true) { error("Nothing is asked of the window while an app is made") }
         val failed = webApps.mapNotNull { app -> runCatching { app.start(host) }.exceptionOrNull()?.let { "${app.entry.id}: $it" } }
         assertEquals(emptyList(), failed)
     }
