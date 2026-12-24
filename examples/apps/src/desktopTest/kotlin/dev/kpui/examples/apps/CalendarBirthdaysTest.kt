@@ -230,11 +230,11 @@ class CalendarBirthdaysTest {
         window.advance(100)
         assertEquals("3 birthdays were added.", model.problem)
         assertFalse(model.offersBirthdays)
-        assertNotNull(window.find { it.text == "3 birthdays" })
+        assertTrue(window.find { it.text == "3 birthdays" }.isNotEmpty())
         // A name, and a week to find a present.
         window.click("name-birthdays:all")
         window.advance(1000)
-        assertNotNull(window.find { it.text == "On the day at 9:00" })
+        assertTrue(window.find { it.text == "On the day at 9:00" }.isNotEmpty())
         model.saveCalendar("birthdays:all", "Friends", 0xB3475E)
         model.remindOf("birthdays:all", model.calendars.last().from!!.leads.copy(wholeDays = 9540))
         window.click("calendar-cancel")
@@ -284,10 +284,10 @@ class CalendarBirthdaysTest {
         model.nav.push(CalendarScreen.Calendars)
         window.advance(1000)
         assertTrue(model.lacksContacts)
-        assertNotNull(window.find { it.text == "The app may not read the contacts" })
+        assertTrue(window.find { it.text.orEmpty().startsWith("The app may not read") }.isNotEmpty())
         window.click("allow-contacts")
         window.advance(100)
         assertFalse(model.lacksContacts)
-        assertNotNull(window.find { it.text == "3 birthdays" })
+        assertTrue(window.find { it.text == "3 birthdays" }.isNotEmpty())
     }
 }

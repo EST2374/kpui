@@ -1,6 +1,8 @@
 package dev.kpui.examples.keyboard
 
 import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -75,6 +77,9 @@ internal class SwipeCosts(stroke: Stroke, private val keys: KeyNeighbours, first
     /** The most a word may cost: a stroke further from every word than this was meant as none. */
     val most: Float
 
+    // What a word costs with a hand that is neither careful nor hasty.
+    private val loose: Float
+
     private val xs: FloatArray
     private val ys: FloatArray
 
@@ -130,6 +135,7 @@ internal class SwipeCosts(stroke: Stroke, private val keys: KeyNeighbours, first
             ys[p] = top + (stroke.ys[before] + (stroke.ys[from] - stroke.ys[before]) * part) / column
         }
         points = count
+        loose = (long + 2f) * LOOSE
         most = min((long + 2f) * MOST_PER_KEY, MOST_EVER)
     }
 
@@ -193,6 +199,17 @@ internal class SwipeCosts(stroke: Stroke, private val keys: KeyNeighbours, first
         val row = rows[length] ?: return NEVER
         return row[points - 1] + distance(at[length].toInt(), points - 1) * END
     }
+
+    /**
+     * How much a word that costs [cost] is to be doubted, beside how usual it is. Hands differ: where
+     * a word fits the stroke all but exactly the hand was a careful one, and another word that costs
+     * a little was hardly meant, however usual; from a hasty hand the same little says nothing. So
+     * it is the ratio of two costs that counts, more than their difference.
+     */
+    fun doubt(cost: Float): Float = loose * DOUBT * ln(1f + cost / loose)
+
+    /** The cost at which a word is to be doubted by [doubt]. */
+    fun costOf(doubt: Float): Float = if (doubt <= 0f) 0f else loose * (exp(doubt / (loose * DOUBT)) - 1f)
 
     private fun least(row: FloatArray): Float {
         var best = NEVER
@@ -304,6 +321,12 @@ internal class SwipeCosts(stroke: Stroke, private val keys: KeyNeighbours, first
         private const val PASS = 0.17f
         private const val BESIDE = 0.7f
         private const val ASTRAY = 2.2f
+
+        // The cost for each key's width of the stroke, and how fast doubt grows from none.
+        private const val LOOSE = 0.3f
+        private const val DOUBT = 4f
+
+        /** How much less a word is to be doubted for each step it is more usual. */
         internal const val USED = 0.075f
     }
 }
