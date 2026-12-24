@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps
 
+import dev.kpui.examples.apps.launcher.HomeGrid
 import dev.kpui.examples.apps.launcher.KidsState
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherFolder
@@ -51,7 +52,20 @@ class FormatsTest {
         assertEquals(mapOf("sample.maps" to 12, "sample.notes" to 3), layout.launches)
         assertEquals(listOf("sample.notes", "sample.maps"), layout.drawer)
         assertEquals(KidsState(true, "1234", listOf("sample.calculator", "sample.camera")), layout.kids)
-        if (LauncherLayout.VERSION == 2) assertEquals(text, layout.write(), "version 2 writes what it read")
+        assertEquals(text.replaceFirst("2", "${LauncherLayout.VERSION}"), layout.write(), "only the version is another")
+    }
+
+    @Test
+    fun aLauncherLayoutOfVersion3KnowsItsGrid() {
+        val text = fixture("launcher-v3.txt")
+        val layout = LauncherLayout.parse(text)!!
+        assertEquals(HomeGrid.FiveBySix, layout.grid)
+        assertEquals(mapOf("clock" to WidgetSpot(0, 3, cols = 5), "weather" to WidgetSpot(1, 0, 2, 3, 2)), layout.widgets, "a page is five wide")
+        val model = model(MemoryStore(text))
+        assertEquals(listOf(30, 30), model.pages.map { it.size })
+        assertEquals(listOf("sample.maps", "sample.notes", "folder:1"), listOf(4, 9, 10).map { model.pages[0][it] })
+        assertEquals(WidgetSpot(0, 3, cols = 5), model.clockSpot)
+        if (LauncherLayout.VERSION == 3) assertEquals(text, layout.write(), "version 3 writes what it read")
     }
 
     @Test
