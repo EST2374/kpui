@@ -31,9 +31,8 @@ import kotlin.math.tan
  * it is installed: filled only, never mirrored or skewed.
  *
  * Not drawn: images that are not in the file itself, the other effects, layer styles, a blur in
- * one direction only, and the blend mode "hard mix", which lies over what is below it. An image
- * keeps its colours under an effect, is not blurred and throws no shadow. Blurs soften each shape
- * by itself, with the colours of a gradient left as they are; a feather that is wider in one
+ * one direction only, and the blend mode "hard mix", which lies over what is below it. Blurs
+ * soften each shape by itself, with the colours of a gradient left as they are; a feather that is wider in one
  * direction is the mean of the two. Where shapes of different opacity make one mask or matte, it
  * lets everything through as the strongest of them does.
  */
@@ -467,17 +466,6 @@ internal class LottieMask(
 /** How the layer above decides what shows of a layer. */
 internal class LottieMatte(val byBrightness: Boolean, val inverted: Boolean, val source: Int)
 
-/** An image of [width] by [height] that is in the file; one that cannot be decoded shows nothing. */
-internal class LottieImage(private val bytes: ByteArray, val width: Float, val height: Float) {
-    val image: Image? by lazy {
-        try {
-            decodeImage(bytes)
-        } catch (e: Exception) {
-            null
-        }
-    }
-}
-
 internal class LottieTrim(val start: LottieProp, val end: LottieProp, val offset: LottieProp, val individually: Boolean) : LottieItem()
 
 internal class LottieRepeater(
@@ -800,7 +788,7 @@ private class LottieReader(private val json: String) {
         } catch (e: IllegalArgumentException) {
             fail("its image '$id' is no base64")
         }
-        return LottieImage(bytes, number(asset["w"]) ?: 0f, number(asset["h"]) ?: 0f)
+        return LottieImage(number(asset["w"]) ?: 0f, number(asset["h"]) ?: 0f) { decodeImage(bytes) }
     }
 
     private fun line(map: Map<*, *>): LottieLine {
@@ -1257,9 +1245,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             if (now.opacity <= 0f) continue
             val own = blur
             val colors = tones
+            blur = hypot(blur, now.blur * space.lengthScale)
             val within = shade
             shade = true
-            blur = hypot(blur, now.blur * space.lengthScale)
             tones = listOf(LottieEffect.Tone(LottieEffect.Kind.Fill, now.color, 1f)) + tones
             // The shapes of a layer throw one shadow together: see-through as a whole.
             val moved = Matrix2D.translate(space.a * now.x + space.c * now.y, space.b * now.x + space.d * now.y).times(matrix)
@@ -1372,15 +1360,22 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
      */
     private fun image(image: LottieImage, matrix: Matrix2D) {
         val bitmap = image.image ?: return
-        // A picture in one colour is nothing that a renderer draws.
-        if (shade) return
         val scaleX = hypot(matrix.a, matrix.b)
         if (scaleX <= 0f) return
         val scaleY = abs(matrix.a * matrix.d - matrix.b * matrix.c) / scaleX
         val width = (if (image.width > 0f) image.width else bitmap.width.toFloat()) * scaleX
         val height = (if (image.height > 0f) image.height else bitmap.height.toFloat()) * scaleY
-        val source = Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
-        turned(matrix) { scene.picture(bitmap, Rect(matrix.tx, matrix.ty, width, height), source, Corners.all(0f)) }
+        // How large one of its pixels is drawn.
+        val across = width / bitmap.width
+        val down = height / bitmap.height
+        val scale = sqrt(across * down)
+        val changes = scale > 0f && (tones.isNotEmpty() || blur > 0f)
+        val picture = (if (changes) image.changed(tones, blur / 2f / scale, scale) { spend(LAYER_WORK + it) } else null)
+            // Without its effects an image is still the image, but no shadow.
+            ?: if (shade) return else LottiePicture(bitmap, 0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+        val bounds = Rect(matrix.tx + picture.left * across, matrix.ty + picture.top * down, picture.width * across, picture.height * down)
+        val source = Rect(0f, 0f, picture.image.width.toFloat(), picture.image.height.toFloat())
+        turned(matrix) { scene.picture(picture.image, bounds, source, Corners.all(0f)) }
     }
 
     // ------------------------------------------------------------------ text

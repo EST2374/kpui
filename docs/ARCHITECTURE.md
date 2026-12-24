@@ -1693,7 +1693,7 @@ Effects, and never with the page below. Files without a blend mode have neither.
 
 The effects that change colours (`LottieEffect`: Fill, Tint, Tritone) are worked out on the
 colours of the paints before they reach the scene, also those of a precomposition's layers, so no
-renderer knows of them. An image keeps its own.
+renderer knows of them.
 
 Blurs, shadows and a mask's feather come down to soft paths as well: no renderer reads a finished
 picture back to blur it. Every shape under a Gaussian Blur gets a softer edge, a Drop Shadow is
@@ -1704,6 +1704,13 @@ does show is a feathered mask over shapes that lie on each other: cut one by one
 shine through along the edge. So those are drawn into a layer that is cut as a whole, as is an
 image or a font's text under any mask. A blur is measured where After Effects measures it: for
 shapes and text on the stage, for everything else in the layer's own coordinates.
+
+An image under effects is a changed copy of itself (`LottiePicture.kt`), worked out from its pixels
+in common code, so again no renderer knows of it: other colours, blurred, or for a shadow its
+shape in one colour. A blur leaves nothing fine, so the copy has about two pixels to the blur's
+sigma and is drawn larger, which keeps the cost the same however wide the blur is. The image keeps
+its last eight copies: an effect that stands still is worked out once, one that moves in every
+frame. What a copy costs counts against what a picture may cost (`MAX_WORK`).
 
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each

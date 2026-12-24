@@ -6,15 +6,18 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, merged paths, blend modes, effects, soft masks and shadows.
+the even-odd rule, merged paths, blend modes, effects, soft masks and shadows, also of images.
 
     python3 kpui-core/scripts/lottie_samples.py
 
 rewrites kpui-core/src/desktopTest/resources/lottie/*.json.
 """
+import base64
 import json
 import math
 import os
+import struct
+import zlib
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "desktopTest", "resources", "lottie")
 
@@ -729,9 +732,88 @@ def shadows():
     return with_letters(comp("shadows", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets))
 
 
+def png(width, height, pixel):
+    """A picture as it is in a file: pixel(x, y) gives red, green, blue and alpha up to 255."""
+    rows = b"".join(b"\0" + bytes(v for x in range(width) for v in pixel(x, y)) for y in range(height))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(data).decode()
+
+
+def pictures(images=True):
+    """Images under effects: blurred, with shadows, in other colours, turned, larger and smaller than they are.
+
+    Skottie shows no images in a test, so it gets the same pictures drawn with shapes: images=False.
+    """
+    still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+
+    def effect(kind, *values):
+        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+    def shadow(color=(0, 0, 0, 1), opacity=160, direction=135, distance=10, softness=12, only=0):
+        return effect(25, color, opacity, direction, distance, softness, only)
+
+    def blur(amount):
+        return effect(29, amount, 1, 0)
+
+    # A photo's stand-in, which covers all of its box, and a ring with clear corners.
+    def block(x, y):
+        return 60 + 35 * x, 200 - 40 * y, 230 if (x + y) % 2 else 90
+
+    def ring(x, y):
+        inside = sum(12 <= math.hypot(x + i / 8 - 29.9375, y + j / 8 - 29.9375) <= 28 for i in range(8) for j in range(8))
+        return 232, 87, 79, round(255 * inside / 64)
+
+    def blocks(wide, high):
+        return [group(box(10 * x + 5, 10 * y + 5, 10, 10), fill(*(c / 255 for c in block(x, y)))) for x in range(wide) for y in range(high)]
+
+    def drawing(name, width, height, body):
+        if images:
+            return {"id": name, "w": width, "h": height, "u": "", "e": 1, "p": body}
+        return {"id": name, "layers": [shape_layer(1, name, body, layer_transform())]}
+
+    photo = lambda x, y: (*block(x // 10, y // 10), 255)
+    round_shape = [group(circle(30, 30, 56), circle(30, 30, 24), {**fill(232 / 255, 87 / 255, 79 / 255), "r": 2})]
+    assets = [drawing("photo", 60, 40, png(60, 40, photo) if images else blocks(6, 4)),
+              drawing("ring", 60, 60, png(60, 60, ring) if images else round_shape),
+              drawing("small", 30, 20, png(30, 20, photo) if images else blocks(3, 2))]
+    sizes = {"photo": (60, 40), "ring": (60, 60), "small": (30, 20)}
+
+    def tile(index, name, *efs, a=(30, 30), at=None, **more):
+        at = index - 1 if at is None else at
+        layer = {"ddd": 0, "ind": index, "ty": 2 if images else 0, "nm": f"tile {index}", "refId": name, "sr": 1, "ao": 0, "ip": 0,
+                 "op": 600, "st": 0, "bm": 0, "ks": layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), a=a, **more), "ef": list(efs)}
+        if not images:
+            layer["w"], layer["h"] = sizes[name]
+        return layer
+
+    flat = (30, 20)
+    teal, navy, cream = (0.1, 0.6, 0.6, 1), (0.1, 0.12, 0.3, 1), (1, 0.95, 0.8, 1)
+    layers = [
+        tile(1, "photo", blur(moving((0, 0), (59, 40))), a=flat),
+        tile(2, "ring", blur(8)),
+        tile(3, "photo", shadow(), a=flat),
+        tile(4, "ring", shadow(softness=moving((0, 0), (59, 30)))),
+        tile(5, "ring", shadow(color=(0.35, 0.2, 0.55, 1), direction=90, opacity=255), r=moving((0, 0), (59, 90)), s=(120, 120)),
+        tile(6, "photo", effect(21, 0, 0, teal, 0, 0, 0, 1), a=flat),
+        tile(7, "photo", effect(20, navy, cream, 100), a=flat),
+        tile(8, "ring", shadow(only=1)),
+        tile(9, "small", blur(moving((0, 1), (59, 6))), a=(15, 10), s=(200, 200)),
+        tile(10, "photo", blur(20), shadow(distance=14), a=flat, o=80),
+        tile(11, "ring", blur(6), effect(21, 0, 0, teal, 0, 0, 0, 0.6), s=(60, 60)),
+        tile(12, "photo", shadow(softness=0, distance=6), a=flat, r=-20),
+    ]
+    return comp("pictures" if images else "pictures-drawn", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets)
+
+
+def pictures_drawn():
+    return pictures(images=False)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows, pictures, pictures_drawn):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

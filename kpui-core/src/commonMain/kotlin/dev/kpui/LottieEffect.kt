@@ -49,6 +49,11 @@ internal class LottieEffect(private val kind: Kind, private val colors: List<Lot
             )
         }
 
+        override fun equals(other: Any?): Boolean =
+            other is Tone && kind == other.kind && share == other.share && colors.contentEquals(other.colors)
+
+        override fun hashCode(): Int = 31 * (31 * kind.hashCode() + colors.contentHashCode()) + share.hashCode()
+
         private inline fun pack(part: (Int) -> Float): Int = (channel(part(0)) shl 16) or (channel(part(1)) shl 8) or channel(part(2))
 
         private fun channel(value: Float): Int = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()

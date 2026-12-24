@@ -53,15 +53,17 @@ class LottieSkottieTest {
         return ImageIO.read(ByteArrayInputStream(png))
     }
 
-    private fun compare(name: String, frames: FloatArray) {
+    /** Holds [name] as kpui draws it against Skottie's frames of the same file, or of [twin], which has to look the same. */
+    private fun compare(name: String, frames: FloatArray, twin: String = name) {
         val text = json(name)
+        val other = json(twin)
         val animation = Lottie.parse(text)
         val out = File("build/lottie").apply { mkdirs() }
         // All frames are drawn before one fails, so that there are pictures of all of them.
         val wrong = ArrayList<String>()
         for (frame in frames) {
             val ours = kpui(animation, frame)
-            val theirs = skottie(text, frame, animation.width, animation.height)
+            val theirs = skottie(other, frame, animation.width, animation.height)
             val diff = BufferedImage(ours.width, ours.height, BufferedImage.TYPE_INT_RGB)
             var far = 0
             var total = 0L
@@ -142,24 +144,34 @@ class LottieSkottieTest {
     @Test
     fun shadowsAndBlurs() = compare("shadows", floatArrayOf(0f, 30f, 59f))
 
-    /** Skottie blurs an image and throws its shadow, so this one is not compared. */
+    /** Skottie shows no images without a loader, which Skiko does not have: it draws the same pictures as shapes. */
     @Test
-    fun anImageIsCutAlongItsMaskAndThrowsNoShadow() {
+    fun imagesUnderEffects() = compare("pictures", floatArrayOf(0f, 13f, 30f, 59f), twin = "pictures-drawn")
+
+    /** A red image of 40 by 40 in the corner of a stage of 80 by 40, on a layer that has [more]. */
+    private fun red(more: String): BufferedImage {
         val red = BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB).apply { for (i in 0 until 16) setRGB(i % 4, i / 4, 0xFF0000) }
         val png = java.io.ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
         val data = java.util.Base64.getEncoder().encodeToString(png)
-        val values = listOf("[0,0,0,1]", "255", "90", "30", "0", "0").joinToString(",") { """{"v":{"a":0,"k":$it}}""" }
-        val shadow = """{"ty":25,"en":1,"ef":[$values]}"""
-        val triangle = """{"v":[[0,0],[40,0],[0,40]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}"""
-        val picture = kpui(
+        return kpui(
             Lottie.parse(
                 """{"fr":30,"ip":0,"op":30,"w":80,"h":40,"assets":[{"id":"i","w":40,"h":40,"u":"","p":"data:image/png;base64,$data","e":1}],
-                "layers":[{"ty":2,"ind":1,"refId":"i","ip":0,"op":30,"st":0,"ks":{},"ef":[$shadow],
-                "masksProperties":[{"mode":"a","inv":false,"o":{"a":0,"k":100},"pt":{"a":0,"k":$triangle}}]}]}""",
+                "layers":[{"ty":2,"ind":1,"refId":"i","ip":0,"op":30,"st":0,"ks":{},$more}]}""",
             ),
             0f,
         )
-        assertEquals(listOf(0xFF0000, 0xFFFFFF, 0xFFFFFF), listOf(8 to 8, 32 to 32, 50 to 8).map { (x, y) -> picture.getRGB(x, y) and 0xFFFFFF })
+    }
+
+    private fun BufferedImage.at(vararg places: Pair<Int, Int>): List<Int> = places.map { (x, y) -> getRGB(x, y) and 0xFFFFFF }
+
+    @Test
+    fun anImageAndItsShadowAreCutAlongTheMask() {
+        val values = listOf("[0,0,1,1]", "255", "90", "30", "0", "0").joinToString(",") { """{"v":{"a":0,"k":$it}}""" }
+        val triangle = """{"v":[[0,0],[40,0],[0,40]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}"""
+        val picture = red(
+            """"ef":[{"ty":25,"en":1,"ef":[$values]}],"masksProperties":[{"mode":"a","inv":false,"o":{"a":0,"k":100},"pt":{"a":0,"k":$triangle}}]""",
+        )
+        assertEquals(listOf(0xFF0000, 0x0000FF, 0x0000FF, 0xFFFFFF), picture.at(8 to 8, 50 to 8, 45 to 6, 66 to 32))
     }
 
     private companion object {

@@ -10,6 +10,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: the effects of a Lottie's layers work on images too (roadmap K17): Gaussian Blur,
+  Drop Shadow in the image's own shape, Fill, Tint and Tritone. An image under them was drawn as
+  it is, without a shadow.
 - `kpui-core`: a Lottie file gets only so many layers of the scene, 500 in a picture and 16 in each
   other, soft edges counted like layers. Each is a picture as large as the animation, and a file
   could ask for enough of them to use up a graphics card's memory. The fullest animation of the
