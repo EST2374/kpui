@@ -1,11 +1,16 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.settings.lookPage
+import dev.kpui.examples.apps.settings.settingsThemes
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -19,7 +24,10 @@ import kotlinx.coroutines.delay
  */
 internal object LauncherColors {
     /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
-    val Accent = rgb(0x8AB4F8)
+    val Accent: Color get() = AppLook.color?.dark ?: OwnAccent
+
+    /** The accent as designed, where the user picked no colour for all apps ([AppLook]). */
+    val OwnAccent = rgb(0x8AB4F8)
 
     /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
     val Sheet = rgb(0x202027)
@@ -36,8 +44,8 @@ internal object LauncherColors {
 
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
-    return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
+    val dark = Theme.dark().withAccent(LauncherColors.OwnAccent, onAccent = Color.Black)
+    return AppThemes(light = dark, dark = dark, mode = ThemeMode.Dark, follows = Follows.ShapeAndColour)
 }
 
 /** The narrowest a settings row's choices get, the same in every row. */
@@ -266,6 +274,8 @@ class LauncherView(
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Launcher")
+    // What the page for the shape and the colour wears; dark, as all that opens over the wallpaper.
+    private val lookThemes = settingsThemes(ThemeMode.Dark)
 
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
@@ -374,6 +384,7 @@ class LauncherView(
             when {
                 model.kids.pad != PinPad.Closed -> model.kids.closePad()
                 model.kids.setupOpen -> model.kids.closeSetup()
+                model.lookOpen -> model.closeLook()
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
                 model.openFolder != null -> model.closeFolder()
@@ -412,6 +423,7 @@ class LauncherView(
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
         settingsSheet()
+        if (model.lookOpen) lookSheet()
         if (model.widgetPickerOpen) widgetPicker()
         if (model.lockHintShown) lockHint()
         model.pendingRemoval?.let { removalQuestion(it) }
@@ -1766,12 +1778,37 @@ class LauncherView(
                 }
             }
         }
+        settingRow("Shape and colour") {
+            choice("look-open", "Choose…", false) { model.openLook() }
+        }
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
         settingRow("Guide") {
             choice("guide-again", "Show again", false) { model.startGuide() }
         }
+    }
+
+    /**
+     * The page for the shape and the colour of the apps, the one kpui Settings has, over the
+     * whole home screen. It wears the apps' dark look and not the launcher's own, which leaves
+     * out Material's surfaces: its sample shows what the apps will look like.
+     */
+    private fun ParentElement.lookSheet() = themed(lookThemes) {
+        val palette = theme.palette
+        val safe = SystemAppearance.safeArea
+        id("launcher-look")
+        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        col(); pt(safe.top.px); pr(safe.right.px); pb(safe.bottom.px); pl(safe.left.px)
+        bg(palette.window); textColor(palette.text)
+        animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        // Neither a swipe nor a tap here is for the home screen under it. As a group and not a
+        // button, so that a screen reader reads what is in it.
+        control()
+        onClick {}
+        role(Role.None)
+        topBar("Shape and colour", onBack = { model.closeLook() })
+        div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
     }
 
     /**

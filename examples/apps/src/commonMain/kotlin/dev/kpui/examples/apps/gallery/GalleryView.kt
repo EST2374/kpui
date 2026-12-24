@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -15,7 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
-fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation().withAppSnackbars(),
     dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation().withAppSnackbars(),
     mode = mode,

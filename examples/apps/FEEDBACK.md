@@ -1782,8 +1782,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since a text inherits its colour from the box around it and not from the theme. In light
     mode the days and the values were near black on dark blue, on the phone too, and the
     screenshots only showed the top of the page. The KDoc's sample sets `textColor` beside
-    `bg`, which is easy to read past. *Would help:* `themed` setting the text colour of its box
-    when the theme differs, as `surface` does.
+    `bg`, which is easy to read past. *Done:* `themed` sets the text
+    colour of its box to the theme's, as `surface` does, also where the theme is the one around
+    it: a rule that held only in light mode would hide the same mistake again.
 228. **A month that shows more than numbers is not a date picker (calendar).** `datePicker` has the
     grid, the week's first day, the keyboard's arrows and the spoken dates, but nothing may stand
     in a day: the calendar's month, with dots and titles, wrote all of it once more, and went

@@ -1963,7 +1963,8 @@ A `Themes` entity holds a light and a dark theme and the mode that picks one; it
 `state`, so a view that read `theme` renders when they change and others do not. `ThemeManager`
 is the process-wide `Themes` that every window starts with. `window.themes = Themes(...)` gives
 one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
-part of a window; and `surface(themes) { }` is the root of an app that brings its look along,
+part of a window, and give its text the theme's colour, which text otherwise inherits from the
+box around it; and `surface(themes) { }` is the root of an app that brings its look along,
 which is how the chat and the music player keep theirs in one process. `themes()` in `render`
 returns the pair in effect, for a settings page to switch.
 

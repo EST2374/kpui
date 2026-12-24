@@ -65,6 +65,8 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
+    ShellLook.start()
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
@@ -247,7 +249,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 },
                 { name -> Kpui.settings(name) },
             )
-            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model, shell = ShellLook.look) }.also {
                 asker = it.window.asker()
                 model.resume()
             }.whenClosed {

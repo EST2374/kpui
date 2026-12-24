@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.abs
@@ -12,7 +13,7 @@ import kotlin.math.min
 private val pdfAccent = rgb(0xC0483E)
 
 /** The reader's light and dark theme, starting in [mode]. The pages stay as their paper is. */
-fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(pdfAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xE9E9E6), surface = Color.White, text = rgb(0x111111)))
     },

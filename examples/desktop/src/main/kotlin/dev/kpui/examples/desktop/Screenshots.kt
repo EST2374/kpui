@@ -258,6 +258,11 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
     }
+    // The page for the shape and the colour of all apps, opened from those settings.
+    launcher("launcher-look") { window, model ->
+        model.openLook()
+        window.advance(600)
+    }
     // A finger resting on a free place of the home screen starts the edit mode.
     launcher("launcher-edit") { window, _ ->
         window.window.touchDown(0, 300f, 440f, window.timeNanos / 1_000_000)
@@ -1536,6 +1541,23 @@ private fun appShots(shot: Shot) {
     settings("settings-dark", ThemeMode.Dark, dark = true)
     settings("settings-apps", ThemeMode.Light, end = true)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+    // The look of all apps: as designed, and then a look of the user's own, taken back after it.
+    val look = dev.kpui.examples.apps.AppLook
+    settings("settings-look", ThemeMode.Light, height = 960, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    look.choose(dev.kpui.examples.apps.AppShape.Leaf)
+    look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Red" }.second)
+    settings("settings-look-red-dark", ThemeMode.Dark, height = 1000, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    // The same page in an app that is released alone: it looks as the others do, and with that off.
+    for ((name, alone) in listOf("look-follows" to false, "look-alone" to true)) {
+        val followed = dev.kpui.examples.apps.FollowedLook(SettingsStore.inMemory())
+        followed.heard(emptyMap())
+        followed.follow(!alone)
+        shot(name, 390, 844, ThemeMode.Light, { mode -> dev.kpui.examples.apps.settings.LookView(followed, dev.kpui.examples.apps.settings.settingsThemes(mode)) }) {}
+    }
+    look.choose(dev.kpui.examples.apps.AppShape.Material)
+    look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Blue" }.second)
+    settings("settings-look-material", ThemeMode.Light, height = 1000, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    look.reset()
     settings("settings-volume", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Volume))
     settings("settings-brightness-locked", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness))
     settings(
