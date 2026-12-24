@@ -462,7 +462,7 @@ class BrowserWindow private constructor(
             pendingPaste = modifiers
             return false
         }
-        val handled = window.keyDown(name, modifiers, repeat)
+        val handled = window.keyDown(name, modifiers, repeat, typedBy(key, modifiers))
         // What the key did to the field (Backspace, an arrow) is in the textarea before the
         // keyboard's next step, which builds on it.
         mirrorField()
@@ -617,6 +617,13 @@ internal fun keyName(code: String, key: String): String? = when (key) {
         key.length == 1 || (key.length == 2 && key[0].isHighSurrogate()) -> key.lowercase()
         else -> null
     }
+}
+
+/** What a key types whose event says [key]; null for a named key and for a shortcut. AltGr, which types, counts as Ctrl+Alt on Windows. */
+internal fun typedBy(key: String, modifiers: Modifiers): String? {
+    val oneCharacter = key.length == 1 || (key.length == 2 && key[0].isHighSurrogate())
+    val shortcut = (modifiers.control || modifiers.meta) && !(modifiers.control && modifiers.alt)
+    return if (oneCharacter && !shortcut) key else null
 }
 
 /** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */

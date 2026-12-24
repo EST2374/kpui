@@ -441,6 +441,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var focusable = false
     internal var keepsFocus = false
     internal var hoverStyle: (StyleScope.() -> Unit)? = null
+    internal var filesOverStyle: (StyleScope.() -> Unit)? = null
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
     internal var focusVisibleStyle: (StyleScope.() -> Unit)? = null
@@ -451,6 +452,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var pressCancelHandler: (() -> Unit)? = null
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
+    internal var filesOverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
     internal var scrollFingers = true
     internal var keyDownHandler: ((KeyEvent) -> Unit)? = null
@@ -568,6 +570,7 @@ open class Div : Element(), Styled, ParentElement {
         // What a refinement sets is known only by running it, on a style of its own.
         describeRefinement("hover", hoverStyle, into)
         describeRefinement("active", activeStyle, into)
+        describeRefinement("filesOver", filesOverStyle, into)
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
         describeRefinement("disabled", disabledStyle, into)
@@ -581,7 +584,7 @@ open class Div : Element(), Styled, ParentElement {
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onPressCancel" to pressCancelHandler,
-            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
+            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
@@ -670,6 +673,13 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Style overrides while the pointer is over the element. Repeated calls add up. */
     fun hover(block: StyleScope.() -> Unit): Div = apply { hoverStyle = chain(hoverStyle, block) }
+
+    /**
+     * Style overrides while files dragged out of another program are over the element and would
+     * go to its [onFileDrop] if they were let go: `filesOver { bg(rgb(0xE8F0FE)) }`.
+     * Only the element that would take them has it, not the ones around it. Repeated calls add up.
+     */
+    fun filesOver(block: StyleScope.() -> Unit): Div = apply { filesOverStyle = chain(filesOverStyle, block) }
 
     /** Style overrides while the element is pressed. */
     fun active(block: StyleScope.() -> Unit): Div = apply { activeStyle = chain(activeStyle, block) }
@@ -898,6 +908,14 @@ open class Div : Element(), Styled, ParentElement {
      * the event's position, e.g. with `popover(open, onClose, at = position)`.
      */
     fun onContextMenu(handler: (MouseEvent) -> Unit): Div = apply { contextMenuHandler = handler }
+
+    /**
+     * Called with `true` when files that are dragged over the window come to where [onFileDrop]
+     * of this element would take them, and with `false` when they leave, are let go or the drag
+     * is given up; for a hint like "Drop to open". Where only the look changes, [filesOver] is
+     * enough. Without [onFileDrop] it is never called.
+     */
+    fun onFilesOver(handler: (Boolean) -> Unit): Div = apply { filesOverHandler = handler }
 
     /**
      * Hears of files and folders that are dragged out of another program and let go over the
@@ -1153,6 +1171,7 @@ open class Div : Element(), Styled, ParentElement {
             val animated = animations
             val restyle = if (enabled) {
                 (hoverStyle != null && cx.isHovered(elementId)) ||
+                    (filesOverStyle != null && cx.isFilesOver(elementId)) ||
                     (focusStyle != null && cx.isFocused(elementId)) ||
                     (focusVisibleStyle != null && cx.isFocusVisible(elementId)) ||
                     (activeStyle != null && cx.isActive(elementId))
@@ -1167,6 +1186,7 @@ open class Div : Element(), Styled, ParentElement {
                     if (cx.isFocused(elementId)) focusStyle?.invoke(scope)
                     if (cx.isFocusVisible(elementId)) focusVisibleStyle?.invoke(scope)
                     if (cx.isActive(elementId)) activeStyle?.invoke(scope)
+                    if (cx.isFilesOver(elementId)) filesOverStyle?.invoke(scope)
                 } else {
                     disabledStyle?.invoke(scope)
                 }

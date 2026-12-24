@@ -973,6 +973,13 @@ class KpuiView @JvmOverloads constructor(
         }
     }
 
+    /** The character [event] types, or null for a key that types none (an accent waits for its letter) or is part of a shortcut. */
+    private fun typedBy(event: KeyEvent): String? {
+        val char = event.unicodeChar
+        val none = char == 0 || char and KeyCharacterMap.COMBINING_ACCENT != 0 || Character.isISOControl(char)
+        return if (none || event.isCtrlPressed || event.isMetaPressed) null else String(Character.toChars(char))
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val current = window ?: return super.onKeyDown(keyCode, event)
         // Back below Android 13, or from apps not opted in to predictive back: taken on the
@@ -983,7 +990,7 @@ class KpuiView @JvmOverloads constructor(
             return true
         }
         var handled = false
-        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
+        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0, typedBy(event)) }
         val char = event.unicodeChar
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
             val typed = typedText(char)

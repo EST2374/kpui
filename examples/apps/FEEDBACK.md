@@ -562,7 +562,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     taps. `onKeyDown` names only digits, letters and named keys: no signs, no number pad
     (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
     another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
-    character on `KeyEvent` (`event.text`), and the number pad's keys named.
+    character on `KeyEvent` (`event.text`), and the number pad's keys named. *Done:*
+    `KeyEvent.text` is what the key types with its modifiers, from every host; before, Shift+8
+    even typed an 8. The calculator takes digits, signs and brackets by it.
 49. **No character under the finger in a `Text`.** Tapping into the calculator's expression
     should put a caret there, as in the phone's own calculator. `TextLayout.offsetAt` exists,
     but app code cannot reach the layout of a `text { }`, and a `textInput` would bring up the

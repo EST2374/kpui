@@ -13,6 +13,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
   activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
   Nothing to do for an app that uses `surface { }`.
+- `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
+  layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
+  Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
+  elements that take keys without being a text field.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.
@@ -103,6 +107,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   They come after the button, as nodes beside it; a switch or slider without words is read with
   the words of its row, and an element that takes clicks but has only controls in it is a group.
   `Role.Text` given to an element says that it is only text, whatever takes clicks inside it.
+- `kpui-core` on Android: a keyboard's Done takes the word that is still being composed. Keyboards
+  built on AOSP's send it without ending the word first, and `onSubmit` found the text without it.
+- `kpui-core`: the element that would take dragged files shows it while they are over it:
+  `Div.filesOver { bg(...) }` for its look, `Div.onFilesOver { }` for anything else. Hosts tell
+  of the drag with `Window.dragFiles` and `Window.dragFilesExit`; a test with
+  `Window.dragFiles("id")`.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

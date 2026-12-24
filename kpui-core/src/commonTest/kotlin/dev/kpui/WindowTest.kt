@@ -813,6 +813,19 @@ class WindowTest {
         assertFalse(window.dispatch(Close))
     }
 
+    /** The handler hears both, and a binding still goes by the key's name. */
+    @Test
+    fun aKeyTellsWhatItTypesBesideItsName() {
+        val (window, view, _) = workspace { log -> onKeyDown { log.add("${it.key} ${it.text}") } }
+        window.keymap.context("Editor") { bind("shift-9", GoToLine(9)) }
+        window.click(10f, 10f)
+        val shift = Modifiers(shift = true)
+        window.keyDown("8", shift, text = "*")
+        window.keyDown(Keys.Left)
+        window.keyDown("9", shift, text = ")")
+        assertEquals(listOf("8 *", "left null", "line 9"), view.log)
+    }
+
     @Test
     fun anElementKeepsItsOwnKeysBeforeTheBindingsAroundIt() {
         val (window, view, _) = workspace { log ->
@@ -1985,6 +1998,26 @@ class WindowTest {
         assertEquals(null, window.composition)
         assertEquals(1, host.inputMethodResets)
         assertEquals(ImeText("hello world", 11, 11), window.imeText, "the field kept focus")
+    }
+
+    @Test
+    fun aCompositionThatIsFinishedBeforeEnterIsSubmitted() {
+        // What Android's host does when a keyboard sends Done with the last word still composed.
+        val (window, view, _) = window {
+            textInput(text, { text = it }) { w(150.px); onSubmit { log.add("submit $text") } }
+        }
+        window.click(5f, 5f)
+        window.setComposition("docs")
+        window.redraw()
+        assertEquals("", view.text)
+        window.finishComposition()
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("submit docs"), view.log)
+        // With nothing composed there is nothing to finish, and nothing goes in twice.
+        window.redraw()
+        window.finishComposition()
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("submit docs", "submit docs"), view.log)
     }
 
     @Test
