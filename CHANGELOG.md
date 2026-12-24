@@ -10,6 +10,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   turns, with the one in the middle chosen. A flick lets it spin on, a tap takes the item under it.
 - `kpui-components`: `timeWheels(hour, minute) { h, m -> }`, a time of day on two such wheels, beside
   the dial of `timePicker`. Style rules `timewheels`, `timewheels.band` and `timewheels.wheel`.
+- `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
+  page follows the finger, so the button that was pressed was still under it when it lifted.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
