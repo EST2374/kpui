@@ -3197,8 +3197,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
     A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
     Git can ask for a password. In the JVM's and the native program; not yet from a phone in a
-    project on a computer. Not done: choosing single lines of a file, branches, the log.
+    project on a computer. Not done: choosing single lines of a file, the log.
     Pictures `commit-*`.
+  - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
+    here and those that only a remote has, the last committed to first, found by a few letters
+    of the name; a name that is not there makes a new branch. The open files are saved before
+    and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
+    Fetch run in the terminal. Not done: merging, deleting and renaming branches. Pictures
+    `branches-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

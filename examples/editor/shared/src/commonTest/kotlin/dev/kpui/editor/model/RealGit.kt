@@ -122,4 +122,27 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     assertEquals("origin" to null, status().let { it.remote to it.upstream })
     run("git push -q -u origin HEAD && git commit -q --allow-empty -m more")
     assertEquals(Triple("origin/main", 1, 0), status().let { Triple(it.upstream, it.ahead, it.behind) })
+
+    // Branches: here, on the remote only, new.
+    run("git push -q origin HEAD:refs/heads/theirs && git push -q backup HEAD 2> /dev/null || git fetch -q origin && git remote set-head origin main")
+    assertEquals(
+        listOf(GitBranch("main", isCurrent = true, upstream = "origin/main"), GitBranch("origin/main", isRemote = true), GitBranch("origin/theirs", isRemote = true), GitBranch("side")),
+        git.branches(app).map { it.copy(age = "") }.sortedBy { it.name },
+    )
+    assertEquals(true, git.branches(root).all { it.age.endsWith(" ago") })
+    // What is not committed comes along.
+    fs.write("$app/One.kt", "mine\n")
+    assertNull(git.switch(root, GitBranch("origin/theirs", isRemote = true)))
+    assertEquals(Triple("theirs", "origin/theirs", "mine\n"), status().let { Triple(it.branch, it.upstream, fs.read("$app/One.kt")) })
+    assertNull(git.createBranch(root, "feat/new"))
+    assertEquals("feat/new", status().branch)
+    // Where the other branch has other text in that file Git refuses, and nothing is lost.
+    assertEquals(true, git.switch(root, GitBranch("side"))?.contains("app/One.kt"))
+    assertEquals("feat/new" to "mine\n", status().branch to fs.read("$app/One.kt"))
+    assertEquals(true, git.createBranch(root, "no..name")?.contains("no..name"))
+    assertEquals(true, git.createBranch(root, "main")?.contains("already exists"))
+    // A file with a branch's name is no answer to its name.
+    run("git checkout -q -- app/One.kt && touch side")
+    assertNull(git.switch(root, GitBranch("side")))
+    assertEquals("side\n", fs.read("$app/One.kt"))
 }

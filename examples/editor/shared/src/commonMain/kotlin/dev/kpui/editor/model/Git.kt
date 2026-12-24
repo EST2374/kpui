@@ -15,7 +15,7 @@ interface Git {
      */
     suspend fun committed(path: String, status: GitStatus): String?
 
-    /** Whether [commit] and [rollback] work here; `false` by default. */
+    /** Whether [commit], [rollback], [switch] and [createBranch] work here; `false` by default. */
     val commits: Boolean get() = false
 
     /**
@@ -41,9 +41,37 @@ interface Git {
     suspend fun rollback(root: String, path: String, status: GitStatus): String? =
         throw UnsupportedOperationException("Nothing can be rolled back here")
 
+    /** The branches of the project at [root], those that were committed to last first. */
+    suspend fun branches(root: String): List<GitBranch> = emptyList()
+
+    /**
+     * Goes to [branch]; one that only a remote has becomes a branch here that follows it.
+     * Changes that were not committed come along; where the other branch has other text there
+     * Git refuses. Returns what it said against it, or `null`.
+     */
+    suspend fun switch(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("The branch cannot be changed here")
+
+    /** Makes the branch [name] where the project is now and goes to it. Returns what Git said against it, or `null`. */
+    suspend fun createBranch(root: String, name: String): String? =
+        throw UnsupportedOperationException("Branches cannot be made here")
+
     /** The message of the last commit of the project at [root], or `null` before the first. */
     suspend fun lastMessage(root: String): String? = null
 }
+
+/**
+ * A branch by its [name] ("main", or "origin/main" where it [isRemote], which is as it was
+ * fetched last): whether it is the current one, the [upstream] it is pushed to, and how long
+ * ago it was committed to, as Git writes it ("3 days ago").
+ */
+data class GitBranch(
+    val name: String,
+    val isCurrent: Boolean = false,
+    val isRemote: Boolean = false,
+    val upstream: String? = null,
+    val age: String = "",
+)
 
 /** How a file differs from the last commit. */
 enum class GitChange {
@@ -236,6 +264,30 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         }
     }
 
+    override suspend fun branches(root: String): List<GitBranch> {
+        // No name has a line break or a NUL in it.
+        val printed = git(
+            root, "for-each-ref", "--sort=-committerdate",
+            "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(symref)%00%(committerdate:relative)", "refs/heads", "refs/remotes",
+        ).orEmpty()
+        return printed.lines().mapNotNull { line ->
+            val (head, ref, upstream, points, age) = line.split('\u0000').takeIf { it.size == 5 } ?: return@mapNotNull null
+            // "origin/HEAD" only says which branch a clone starts with.
+            if (points.isNotEmpty()) return@mapNotNull null
+            GitBranch(
+                ref.removePrefix(HEADS).removePrefix(REMOTES), head == "*", ref.startsWith(REMOTES),
+                upstream.removePrefix(REMOTES).removePrefix(HEADS).ifEmpty { null }, age,
+            )
+        }
+    }
+
+    // The dashes at the end say that the name before them is a branch and no file.
+    override suspend fun switch(root: String, branch: GitBranch): String? =
+        if (branch.isRemote) refusal(root, "checkout", "--quiet", "--track", branch.name, "--")
+        else refusal(root, "checkout", "--quiet", branch.name, "--")
+
+    override suspend fun createBranch(root: String, name: String): String? = refusal(root, "checkout", "--quiet", "-b", name)
+
     override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
 
     // A file as Git's commands take it: by its name, in which a star is a star.
@@ -254,6 +306,9 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         // Takes no lock to read, so that a commit made at the same moment does not fail on the
         // editor, and starts no file watcher that the repository's settings name.
         val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false")
+
+        const val HEADS = "refs/heads/"
+        const val REMOTES = "refs/remotes/"
 
         // In front of a name that counts from the repository's top.
         const val TOP = ":(top,literal)"

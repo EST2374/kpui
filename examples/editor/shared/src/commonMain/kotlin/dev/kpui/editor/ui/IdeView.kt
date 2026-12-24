@@ -546,11 +546,38 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    /** The project's branches, from the first time they are asked for. */
+    var branches: BranchPicker? by state(null)
+        private set
+
+    /** Lists the project's branches, to go to another or to make one; does nothing where Git only reads. */
+    fun openBranches() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (gitStatus == null) return
+        val picker = branches ?: BranchPicker(git, root).also {
+            it.save = { saved(editors.keys.toList()) }
+            it.onChanged = {
+                indexStale = true
+                symbolsStale = true
+                listing(root) { tree.reload() }
+                followDisk()
+            }
+            branches = it
+        }
+        paletteOpen = false
+        picker.open()
+    }
+
     // In a tab like a program's, but not one of [runs]: Shift+F10 is no key to push with.
     private fun runGit(command: String) {
         val tool = terminalTool() ?: return
-        bottomTool = BottomTool.Terminal
-        tool.run(RunTarget(command.split(' ').take(2).joinToString(" "), command, root))
+        // A pull writes to the files, and must not find what is typed in them missing.
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            bottomTool = BottomTool.Terminal
+            tool.run(RunTarget(command.split(' ').take(2).joinToString(" "), command, root))
+        }
     }
 
     // Writes the files at paths that have changes; says which one could not be written.
@@ -1656,6 +1683,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             child(status)
+            branches?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, Unsplit, ReloadProject, CloseProject))
             searchEverywhere(this)
@@ -1737,7 +1765,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 if (gitStatus != null && fs.git?.commits == true) {
                     onAction<OpenCommit> { openCommit() }
-                    if (shells != null) onAction<PushCommits> { pushCommits() }
+                    onAction<OpenBranches> { openBranches() }
+                    if (shells != null) {
+                        onAction<PushCommits> { pushCommits() }
+                        onAction<PullCommits> { runGit("git pull") }
+                        onAction<FetchCommits> { runGit("git fetch") }
+                    }
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
@@ -2180,6 +2213,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (commitsHere) {
                     action(OpenCommit, mnemonic = 'c')
                     if (hasShells) action(PushCommits, mnemonic = 'u')
+                    separator()
+                    action(OpenBranches, mnemonic = 'b')
+                    if (hasShells) {
+                        action(PullCommits, mnemonic = 'l')
+                        action(FetchCommits, mnemonic = 'f')
+                    }
                     separator()
                 }
                 action(EditAction(EditCommand.NextChange), mnemonic = 'n')
@@ -3472,20 +3511,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
-    private fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
-        val hit = BooleanArray(text.length)
-        for (p in positions) if (p - offset in text.indices) hit[p - offset] = true
-        var start = 0
-        while (start < text.length) {
-            var end = start
-            while (end < text.length && hit[end] == hit[start]) end++
-            val piece = text.substring(start, end)
-            if (hit[start]) box.text(piece) { textColor(palette.accent); semibold() } else box.text(piece)
-            start = end
-        }
-    }
-
     /** The settings in a dialog, on a desktop. */
     private fun settingsDialog(box: Div) {
         box.dialog(settingsOpen, onClose = { settingsOpen = false }, title = "Settings") {
@@ -3615,6 +3640,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         id("branch")
                         row(); itemsCenter(); gap(4.px); minW(0.px); maxW(200.px)
                         label("Git branch ${status.branch}")
+                        if (fs.git?.commits == true) {
+                            role(Role.Button); cursorPointer(); keepFocus()
+                            hover { textColor(palette.text) }
+                            tooltip("Branches (${keysOf(OpenBranches)})", placement = Placement.AboveEnd)
+                            onClick { openBranches() }
+                        }
                         icon(BRANCH_ICON) { size(13.px); shrink0(); stroke(2f); color(palette.textMuted) }
                         text(status.branch) { maxLines(1); ellipsis() }
                     }
@@ -3642,6 +3673,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
         }
+    }
+}
+
+/** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
+internal fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
+    val hit = BooleanArray(text.length)
+    for (p in positions) if (p - offset in text.indices) hit[p - offset] = true
+    var start = 0
+    while (start < text.length) {
+        var end = start
+        while (end < text.length && hit[end] == hit[start]) end++
+        val piece = text.substring(start, end)
+        if (hit[start]) box.text(piece) { textColor(palette.accent); semibold() } else box.text(piece)
+        start = end
     }
 }
 

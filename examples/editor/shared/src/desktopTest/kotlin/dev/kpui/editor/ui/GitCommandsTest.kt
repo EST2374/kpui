@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.NioProjectFs
@@ -23,8 +24,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Committing from the editor (Ctrl+K): the files and their ticks, what changed in them, the message, the push. */
-class CommitUiTest {
+/**
+ * Git's commands in the editor: the commit (Ctrl+K) with its files and their ticks, what
+ * changed in them, the message, the push; and the branches.
+ */
+class GitCommandsTest {
     private var host: HeadlessWindow? = null
     private val clock = VirtualClock()
 
@@ -71,6 +75,28 @@ class CommitUiTest {
             return null
         }
 
+        val asked = ArrayList<String>()
+
+        override suspend fun branches(root: String): List<GitBranch> = listOf(
+            GitBranch("feat/discount", isCurrent = true, upstream = "origin/feat/discount", age = "2 hours ago"),
+            GitBranch("main", upstream = "origin/main", age = "3 days ago"), GitBranch("fix/cart-total", age = "5 weeks ago"),
+            GitBranch("origin/feat/discount", isRemote = true, age = "2 days ago"), GitBranch("origin/main", isRemote = true, age = "3 days ago"),
+            GitBranch("origin/feat/coupons", isRemote = true, age = "6 days ago"),
+        )
+
+        override suspend fun switch(root: String, branch: GitBranch): String? {
+            against?.let { return it }
+            asked += "to ${branch.name}"
+            status = status.copy(branch = branch.name)
+            return null
+        }
+
+        override suspend fun createBranch(root: String, name: String): String? {
+            asked += "new $name"
+            status = status.copy(branch = name)
+            return null
+        }
+
         override suspend fun rollback(root: String, path: String, status: GitStatus): String? {
             rolledBack += path
             this.status = this.status.copy(changes = this.status.changes - path)
@@ -81,7 +107,7 @@ class CommitUiTest {
     private val git = FakeGit()
 
     private inner class GitDisk : ProjectFs by disk {
-        override val git: Git get() = this@CommitUiTest.git
+        override val git: Git get() = this@GitCommandsTest.git
     }
 
     // Shells that only note what they were to run.
@@ -94,13 +120,14 @@ class CommitUiTest {
         }
     }
 
-    private fun open(theme: Theme = Theme.light(), scale: Float = 1f, fs: ProjectFs = GitDisk(), at: String = root, shells: Shells? = null): Pair<IdeView, HeadlessWindow> {
+    private fun open(theme: Theme = Theme.light(), scale: Float = 1f, fs: ProjectFs = GitDisk(), at: String = root, shells: Shells? = null, commit: Boolean = true): Pair<IdeView, HeadlessWindow> {
         val ide = IdeView(fs, at)
         ide.mainMenu = true
         ide.shells = shells
         val window = HeadlessWindow(1200, 760, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         until(window, "Git") { ide.gitStatus != null }
+        if (!commit) return ide to window
         window.window.keyDown("k", Modifiers(control = true))
         until(window, "the files") { ide.commits?.status != null }
         return ide to window
@@ -272,6 +299,65 @@ class CommitUiTest {
     }
 
     @Test
+    fun goesToAnotherBranch() {
+        val (ide, window) = open(commit = false)
+        window.click("branch")
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        assertEquals(listOf("feat/discount", "main", "fix/cart-total", "origin/feat/coupons"), picker.branches.map { it.name }, "none twice")
+        assertTrue(window.shows("3 days ago"))
+        // The field has the focus; Enter takes the best match.
+        window.window.textInput("mn")
+        window.press(Keys.Enter)
+        until(window, "the branch") { ide.gitStatus?.branch == "main" }
+        assertEquals(listOf("to main"), git.asked)
+        assertFalse(picker.isOpen)
+        // Git refuses: the list stays, with what it said.
+        ide.openBranches()
+        git.against = "Your local changes would be overwritten"
+        pass(window, 300)
+        window.click("branch:origin/feat/coupons")
+        until(window, "the refusal") { picker.refused != null }
+        assertTrue(window.shows("Your local changes would be overwritten"))
+        assertTrue(picker.isOpen)
+        window.window.keyDown(Keys.Escape)
+        assertFalse(picker.isOpen)
+    }
+
+    @Test
+    fun makesABranchWithTheNameThatWasTyped() {
+        val (ide, window) = open(commit = false)
+        window.window.keyDown("b", Modifiers(control = true, shift = true))
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        assertNull(picker.newName)
+        picker.query = "main"
+        assertNull(picker.newName, "it is there")
+        // Close to one that is there: Enter would go to that, a click makes the new one.
+        picker.query = "fix/cart"
+        pass(window, 300)
+        window.click("newBranch")
+        until(window, "the branch") { ide.gitStatus?.branch == "fix/cart" }
+        ide.openBranches()
+        picker.query = "try something  "
+        window.renderFrame()
+        window.press(Keys.Enter)
+        until(window, "the second") { git.asked.size == 2 && !picker.isOpen }
+        assertEquals(listOf("new fix/cart", "new try-something"), git.asked)
+    }
+
+    @Test
+    fun pullsAndFetchesInTheTerminal() {
+        val shells = FakeShells()
+        val (ide, window) = open(shells = shells, commit = false)
+        window.window.keyDown("t", Modifiers(control = true))
+        until(window, "the pull") { shells.commands == listOf<String?>("git pull") }
+        window.window.dispatch(FetchCommits)
+        until(window, "the fetch") { shells.commands.lastOrNull() == "git fetch" }
+        assertTrue(ide.runs.isEmpty())
+    }
+
+    @Test
     fun aMergeGoesInAsAWhole() {
         git.status = git.status.copy(merging = true, changes = mapOf(cart to GitChange.Conflicted, notes to GitChange.Untracked))
         disk.contents["$root/.git/MERGE_MSG"] = "Merge branch 'side'\n\n# Conflicts:\n#\tsrc/Cart.kt\n"
@@ -292,7 +378,7 @@ class CommitUiTest {
     fun nothingToCommitWithWhereGitOnlyReads() {
         val reading = object : ProjectFs by disk {
             override val git: Git = object : Git {
-                override suspend fun status(root: String): GitStatus = this@CommitUiTest.git.status
+                override suspend fun status(root: String): GitStatus = this@GitCommandsTest.git.status
                 override suspend fun committed(path: String, status: GitStatus): String? = null
             }
         }
@@ -353,6 +439,17 @@ class CommitUiTest {
             assertTrue(file.exists())
             code.document.undo()
             assertEquals("other\n", code.document.rope.toString())
+            code.document.redo()
+            // The open file is the other branch's after going there; what was typed is saved first.
+            ide.openBranches()
+            until(window, "the branches") { ide.branches!!.branches.size == 1 }
+            ide.branches!!.create("next")
+            until(window, "the new branch") { ide.gitStatus?.branch == "next" }
+            file.writeText("next\n")
+            run("git commit -q -a -m third")
+            until(window, "its text") { code.document.rope.toString() == "next\n" && ide.gitStatus?.changes?.isEmpty() == true }
+            ide.branches!!.choose(GitBranch("main"))
+            until(window, "main's text") { code.document.rope.toString() == "zero\none\ntwo\n" && ide.gitStatus?.branch == "main" }
         } finally {
             host?.dispose()
             host = null
@@ -373,6 +470,13 @@ class CommitUiTest {
             assertNotNull(ide.commits!!.shown)
             pass(window, 600)
             window.screenshot(File(out, "commit-$name.png"))
+            ide.closeCommit()
+            ide.open(cart)
+            ide.openBranches()
+            until(window, "the branches") { window.shows("fix/cart-total") }
+            window.window.textInput("ca")
+            pass(window, 600)
+            window.screenshot(File(out, "branches-$name.png"))
         }
     }
 }

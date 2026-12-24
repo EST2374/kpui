@@ -187,6 +187,21 @@ object PushCommits : Action {
     override val label: String get() = "Push"
 }
 
+/** Lists the branches, to go to another or to make one (Ctrl+Shift+B). */
+object OpenBranches : Action {
+    override val label: String get() = "Branches…"
+}
+
+/** Takes over what others pushed to the branch (IntelliJ's Ctrl+T), in the terminal. */
+object PullCommits : Action {
+    override val label: String get() = "Pull"
+}
+
+/** Asks the remotes what is new, without changing a file, in the terminal. */
+object FetchCommits : Action {
+    override val label: String get() = "Fetch"
+}
+
 /** Lists where the name at the caret is used, in the tool window under the editors. */
 object FindUsages : Action {
     override val label: String get() = "Find usages"
@@ -325,6 +340,9 @@ object IdeKeys {
             bind("ctrl-f2", StopRun)
             bind("primary-k", OpenCommit)
             bind("primary-shift-k", PushCommits)
+            // IntelliJ's Ctrl+Shift+` is a dead key on many keyboards, the German ones too.
+            bind("primary-shift-b", OpenBranches)
+            bind("primary-t", PullCommits)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
