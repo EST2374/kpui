@@ -168,4 +168,45 @@ Before marking a UI change done:
 - [ ] Landscape layout checked for apps supporting rotation (Calculator, Launcher, Clock).
 - [ ] Contrast verified ≥ 4.5:1 for all new/modified text and ≥ 3.0:1 for essential icons/controls.
 - [ ] No unintended hardcoded hex colors, duplicate `drop()` helpers, soft shadows, or gradient seams introduced.
+- [ ] Read against section 9: no accent stripe down a card's side, no sentence that repeats its heading, no dialog on a dialog, every row with one action takes the tap as a whole, and nothing moves when content arrives.
 - [ ] If Android-facing: `./gradlew :examples:android:assembleDebug` succeeds and adaptive icons + dark window backgrounds are verified.
+
+---
+
+## 9. Plain Interfaces: What to Leave Out
+
+An interface that was generated and never looked at again gives itself away by what is too much in it: a stripe of
+colour on every card, a sentence under every heading, a badge on every row. These ten rules are the list of
+[How to unslop your UI, part 1](https://x.com/gkurttech/status/2136014514784989589) by @gkurttech, put the way they
+apply to kpui's apps. Read a new screen against them once it works, and take out what they name.
+
+1. **No coloured stripe down the left side** of a card, a row or a callout. What a colour has to say, the icon and the
+   title say (a weather warning) or a tinted background does (a note's callout). The one bar that stays is the grey
+   one of a quotation, which is a mark of the text like a rule, and it is never the accent colour.
+2. **Delete the extra text.** A sentence under a heading or a switch that says what the name says already goes
+   ("Water: What you drank, a tap for each glass"). A line stays when it tells something the name cannot: what is lost, what it costs,
+   or what the phone does differently from what one expects. The usual case needs no sentence; the exception gets one
+   ("Android shows no notifications of the kpui apps").
+3. **Never put a dialog on a dialog.** A choice inside a dialog or a sheet is made in place (chips, a list that opens
+   in the sheet, a page that slides in), or the first one closes before the next one opens. The exception is the
+   question before something is lost.
+4. **Plain words.** A page is called what it holds ("Files", "Storage", "Backup"), a button what it does ("Delete
+   alarm"). No headline that sells, no "Welcome back", no "Manage your …".
+5. **Look again, then delete more.** Once a screen is done, go through it part by part and ask who would miss it:
+   the greeting, the row of numbers above a list, the filter chips over five entries, the date nobody reads. What
+   nobody would miss goes.
+6. **A badge is for the exception.** If every row carries one ("Delivered", "Active", "Saved"), none says anything.
+   Mark only the row that differs: the message that failed, the train that is late, the permission that is refused.
+7. **Nothing moves when content arrives.** A picture, a link's preview, a count or a message that comes later gets its
+   place before it is there (a fixed height, the aspect ratio from the data), so that what is below it does not jump
+   under the finger.
+8. **The whole row takes the tap.** A row with one action is its target from edge to edge, not only the small button,
+   switch or "Change" at its end: `cursorPointer()` and `onClick` on the row, a pressed colour where it has a
+   background of its own. Its switch or button keeps its own handler, since that is what the keyboard focuses
+   (section 5, "Redundant handlers"); a click it takes does not reach the row, so nothing switches twice. A row with
+   two actions (open the alarm, turn it on) keeps both apart.
+9. **Look at real apps first.** Before a screen that every phone has (an alarm, a contact, a payment's total next to
+   the button that pays), look at how two well-made apps do it, and take the order and the places people already know.
+10. **One skeleton.** While something loads, the placeholder has the layout of what comes: the same rows, heights and
+    picture sizes, in one style in all apps. Not a spinner here, a "Loading…" there and grey boxes of another shape
+    in a third place.
