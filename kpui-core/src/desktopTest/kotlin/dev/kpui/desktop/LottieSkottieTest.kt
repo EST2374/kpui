@@ -118,6 +118,9 @@ class LottieSkottieTest {
     fun textInLinesInABoxAndStroked() = compare("text", floatArrayOf(0f, 25f, 45f, 59f))
 
     @Test
+    fun textAlongAPath() = compare("textpath", floatArrayOf(0f, 13f, 30f, 45.5f, 59f))
+
+    @Test
     fun animatorsThatMoveTheLettersOfAText() = compare("letters", floatArrayOf(0f, 13f, 30f, 45.5f, 59f))
 
     @Test

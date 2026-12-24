@@ -20,20 +20,20 @@ import kotlin.math.tan
  *
  * It is read and drawn by kpui itself, the same on every platform: shape layers (paths,
  * rectangles, ellipses, stars and polygons, groups, fills, strokes with their dashes, ends and
- * corners, gradients, trim paths, merged paths, repeaters), text layers with the animators that move their
- * letters, solid, null and image layers, parents, precompositions with their time stretched or
- * remapped, masks, track mattes, the layers' blend modes, and every property's keyframes with
- * their easing, held or moving along a curve.
+ * corners, gradients, trim paths, merged paths, repeaters), text layers along a line or a path
+ * with the animators that move their letters, solid, null and image layers, parents,
+ * precompositions with their time stretched or remapped, masks, track mattes, the layers' blend
+ * modes, and every property's keyframes with their easing, held or moving along a curve.
  *
  * Text is drawn with the letters' shapes that the file brings ("Glyphs" in Bodymovin's
  * settings). Letters it has no shape of come from the system's fonts, the one the file names if
  * it is installed: filled only, never mirrored or skewed, and cut by the box around a mask.
  *
- * Not drawn: text along a path, images that are not in the file itself, effects, and the blend
- * mode "hard mix", which lies over what is below it. Masks and mattes cut along the shapes they
- * are made of: a mask's feather and expansion are left out, and where shapes of different opacity
- * make one mask or matte, it lets everything through as the strongest of them does. An image is
- * cut by the box around a mask.
+ * Not drawn: images that are not in the file itself, effects, and the blend mode "hard mix",
+ * which lies over what is below it. Masks and mattes cut along the shapes they are made of: a
+ * mask's feather and expansion are left out, and where shapes of different opacity make one mask
+ * or matte, it lets everything through as the strongest of them does. An image is cut by the box
+ * around a mask.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
     /** The width of the animation's stage. */
@@ -607,7 +607,7 @@ private class LottieReader(private val json: String) {
             },
             masks = list(map["masksProperties"]).mapNotNull { mask(it as? Map<*, *> ?: return@mapNotNull null) },
             image = if (type == IMAGE && refId != null) image(refId) else null,
-            text = if (type == TEXT) (map["t"] as? Map<*, *>)?.let { text(it) } else null,
+            text = if (type == TEXT) (map["t"] as? Map<*, *>)?.let { text(it, list(map["masksProperties"])) } else null,
             hidden = map["hd"] == true,
             // In the order of the format's numbers; "hard mix", 17, is the one that is not known.
             blend = BlendMode.entries.getOrNull(int(map["bm"]) ?: 0) ?: BlendMode.Normal,
@@ -634,7 +634,7 @@ private class LottieReader(private val json: String) {
         )
     }
 
-    private fun text(map: Map<*, *>): LottieText? {
+    private fun text(map: Map<*, *>, masks: List<*>): LottieText? {
         val held = (map["d"] as? Map<*, *>)?.get("k")
         val documents = (held as? List<*> ?: listOf(held)).mapNotNull { textDocument(it as? Map<*, *> ?: return@mapNotNull null) }
         if (documents.isEmpty()) return null
@@ -644,7 +644,18 @@ private class LottieReader(private val json: String) {
             list(map["a"]).mapNotNull { animator(it as? Map<*, *> ?: return@mapNotNull null) },
             grouping = int(more?.get("g")) ?: 1,
             alignment = (more?.get("a") as? Map<*, *>)?.let { prop(it) },
+            path = (map["p"] as? Map<*, *>)?.let { textPath(it, masks) },
             glyph = { font, letter -> glyphs[Triple(font.family, font.style, letter)] },
+        )
+    }
+
+    /** The mask that the letters stand along, by its number: usually one that cuts nothing. */
+    private fun textPath(map: Map<*, *>, masks: List<*>): LottieTextPath? {
+        val mask = masks.getOrNull(int(map["m"]) ?: return null) as? Map<*, *> ?: return null
+        fun part(name: String): LottieProp? = (map[name] as? Map<*, *>)?.let { prop(it) }
+        return LottieTextPath(
+            shapeProp(mask["pt"] as? Map<*, *> ?: return null),
+            first = part("f"), last = part("l"), forced = part("a"), upright = part("p"), reversed = part("r"),
         )
     }
 

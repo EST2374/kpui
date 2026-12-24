@@ -486,6 +486,37 @@ def letters():
     return with_letters(comp("letters", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
 
 
+def text_path():
+    """Texts along a path: from the left, the right and the middle, round a circle, on one that bends, and past its ends."""
+    red, blue = (0.91, 0.34, 0.31), (0.25, 0.49, 0.84)
+
+    def along(layer, pt, first=0, last=0, turning=1, back=0):
+        """`layer` along the path `pt`, which is a mask of it that cuts nothing."""
+        layer["hasMask"] = True
+        layer["masksProperties"] = [{"inv": False, "mode": "n", "pt": pt, "o": fixed(100), "x": fixed(0), "nm": "Path"}]
+        still = lambda v: v if isinstance(v, dict) else fixed(v)
+        layer["t"]["p"] = {"m": 0, "f": still(first), "l": still(last), "a": fixed(0), "p": fixed(turning), "r": fixed(back)}
+        return layer
+
+    def wave(high):
+        return {"i": [[-30, 0], [-30, 0], [-30, 0]], "o": [[30, 0], [30, 0], [30, 0]],
+                "v": [[0, 0], [80, -high], [160, 0]], "c": False}
+
+    ring = round_mask("n", 0, 0, 34)["pt"]
+    bends = {"a": 1, "k": [{"t": 0, "s": [wave(40)], **EASE}, {"t": 59, "s": [wave(-30)]}]}
+    layers = [
+        along(text_layer(1, says("TOTAL LOT", 22), layer_transform(p=(20, 60))), fixed(wave(40)), first=moving((0, 0), (59, 90))),
+        along(text_layer(2, says("TOTAL LOT", 22, red, j=1), layer_transform(p=(220, 60))), fixed(wave(40)), last=-10),
+        along(text_layer(3, says("TOTAL LOT", 22, blue, j=2), layer_transform(p=(20, 120))), bends),
+        along(text_layer(4, says("A LOT TO TILT", 18, red), layer_transform(p=(250, 140))), ring, first=moving((0, 0), (59, -100))),
+        along(text_layer(5, says("TOLL TILL", 18, blue), layer_transform(p=(350, 140))), ring, back=1),
+        along(text_layer(6, says("TOTAL", 22), layer_transform(p=(20, 190))), fixed(wave(30)), turning=0, first=20),
+        along(text_layer(7, says("LIT", 22, red), layer_transform(p=(20, 190)),
+                         [animator({"p": fixed(0, -12), "r": fixed(40)}, start=moving((0, 0), (59, 100)))]), fixed(wave(30)), first=110),
+    ]
+    return with_letters(comp("textpath", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
+
+
 def even_odd():
     """Fills by the even-odd rule: rings, a star that crosses itself, a gradient, a clip and a matte."""
     def odd(paint):
@@ -575,7 +606,7 @@ def blend():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, even_odd, merge, blend):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

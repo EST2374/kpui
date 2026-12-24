@@ -1670,7 +1670,10 @@ A text layer (`LottieText.kt`) is worked out in two steps. Where its letters sta
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A
 letter whose shape is in the file is then a path like all others, so masks and mattes cut it and
-text can be a matte itself; letters of the same paint that follow each other are one path. One
+text can be a matte itself; letters of the same paint that follow each other are one path. A
+layer's text can stand along the path of one of its masks (`LottieTextPath`): how far a letter's
+middle is from the start of the text is how far it is along the path, which is measured once a
+frame, and the transform there comes before the animators' own. One
 that is not in the file is laid out by the window's text system, at its own size and not at the
 one the user reads at (`TextLayoutCache.layoutAtOwnSize`), and turned by a layer.
 

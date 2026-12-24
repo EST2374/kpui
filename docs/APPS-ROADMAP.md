@@ -428,7 +428,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Merged paths and fills by the even-odd rule too (`PathMergeTest`; 0.2 and 0.1 % of the pixels
     differ from Skottie's). And the layers' blend modes (`Scene.pushLayer(opacity, blend)`; 0.05 %
     differ, and every GPU renderer is within 1 of 255 of the CPU reference).
-    *Not yet:* text along a path, effects, a mask's feather and expansion, expressions.
+    And text along a path (0.13 to 0.22 %).
+    *Not yet:* effects, a mask's feather and expansion, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
