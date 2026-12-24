@@ -116,7 +116,7 @@ internal class LinuxShell : ShellSystem {
         connections = Connections(model, machine, ::onUi)
         followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
-        scope.launch { model.wallpapers = withContext(Threads.desk) { readWallpapers() } }
+        readWallpapers()
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -717,9 +717,23 @@ internal class LinuxShell : ShellSystem {
     // Wallpapers and monitors
     // -----------------------------------------------------------------------------------------
 
-    private fun readWallpapers(): List<Wallpaper> {
-        val folder = listOfNotNull(environment("KPUI_SHELL_WALLPAPERS"), "$pictureFolder/Wallpapers", "$pictureFolder/wallpapers", "/usr/share/backgrounds").firstOrNull(::exists) ?: return emptyList()
-        return listFiles(folder).filter { it.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp") }.sortedBy { it.lowercase() }.map { Wallpaper("$folder/$it") }
+    // On a picture's thread: the folder may be on a disk that sleeps, or in the network.
+    override fun readWallpapers() {
+        val chosen = saved["wallpaperFolder"].orEmpty().ifEmpty { null }
+        scope.launch {
+            val (folder, all) = withContext(Threads.picture()) {
+                // One that is not there now, such as on a stick, is used again once it is.
+                val folder = listOfNotNull(chosen, environment("KPUI_SHELL_WALLPAPERS"), "$pictureFolder/Wallpapers", "$pictureFolder/wallpapers", "/usr/share/backgrounds").firstOrNull(::exists)
+                folder to folder?.let(::picturesIn).orEmpty().map { Wallpaper("$folder/$it") }
+            }
+            model.wallpaperFolder = folder.orEmpty()
+            model.ownFolder = chosen != null
+            model.wallpapers = all
+        }
+    }
+
+    override fun readFolder(path: String, then: (Folder?) -> Unit) {
+        scope.launch { then(withContext(Threads.picture()) { folderAt(path, home) }) }
     }
 
     private val monitorFile = environment("KPUI_SHELL_MONITORS") ?: "$home/.config/hypr/config/monitors.lua"
@@ -808,7 +822,7 @@ internal class LinuxShell : ShellSystem {
                 onUi { model.emojis = list }
             }
             panel == Panel.Monitors -> readMonitors()
-            panel == Panel.Wallpapers -> scope.launch { model.wallpapers = withContext(Threads.desk) { readWallpapers() } }
+            panel == Panel.Wallpapers -> readWallpapers()
             panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()

@@ -23,6 +23,9 @@ class DesktopTest {
         override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) { asked.add(wallpaper to then) }
         val pictures = HashMap<String, ImageRequest>()
         override fun picture(source: String): ImageRequest? = pictures[source]
+        override fun readWallpapers() { calls.add("read wallpapers") }
+        val folders = HashMap<String, Folder>()
+        override fun readFolder(path: String, then: (Folder?) -> Unit) = then(folders[path])
     }
 
     private val system = FakeSystem()
@@ -388,6 +391,50 @@ class DesktopTest {
         model.chooseWallpaper(all[0])
         model.nextWallpaper()
         assertEquals(all[0], model.wallpaper)
+    }
+
+    @Test
+    fun theWallpapersComeFromAnotherFolder() {
+        val home = Folder("/home/anna/Pictures", listOf("Holidays", "Screenshots", "Wallpapers", "With a rather long name, as folders of cameras have"), 0)
+        val holidays = Folder(home.inside("Holidays"), emptyList(), 12)
+        for (folder in listOf(home, holidays)) system.folders[folder.path] = folder
+        model.wallpaperFolder = home.path
+        model.toggle(Panel.Wallpapers)
+        val look = look()
+        val window = HeadlessWindow(600, 420) { Panelled(WallpaperPanel(model), look) }
+        window.render()
+        window.click("another folder")
+        window.picture("wallpaper-folder")
+        // One without pictures is only on the way to another.
+        window.click("folder use")
+        assertEquals(home, model.browsing)
+        window.click("folder-Holidays")
+        window.render()
+        assertTrue(window.shows("12 pictures in this folder"))
+        window.click("folder above")
+        window.render()
+        assertEquals(home, model.browsing)
+        window.click("folder path")
+        window.window.textInput("x")
+        window.window.keyDown(Keys.Enter)
+        window.render()
+        assertTrue(window.shows("There is no such folder"))
+        window.picture("wallpaper-folder-none")
+        window.click("folder-Holidays")
+        window.render()
+        assertTrue(!window.shows("There is no such folder"))
+        window.click("folder use")
+        assertEquals(holidays.path, system.saved["wallpaperFolder"])
+        assertEquals("read wallpapers", system.calls.last())
+        assertNull(model.browsing)
+        window.render()
+        window.click("usual folder")
+        assertEquals("", system.saved["wallpaperFolder"])
+        // Closed on the way, it begins with the wallpapers again.
+        model.browse()
+        model.close()
+        assertNull(model.browsing)
+        window.dispose()
     }
 
     /** A picture of one colour that is read when the test says so. */

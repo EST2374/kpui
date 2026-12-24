@@ -150,6 +150,12 @@ data class Wallpaper(val path: String) {
     val name: String get() = path.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ')
 }
 
+/** A folder somebody looks into: the names of those in it, and how many pictures it holds. */
+data class Folder(val path: String, val folders: List<String>, val pictures: Int) {
+    val above: String? get() = if (path == "/") null else path.substringBeforeLast('/').ifEmpty { "/" }
+    fun inside(name: String): String = path.trimEnd('/') + "/" + name
+}
+
 /** What about the machine stays the same or changes slowly, a name and a value each. */
 data class Facts(val user: String = "", val host: String = "", val uptime: String = "", val system: List<Pair<String, String>> = emptyList(), val resources: List<Pair<String, String>> = emptyList())
 
@@ -257,6 +263,12 @@ interface ShellSystem {
 
     /** The picture [source] names, a file, a URL or an icon's name; null where there can be none. */
     fun picture(source: String): ImageRequest? = null
+
+    /** Reads the wallpapers again, from the folder saved as `wallpaperFolder` or else the usual one. */
+    fun readWallpapers() {}
+
+    /** Looks into the folder [path], which may begin with `~`, and gives it to [then]; null where there is none that can be read. */
+    fun readFolder(path: String, then: (Folder?) -> Unit) {}
 
     /** Looks for the [mainColor] of [wallpaper] and gives it to [then], which is not called where the picture cannot be read. */
     fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {}

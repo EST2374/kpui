@@ -130,6 +130,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun close() {
         if (panel == null) return
         panel = null
+        stopBrowsing()
         monthsAway = 0
         chosenDay = null
         if (bluetooth?.searching == true) system.searchBluetooth(false)
@@ -880,6 +881,35 @@ class ShellModel(val system: ShellSystem) : Entity() {
         // Where every monitor has its own there may be none for all of them, and none is needed.
         if (own.isEmpty() || wallpaper != null) other(wallpaper)?.let(::chooseWallpaper)
         for ((screen, was) in own) other(was)?.let { chooseWallpaper(it, screen) }
+    }
+
+    /** The folder the [wallpapers] are from, empty where there is none; [ownFolder] where somebody chose it. */
+    var wallpaperFolder by state("")
+    var ownFolder by state(false)
+
+    /** The folder being looked into for another one, null while nobody does. */
+    var browsing by state<Folder?>(null)
+        private set
+    /** What was typed names no folder that can be read. */
+    var noFolder by state(false)
+        private set
+
+    fun browse(path: String = wallpaperFolder.ifEmpty { "~" }) = system.readFolder(path) { found ->
+        noFolder = found == null
+        if (found != null && panel == Panel.Wallpapers) browsing = found
+    }
+
+    fun stopBrowsing() {
+        browsing = null
+        noFolder = false
+    }
+
+    /** Takes the wallpapers from [path] from now on, or from the usual folder. The picture shown stays until another is chosen. */
+    fun takeWallpapersFrom(path: String?) {
+        stopBrowsing()
+        ownFolder = path != null
+        system.save("wallpaperFolder", path.orEmpty())
+        system.readWallpapers()
     }
 
     /** After how many minutes the wallpaper changes by itself, 0 for never. */

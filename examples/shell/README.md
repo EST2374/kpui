@@ -91,8 +91,9 @@ rest uses the tools a Wayland desktop has, and what is missing is left out: `pac
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
 `~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Wallpapers are the
-pictures in `Wallpapers` in the user's pictures folder (or the folder `KPUI_SHELL_WALLPAPERS`
-names), screenshots go to `Screenshots` there.
+pictures in the folder chosen in the wallpaper panel; without one, or while it is not there, in
+the folder `KPUI_SHELL_WALLPAPERS` names or `Wallpapers` in the user's pictures folder.
+Screenshots go to `Screenshots` there.
 
 - The **clipboard's** history is only in memory, its pictures in `$XDG_RUNTIME_DIR`; what a
   password manager marks as secret is left out.
@@ -168,6 +169,7 @@ workspaces and the window's title of its own monitor, and a panel hangs from the
 opened at. What comes up by itself, a panel opened with a key, a notification or a level, is on
 the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one,
 and after how many minutes another one of the folder fades in by itself (`wallpaper-next` does so at once).
+"Another folder" there chooses where the pictures come from.
 
 ## What is missing
 
