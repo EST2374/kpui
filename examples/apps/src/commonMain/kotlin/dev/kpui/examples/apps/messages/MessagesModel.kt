@@ -485,6 +485,18 @@ class MessagesModel(
         }
     }
 
+    /**
+     * Whether leaving the conversation would lose a voice message: one attached and not sent,
+     * or one being recorded for longer than a wrong tap takes ([worthAsking]).
+     */
+    val holdsVoiceMessage: Boolean get() = recording && worthAsking || attachments.any(::isRecording)
+
+    /** Whether the running recording is long enough to ask before it is thrown away. */
+    val worthAsking: Boolean get() = recordedMillis >= ASK_RECORD_MILLIS
+
+    /** Whether [attachment] was recorded here, so that taking it out deletes it. */
+    fun isRecording(attachment: Attachment): Boolean = attachment.key in recorded
+
     /** Throws the recording away and frees the microphone; one still starting does not begin. */
     fun cancelRecording() {
         if (recordingFor == Long.MIN_VALUE) return
@@ -1343,6 +1355,9 @@ class MessagesModel(
 
         // A recording shorter than this is not worth starting.
         private const val MIN_RECORD_MILLIS = 5_000L
+
+        // From this length on a recording is not thrown away without asking.
+        private const val ASK_RECORD_MILLIS = 3_000L
 
         // A recording counts its time in steps of this length.
         const val RECORD_TICK_MILLIS = 250L

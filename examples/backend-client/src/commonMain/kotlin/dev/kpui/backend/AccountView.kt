@@ -65,9 +65,13 @@ class AccountView(
         })
     }
 
+    // The question before this device is signed out.
+    private var confirming by state<Confirmation?>(null)
+
     override fun render(): Element = div {
         shownBy = Kpui.currentWindow()
         col(); flex1(); minH(0.px)
+        confirmDialog(confirming, onClose = { confirming = null })
         val palette = theme.palette
         div {
             row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
@@ -302,7 +306,14 @@ class AccountView(
         div {
             row(); gap(10.px); wrap()
             if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
-            button("Sign out", ButtonVariant.Default) { id("sign-out"); onClick { launch { backend.signOut() } } }
+            button("Sign out", ButtonVariant.Default) {
+                id("sign-out")
+                onClick {
+                    confirming = Confirmation(
+                        "Sign out on this device?", "What is on it stays, but no longer syncs. To sign in again you need your password.", "Sign out",
+                    ) { launch { backend.signOut() } }
+                }
+            }
         }
         homeNetworkNote {
             if (!asking) launch {

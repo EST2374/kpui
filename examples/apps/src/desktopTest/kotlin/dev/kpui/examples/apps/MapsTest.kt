@@ -974,6 +974,10 @@ class MapsTest {
         window.settle()
         window.click("recents-clear")
         window.settle()
+        assertTrue(window.shows("Clear the last places?"))
+        assertTrue(model.recents.isNotEmpty(), "asked first")
+        window.click("confirm-action")
+        window.settle()
         assertEquals(emptyList(), model.recents)
         assertFalse(model.searchOpen && model.recents.isNotEmpty())
         // The panel has nothing left to offer and fades away; nothing on it can be pressed.

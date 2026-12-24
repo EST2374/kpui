@@ -381,7 +381,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         bottomBar()
         insertFab()
         // Above the bar with "Checklist" and the time of the last edit.
-        model.exported?.let { exportBar(it, above = 64f) }
+        val removed = draft.removed
+        val exported = model.exported
+        if (removed != null) {
+            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(64.px) })
+        } else if (exported != null) exportBar(exported, above = 64f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
