@@ -137,7 +137,7 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     assertNull(git.createBranch(root, "feat/new"))
     assertEquals("feat/new", status().branch)
     // Where the other branch has other text in that file Git refuses, and nothing is lost.
-    assertEquals(true, git.switch(root, GitBranch("side"))?.contains("app/One.kt"))
+    assertEquals(true, git.switch(root, GitBranch("side"))?.contains("\n    app/One.kt\n"))
     assertEquals("feat/new" to "mine\n", status().branch to fs.read("$app/One.kt"))
     assertEquals(true, git.createBranch(root, "no..name")?.contains("no..name"))
     assertEquals(true, git.createBranch(root, "main")?.contains("already exists"))

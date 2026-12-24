@@ -299,7 +299,9 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
     // Runs a command that changes something; what it says when it fails, else null.
     private suspend fun refusal(folder: String, vararg arguments: String): String? {
         val answer = run(listOf("-C", folder) + CAREFUL + arguments, true) ?: return "The git program could not be started"
-        return if (answer.succeeded) null else answer.printed.trim().ifEmpty { "Git failed and did not say why" }
+        return if (answer.succeeded) null else answer.printed.trim()
+            // Git sets the files it lists in with a tab, which a text on the screen has no glyph for.
+            .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }
     }
 
     private companion object {
