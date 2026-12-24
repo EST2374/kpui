@@ -69,7 +69,7 @@ class MessagesActivity : Activity() {
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, if (target is TextTarget.Web) "No browser to open the link in" else "No app opens this", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (target is TextTarget.Web) "This device has no browser to open the link in" else NO_APP, Toast.LENGTH_LONG).show()
         }
     }
 

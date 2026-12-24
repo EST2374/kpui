@@ -51,8 +51,9 @@ object MapDefaults {
     const val SEARCH = "https://nominatim.openstreetmap.org"
 
     /**
-     * Transitous's MOTIS server, for routes by public transport across Europe. Its
-     * [usage policy](https://transitous.org/api/) is kept in [Transitous].
+     * Transitous's MOTIS server, for routes by public transport across Europe and for places
+     * while they are typed. Its [usage policy](https://transitous.org/api/) is kept in
+     * [Transitous] and [PlaceSuggestions].
      */
     const val ROUTES = Transitous.SERVER
 
@@ -484,7 +485,7 @@ class WebTiles(
             else -> {
                 // Refused or overloaded: asking on would only make it worse.
                 pausedUntil = now + PAUSE_MILLIS
-                trouble = "The map server answered ${answer.status}"
+                trouble = serverTrouble(answer.status)
                 kept?.bytes
             }
         }
@@ -543,3 +544,11 @@ class WebTiles(
         }
     }
 }
+
+/**
+ * What the map says when its server answers [status] instead of tiles. The number says nothing to
+ * most people, but goes along when they report it.
+ */
+internal fun serverTrouble(status: Int): String =
+    if (status == 429) "The map server is busy. The map comes back by itself"
+    else "The map server has a problem ($status). The map comes back by itself"
