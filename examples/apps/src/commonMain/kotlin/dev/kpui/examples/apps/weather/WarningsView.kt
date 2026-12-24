@@ -22,17 +22,10 @@ internal fun warningColor(level: WarningLevel, palette: Palette): Color = when (
  * tomorrow" once it is in force, "From 22:00 today until 06:00 tomorrow" before.
  */
 fun warningTime(warning: WeatherWarning, forecast: Forecast, now: Long): String {
-    fun day(millis: Long): Long = Math.floorDiv(millis / 1000 + forecast.offset, 86_400L)
-    fun word(millis: Long): String = when (day(millis) - day(now)) {
-        0L -> "today"
-        1L -> "tomorrow"
-        else -> WEEKDAYS[Math.floorMod(day(millis) + 3, 7L).toInt()]
-    }
+    fun word(millis: Long): String = forecast.dayWord(millis, now)
     val until = "${forecast.clock(warning.end)} ${word(warning.end)}"
     return if (warning.start <= now) "Until $until" else "From ${forecast.clock(warning.start)} ${word(warning.start)} until $until"
 }
-
-private val WEEKDAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /**
  * The warnings for a place, as a card under the weather now: each with its level's colour,
@@ -86,14 +79,18 @@ internal fun Div.warningsCard(
 
 /**
  * The most severe of [warnings] in a line under the weather now, in its level's colour:
- * "Orange wind warning", and how many more there are. Nothing without warnings.
+ * "Orange wind warning", and how many more there are. A tap calls [show] with it, to go to the
+ * card below that has it in full. Nothing without warnings.
  */
-internal fun Div.warningLine(warnings: List<WeatherWarning>) {
+internal fun Div.warningLine(warnings: List<WeatherWarning>, show: (WeatherWarning) -> Unit) {
     val first = warnings.firstOrNull() ?: return
     val color = warningColor(first.level, theme.palette)
     div {
         id("warning-line"); row(); itemsCenter(); gap(6.px); mt(10.px); px(10.px); py(5.px); selfStart()
-        rounded(12.px); bg(Color.Black.withAlpha(0.28f))
+        rounded(12.px); bg(Color.Black.withAlpha(0.28f)); cursorPointer()
+        role(Role.Button)
+        active { bg(Color.Black.withAlpha(0.45f)) }
+        onClick { show(first) }
         icon(WARNING_ICON) { size(16.px); flexNone(); stroke(2f); color(color) }
         val more = if (warnings.size > 1) " · ${warnings.size - 1} more" else ""
         text("${first.level.label} ${first.kind.label.lowercase()} warning$more") { size(14.px); weight(FontWeight.Medium); color(color) }

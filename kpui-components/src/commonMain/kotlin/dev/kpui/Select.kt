@@ -3,8 +3,9 @@ package dev.kpui
 /**
  * One choice out of a list, in a field that opens a menu of the options: a country, a
  * language, a sort order, where a [segmentedButton] would have too many segments. The field
- * shows the chosen option's [label] (or [placeholder] while [selected] is `null`) and a chevron;
- * the menu marks the chosen option with a check.
+ * shows the chosen option's [label] (or [placeholder] while [selected] is none of [options]) and
+ * a chevron; the menu marks the chosen option with a check. `null` can be an option like any
+ * other: "Never" beside the days, "Off" beside the times.
  *
  * Controlled like every input, and twice as [datePicker] is: [selected] is the chosen option and
  * [onChange] asks for another; [open] says whether the menu shows and [onOpenChange] asks to
@@ -67,7 +68,7 @@ private fun <T> buildSelect(
     val current = theme
     val palette = current.palette
     val metrics = current.metrics
-    val chosen = if (selected == null) -1 else options.indexOf(selected)
+    val chosen = options.indexOf(selected)
     val shown = if (chosen >= 0) label(options[chosen]) else null
 
     fun step(by: Int) {
@@ -80,7 +81,7 @@ private fun <T> buildSelect(
     field.apply {
         row(); itemsCenter(); gap(8.px); flexNone()
         h(metrics.controlHeight); minW(160.px); pl(12.px); pr(8.px)
-        rounded(metrics.radius)
+        corners(metrics.radius)
         bg(palette.surface)
         border(metrics.borderWidth, if (open) palette.accent else palette.border)
         textColor(palette.text)

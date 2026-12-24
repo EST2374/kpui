@@ -19,6 +19,26 @@ class SceneTest {
     }
 
     @Test
+    fun aLayerKeepsHowItMixesAndAVisitorThatDoesNotKnowHowDrawsItPlain() {
+        val scene = Scene()
+        scene.pushLayer(0.5f, BlendMode.Multiply)
+        scene.popLayer()
+        scene.pushLayer(0.25f)
+        scene.popLayer()
+        val copy = Scene()
+        for (op in scene.ops) copy.add(op)
+        val layers = copy.ops.filterIsInstance<DrawOp.PushLayer>()
+        assertEquals(listOf(BlendMode.Multiply, BlendMode.Normal), layers.map { it.blend })
+        assertEquals(listOf(0.5f, 0.25f), layers.map { it.opacity })
+        val plain = ArrayList<Float>()
+        copy.replay(object : SceneVisitor by LottieTest.Nothing {
+            override fun pushLayer(opacity: Float) { plain.add(opacity) }
+            override fun pushLayer(opacity: Float, blend: BlendMode) = super<SceneVisitor>.pushLayer(opacity, blend)
+        })
+        assertEquals(listOf(0.5f, 0.25f), plain)
+    }
+
+    @Test
     fun aLineAndACircleAreNumbersThatReadAsTheShapesTheyLookLike() {
         val scene = Scene()
         scene.line(1f, 2f, 30f, 40f, rgb(0x112233), 3f)
@@ -62,7 +82,45 @@ class SceneTest {
         val triangle = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close()
         assertEquals(true, covered { path(triangle, 5f, 20f, PathPaint(Color.Black)) })
         assertEquals(false, covered { path(triangle, 2f, 20f, PathPaint(Color.Black)) })
+        val soft = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close().blurred(4f)
+        assertEquals(true, covered { path(soft, 2f, 20f, PathPaint(Color.Black)) }, "a soft edge reaches further")
+        assertEquals(true, covered { vector(soft, 2f, 20f, 1f, 1f, Color.Black, null, 0f) })
         assertEquals(false, covered { circle(5f, 20f, 4f, Color.Black) })
         assertEquals(false, covered { circle(20f, 20f, 4f, Color.Transparent) })
+    }
+
+    @Test
+    fun aPictureIsDrawnInItsOwnColoursOrInOne() {
+        val image = Image(4, 4, "pixels")
+        val box = Rect(1f, 2f, 8f, 8f)
+        val all = Rect(0f, 0f, 4f, 4f)
+        val scene = Scene()
+        scene.picture(image, box, all, Corners.Zero)
+        scene.picture(image, box, all, Corners.Zero, rgb(0x112233))
+        scene.picture(image, box, all, Corners.Zero, Color.Transparent)
+        val pictures = scene.ops.map { it as DrawOp.Picture }
+        assertEquals(listOf(null, rgb(0x112233)), pictures.map { it.tint }, "nothing is drawn in no colour")
+        // Written again from the operations, and moved as a cached view is.
+        val again = Scene().apply { scene.ops.forEach(::add); translate(10f, 0f, 1f) }
+        assertEquals(listOf(null, rgb(0x112233)), again.ops.map { (it as DrawOp.Picture).tint })
+        assertEquals(Rect(11f, 2f, 8f, 8f), (again.ops[1] as DrawOp.Picture).bounds)
+    }
+
+    @Test
+    fun anImgTakesTheColourOfTheTextAroundIt() {
+        val image = Image(4, 4, "pixels")
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div {
+                textColor(rgb(0x445566))
+                img(image)
+                img(image) { tint() }
+                img(image) { tint(rgb(0x112233)) }
+                img(image) { tint(); tint(null) }
+            }
+        })
+        assertEquals(
+            listOf(null, rgb(0x445566), rgb(0x112233), null),
+            window.draw(100f, 100f).ops.filterIsInstance<DrawOp.Picture>().map { it.tint },
+        )
     }
 }

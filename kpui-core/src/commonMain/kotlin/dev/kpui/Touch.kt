@@ -13,6 +13,70 @@ enum class PointerKind { Mouse, Touch, Pen }
 /** Where a gesture of several events stands: its first event, one of the middle, its last. */
 enum class GesturePhase { Start, Move, End }
 
+/** Which way a drag has to begin for [Div.onDrag] to take it. */
+enum class DragAxis {
+    /** Any way. */
+    Both,
+
+    /** More to the side than up or down: a swipe between pages, a row pushed aside. */
+    Horizontal,
+
+    /** More up or down than to the side: a sheet, a value pulled up. */
+    Vertical;
+
+    /** Whether a pointer that moved by ([dx], [dy]) since its press went this way. */
+    internal fun fits(dx: Float, dy: Float): Boolean = when (this) {
+        Both -> true
+        Horizontal -> abs(dx) > abs(dy)
+        Vertical -> abs(dy) > abs(dx)
+    }
+}
+
+/**
+ * A finger, or the mouse with its left button down, dragging an element: what [Div.onDrag]
+ * hears, from the start to the end of the drag. All distances are in logical pixels, positive to
+ * the right and downwards; for an element painted turned ([rotate]), along its own axes.
+ */
+class DragEvent internal constructor(
+    /**
+     * Where the drag stands. Every drag that sent [GesturePhase.Start] sends one
+     * [GesturePhase.End] as its last event, unless its element has left the window meanwhile.
+     */
+    val phase: GesturePhase,
+    /** Where the pointer is, in window coordinates; for [GesturePhase.Start], where it was pressed. */
+    val position: Point,
+    /** How far the pointer moved since the event before this one. */
+    val deltaX: Float,
+    /** See [deltaX]. */
+    val deltaY: Float,
+    /** How far the pointer is from where it was pressed. */
+    val movedX: Float,
+    /** See [movedX]. */
+    val movedY: Float,
+    /**
+     * How fast a finger moved when it lifted, in logical pixels a second, on
+     * [GesturePhase.End]: what decides whether a short flick counts, as [MouseEvent.velocityX]
+     * says. It is 0 for a mouse and for a drag that was [cancelled].
+     */
+    val velocityX: Float,
+    /** See [velocityX]. */
+    val velocityY: Float,
+    /**
+     * `true` on the [GesturePhase.End] of a drag that nobody finished: a second finger made it a
+     * pinch, or the system took the touch. What was dragged goes back to where it was.
+     */
+    val cancelled: Boolean,
+    /** What drags: a finger or the mouse. */
+    val pointer: PointerKind,
+    val modifiers: Modifiers,
+) : InputEvent() {
+    /** Where the pointer was pressed, in window coordinates. */
+    val start: Point get() = Point(position.x - movedX, position.y - movedY)
+
+    /** Where the pointer is, relative to the top-left corner of the element as it is painted now. */
+    val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+}
+
 /**
  * Two fingers moving on the screen, for [Div.onPinch]: zoom, pan and turn in one. Each event is
  * the step since the last one, so a handler multiplies its zoom by [scale], moves by [panX] and
@@ -220,6 +284,7 @@ internal class TouchRecognizer(private val window: Window) {
                     window.touchBecameScroll()
                     Mode.Scroll
                 } else {
+                    window.touchBecameDrag()
                     Mode.Drag
                 }
             }
@@ -253,7 +318,10 @@ internal class TouchRecognizer(private val window: Window) {
                 return
             }
         }
-        sample(time, x, y)
+        // A busy app gets the last part of the way with the lift alone, or all of it: without this
+        // a page let go of past its middle went back, and a quick swipe was a tap. The end of an
+        // element's drag says itself where it is.
+        if ((x != lastX || y != lastY) && !window.isDragging) move(id, x, y, time) else sample(time, x, y)
         // Whatever the touch became, a lift closes the popovers it landed outside of; a scroll
         // has no mouseUp to do it.
         window.touchLifted()
@@ -308,7 +376,9 @@ internal class TouchRecognizer(private val window: Window) {
             val left = longPressDeadline - window.nowNanos()
             if (left <= 0) {
                 longPressDeadline = -1L
-                if (window.dispatchLongPress(downX, downY)) {
+                var taken = false
+                window.asTouch { taken = window.dispatchLongPress(downX, downY) }
+                if (taken) {
                     // Felt as on the rest of the phone: the press was taken.
                     window.performHaptic(Haptic.LongPress)
                     mode = Mode.LongPressed

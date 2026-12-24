@@ -95,12 +95,17 @@ class PathGradient private constructor(
  * A part of a [PathPaint]'s surroundings that shows: what lies inside any of [shapes], and what
  * lies outside any of [holes]. A paint with several clips shows only where all of them do. So
  * `PathClip(listOf(circle))` cuts a circle out, and `PathClip(holes = listOf(circle))` cuts a
- * circle away. The paths are in the coordinates of the path that is painted.
+ * circle away. The paths are in the coordinates of the path that is painted. One that is
+ * [blurred][Path.blurred] cuts softly: where two such shapes, or holes, share a clip, what one
+ * of them keeps back the other lets through by its own share.
  */
 @ExperimentalKpuiApi
 class PathClip(val shapes: List<Path> = emptyList(), val holes: List<Path> = emptyList()) {
     /** Cache slot for what a renderer makes of the clip, as [Path.platformPath] is for a path. */
     var platformClip: Any? = null
+
+    /** Whether any of its paths is [blurred][Path.blurred], so that it lets some places through in part. */
+    val isSoft: Boolean get() = shapes.any { it.blur > 0f } || holes.any { it.blur > 0f }
 }
 
 /** How the ends of a stroke that [strokeOutline] makes look. */

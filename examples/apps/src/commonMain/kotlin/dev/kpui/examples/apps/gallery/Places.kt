@@ -31,6 +31,7 @@ enum class PlacesState {
  * Positions are grouped in cells of [CELL] degrees (about 2 km): the geocoder is asked about one
  * photo of a cell and the answer holds for the cell. Where it has no answer (no geocoder, no
  * network, the sea), the place is named by its coarse coordinates and asked again next time.
+ * It is asked at all only while the user wants the names ([GalleryModel.townNames]).
  *
  * The file is a line per fact, appended as they are found and rewritten without stale lines
  * when a read is complete: `p id bytes lat lon` (a position), `n id bytes` (none),
@@ -157,13 +158,14 @@ class PlaceIndex(private val file: File? = null) {
     /**
      * The places of [media] (newest first), each an [Album] with the key [Album.place]: by town
      * where it is known, else by coarse coordinates; the places with the most photos first.
+     * Without [towns] all of them go by their coordinates, also where a town is known.
      */
-    fun places(media: List<MediaItem>): List<Album> {
+    fun places(media: List<MediaItem>, towns: Boolean = true): List<Album> {
         val byName = LinkedHashMap<String, ArrayList<MediaItem>>()
         for (item in media) {
             if (item.video) continue
             val p = positionOf(item) ?: continue
-            byName.getOrPut(nameOf(p)) { ArrayList() } += item
+            byName.getOrPut(if (towns) nameOf(p) else coarse(p)) { ArrayList() } += item
         }
         return byName.entries
             .sortedWith(compareByDescending<Map.Entry<String, List<MediaItem>>> { it.value.size }.thenBy { it.key })
@@ -211,9 +213,9 @@ class PlaceIndex(private val file: File? = null) {
  * file name ("IMG_20").
  */
 class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
-    // The words of each item, built once per list of media and places: " camera december 2026 6 dec ".
+    // The words of each item, built once per list of media and what is known of them: " camera december 2026 6 dec ".
     private var wordsFor: List<MediaItem>? = null
-    private var wordsPlaces: Any? = null
+    private var wordsKnown: Any? = null
     private var words: Array<String> = emptyArray()
     private val dayWords = HashMap<Long, String>()
 
@@ -221,14 +223,17 @@ class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
     fun tokens(query: String): List<String> =
         query.lowercase().split(' ', ',', '\t').filter { it.isNotEmpty() }
 
-    /** The media of [media] that [query] finds, in their order; [placeOf] names an item's place. */
-    fun find(media: List<MediaItem>, query: String, places: Any?, placeOf: (MediaItem) -> String?): List<MediaItem> {
+    /**
+     * The media of [media] that [query] finds, in their order; [namesOf] gives an item's place
+     * and own albums in words, the same ones as long as [known] is the same object.
+     */
+    fun find(media: List<MediaItem>, query: String, known: Any?, namesOf: (MediaItem) -> String?): List<MediaItem> {
         val tokens = tokens(query)
         if (tokens.isEmpty()) return emptyList()
-        if (wordsFor !== media || wordsPlaces !== places) {
-            words = Array(media.size) { wordsOf(media[it], placeOf(media[it])) }
+        if (wordsFor !== media || wordsKnown !== known) {
+            words = Array(media.size) { wordsOf(media[it], namesOf(media[it])) }
             wordsFor = media
-            wordsPlaces = places
+            wordsKnown = known
         }
         val found = ArrayList<MediaItem>()
         for (i in media.indices) {
@@ -247,12 +252,12 @@ class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
         return tokens.isNotEmpty() && tokens.all { words.contains(" $it") }
     }
 
-    private fun wordsOf(item: MediaItem, place: String?): String {
+    private fun wordsOf(item: MediaItem, names: String?): String {
         val s = StringBuilder(" ")
         s.append(item.bucket.ifEmpty { "Other" }.lowercase()).append(' ')
         if (item.favorite) s.append("favourites favorites ")
         if (item.video) s.append("videos ")
-        if (place != null) s.append(place.lowercase().replace(',', ' ')).append(' ')
+        if (names != null) s.append(names.lowercase().replace(',', ' ')).append(' ')
         val day = dates.day(item.taken)
         s.append(dayWords.getOrPut(day) { " " + (dates.month(day) + " " + dates.shortDate(day)).lowercase().replace('.', ' ') + " " })
         return s.toString()

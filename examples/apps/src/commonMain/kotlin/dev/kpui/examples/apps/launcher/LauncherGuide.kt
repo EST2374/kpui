@@ -23,6 +23,9 @@ enum class GuideStep {
     /** The gestures that need no trying: the notifications, the clock, folders. */
     More,
 
+    /** Which app does what: kpui's or the ones the phone had ([AppChoices]). */
+    Apps,
+
     /** What only the user can turn on: the home role and the badges. */
     Finish,
 }
@@ -34,7 +37,14 @@ enum class GuideStep {
  *
  * [changed] is called when it starts or ends, for the launcher to save whether it is still due.
  */
-class LauncherGuide internal constructor(due: Boolean, private val changed: () -> Unit) : Entity() {
+class LauncherGuide internal constructor(
+    due: Boolean,
+    private val hasChoices: () -> Boolean = { false },
+    private val changed: () -> Unit,
+) : Entity() {
+    /** The steps of this phone's guide: without kpui's apps there is nothing to choose between. */
+    val steps: List<GuideStep> get() = GuideStep.entries.filter { it != GuideStep.Apps || hasChoices() }
+
     /** The step whose card is shown, `null` while there is no guide. */
     var step by state(if (due) GuideStep.Welcome else null)
         private set
@@ -65,16 +75,17 @@ class LauncherGuide internal constructor(due: Boolean, private val changed: () -
     fun next() {
         val now = step ?: return
         trying = false
-        val following = GuideStep.entries.getOrNull(now.ordinal + 1)
+        val following = steps.getOrNull(steps.indexOf(now) + 1)
         if (following == null) finish() else step = following
     }
 
     /** Goes back a step; `false` on the first one and without a guide, where Back means something else. */
     fun back(): Boolean {
         val now = step ?: return false
-        if (leaving || now.ordinal == 0) return false
+        val at = steps.indexOf(now)
+        if (leaving || at <= 0) return false
         trying = false
-        step = GuideStep.entries[now.ordinal - 1]
+        step = steps[at - 1]
         return true
     }
 
@@ -92,12 +103,13 @@ class LauncherGuide internal constructor(due: Boolean, private val changed: () -
     }
 
     /** Told what is open on the launcher, after every change of it: doing what a step explains moves on. */
-    internal fun look(drawerOpen: Boolean, appHeld: Boolean, editing: Boolean) {
+    internal fun look(drawerOpen: Boolean, appHeld: Boolean, editing: Boolean, choosing: Boolean) {
         if (!due) return
         val doing = when (step) {
             GuideStep.AllApps -> drawerOpen
             GuideStep.AppMenu -> appHeld
             GuideStep.EditMode -> editing
+            GuideStep.Apps -> choosing
             else -> return
         }
         if (doing) trying = true else if (trying) next()
@@ -149,9 +161,10 @@ internal fun ParentElement.guideCard(model: LauncherModel, visible: Boolean, bot
             }
         }
         if (step == GuideStep.Finish) offers(model)
+        if (step == GuideStep.Apps) offer("guide-apps", "Which app does what", "Choose…") { model.showChoices() }
         div {
             row(); itemsCenter(); gap(8.px)
-            dots(step)
+            dots(step, guide.steps)
             spacer()
             if (step != GuideStep.Finish) guideButton("guide-skip", "Skip", primary = false) { guide.finish() }
             guideButton("guide-next", if (step == GuideStep.Finish) "Done" else if (step == GuideStep.Welcome) "Show me" else "Next", primary = true) { guide.next() }
@@ -165,6 +178,7 @@ private fun titleOf(step: GuideStep, drawerOpen: Boolean): String = when (step) 
     GuideStep.AppMenu -> "Hold an app"
     GuideStep.EditMode -> "Hold a free place"
     GuideStep.More -> "Good to know"
+    GuideStep.Apps -> "Your apps or kpui's"
     GuideStep.Finish -> "Make it yours"
 }
 
@@ -175,6 +189,7 @@ private fun textOf(step: GuideStep, drawerOpen: Boolean, model: LauncherModel): 
     GuideStep.AppMenu -> "Its menu opens. Keep holding and move it to put it elsewhere, onto another app for a folder."
     GuideStep.EditMode -> "There you add widgets and pages, change the wallpaper and find the settings."
     GuideStep.More -> "Swipe down for your notifications. Tap the time for the clock, the date for the calendar."
+    GuideStep.Apps -> "Keep the clock, the phone and the rest as you have them, or let kpui take over, one by one."
     GuideStep.Finish -> when {
         model.isHomeApp && (model.notificationAccess || !model.settings.badges) -> "All is set. The settings show this guide again."
         else -> "Both can wait. The settings show this guide again."
@@ -198,11 +213,11 @@ private fun ParentElement.offer(key: String, label: String, action: String, act:
     text(action) { size(14.px); color(LauncherColors.Accent); weight(FontWeight.Medium) }
 }
 
-private fun ParentElement.dots(step: GuideStep) = div {
+private fun ParentElement.dots(step: GuideStep, steps: List<GuideStep>) = div {
     row(); itemsCenter(); gap(5.px)
     // One thing to a screen reader, not six.
-    role(Role.Image); label("Step ${step.ordinal + 1} of ${GuideStep.entries.size}")
-    for (each in GuideStep.entries) div {
+    role(Role.Image); label("Step ${steps.indexOf(step) + 1} of ${steps.size}")
+    for (each in steps) div {
         id("guide-dot-${each.ordinal}"); h(6.px); roundedFull()
         bg(Color.White.withAlpha(if (each == step) 0.95f else 0.3f))
         animate(if (each == step) 1f else 0f, 200, Easing.EaseOut) { t -> w((6f + 12f * t).px) }
@@ -226,7 +241,7 @@ private fun ParentElement.guideButton(key: String, label: String, primary: Boole
 private fun ParentElement.gesturePicture(step: GuideStep, drawerOpen: Boolean) = div {
     // Keyed by what it shows, so that each picture plays from its start.
     id("guide-picture-${step.name}-$drawerOpen"); flexNone(); w(64.px); h(112.px)
-    val moves = step != GuideStep.Welcome && step != GuideStep.Finish
+    val moves = step != GuideStep.Welcome && step != GuideStep.Apps && step != GuideStep.Finish
     var phase = 0f
     if (moves) {
         animate(GESTURE_TIMES.toFloat(), GESTURE_MILLIS * GESTURE_TIMES, Easing.Linear, from = 0f) { t -> phase = if (t >= GESTURE_TIMES) 1f else t % 1f }

@@ -26,6 +26,8 @@ class Found internal constructor(
     val visibleBounds: Rect,
     /** Whether [key] is one that `id(...)` gave, not an index among siblings. */
     internal val hasGivenKey: Boolean = false,
+    /** Which stretches of which texts, as they were given, a line shows. */
+    internal val stretches: List<Stretch> = emptyList(),
 ) {
     /** The key given to `id(...)` for an element, else its index among its siblings. */
     val key: Any? get() = id?.key
@@ -56,6 +58,9 @@ class Found internal constructor(
  * window.click(window.find { it.key == "send" }.single())
  * ```
  *
+ * An element that takes no input is not among them, whatever its `id`: an empty list for a key
+ * can mean that. [boundsOf] says so. Nor is one that [Div.inert] took out of input; its texts are.
+ *
  * It looks at the frame as it was drawn: call it after a frame, and draw one after input that
  * changes what is shown (`HeadlessWindow` does that for its own lookups).
  */
@@ -66,14 +71,42 @@ fun Window.find(predicate: (Found) -> Boolean = { true }): List<Found> {
         // A stretch of a text that takes clicks has a box on every line it is on: one thing to
         // a test, found where it starts.
         if (i > 0 && boxes.ids[i] === boxes.ids[i - 1]) continue
+        if (boxes.isInert(i)) continue
         val given = boxes.elements[i]!!.explicitKey != null
         // Where it is drawn: an element painted turned is found by the upright box around it.
         val item = Found(boxes.ids[i]!!, null, boxes.windowBounds(i), boxes.windowVisibleBounds(i), given)
         if (predicate(item)) found.add(item)
     }
-    for (item in texts(scene, Rect(0f, 0f, width, height), leavingOpsStart, leavingOpsEnd)) if (predicate(item)) found.add(item)
+    for (item in texts()) if (predicate(item)) found.add(item)
     return found
 }
+
+/**
+ * What [find] finds inside the element that was given `id(within)`, itself not among it, for
+ * what is on the screen several times: the "3" of a table's rows, not that of its page number.
+ *
+ * ```
+ * window.find(within = "rows") { it.text == "3" }.single()
+ * ```
+ *
+ * Elements are those further down its tree; of the texts, those whose middle is drawn in the
+ * part of it that shows. The element needs a hitbox, as for [boundsOf], which this fails like.
+ */
+fun Window.find(within: Any, predicate: (Found) -> Boolean = { true }): List<Found> {
+    val container = onlyElement(within)
+    return find { it.isIn(container) && predicate(it) }
+}
+
+private fun Found.isIn(container: Found): Boolean {
+    var ancestor = (id ?: return container.visibleBounds.contains(center)).parent
+    while (ancestor != null) {
+        if (ancestor == container.id) return true
+        ancestor = ancestor.parent
+    }
+    return false
+}
+
+private fun Window.texts(): List<Found> = texts(scene, Rect(0f, 0f, width, height), leavingOpsStart, leavingOpsEnd)
 
 /**
  * The bounds of the element that was given `id(key)` and takes input, as the last frame painted
@@ -87,10 +120,12 @@ fun Window.click(key: Any) = click(onlyElement(key))
 
 /**
  * Clicks the middle of the line of text that reads exactly [text], as a user clicks a label:
- * the element under it gets the click, a button around the label for instance. Fails, naming
- * the texts there are, when none or several such lines are visible.
+ * the element under it gets the click, a button around the label for instance. A label that
+ * wraps is found by all of its text, and clicked in its middle. Fails, naming the texts there
+ * are, when none or several such lines are visible. With [within] it looks only inside the
+ * element that was given that `id`, as [find] does.
  */
-fun Window.clickText(text: String) = click(onlyText(text))
+fun Window.clickText(text: String, within: Any? = null) = click(onlyText(text, within))
 
 /** Moves the pointer onto the line of text that reads exactly [text], for hover styles and tooltips. */
 fun Window.hoverText(text: String) {
@@ -98,13 +133,27 @@ fun Window.hoverText(text: String) {
     mouseMove(at.x, at.y)
 }
 
-/** Whether a visible line of text in the last frame contains [text]. */
-fun Window.shows(text: String): Boolean = find { it.isVisible && it.text?.contains(text) == true }.isNotEmpty()
+/**
+ * Whether a visible text in the last frame contains [text]. A text that wraps is searched as
+ * it was written, across its lines, as far as they show; one that ends in an ellipsis up to
+ * there.
+ */
+fun Window.shows(text: String): Boolean =
+    texts().filter { it.isVisible }.let { lines -> (lines + wrapped(lines)).any { it.text!!.contains(text) } }
 
 /** Clicks the middle of what [found] is. */
 fun Window.click(found: Found) {
     val at = found.center
     click(at.x, at.y)
+}
+
+/**
+ * Drags files of another program over the middle of the visible part of the element that was
+ * given `id(key)`, without letting go; see [Window.dragFiles]. Whether an element would take them.
+ */
+fun Window.dragFiles(key: Any): Boolean {
+    val at = onlyElement(key).center
+    return dragFiles(at.x, at.y)
 }
 
 /**
@@ -146,6 +195,7 @@ private fun Window.shownWithoutHitbox(key: Any): Boolean {
 
 private fun Window.onlyElement(key: Any): Found {
     val candidates = elementsWithKey(key)
+    if (candidates.isEmpty()) unseen(key)?.let { throw NoSuchElementException("The element with id \"$key\" $it") }
     if (candidates.isEmpty() && shownWithoutHitbox(key)) {
         throw NoSuchElementException(
             "The element with id \"$key\" takes no input, so lookups do not see it: only elements " +
@@ -157,8 +207,34 @@ private fun Window.onlyElement(key: Any): Found {
     return only(candidates, "element with id \"$key\"") { elementKeys() }
 }
 
-private fun Window.onlyText(text: String): Found =
-    only(find { it.text == text && it.isVisible }, "text \"$text\"") { find { it.text != null && it.isVisible }.map { "\"${it.text}\"" } }
+/** Why the element that was given `id(key)` and has a hitbox cannot be seen, or `null` where there is none. */
+private fun Window.unseen(key: Any): String? {
+    val boxes = hitboxes
+    var hidden = -1
+    for (i in 0 until boxes.size) if (boxes.elements[i]!!.explicitKey == key) hidden = i
+    if (hidden < 0) return null
+    if (boxes.isInert(hidden)) return "is inert, or inside something that is (Div.inert): it is drawn, but takes no input."
+    val box = boxes.windowBounds(hidden)
+    val place = "at (${box.x}, ${box.y})"
+    if (box.width <= 0f || box.height <= 0f) {
+        return "takes input, but is laid out ${box.width}×${box.height} $place, so nothing of it shows. " +
+            "Look at the sizes around it: flex1() in a parent whose size comes from its content leaves no room."
+    }
+    // The nearest element around it whose own box it lies outside of has scrolled or clipped it away.
+    var around = boxes.parents[hidden]
+    while (around >= 0 && !intersect(box, boxes.windowBounds(around)).isEmpty) around = boxes.parents[around]
+    val by = if (around >= 0) "outside of the element ${boxes.ids[around]} around it" else "outside of what the window or a clip around it shows"
+    return "takes input, but lies $place, ${box.width}×${box.height}, $by. Scroll it into view first."
+}
+
+private fun Window.onlyText(text: String, within: Any? = null): Found {
+    val container = within?.let { onlyElement(it) }
+    fun List<Found>.there() = filter { it.isVisible && (container == null || it.isIn(container)) }
+    val lines = texts().there()
+    val same = lines.filter { it.text == text }.ifEmpty { wrapped(texts()).there().filter { it.text == text } }
+    val where = if (within == null) "" else " in \"$within\""
+    return only(same, "text \"$text\"$where") { lines.map { "\"${it.text}\"" } }
+}
 
 private fun Window.elementKeys(): List<String> = find { it.hasGivenKey && it.isVisible }.map { "\"${it.key}\"" }
 
@@ -177,6 +253,48 @@ private inline fun only(candidates: List<Found>, what: String, available: () -> 
     )
 }
 
+/** The characters of [text] from [start] up to [end], drawn on one line. */
+internal class Stretch(val text: String, var start: Int, var end: Int)
+
+/**
+ * The texts that take several of the visible [lines], each put together again: as it was given,
+ * with the spaces at which it wrapped, from the first character that shows to the last, and the
+ * box around its lines.
+ */
+private fun wrapped(lines: List<Found>): List<Found> {
+    val found = ArrayList<Found>()
+    var whole: Stretch? = null
+    var count = 0
+    var bounds = Rect.Zero
+    var visible = Rect.Zero
+    fun flush() {
+        val done = whole
+        if (done != null && count > 1) found.add(Found(null, done.text.substring(done.start, done.end), bounds, visible))
+        whole = null
+    }
+    for (line in lines) {
+        if (!line.isVisible) continue
+        for (stretch in line.stretches) {
+            val current = whole
+            // The same string again from its start is another element that shows it too.
+            if (current != null && current.text === stretch.text && stretch.start >= current.end) {
+                current.end = stretch.end
+                count++
+                bounds = around(bounds, line.bounds)
+                visible = around(visible, line.visibleBounds)
+            } else {
+                flush()
+                whole = Stretch(stretch.text, stretch.start, stretch.end)
+                count = 1
+                bounds = line.bounds
+                visible = line.visibleBounds
+            }
+        }
+    }
+    flush()
+    return found
+}
+
 /**
  * The lines of text in [scene], each made of the glyph runs drawn next to each other on one
  * baseline (a line in two fonts or two directions is several runs), with the part of each that
@@ -192,6 +310,7 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
     val turns = ArrayList<FloatArray>()
     val layers = ArrayList<Boolean>()
     var text: StringBuilder? = null
+    var stretches = ArrayList<Stretch>()
     var left = 0f
     var right = 0f
     var baseline = 0f
@@ -216,18 +335,31 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
         return box
     }
 
-    fun add(line: String, bounds: Rect, clip: Rect) {
+    fun add(line: String, bounds: Rect, clip: Rect, stretches: List<Stretch> = emptyList()) {
         if (turns.isEmpty()) {
-            found.add(Found(null, line, bounds, intersect(bounds, clip)))
+            found.add(Found(null, line, bounds, intersect(bounds, clip), stretches = stretches))
         } else {
-            found.add(Found(null, line, inWindow(bounds, clipped = false), inWindow(intersect(bounds, clip), clipped = true)))
+            val visible = inWindow(intersect(bounds, clip), clipped = true)
+            found.add(Found(null, line, inWindow(bounds, clipped = false), visible, stretches = stretches))
         }
     }
 
     fun flush() {
         val line = text ?: return
-        add(line.toString(), Rect(left, baseline - size, right - left, size * 1.25f), clip)
+        add(line.toString(), Rect(left, baseline - size, right - left, size * 1.25f), clip, stretches)
         text = null
+        stretches = ArrayList()
+    }
+
+    fun stretch(run: GlyphRun) {
+        val last = stretches.lastOrNull()
+        if (last != null && last.text === run.text) {
+            // Runs come as they are drawn, left to right, which is not always as they are read.
+            last.start = min(last.start, run.start)
+            last.end = max(last.end, run.end)
+        } else {
+            stretches.add(Stretch(run.text, run.start, run.end))
+        }
     }
 
     val ops = scene.ops
@@ -252,6 +384,7 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
                     size = run.size
                     clip = clips.last()
                 }
+                stretch(run)
             }
             is DrawOp.Text -> {
                 flush()
@@ -288,6 +421,13 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
     }
     flush()
     return found
+}
+
+/** The smallest box that holds both. */
+private fun around(a: Rect, b: Rect): Rect {
+    val x = min(a.x, b.x)
+    val y = min(a.y, b.y)
+    return Rect(x, y, max(a.right, b.right) - x, max(a.bottom, b.bottom) - y)
 }
 
 private val EVERYWHERE = Rect(-1e9f, -1e9f, 2e9f, 2e9f)
