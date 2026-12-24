@@ -25,7 +25,7 @@ class WebAppsTest {
     /** The feedback form's words are looked for with patterns, which Kotlin reads by itself in a browser. */
     @Test
     fun insultsAreFoundInTheBrowserToo() {
-        for (text in listOf("So ein Idiot hat das gebaut", "1diot", "I d i o t", "Schei\u00dfe", "f*ck", "fuuuck", "Idi\u200Bot", "Halt's Maul", "k1ll yours3lf"))
+        for (text in listOf("So ein Idiot hat das gebaut", "1diot", "I d i o t", "Schei\u00dfe", "f*ck", "fuuuck", "Idi\u200Bot", "Halt's Maul", "k1ll yours3lf", "ich werde dich k1llen"))
             assertEquals(1, Insults.find(text).size, "$text -> ${Insults.find(text)}")
         for (text in listOf("Die App ist dumm und nervt", "Der Barsch", "A B C D E", "**wichtig**")) assertEquals(emptyList(), Insults.find(text), text)
     }

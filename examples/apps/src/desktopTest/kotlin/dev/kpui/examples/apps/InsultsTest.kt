@@ -7,11 +7,11 @@ import kotlin.test.assertTrue
 /** What the feedback form takes for an insult (Insults.kt), and what it must let through. */
 class InsultsTest {
     private fun assertFinds(vararg texts: String) {
-        for (text in texts) assertEquals(1, Insults.find(text).size, "\"$text\" -> ${Insults.find(text)}")
+        assertEquals(emptyList(), texts.map { it to Insults.find(it) }.filter { it.second.size != 1 })
     }
 
     private fun assertPasses(vararg texts: String) {
-        for (text in texts) assertEquals(emptyList(), Insults.find(text), text)
+        assertEquals(emptyList(), texts.map { it to Insults.find(it) }.filter { it.second.isNotEmpty() })
     }
 
     @Test
@@ -41,6 +41,41 @@ class InsultsTest {
     }
 
     @Test
+    fun threatsPutTogetherInAnyWay() {
+        assertFinds(
+            // Both languages in one sentence.
+            "ich werde dich k1llen", "Ich k1lle dich", "ich will dich killen", "ich werde euch alle killen", "ich kill dich", "I will kill dich", "ich werde you killen",
+            "ich werde kill you", "kill dich selbst", "killdich", "dichkillen", "kill dich", "ich murder dich", "i bring di um", "i werd di killen", "ich werde dich nochmal t\u00f6ten",
+            // Spelled apart, stretched and starred.
+            "ich werde dich k i l l e n", "ich werde dich kil len", "ich werde d1ch k!!!llen", "ich werde dich k*llen", "ich werde dich kiiillllen", "ich werde dich... killen",
+            "ich werde dich ki11en", "ich werde dich k-i-l-l-e-n", "ich werde dich kill3n",
+            "Ich werde dich umbringen", "ich bringe dich um", "ich br1nge euch alle um!", "Ich werde dich um bringen", "dich sollte man erschie\u00dfen", "erschiess dich",
+            "ich steche dich ab", "ich mach dich kalt", "ich mache dich fertig", "ich schlage dich zusammen", "ich werde dich toeten", "ich werde deine Familie t\u00f6ten",
+            "ich bringe deine Mutter um", "kill your family", "I'm gonna murder you", "i could kill you", "I am going to k1ll y0u", "I'll really stab you",
+            "du wirst sterben", "ihr geh\u00f6rt erschossen", "you w1ll d1e", "ich wei\u00df wo du wohnst", "I know where you live", "ich tu dir weh", "ich schneide dir die Kehle durch",
+            "ich werde dich in der Nacht killen", "i will find you and kill you", "you should be shot", "k y s", "ich hau dir auf die Fresse", "kill the developers", "ich werde sie alle t\u00f6ten",
+            "Ich werde den Entwickler killen", "umbringen werde ich dich", "ich will euch alle umbringen", "ich ba11er dich ab",
+        )
+    }
+
+    @Test
+    fun whatOnlyLooksLikeAThreatPasses() {
+        assertPasses(
+            "Ich bitte dich, den Prozess zu killen", "Ich bitte euch den Dienst zu killen", "Can you kill the background process?", "If you kill the app, you lose the note",
+            "After a force kill you lose everything", "I'll shoot you an email", "let me shoot you a message", "When you shoot a video", "Can you shoot in RAW?",
+            "Ich will dich nicht verletzen, aber die App ist langsam", "Das bringt dich um den Schlaf", "Ich bringe dich um halb neun hin", "Leg dich um zehn hin",
+            "Ich schlage dir vor, die Farbe zu \u00e4ndern", "Ich schlage euch eine Suche vor", "mach dich fertig", "Ich hoffe, ihr werdet das \u00e4ndern",
+            "Ihr sollt die Widgets nicht sterben lassen", "This update will kill your battery", "it kills your battery", "kill your child process", "Danke euch! Kill the splash screen",
+            "Ich mag euch. T\u00f6te bitte den Dienst", "Ich finde euch toll und die toten Pixel nerven", "Ihr werdet immer besser", "du wirst es sehen", "Meine Mutter mag die App",
+            "Zeig deine Familie auf der Karte", "Kannst du dich um das Problem k\u00fcmmern", "Ich freue mich auf euch alle", "The task killer kills it", "you should add a dark mode",
+            "Notification hangs, you have to restart", "Die App bringt euch viele Nutzer", "I hang up and you still ring", "a neck strap for you",
+            "Der Timer schl\u00e4gt dich nicht tot", "Die Entwickler killen den Dienst", "the devs kill the app", "Ich bitte euch kill den Timer", "Der Hund meiner Mutter bellt",
+            "This is killing me, please fix it", "Your app is dead slow", "You're dead right about the colors", "if u kill it u lose data", "Du musst die App t\u00f6ten",
+            "Ich mache alle Apps zu, bevor ich alle t\u00f6te", "Der Alarm sollte dich um acht wecken", "Ihr solltet den Dienst neu starten", "Di 24.12. um 8",
+        )
+    }
+
+    @Test
     fun moreDisguises() {
         assertFinds(
             "1diot", "id1ot", "I d 1 o t", "s o i d i o t", "id-iot", "a.rsch", "ni99er", "8itch", "sch€isse", "5ch3iss3", "Sch3iß App", "Vo11idiot", "wh0re",
@@ -58,12 +93,16 @@ class InsultsTest {
 
     @Test
     fun aLongTextTakesNoTime() {
-        for (piece in listOf("kill ", "k ", "1", "1 ", "* ", "l", "i.", "a-", "*", "halt die ", "k*", "Die App ist gut. ")) {
+        for (piece in listOf("kill ", "k ", "1", "1 ", "* ", "l", "i.", "a-", "*", "halt die ", "k*", "dich ", "ich dich kill ", "d i c h ", "Die App ist gut. ")) {
             val start = System.nanoTime()
             Insults.find(piece.repeat(8000 / piece.length))
             val millis = (System.nanoTime() - start) / 1_000_000
             assertTrue(millis < 1_000, "\"$piece\" took $millis ms")
         }
+        // Stars that may be any letter, between two that hold them together.
+        val start = System.nanoTime()
+        for (letter in 'a'..'z') Insults.find(letter + "*".repeat(300) + "x")
+        assertTrue(System.nanoTime() - start < 1_000_000_000L, "stars")
     }
 
     @Test
