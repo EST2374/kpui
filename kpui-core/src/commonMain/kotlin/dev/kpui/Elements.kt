@@ -626,8 +626,23 @@ enum class ObjectFit { Fill, Contain, Cover }
 class Img(val image: Image) : Element(), Styled {
     override val style = Style()
     private var fit = ObjectFit.Cover
+    private var tint: Color? = null
+    private var tintsAsText = false
 
     fun fit(value: ObjectFit): Img = apply { fit = value }
+
+    /**
+     * Draws the image's shape in [color], or the image as it is with `null`: only how opaque
+     * each of its pixels is counts then. For an icon that comes as a picture, such as the white
+     * one of another app's notification.
+     */
+    fun tint(color: Color?): Img = apply {
+        tint = color
+        tintsAsText = false
+    }
+
+    /** [tint] with the colour of the text around it, as an [icon] has it. */
+    fun tint(): Img = apply { tintsAsText = true }
 
     override val kind: String get() = "img"
 
@@ -636,17 +651,21 @@ class Img(val image: Image) : Element(), Styled {
         into.add("image=${image.width}x${image.height}@${image.hashCode()}")
         into.add("style=$style")
         into.add("fit=$fit")
+        if (tintsAsText) into.add("tint=text") else tint?.let { into.add("tint=$it") }
     }
 
-    override fun buildLayout(cx: Window): LayoutNode = keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
-        imageSize(image.width.toFloat(), image.height.toFloat(), knownW, knownH, availW)
-    })
+    override fun buildLayout(cx: Window): LayoutNode {
+        if (tintsAsText) tint = style.textColor ?: cx.textStyle.color
+        return keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
+            imageSize(image.width.toFloat(), image.height.toFloat(), knownW, knownH, availW)
+        })
+    }
 
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
-        paintImage(image, bounds, fit, null, cx)
+        paintImage(image, bounds, fit, null, cx, tint)
     }
 
 }
@@ -662,9 +681,9 @@ internal fun imageSize(w: Float, h: Float, knownW: Float?, knownH: Float?, avail
 
 /**
  * Draws [image] into [bounds] as [fit] says, with rounded corners: [radii], or the style's of
- * the drawn area when `null`.
+ * the drawn area when `null`. With a [tint] it is the image's shape in that colour.
  */
-internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window) {
+internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window, tint: Color? = null) {
     if (image.width == 0 || image.height == 0) return
     val iw = image.width.toFloat()
     val ih = image.height.toFloat()
@@ -686,7 +705,7 @@ internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radi
         }
     }
     val corners = radii ?: (this as Styled).style.radii.clampTo(target.width, target.height)
-    cx.scene.picture(image, target, source, corners)
+    if (tint == null) cx.scene.picture(image, target, source, corners) else cx.scene.picture(image, target, source, corners, tint)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -770,6 +789,12 @@ class PaintScope internal constructor(
      * from, together with [nextFrame].
      */
     val frameTimeNanos: Long get() = cx.frameTimeNanos
+
+    /**
+     * How many pixels of the screen one unit of the canvas is, for a drawing whose lines have to
+     * be sharp: `floor(x * scale) / scale` is a whole pixel.
+     */
+    val scale: Float get() = cx.scale
 
     /**
      * Whether any of the canvas shows: `false` when it is scrolled out of what its surroundings
@@ -1103,7 +1128,10 @@ fun ParentElement.div(block: Div.() -> Unit = {}): Div = add(Div().apply(block))
 /** Creates a standalone [Text]. */
 fun text(content: String, block: Text.() -> Unit = {}): Text = Text(content).apply(block)
 
-/** Adds a [Text] to this element. */
+/**
+ * Adds a [Text] to this element. It wraps at spaces where its box ends; a no-break space
+ * (`\u00A0`) keeps two words on one line, a number and its unit for instance.
+ */
 fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = add(Text(content).apply(block))
 
 /**

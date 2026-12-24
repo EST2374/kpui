@@ -130,7 +130,10 @@ class LauncherActivity : Activity() {
         BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
-        getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
+        val main = Handler(Looper.getMainLooper())
+        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        // Not in the way of the first frame.
+        main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
     }
 
     /**
@@ -294,6 +297,9 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
+        /** How long after the start the launcher looks whether the steps are counted. */
+        private const val STEPS_AFTER_MILLIS = 1_500L
+
         /**
          * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
          * [PinShortcutActivity] and by Android's callback, read when the launcher comes back.
@@ -398,8 +404,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             }
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
-            // SecurityException, IllegalStateException for a shortcut): the tap does nothing,
-            // and the home screen stays.
+            // SecurityException, IllegalStateException for a shortcut): the home screen stays.
+            tell(context, "${app.label} cannot be opened. It may have been removed or turned off")
         }
     }
 
@@ -413,7 +419,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } else {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
-        start(intent)
+        start(intent, NO_NOTIFICATION_ACCESS_PAGE)
     }
 
     override fun isHomeApp(): Boolean {
@@ -438,7 +444,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 // No such question on this system: its settings, then.
             }
         }
-        start(Intent(Settings.ACTION_HOME_SETTINGS))
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for \"default apps\" in its settings")
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -528,6 +534,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
+            tell(context, "\"${shortcut.label}\" cannot be opened. ${app.label} may have taken it away")
         }
     }
 
@@ -546,16 +553,18 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     // system would ask which clock to open, since Samsung's answers the same intent.
     override fun showClock() {
         val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
-        startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+        if (!opened) tell(context, "This device has no clock app")
     }
 
     // kpui's own calendar (W12), as the tap on the time opens kpui's own clock; without it, as in
     // the released launcher, the phone's.
     override fun showCalendar() {
-        startFirst(
+        val opened = startFirst(
             context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
             Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
         )
+        if (!opened) tell(context, "This device has no calendar app")
     }
 
     // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
@@ -587,7 +596,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showContact(contact: Contact) =
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
-    override fun openSettings(page: SettingsPage) = start(Intent(page.id))
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
 
     override fun searchWeb(query: String, engine: SearchEngine) {
         engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
@@ -603,23 +612,19 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         LauncherSettings().searchEngine.address(query)?.let { start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
     }
 
-    /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
-    private fun start(intent: Intent) {
-        try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: ActivityNotFoundException) {
-            // No clock or calendar app installed: the tap does nothing, as on other launchers.
-        } catch (e: SecurityException) {
-            // The app wants a permission this launcher lacks (Samsung's clock wants SET_ALARM,
-            // which the manifest asks for); a tap must never end the home screen.
-        }
+    /**
+     * Starts [intent] in a task of its own, or says [otherwise] when no app answers it or the one
+     * that does wants a permission this launcher lacks: a tap must never end the home screen.
+     */
+    private fun start(intent: Intent, otherwise: String = NO_APP) {
+        startOrTell(context, otherwise, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun uninstall(app: LauncherApp) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         // The system asks the user; the launcher hears of the result when it is resumed.
         val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", component.packageName, null))
-        context.startActivity(intent)
+        startOrTell(context, "${app.label} cannot be uninstalled from here. Try it in the phone's settings, under Apps", intent)
     }
 
     /** The apps that answer a call, a message, a web page and a photo, as the phone's own launcher does. */

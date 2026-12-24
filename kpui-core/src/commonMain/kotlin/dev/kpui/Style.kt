@@ -172,6 +172,11 @@ data class Style(
     var rotation: Float = 0f,
     /** Whether all digits are as wide as the widest ([tabularNums]); a text property, so `null` means "inherit". */
     var tabularNums: Boolean? = null,
+    /**
+     * Of a grid: how wide its columns are at least, of which it then has as many as fit, in place
+     * of [gridColumns] ([gridColsFit]). 0 for a grid that says its columns.
+     */
+    var gridColumnFit: Float = 0f,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

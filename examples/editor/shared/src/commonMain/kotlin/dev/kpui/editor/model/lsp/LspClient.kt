@@ -33,6 +33,10 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     /** Called with a document's diagnostics each time the server publishes them, replacing the ones before. */
     var onDiagnostics: (uri: String, diagnostics: List<Diagnostic>) -> Unit = { _, _ -> }
 
+    /** The last error the server showed (`window/showMessage`), or `null`. */
+    var lastError: String? = null
+        private set
+
     /** Called with what the server logs or shows (`window/logMessage`, `window/showMessage`). */
     var onMessage: (text: String) -> Unit = {}
 
@@ -62,7 +66,10 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                     val uri = params["uri"].asString()
                     if (uri != null) onDiagnostics(uri, params["diagnostics"].asList()?.mapNotNull { Diagnostic.from(it) } ?: emptyList())
                 }
-                "window/logMessage", "window/showMessage" -> params["message"].asString()?.let(onMessage)
+                "window/logMessage", "window/showMessage" -> params["message"].asString()?.let { text ->
+                    if (method == "window/showMessage" && params["type"].asInt() == ERROR) lastError = text
+                    onMessage(text)
+                }
             }
         }
         rpc.onRequest = { method, params ->
@@ -257,8 +264,11 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     /** Ends the connection at once, without asking the server. */
     fun close() = rpc.close()
 
-    private companion object {
-        val CLIENT_CAPABILITIES = mapOf(
+    internal companion object {
+        /** The protocol's number for a message that is an error. */
+        const val ERROR = 1
+
+        private val CLIENT_CAPABILITIES = mapOf(
             "general" to mapOf("positionEncodings" to listOf("utf-16")),
             "workspace" to mapOf(
                 "workspaceFolders" to true,

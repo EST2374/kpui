@@ -248,6 +248,7 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .editor-card { display: grid; grid-template-columns: 1.2fr 1fr; gap: 36px; align-items: center; margin-top: 36px;
   background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px 28px; }
 .editor-card p { color: var(--muted); margin: 0; }
+.editor-card p + .more { margin-top: 14px; }
 .stats.compact { grid-template-columns: 1fr 1fr; margin: 0; }
 .stats.compact dd { font-size: 2rem; }
 .sub.small { font-size: 0.88rem; margin-top: 20px; }
@@ -270,13 +271,15 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 }
 
 @media (max-width: 600px) {
-  .wrap { padding: 0 16px; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
   .hero { padding-top: 44px; }
   .features, .platforms, .doc-cards, .comp-grid { grid-template-columns: 1fr; }
   .apps { grid-template-columns: 1fr 1fr; }
   .band { padding: 52px 0; margin: 52px 0; }
   .stats dd { font-size: 2rem; }
   pre { font-size: 0.8rem; padding: 16px; }
+  /* Three columns of plain words fit a phone, and nobody has to scroll for the reason. */
+  .guide td, .guide th { padding: 8px 9px; font-size: 0.88rem; }
 }
 
 /* A table too wide for a phone scrolls sideways on its own instead of widening the page. */

@@ -12,7 +12,7 @@ import java.util.TimeZone
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
  * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
  * one comes from that the user subscribed to ([SubscribedCalendars]) or that shows what another
- * app keeps ([BirthdayCalendar]). [tasks] is whether it holds
+ * app keeps ([BirthdayCalendar]) or the law says ([HolidayCalendar]). [tasks] is whether it holds
  * tasks beside events ([TaskState]), which Android's store and most calendars on the web do not.
  */
 data class CalendarInfo(
