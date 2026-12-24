@@ -2286,6 +2286,13 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   themselves with a search server of one's own. Against the real server (24 December) the places
   stood there 0.4 to 0.8 s after the last key, one request for a word typed without a pause.
   Left: a phone's keyboard, and the battery.
+- **What a hit is, and how far.** Under one name the search finds a station, a square and a car
+  park. A stop now has the map's mark for what stops there, a train's before the underground's, a
+  tram's and a bus's, with the others small beside where it is (`PlaceRow.kt`, the same rows under
+  the map's field and a route's). Once the phone's place is known, each row ends in how far the
+  place is as the crow flies, but not from within a town that was found. A screen reader hears all
+  of it; before, it heard the name alone. Nominatim does not say whether a "station" is one of
+  trains or of the underground: such a row has a plain sign. Left: the look at it on the S24.
 
 ### W9 · Settings (maybe)
 

@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.maps.GeoBox
 import dev.kpui.examples.apps.maps.GeoLink
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HttpAnswer
+import dev.kpui.examples.apps.maps.LegMode
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
 import dev.kpui.examples.apps.maps.MapFix
@@ -29,6 +30,7 @@ import dev.kpui.examples.apps.maps.TileId
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import dev.kpui.examples.apps.maps.WebTiles
+import dev.kpui.examples.apps.maps.awayFrom
 import dev.kpui.examples.apps.maps.mapsThemes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -1192,12 +1194,66 @@ class MapsTest {
         )
         assertEquals(PlaceKind.Stop, places[0].kind)
         assertEquals(PlaceKind.Found, places[1].kind)
+        assertEquals(listOf(LegMode.Subway, LegMode.Bus), places[0].lines)
+        assertEquals(emptyList(), places[1].lines)
         // A town is shown whole, a shop from as close as any place.
         assertTrue(MapCamera.fitting(places[1].box!!, 390f, 700f).zoom in 9f..12.5f)
         assertNull(places[4].box)
         assertTrue(runCatching { PlaceSuggestions.read("{\"error\":\"x\"}") }.isFailure)
         assertTrue(runCatching { PlaceSuggestions.read("<html>") }.isFailure)
     }
+
+    @Test
+    fun aStopIsKnownForItsWeightiestLines() {
+        fun lines(vararg modes: String) = PlaceSuggestions.read(
+            """[{"type":"STOP","name":"A","id":"a","lat":48.0,"lon":16.0,"modes":[${modes.joinToString(",") { "\"$it\"" }}]}]""",
+        ).single().lines
+        // The main station of Vienna, as the server lists it.
+        assertEquals(
+            listOf(LegMode.RegionalRail, LegMode.Subway, LegMode.Tram, LegMode.Bus),
+            lines("HIGHSPEED_RAIL", "LONG_DISTANCE", "COACH", "NIGHT_RAIL", "REGIONAL_RAIL", "SUBURBAN", "SUBWAY", "TRAM", "BUS"),
+        )
+        assertEquals(listOf(LegMode.Bus), lines("COACH", "ODM"))
+        assertEquals(emptyList(), lines("ODM"))
+        val pier = """[{"lat":"1.0","lon":"2.0","name":"Pier","display_name":"Pier","category":"amenity","type":"ferry_terminal"}]"""
+        assertEquals(listOf(LegMode.Ferry), Nominatim.read(pier).single().lines)
+    }
+
+    @Test
+    fun theDistanceIsSaidWhereItHelps() {
+        val here = GeoPoint(48.2, 16.37)
+        fun away(north: Double, box: GeoBox? = null) = MapPlace("A", "", GeoPoint(48.2 + north / 111_320.0, 16.37), box).awayFrom(here)
+        assertEquals("10 m", away(2.0))
+        assertEquals("350 m", away(355.0))
+        assertEquals("4.2 km", away(4_200.0))
+        assertEquals("10 km", away(9_980.0))
+        assertEquals("312 km", away(312_300.0))
+        // In the town that was found, its middle is no way to go.
+        assertNull(away(4_200.0, GeoBox(48.1, 48.3, 16.2, 16.5)))
+        assertNull(MapPlace("A", "", here).awayFrom(null))
+    }
+
+    @Test
+    fun hitsSayWhatTheyAreAndHowFar() {
+        val phone = Phone()
+        val opened = open(phone = phone, user = User(PermissionState.Granted))
+        val (window, model) = opened.window to opened.model
+        window.click("search-field")
+        opened.keys("cen")
+        window.advance(PlaceFinder.PAUSE_MILLIS)
+        window.settle()
+        assertFalse(window.shows("km"), "nobody knows from where")
+        assertEquals("Central Station, Train, Underground, Bus, Null Island", spokenRow(window, "Central Station"))
+        model.locate()
+        window.settle()
+        phone.onFix!!(MapFix(SampleTown.point(-900.0, -1_700.0), 10f))
+        window.settle()
+        assertTrue(window.shows("2.0 km"))
+        assertEquals("Central Station, Train, Underground, Bus, Null Island, 2.0 km away", spokenRow(window, "Central Station"))
+    }
+
+    private fun spokenRow(window: HeadlessWindow, name: String): String? =
+        window.window.semantics().nodes.firstNotNullOfOrNull { node -> node.label.takeIf { it.startsWith("$name, ") } }
 
     @Test
     fun aPlaceFitsWhatBeginsItsWords() {

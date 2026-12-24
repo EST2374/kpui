@@ -104,8 +104,9 @@ class Nominatim(
                 val detail = if (full.startsWith(name)) full.substring(name.length).trimStart(',', ' ') else full
                 val corners = (place["boundingbox"] as? List<*>)?.mapNotNull(::number)
                 val box = if (corners != null && corners.size == 4) GeoBox(corners[0], corners[1], corners[2], corners[3]) else null
-                val kind = if (stops(place["category"] as? String, place["type"] as? String)) PlaceKind.Stop else PlaceKind.Found
-                MapPlace(name, detail, GeoPoint(latitude, longitude), box, kind)
+                val type = place["type"] as? String
+                val kind = if (stops(place["category"] as? String, type)) PlaceKind.Stop else PlaceKind.Found
+                MapPlace(name, detail, GeoPoint(latitude, longitude), box, kind, if (kind == PlaceKind.Stop) lines(type) else emptyList())
             }
         }
 
@@ -116,6 +117,16 @@ class Nominatim(
             "highway" -> type == "bus_stop"
             "amenity" -> type == "bus_station" || type == "ferry_terminal"
             else -> false
+        }
+
+        // A "station" may be a train's or the underground's, which only its other tags would tell.
+        private fun lines(type: String?): List<LegMode> = when (type) {
+            "halt" -> listOf(LegMode.RegionalRail)
+            "subway_entrance" -> listOf(LegMode.Subway)
+            "tram_stop" -> listOf(LegMode.Tram)
+            "bus_stop", "bus_station" -> listOf(LegMode.Bus)
+            "ferry_terminal" -> listOf(LegMode.Ferry)
+            else -> emptyList()
         }
 
         private val RAIL_STOPS = setOf("station", "halt", "stop", "tram_stop", "subway_entrance")
@@ -244,8 +255,24 @@ class PlaceSuggestions(
             if (stop && (match["modes"] as? List<*>)?.isEmpty() == true) return null
             val category = match["category"] as? String
             val point = GeoPoint(latitude, longitude)
-            return MapPlace(name, detail(match, name, category), point, box(point, category), if (stop) PlaceKind.Stop else PlaceKind.Found)
+            val kind = if (stop) PlaceKind.Stop else PlaceKind.Found
+            return MapPlace(name, detail(match, name, category), point, box(point, category), kind, if (stop) lines(match["modes"]) else emptyList())
         }
+
+        // Every timetable's kinds of trains are one kind here, and a coach stops where a bus does.
+        private fun lines(modes: Any?): List<LegMode> {
+            val known = (modes as? List<*>).orEmpty().map { name ->
+                when (val mode = LegMode.of(name as? String)) {
+                    LegMode.HighSpeedRail, LegMode.LongDistance, LegMode.NightRail, LegMode.Suburban -> LegMode.RegionalRail
+                    LegMode.Coach -> LegMode.Bus
+                    else -> mode
+                }
+            }
+            return WEIGHT.filter { it in known }
+        }
+
+        // What a stop is known for, from the first on: a station with a bus in front is no bus stop.
+        private val WEIGHT = listOf(LegMode.RegionalRail, LegMode.Subway, LegMode.Ferry, LegMode.Tram, LegMode.Bus)
 
         // Where a place is, from the near to the far: "Innere Stadt, 1010 Wien, Österreich".
         private fun detail(match: Map<*, *>, name: String, category: String?): String {

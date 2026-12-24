@@ -293,21 +293,25 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         // As tall as what it offers, up to the box it is in: on a phone that box is as tall as its content.
         id("route-suggestions"); col(); minH(0.px); overflowYScroll(); py(4.px)
         if (model.canLocate) {
-            suggestion("suggest-here", "Your location", "Where the phone is", MapsIcons.Locate) { directions.useHere(end) }
+            suggestion("suggest-here", "Your location", { directions.useHere(end) }) {
+                icon(MapsIcons.Locate) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+                rowWords("Your location", "Where the phone is")
+            }
         }
         // As in the map's search: what fits the words, the places chosen before first.
         val typed = directions.typed(end)
         val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
         val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = directions.searchNote
+        val here = model.fix?.point
         if (typed.isEmpty()) {
             text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
         for (place in recents) {
-            suggestion("suggest-recent-${place.key}", place.name, place.detail, MapsIcons.Recent) { directions.pick(end, place) }
+            suggestion("suggest-recent-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = true) }
         }
         for (place in results) {
-            suggestion("suggest-${place.key}", place.name, place.detail, MapsIcons.Pin) { directions.pick(end, place) }
+            suggestion("suggest-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = false) }
         }
         if (note != null) {
             text(note) { p(16.px); size(14.px); color(palette.textMuted) }
@@ -321,22 +325,17 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.suggestion(key: String, name: String, detail: String, symbol: String, onTap: () -> Unit) = div {
+    private fun Div.suggestion(key: String, spoken: String, onTap: () -> Unit, content: Div.() -> Unit) = div {
         val palette = theme.palette
         id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone(); cursorPointer()
-        role(Role.Button); label(name)
+        role(Role.Button); label(spoken)
         hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
         active { bg(palette.surfacePressed) }
         onClick { event ->
             event.window.blur()
             onTap()
         }
-        icon(symbol) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
-        div {
-            col(); flex1(); minW(0.px)
-            text(name) { size(15.px); ellipsis() }
-            if (detail.isNotEmpty()) text(detail) { size(12.px); color(palette.textMuted); ellipsis() }
-        }
+        content()
     }
 
     // ---- the ways found ----

@@ -632,8 +632,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 }
                 // Keyed by the place, not by its row: an answer that comes while a finger is
                 // down puts another place under it, which the finger did not mean.
-                for (place in shown.recents) placeRow("recent-${place.key}", place, MapsIcons.Recent, open)
-                for (place in shown.results) placeRow("result-${place.key}", place, MapsIcons.Pin, open)
+                for (place in shown.recents) found("recent-${place.key}", place, recent = true, open)
+                for (place in shown.results) found("result-${place.key}", place, recent = false, open)
                 if (shown.note != null) {
                     text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
                 } else if (shown.searching && shown.results.isEmpty()) {
@@ -648,12 +648,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
     }
 
-    private fun Div.placeRow(key: String, place: MapPlace, symbol: String, live: Boolean) = div {
+    private fun Div.found(key: String, place: MapPlace, recent: Boolean, live: Boolean) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone()
         if (live) {
             id(key); cursorPointer()
-            role(Role.Button); label(place.name)
+            role(Role.Button); label(place.spoken(model.fix?.point))
             hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
             active { bg(palette.surfacePressed) }
             onClick { event ->
@@ -662,12 +662,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 model.choose(place)
             }
         }
-        icon(symbol) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
-        div {
-            col(); flex1(); minW(0.px)
-            text(place.name) { size(15.px); ellipsis() }
-            if (place.detail.isNotEmpty()) text(place.detail) { size(12.px); color(palette.textMuted); ellipsis() }
-        }
+        placeRow(place, model.fix?.point, recent)
     }
 
     private fun Div.buttons(zoom: Boolean, locate: Boolean) = div {

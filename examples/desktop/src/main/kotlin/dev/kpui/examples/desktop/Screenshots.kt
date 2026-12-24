@@ -1960,6 +1960,9 @@ private fun appShots(shot: Shot) {
     maps("maps-suggestions", ThemeMode.Light) { model, window ->
         dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }.let(model::choose)
         model.closePlace()
+        // How far each is, now that the phone's place is known.
+        model.locate()
+        window.advance(0)
         model.type("isl")
         window.advance(400)
         window.renderFrame()

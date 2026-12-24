@@ -246,7 +246,7 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
         val words = url.substringAfter("text=", "").substringBefore('&').let { URLDecoder.decode(it, "UTF-8") }
         val json = SampleTown.places.filter { it.matches(words) }.joinToString(",", "[", "]") { place ->
             val stop = "Station" in place.name
-            val about = if (stop) "\"type\":\"STOP\",\"modes\":[\"SUBURBAN\"]" else "\"type\":\"PLACE\",\"category\":\"none\""
+            val about = if (stop) "\"type\":\"STOP\",\"modes\":[\"BUS\",\"SUBURBAN\",\"SUBWAY\"]" else "\"type\":\"PLACE\",\"category\":\"none\""
             "{$about,\"tokens\":[],\"name\":\"${place.name}\",\"id\":\"${place.name}\",\"lat\":${place.point.latitude},\"lon\":${place.point.longitude}," +
                 "\"areas\":[{\"name\":\"${place.detail}\",\"adminLevel\":8,\"matched\":false,\"unique\":true,\"default\":true}],\"score\":0}"
         }
