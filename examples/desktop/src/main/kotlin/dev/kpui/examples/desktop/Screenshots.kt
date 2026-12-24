@@ -1201,6 +1201,11 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // A title that says when it is, and what is taken over from it.
+    for (mode in ThemeMode.entries) calendar("calendar-quick" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.setTitle("Dentist Friday 15:30 for 45 min")
+    }
     // The time an event starts, on its two wheels.
     calendar("calendar-time-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
         model.newEvent()

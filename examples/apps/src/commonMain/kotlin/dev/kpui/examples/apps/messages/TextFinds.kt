@@ -311,9 +311,9 @@ private val noHour = Regex("$SPACE$ENGLISH_STREET|$SPACE?(?i:$UNIT)")
 
 private class Clock(val end: Int, val minute: Int, val dotted: Boolean, val colon: Boolean, val suffix: String?)
 
-private class Hours(val start: Int, val end: Int, val from: Int, val to: Int?)
+internal class Hours(val start: Int, val end: Int, val from: Int, val to: Int?)
 
-private class DateFind(val start: Int, val end: Int, val day: Long, val hours: Hours?) {
+internal class DateFind(val start: Int, val end: Int, val day: Long, val hours: Hours?) {
     /** The appointment: the line of [text] it stands in is the title, the whole message its note. */
     fun event(text: String, location: String?): TextTarget.Event {
         val line = text.substring(text.lastIndexOf('\n', start).coerceAtLeast(0), text.indexOf('\n', end).let { if (it < 0) text.length else it }).trim()
@@ -333,7 +333,11 @@ private class DateFind(val start: Int, val end: Int, val day: Long, val hours: H
 private const val TITLE = 80
 private const val DAY_MINUTES = 24 * 60
 
-private fun datesIn(text: String, today: Long): List<DateFind> {
+/**
+ * The dates in [text]. Those of a message are appointments only with a time or a clear date; in
+ * what is written for a calendar ([meant]) "Friday" alone is a day too, and "tomorrow evening" a time.
+ */
+internal fun datesIn(text: String, today: Long, meant: Boolean = false): List<DateFind> {
     val finds = ArrayList<DateFind>()
     for (match in writtenDate.findAll(text)) {
         val g = match.groupValues
@@ -344,10 +348,10 @@ private fun datesIn(text: String, today: Long): List<DateFind> {
             g[8].isNotEmpty() -> dayOf(g[10], monthOf(g[8]), g[9].toInt(), today)
             else -> dayOf(g[11], g[12].toInt(), g[13].toInt(), today)
         } ?: continue
-        val hours = hoursAt(text, match.range.first, end, evening = false)
+        val hours = hoursAt(text, match.range.first, end, evening = false, meant)
         // "Chapter 1.5." has the shape of a date: a short one needs a sign that it is one.
         val short = g[1].length == 1 && g[2].length == 1 && g[3].isEmpty() && g[4].isEmpty()
-        if (short && hours == null && match.value[0].isDigit() && !dateWordBefore.containsMatchIn(text.substring(0, match.range.first))) continue
+        if (!meant && short && hours == null && match.value[0].isDigit() && !dateWordBefore.containsMatchIn(text.substring(0, match.range.first))) continue
         finds += found(match.range.first, end, day, hours)
     }
     for (match in relativeDay.findAll(text)) {
@@ -359,7 +363,11 @@ private fun datesIn(text: String, today: Long): List<DateFind> {
         if (before in NOT_THAT_DAY || word == "morgen" && before == "am") continue
         val part = match.groupValues[3].lowercase()
         // Without a time the word alone is talk, and no appointment.
-        val hours = hoursAt(text, start, end, evening = word == "tonight" || part in EVENINGS) ?: continue
+        val said = hoursAt(text, start, end, evening = word == "tonight" || part in EVENINGS, meant)
+        // "Fr. Huber" is a person, and "Mi" may be anything.
+        val whole = word.isNotEmpty() || match.groupValues[2].removeSuffix(".").length > 3
+        if (said == null && !(meant && whole)) continue
+        val hours = said ?: PARTS[if (word == "tonight") "evening" else part]?.let { Hours(start, end, it * 60, null) }
         val day = when (word) {
             "heute", "today", "tonight" -> today
             "morgen", "tomorrow" -> today + 1
@@ -379,6 +387,28 @@ private fun datesIn(text: String, today: Long): List<DateFind> {
 private val dateWordBefore = Regex("$EDGE(?i:am|vom|zum|bis|ab|den|dem|on|by|until|datum|date|termin)[ :]{1,2}$")
 private val EVENINGS = setOf("nachmittag", "abend", "nacht", "afternoon", "evening", "night")
 
+// The hour that a part of the day begins with for somebody who writes it into a calendar.
+private val PARTS = mapOf(
+    "früh" to 8, "morgen" to 8, "morning" to 8, "vormittag" to 10, "mittag" to 12, "nachmittag" to 15, "afternoon" to 15,
+    "abend" to 19, "evening" to 19, "nacht" to 22, "night" to 22,
+)
+
+private val aloneClock = Regex("(?<![\\p{L}\\p{N}.:,/–-])(?:((?i:um|ab|gegen|von|at|from))$SPACE)?(?=\\d)")
+
+/** The first time in [text] that belongs to no day: "15:30", "um 8", "3-4 pm". */
+internal fun hoursIn(text: String): Hours? = aloneClock.findAll(text).firstNotNullOfOrNull { lead ->
+    clocksAt(text, lead.range.last + 1, lead.groupValues[1].isNotEmpty(), evening = false, early = true)?.let { Hours(lead.range.first, it.end, it.from, it.to) }
+}
+
+/** The first street address in [text], as a map finds it. */
+internal fun placeIn(text: String): TextFind? = placesIn(text).firstOrNull()
+
+/** The weekday [name], in German or English and written out, 0 for Monday, or -1. */
+internal fun weekdayNamed(name: String): Int = WEEKDAYS.indexOfFirst { name.lowercase() in it }
+
+/** The names [weekdayNamed] knows, for a pattern. */
+internal val WEEKDAY_NAMES: String = weekdayNames
+
 private fun found(start: Int, end: Int, day: Long, hours: Hours?) =
     DateFind(minOf(start, hours?.start ?: start), maxOf(end, hours?.end ?: end), day, hours)
 
@@ -386,10 +416,10 @@ private fun lastWord(text: String, at: Int): String =
     Regex("(\\p{L}+)$SPACE$").find(text.substring((at - 24).coerceAtLeast(0), at))?.groupValues?.get(1)?.lowercase() ?: ""
 
 /** The time that belongs to the day at [start] until [end]: after it ("Friday at 7 pm"), or before it ("18:30 on Friday"). */
-private fun hoursAt(text: String, start: Int, end: Int, evening: Boolean): Hours? {
+private fun hoursAt(text: String, start: Int, end: Int, evening: Boolean, meant: Boolean): Hours? {
     val lead = beforeClock.matchAt(text, end)
     if (lead != null && lead.value.isNotEmpty()) {
-        clocksAt(text, lead.range.last + 1, lead.groupValues[1].isNotEmpty(), evening)?.let { return Hours(end, it.end, it.from, it.to) }
+        clocksAt(text, lead.range.last + 1, lead.groupValues[1].isNotEmpty(), evening, meant)?.let { return Hours(end, it.end, it.from, it.to) }
     }
     val from = (start - 40).coerceAtLeast(0)
     // "Hauptplatz 5 am Samstag": before a German day it is the preposition, and no morning.
@@ -398,22 +428,30 @@ private fun hoursAt(text: String, start: Int, end: Int, evening: Boolean): Hours
     val first = clockFirst.find(text.substring(from, until)) ?: return null
     val led = first.groupValues[1]
     val at = from + first.range.first + if (led.isEmpty()) 0 else led.length + 1
-    return clocksAt(text.substring(0, until), at, led.isNotEmpty(), evening)?.let { Hours(from + first.range.first, start, it.from, it.to) }
+    return clocksAt(text.substring(0, until), at, led.isNotEmpty(), evening, meant)?.let { Hours(from + first.range.first, start, it.from, it.to) }
 }
 
-/** The time at [at], or from one to another; [led] when a word before it says that an hour comes ("um 8"). */
-private fun clocksAt(text: String, at: Int, led: Boolean, evening: Boolean): Hours? {
+/**
+ * The time at [at], or from one to another; [led] when a word before it says that an hour comes
+ * ("um 8"). In what is written for a calendar ([meant]) "Friday 15.30" is a time, and "at 3" is in the
+ * afternoon ([early]): nobody plans anything for that hour of the night without saying so.
+ */
+private fun clocksAt(text: String, at: Int, led: Boolean, evening: Boolean, meant: Boolean = false, early: Boolean = meant): Hours? {
     val first = clockAt(text, at) ?: return null
     val until = untilClock.matchAt(text, first.end)
     val second = until?.let { clockAt(text, it.range.last + 1) }?.takeIf { it.colon || it.suffix != null || led && !isNoHour(text, it) }
     val said = first.colon || first.suffix != null || second?.suffix != null || led && !isNoHour(text, first)
-    if (!said || first.dotted && first.suffix == null && second?.suffix == null && !led) return null
+    val dots = first.dotted && first.suffix == null && second?.suffix == null && !led
+    if (dots && !meant || !said && !dots) return null
     var from = first.minute
     val to = second?.minute
     // "7-9 pm" begins in the evening too, "11-1 pm" does not.
     if (first.suffix == null && second?.suffix?.startsWith("p") == true && from < 12 * 60 && from + 12 * 60 < second.minute) from += 12 * 60
     if (evening && from in 60 until 12 * 60 && first.suffix?.startsWith("a") != true) from += 12 * 60
     if (from >= DAY_MINUTES) return null
+    if (early && led && !first.colon && !first.dotted && first.suffix == null && second?.colon != true && second?.suffix == null && from in 60..6 * 60) {
+        return Hours(at, second?.end ?: first.end, from + 12 * 60, if (to != null && to <= 12 * 60) to + 12 * 60 else to)
+    }
     val later = if (to != null && evening && to < from && to + 12 * 60 > from && to < 12 * 60) to + 12 * 60 else to
     return Hours(at, second?.end ?: first.end, from, later)
 }

@@ -62,6 +62,14 @@ class EventEditorModel(
     var problem: String? by state(null)
         private set
 
+    /** What the title says of when it is, "Dentist Friday 15:30", to be taken over with [take]; or `null`. */
+    var suggestion: QuickEntry? by state(null)
+        private set
+
+    /** The last [suggestion] there was, which is still seen while it goes. */
+    var suggested: QuickEntry? by state(null)
+        private set
+
     val isNew: Boolean get() = original.id == null
 
     /** Whether anything differs from what was opened, which leaving would lose. */
@@ -75,7 +83,13 @@ class EventEditorModel(
     private var timeOfDay = if (original.allDay) 9 * 60 else WallTime.ofDay(original.start)
     private var length = if (original.allDay || original.isReminder) 60L else original.end - original.start
 
-    fun setTitle(text: String) { draft = draft.copy(title = text.replace('\n', ' ')) }
+    /** Writes the title, and reads what it says of the time ([suggestion]). */
+    fun setTitle(text: String) {
+        draft = draft.copy(title = text.replace('\n', ' '))
+        // A title that came with the event is one, whatever it says: "Flight 10:30".
+        suggestion = if (draft.title == original.title) null else QuickEntry.read(draft.title, calendar.today, places = draft.location.isBlank())
+        suggestion?.let { suggested = it }
+    }
     fun setLocation(text: String) { draft = draft.copy(location = text.replace('\n', ' ')) }
     fun setNotes(text: String) { draft = draft.copy(notes = text) }
 
@@ -110,6 +124,28 @@ class EventEditorModel(
             draft = now.copy(repeat = null, otherRule = null, notify = emptyList(), task = now.task.copy(dated = false))
             ring = null
         }
+    }
+
+    /**
+     * Takes the [suggestion] over: the day, the hours, the repeat and the place out of the title
+     * and into where they belong. What it does not say stays as it is.
+     */
+    fun take() {
+        val entry = suggestion ?: return
+        suggestion = null
+        picking = null
+        draft = draft.copy(title = entry.title, location = entry.place ?: draft.location)
+        if (!dated) setDated(true)
+        val last = entry.lastDay
+        if (last != null && !reminder) setAllDay(true)
+        if (entry.from != null) setAllDay(false)
+        entry.day?.let(::startOn)
+        entry.from?.let(::startAt)
+        val length = entry.minutes
+        if (!reminder) {
+            if (last != null) endOn(last) else if (length != null && !draft.allDay) draft = draft.copy(end = draft.start + length)
+        }
+        entry.repeat?.let { draft = draft.copy(repeat = it, otherRule = null) }
     }
 
     private fun makeMoment(on: Boolean) {

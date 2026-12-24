@@ -724,6 +724,19 @@ class CalendarModel(
         edit(draft, openedRing)
     }
 
+    /** Whether the event whose page is open can be copied: there is a calendar for the copy, and it is nobody's birthday. */
+    val canCopyOpened: Boolean get() = opened?.let { (if (it.task != null) taskCalendars else writable).isNotEmpty() && it.id?.let(JoinedCalendars::person) == null } == true
+
+    /**
+     * Opens the editor on a new event that is as the one whose page is open, for the day to be
+     * changed. A public holiday goes into one's own calendar; a repeat this app cannot show is left out.
+     */
+    fun copyOpened() {
+        val event = opened ?: return
+        val calendar = if (canEditOpened) event.calendar else usual(if (event.task != null) EventKind.Task else EventKind.Event)
+        edit(event.copy(id = null, calendar = calendar, occurrence = null, otherRule = null, task = event.task?.copy(done = null)), openedRing)
+    }
+
     /** Whether the event whose page is open can be changed. */
     val canEditOpened: Boolean get() = opened?.let { calendar(it.calendar)?.writable } == true
 

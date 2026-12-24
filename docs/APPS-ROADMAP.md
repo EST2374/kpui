@@ -2997,6 +2997,12 @@ that "remind me on that day to do this" rings.
   were compared with the Python package `holidays` for 2024 to 2040. Each place is a calendar with a name, a colour and
   a reminder to set. Not in it are the countries whose holidays go by the moon, and the days off that
   a government moves by decree (Hungary, Latvia, Greece's first of May): a calendar from the web has those.
+- [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
+  "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
+  field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of
+  dates as the messages (`TextFinds`), more generous here: "Friday" alone is a day, "at 3" is in the
+  afternoon. Nothing is set unasked, and a title that came with an event is left alone.
+- [x] **A copy** of an event, a reminder or a task from its page, open in the editor for its day to be changed.
 - [x] **Moved by hand** (`HoursDrag`): in the week and the day an event goes to another time or day under
   a finger that has rested on it, or under the mouse at once, by quarters of an hour; its lower edge
   sets the end, and a free place dragged over is a new event of that length. The hours scroll along near

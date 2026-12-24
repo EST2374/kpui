@@ -50,6 +50,7 @@ internal fun Div.eventPage(view: CalendarView) {
         if (event != null && event.task == null) iconButton("event-share", CalendarIcons.Share, "Share") {
             if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
         }
+        if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
         if (event != null && model.canEditOpened) {
             iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
             iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
@@ -156,8 +157,11 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
         ) { editor.make(it) }
         textField(draft.title, placeholder = if (editor.reminder) "What to do" else "Title", style = {
             id("edit-title"); h(48.px)
-            if (editor.isNew) autoFocus()
+            // One that is filled in already, a copy, has other things to change first.
+            if (editor.isNew && editor.original.title.isEmpty()) autoFocus()
+            onSubmit { editor.take() }
         }) { editor.setTitle(it) }
+        suggestion(model, editor)
 
         group {
             if (editor.kind == EventKind.Task) switchRow("edit-dated", "Due on a day", editor.dated) { editor.setDated(it) }
@@ -186,6 +190,30 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
         }
         textField(draft.location, placeholder = "Place", style = { id("edit-place"); h(48.px) }) { editor.setLocation(it) }
         textArea(draft.notes, placeholder = "Notes", minLines = 3, style = { id("edit-notes") }) { editor.setNotes(it) }
+    }
+}
+
+// What the title says of the time, to take over with a tap. It grows out of the title and goes back into it.
+private fun ParentElement.suggestion(model: CalendarModel, editor: EventEditorModel) {
+    val entry = editor.suggested ?: return
+    val shown = editor.suggestion != null
+    val palette = theme.palette
+    val words = entry.whenText(model.is24Hour, model.today, moment = editor.reminder)
+    div {
+        id("edit-suggestion"); row(); itemsCenter(); gap(10.px); px(14.px); flexNone(); overflowHidden()
+        drop(palette.accent.withAlpha(0.14f))
+        animate(if (shown) 1f else 0f, 160, Easing.EaseOut, from = 0f) { t ->
+            // At nothing it takes no room, not even the gap above it.
+            h((44f * t).px); mt((-12f * (1f - t)).px); opacity(t)
+            if (t == 0f) hidden()
+        }
+        icon(AppIcons.Clock) { size(20.px); stroke(1.8f); color(palette.accent); flexNone() }
+        text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
+        text("Set") { size(16.px); weight(FontWeight.Medium); color(palette.accent); flexNone() }
+        if (!shown) return@div
+        cursorPointer(); role(Role.Button)
+        active { bg(palette.accent.withAlpha(0.22f)) }
+        onClick { editor.take() }
     }
 }
 
