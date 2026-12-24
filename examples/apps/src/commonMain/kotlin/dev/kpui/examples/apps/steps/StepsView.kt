@@ -4,11 +4,9 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.calendar.CalendarText
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
@@ -60,7 +58,7 @@ class StepsView(
 
     private fun Div.screens() {
         bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         navHost(model.nav, back = { model.nav.pop(); true }) { screen ->
             when (screen) {
                 StepsScreen.Day -> dayScreen()
@@ -247,7 +245,7 @@ class StepsView(
                 button("Delete all steps", ButtonVariant.Ghost) {
                     id("delete"); h(44.px); selfStart(); mt(8.px); textColor(palette.danger)
                     onClick {
-                        asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.") { model.deleteAll() }
+                        asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
                     }
                 }
             }

@@ -347,7 +347,7 @@ class CalendarTasksTest {
         assertTrue(window.shows("Done on Wednesday, 2 December") && window.shows("Not done yet"))
         window.tap("event-delete")
         assertTrue(window.shows("Delete this task?"))
-        window.tap("confirm-delete")
+        window.tap("confirm-action")
         window.slide()
         assertEquals(CalendarScreen.Pages, model.nav.top)
         assertEquals(0, model.openTasks.size + model.doneTasks.size)
