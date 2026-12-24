@@ -59,10 +59,11 @@ class NotesTest {
         settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
+        height: Int = 800,
         io: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     ): Pair<HeadlessWindow, NotesModel> {
         val model = NotesModel(store, settings, SampleDates(), platform, io)
-        val window = HeadlessWindow(width, 800, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
+        val window = HeadlessWindow(width, height, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
         host = window
         model.start()
         window.advance(0)
@@ -145,6 +146,39 @@ class NotesTest {
         val caret = window.window.imeCursorRect!!
         val fab = window.boundsOf("insert")
         assertTrue(caret.y + caret.height <= fab.y, "the caret ($caret) is above the button ($fab)")
+    }
+
+    @Test
+    fun onItsSideWithTheKeyboardOpenTheButtonsLeaveTheFieldsFree() {
+        try {
+            SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
+            val (window, _) = open(width = 868, height = 411)
+            window.renderPng()
+            assertTrue(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty())
+            window.click("note-search")
+            SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
+            SystemAppearance.keyboardHeight = 240f
+            window.renderPng()
+            assertFalse(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty(), "nothing lies on the search field")
+            SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
+            SystemAppearance.keyboardHeight = 0f
+            window.renderPng()
+            window.click("new-note")
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            window.window.textInput("Line one\nLine two\nLine three")
+            SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
+            SystemAppearance.keyboardHeight = 240f
+            window.renderPng()
+            val insert = window.boundsOf("insert")
+            assertTrue(insert.y >= window.boundsOf("note-menu").bottom, "the button ($insert) is below the header")
+            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "and in the bar")
+            window.click("insert")
+            window.renderPng()
+            assertTrue(window.shows("Components"))
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+            SystemAppearance.keyboardHeight = 0f
+        }
     }
 
     @Test
