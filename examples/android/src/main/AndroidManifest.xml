@@ -338,6 +338,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- What other apps ask of a clock (an alarm, a timer, the list of either) comes in
+             here and not at the clock itself: only an app that declares Android's permission
+             to set alarms gets through, as with Android's own clock. An app's permissions show
+             in its store entry and in the system's settings; without this door any app could
+             set an alarm, or replace the running timer, without saying so anywhere. -->
+        <activity-alias
+            android:name=".ClockRequests"
+            android:targetActivity=".ClockActivity"
+            android:permission="com.android.alarm.permission.SET_ALARM"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/clock_name"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SET_ALARM" />
                 <action android:name="android.intent.action.SET_TIMER" />
@@ -345,7 +359,7 @@
                 <action android:name="android.intent.action.SHOW_TIMERS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity
             android:name=".RingingActivity"
