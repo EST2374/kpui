@@ -2934,6 +2934,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     if it had held for a while, else when the editor is in front again, another file opens or
     someone types, and less often while that fails. The host says when a server stopped
     (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
+  - [x] A network that goes away says nothing, and TCP waits a quarter of an hour for it: reading
+    and saving hung after the phone had left the wireless network. A request that hears nothing
+    asks whether anyone is there and connects again after 30 seconds, and the first one after a
+    pause does so within 3 (`Patience`). The host ends what the same client still had of a
+    language server, since a project's index is for one at a time.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the

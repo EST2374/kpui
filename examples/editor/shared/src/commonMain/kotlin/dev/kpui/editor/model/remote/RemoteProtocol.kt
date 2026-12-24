@@ -16,7 +16,9 @@ import kotlin.random.Random
  *
  * 1. The host sends `{"hello": "kpui-editor", "version": 1, "nonce": n1}`.
  * 2. The client answers `{"proof": hmac(token, "client:" + n1), "nonce": n2, "purpose": ...}`,
- *    the purpose being [FILES] or [SERVER] with the `"server"` it wants.
+ *    the purpose being [FILES] or [SERVER] with the `"server"` it wants, and `"client"`, a name
+ *    it made up for itself: the host ends what the same client still has of that server, since
+ *    it does not notice by itself that a phone left the network.
  * 3. The host checks the proof and answers `{"proof": hmac(token, "server:" + n2), "root": ...,
  *    "servers": [{"name": ..., "languages": {".kt": "kotlin"}}], "managesFiles": true,
  *    "deletesToTrash": true, "git": true, "commits": true, "splits": true, "saysEnd": true}`, or

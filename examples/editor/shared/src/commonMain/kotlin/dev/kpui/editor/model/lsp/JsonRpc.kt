@@ -55,6 +55,10 @@ class JsonRpc(private val transport: LspTransport) {
     private var writer: Job? = null
     private val outgoing = Channel<String>(Channel.UNLIMITED)
 
+    /** How many messages came so far. */
+    var heard: Long = 0
+        private set
+
     /** Whether the connection has ended. */
     var isClosed: Boolean = false
         private set
@@ -79,6 +83,7 @@ class JsonRpc(private val transport: LspTransport) {
             try {
                 while (true) {
                     val text = transport.receive() ?: break
+                    heard++
                     // A large one off the scope's thread, which is the UI's in the editor: a
                     // completion list can be a megabyte, and comes at every letter typed.
                     val message = try {
