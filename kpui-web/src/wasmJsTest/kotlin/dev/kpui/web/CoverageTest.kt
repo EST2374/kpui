@@ -1,8 +1,11 @@
 package dev.kpui.web
 
+import dev.kpui.Path
+import dev.kpui.gpu.GlyphBitmap
 import kotlin.test.Test
 import kotlin.math.abs
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** [Coverage] gives each pixel the share of it that a polygon covers. */
@@ -37,6 +40,19 @@ class CoverageTest {
     fun aSquareBetweenThem() {
         // A pixel's area, a quarter in each of four.
         assertContentEquals(intArrayOf(64, 64, 0, 64, 64, 0), cover(3, 2, 0.5f, 0.5f, 1.5f, 0.5f, 1.5f, 1.5f, 0.5f, 1.5f))
+    }
+
+    @Test
+    fun aHoleByTheEvenOddRule() {
+        // A square in a square that runs the same way round, over half of a pixel on its left.
+        val path = Path.svg("M1 1H6V6H1z M2.5 2H5V5H2.5z")
+        fun row(path: Path): List<Int> {
+            val into = GlyphBitmap()
+            assertTrue(WebPathRasterizer().rasterize(path, 1f, 1f, 0f, 0f, false, 0f, into))
+            return List(7) { into.pixels[(3 - into.top) * into.width + it - into.left].toInt() and 0xFF }
+        }
+        assertEquals(listOf(0, 255, 255, 255, 255, 255, 0), row(path))
+        assertEquals(listOf(0, 255, 128, 0, 0, 255, 0), row(path.evenOdd()))
     }
 
     @Test
