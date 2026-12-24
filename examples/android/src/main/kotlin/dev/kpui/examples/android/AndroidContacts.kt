@@ -3,7 +3,6 @@ package dev.kpui.examples.android
 import android.accounts.Account
 import android.accounts.AccountManager
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.Context
@@ -156,11 +155,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                 .putExtra("finishActivityOnSaveCompleted", true)
         }
         if (starter !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            starter.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            // No contacts app to edit in.
-        }
+        startOrTell(starter, "No app on this device can edit contacts", intent)
     }
 
     // -----------------------------------------------------------------------------------------

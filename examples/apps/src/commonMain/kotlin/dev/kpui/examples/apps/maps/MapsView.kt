@@ -44,11 +44,7 @@ fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
  * keeps clear. [windowSize] is all of the window, bars and all; on a phone that drawn edge to
  * edge it is taller than the map by both bars, and what is laid out by it slides under them.
  */
-internal fun mapBox(): Size {
-    val size = windowSize()
-    val safe = SystemAppearance.safeArea
-    return Size((size.width - safe.horizontal).coerceAtLeast(0f), (size.height - safe.vertical).coerceAtLeast(0f))
-}
+internal fun mapBox(): Size = contentSize()
 
 /** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object MapsIcons {
@@ -334,7 +330,10 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
                 val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
                 val transit = name.transit
-                if (transit != null) stopMark(transit, x, y, name.mark, palette.land)
+                if (transit != null) {
+                    stopMark(transit, x, y, name.mark, palette.land)
+                    for (index in name.others.indices) stopMark(name.others[index], x + (index + 1) * name.step, y, name.mark, palette.land)
+                }
                 if (!name.named) continue
                 val laid = layout(name.text, style)
                 if (transit != null) {
@@ -488,14 +487,24 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var carded: MapPlace? = null
     private var leaving: Job? = null
 
+    // A finger threw the card away: it leaves downwards.
+    private var cardThrown = false
+
     // A finger on the place's card: dragged down far enough, it takes the card away.
     private val cardDrag = SheetDrag()
 
     // What the card of a stop shows.
-    private val board = DeparturesPanel(model, cardDrag)
+    private val board = DeparturesPanel(model, cardDrag, ::throwCard)
 
     // And what the search's panel last showed, for the same reason.
-    private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
+    private class Paneled(
+        val typed: Boolean,
+        val searching: Boolean,
+        val note: String?,
+        val results: List<MapPlace>,
+        val recents: List<MapPlace>,
+        val credit: String?,
+    )
 
     private var paneled: Paneled? = null
 
@@ -503,6 +512,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var tileField by state(model.tileServer)
     private var searchField by state(model.searchServer)
     private var routeField by state(model.routeServer)
+
+    // The question before the last places are forgotten.
+    private var asking by state<Confirmation?>(null)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -512,6 +524,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 MapsScreen.Settings -> settings()
             }
         }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -595,57 +608,59 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         roundButton("settings", MapsIcons.Settings, "Map settings") { _ -> model.openSettings() }
     }
 
-    // The panel under the search field: what the search found, or the last places while
-    // nothing is typed. It fades in and out; on its way out it shows what it showed and takes
+    // The panel under the search field: the places that fit what is typed, those chosen before
+    // first, or the last places while nothing is typed. It fades in and out; on its way out it shows what it showed and takes
     // no presses.
     private fun Div.searchPanel() {
         val palette = theme.palette
-        val results = model.results
+        val typed = model.query.isNotBlank()
+        val recents = if (typed) model.recentsFor(model.query) else model.recents
+        val results = model.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = model.searchNote
-        val recents = if (results == null && note == null && !model.searching && model.query.isEmpty()) model.recents else emptyList()
-        val open = model.searchOpen && (model.searching || results != null || note != null || recents.isNotEmpty())
-        if (open) paneled = Paneled(model.searching, note, results, recents, model.searchCredit)
+        val open = model.searchOpen && (model.searching || results.isNotEmpty() || note != null || recents.isNotEmpty())
+        if (open) paneled = Paneled(typed, model.searching, note, results, recents, model.searchCredit)
         val shown = paneled ?: return
         div {
             id("search-panel"); absolute(); left(12.px); right(12.px); top(68.px); col()
             maxH(60.percent); drop(16f); bg(palette.surface); shadowLg(); overflowHidden()
             animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
-            when {
-                shown.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
-                shown.note != null -> text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
-                shown.results != null -> div {
-                    col(); minH(0.px)
-                    if (open) overflowYScroll()
-                    for ((index, place) in shown.results.withIndex()) placeRow("result-$index", place, MapsIcons.Pin, open)
-                }
-                else -> div {
-                    col(); minH(0.px)
-                    if (open) overflowYScroll()
-                    div {
-                        row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
-                        text("Last places") { size(12.px); color(palette.textMuted) }
-                        button("Clear", ButtonVariant.Ghost) {
-                            if (open) {
-                                id("recents-clear"); onClick { model.clearRecents() }
-                            }
+            div {
+                id("search-places"); col(); minH(0.px)
+                if (open) overflowYScroll()
+                if (!shown.typed) div {
+                    row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
+                    text("Last places") { size(12.px); color(palette.textMuted) }
+                    button("Clear", ButtonVariant.Ghost) {
+                        if (open) {
+                            id("recents-clear")
+                            onClick { asking = Confirmation("Clear the last places?", "The places you looked at last are no longer offered here.", "Clear") { model.clearRecents() } }
                         }
                     }
-                    for ((index, place) in shown.recents.withIndex()) placeRow("recent-$index", place, MapsIcons.Recent, open)
+                }
+                // Keyed by the place, not by its row: an answer that comes while a finger is
+                // down puts another place under it, which the finger did not mean.
+                for (place in shown.recents) found("recent-${place.key}", place, recent = true, open)
+                for (place in shown.results) found("result-${place.key}", place, recent = false, open)
+                if (shown.note != null) {
+                    text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
+                } else if (shown.searching && shown.results.isEmpty()) {
+                    // With places to choose from, the next ones just take their place.
+                    text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
                 }
             }
             // Whose answers these are, as their licence asks.
-            if (!shown.searching && shown.note == null && !shown.results.isNullOrEmpty() && shown.credit != null) {
+            if (shown.results.isNotEmpty() && shown.credit != null) {
                 text(shown.credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
             }
         }
     }
 
-    private fun Div.placeRow(key: String, place: MapPlace, symbol: String, live: Boolean) = div {
+    private fun Div.found(key: String, place: MapPlace, recent: Boolean, live: Boolean) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone()
         if (live) {
             id(key); cursorPointer()
-            role(Role.Button); label(place.name)
+            role(Role.Button); label(place.spoken(model.fix?.point))
             hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
             active { bg(palette.surfacePressed) }
             onClick { event ->
@@ -654,12 +669,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 model.choose(place)
             }
         }
-        icon(symbol) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
-        div {
-            col(); flex1(); minW(0.px)
-            text(place.name) { size(15.px); ellipsis() }
-            if (place.detail.isNotEmpty()) text(place.detail) { size(12.px); color(palette.textMuted); ellipsis() }
-        }
+        placeRow(place, model.fix?.point, recent)
     }
 
     private fun Div.buttons(zoom: Boolean, locate: Boolean) = div {
@@ -768,8 +778,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         div {
             absolute(); left(0.px); right(0.px); bottom(0.px); h(high.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
-            // Under the finger at once, and back down where it rests when let go short.
-            animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
+            // Under the finger at once; let go of short it comes back to where it rests, else it
+            // goes on down as it fades.
+            if (open) cardThrown = false
+            val rest = if (cardThrown) high else cardDrag.pull.coerceAtLeast(0f)
+            animate(rest, CARD_SPRING, held = cardDrag.dragging, velocity = cardDrag.speed) { y -> bottom((-y).px) }
             if (showsDepartures(place)) with(board) { card(place, open) } else placeCardBody(place, open)
         }
     }
@@ -778,6 +791,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
+    private fun throwCard() {
+        cardThrown = true
+        model.closePlace()
+    }
+
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         div {
@@ -785,7 +803,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
             if (open) {
                 cardDrag.dragZone(this) { pull, velocity ->
-                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) throwCard()
                 }
             }
             // Its handle says that it can be dragged away.
@@ -838,10 +856,19 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     text(if (drawn) "An address needs http(s):// and all of {z}, {x} and {y}, or none of them." else "An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
                 }
             }
-            section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
+            section("Search", "The address of a Nominatim server. It is asked when you send a search off with Enter. Empty for no search.") {
                 textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); w(100.percent) }) { searchField = it }
+                div {
+                    row(); itemsCenter(); gap(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text("Suggest places while typing") { size(15.px) }
+                        text("Sends what you type, and roughly where the map is, to the route server below.") { size(13.px); color(theme.palette.textMuted) }
+                    }
+                    switch(model.suggesting, style = { id("suggest-switch"); label("Suggest places while typing") }) { model.suggest(it) }
+                }
             }
-            section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car. The directions ask it only when you choose the places, the way or the time. Empty for no directions.") {
+            section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car, and places while you type. The directions ask it for ways only when you choose the places, the way or the time. Empty for no directions.") {
                 textField(routeField, placeholder = MapDefaults.ROUTES, style = { id("route-server-field"); w(100.percent) }) { routeField = it }
             }
             div {
@@ -914,6 +941,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
         const val CARD_OUT = 150
+
+        /** Takes the card back when a finger lets go of it, or on down. */
+        val CARD_SPRING = Spring(270)
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
     }

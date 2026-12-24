@@ -393,7 +393,7 @@ class Transitous(
                     when {
                         answer.status == 429 -> "The route server is busy. Try again in a minute."
                         !said.isNullOrBlank() -> "The route server said: $said"
-                        else -> "The route server answered ${answer.status}."
+                        else -> "The route server has a problem (${answer.status}). Try again later."
                     },
                 )
             }

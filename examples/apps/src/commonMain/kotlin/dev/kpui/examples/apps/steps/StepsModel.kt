@@ -195,7 +195,26 @@ class StepsModel(
     fun read(reading: StepReading) {
         if (!counting) return
         tick()
-        if (!log.add(reading, time.zone)) return
+        if (log.add(reading, time.zone)) counted()
+    }
+
+    /** The phone's motion is watched for steps from now on, beside its counter. */
+    fun watch() = log.watch()
+
+    /**
+     * A [StepFinder] saw [steps] between [from] and [to], in milliseconds since 1970. Returns
+     * whether that is a walk, as far as the phone's counter told by now; see [StepLog.find].
+     */
+    fun find(steps: Int, from: Long, to: Long): Boolean {
+        // The day a counter's first reading begins has to be there: without one nothing counts yet.
+        if (!counting || log.last == null) return false
+        tick()
+        val walk = log.find(steps, from, to, time.zone)
+        if (walk) counted()
+        return walk
+    }
+
+    private fun counted() {
         notify()
         // A walk brings two readings a second and a phone that wakes brings hundreds at once: they
         // are written together. One that is lost is no loss, the counter's next one has it.
