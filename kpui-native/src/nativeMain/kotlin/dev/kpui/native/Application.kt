@@ -1,16 +1,23 @@
 package dev.kpui.native
 
 import dev.kpui.Color
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.SystemAppearance
 import dev.kpui.View
 import dev.kpui.native.sdl.*
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import platform.posix.memset
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Starts a native desktop application, as `dev.kpui.desktop.application` does on the JVM. Open
@@ -22,10 +29,14 @@ import kotlin.coroutines.CoroutineContext
  * }
  * ```
  *
- * The windows are SDL3's; the function returns when the last one is closed.
+ * The windows are SDL3's; the function returns when the last one is closed. Without
+ * [quitWithLastWindow] it goes on until [ApplicationScope.quit] or the system ends it, as a bar
+ * does whose screen may be unplugged and come back.
  */
-fun application(block: ApplicationScope.() -> Unit) {
+fun application(quitWithLastWindow: Boolean = true, block: ApplicationScope.() -> Unit) {
+    if (!quitWithLastWindow) SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0")
     val loop = EventLoop.start()
+    loop.staysWithoutWindows = !quitWithLastWindow
     ApplicationScope(loop).block()
     loop.run()
     loop.shutdown()
@@ -45,6 +56,52 @@ class ApplicationScope internal constructor(private val loop: EventLoop) {
         background: Color = Color.White,
         root: () -> View,
     ): SdlWindow = SdlWindow(loop, title, width, height, resizable, background, root())
+
+    /**
+     * Opens a window that is part of the desktop instead of standing on it, such as a bar along
+     * the top edge or the wallpaper; [options] say where. [background] is what shows behind the
+     * root, by default the desktop. Fails where the desktop has no such layers: they take
+     * Wayland and a compositor with wlr-layer-shell (Hyprland, Sway, KDE; not GNOME), and where
+     * the [screen][LayerOptions.screen] it names is not there.
+     */
+    @ExperimentalKpuiApi
+    fun layer(options: LayerOptions, background: Color = Color.Transparent, root: () -> View): SdlWindow =
+        SdlWindow(
+            loop, options.name, options.width.coerceAtLeast(1), options.height.coerceAtLeast(1), false, background, root(),
+            SurfaceRole("This desktop has no layers for a window, or no such screen: it takes Wayland and a compositor with wlr-layer-shell (Hyprland, Sway, KDE)") { layerSurface(it, options) },
+        )
+
+    /**
+     * The desktop's screens as they are now, to open a [layer] on each; empty where the system
+     * does not tell them (it takes Wayland). [onScreensChange] says when one comes or goes.
+     */
+    @ExperimentalKpuiApi
+    val screens: List<DesktopScreen> get() = desktopScreens()
+
+    /** Calls [block] on the UI thread whenever [screens] changed. The layers on a screen that goes are closed with it. */
+    @ExperimentalKpuiApi
+    fun onScreensChange(block: () -> Unit) { loop.screenListeners.add(block) }
+
+    /**
+     * Locks the session: from now on the compositor shows nothing but the views [root] makes, one
+     * for each screen, and gives them all input until [SessionLock.unlock]. It stays locked if
+     * the program ends without that, so that no crash opens it. Null where the compositor cannot
+     * (it takes ext-session-lock: Hyprland, Sway, not GNOME) or this program has locked it already.
+     */
+    @ExperimentalKpuiApi
+    fun lockSession(background: Color = Color.Black, root: (DesktopScreen) -> View): SessionLock? {
+        if (!beginSessionLock()) return null
+        return SessionLock { screen ->
+            SdlWindow(
+                loop, "Lock screen", screen.width.coerceAtLeast(1), screen.height.coerceAtLeast(1), false, background, root(screen),
+                SurfaceRole("The lock got no surface on ${screen.name}") { sessionLockSurface(it, screen.name) },
+            )
+        }.also { loop.sessionLock = it }
+    }
+
+    /** Closes every window and ends the application. */
+    @ExperimentalKpuiApi
+    fun quit() = loop.quit()
 }
 
 /**
@@ -67,6 +124,11 @@ internal class EventLoop private constructor() {
 
     val isEmpty: Boolean get() = windows.isEmpty()
 
+    var staysWithoutWindows = false
+    private var quitting = false
+    val screenListeners = ArrayList<() -> Unit>()
+    var sessionLock: SessionLock? = null
+
     val isLoopThread: Boolean get() = SDL_GetCurrentThreadID() == thread
 
     fun register(window: SdlWindow) { windows[window.id] = window }
@@ -81,9 +143,15 @@ internal class EventLoop private constructor() {
         SDL_PushEvent(event.ptr)
     }
 
-    /** Turns until the last window is closed. */
+    /** Turns until the last window is closed, or until told to end if it [staysWithoutWindows]. */
     fun run() {
-        while (windows.isNotEmpty()) step(-1)
+        while (!quitting && (staysWithoutWindows || windows.isNotEmpty())) step(-1)
+    }
+
+    fun quit() {
+        quitting = true
+        for (window in windows.values.toList()) window.close()
+        if (!isLoopThread) wake()
     }
 
     /**
@@ -97,17 +165,30 @@ internal class EventLoop private constructor() {
             while (SDL_PollEvent(event.ptr)) handle(event)
         }
         dispatcher.runAll()
+        if (screenListeners.isNotEmpty() || sessionLock != null) {
+            val changed = desktopScreensChanged()
+            sessionLock?.follow(changed)
+            if (changed) for (listener in screenListeners.toList()) listener()
+        }
         val now = nowMillis()
-        for (window in windows.values.toList()) window.drawIfWanted(now)
+        for (window in windows.values.toList()) {
+            window.followLayer()
+            window.drawIfWanted(now)
+        }
     }
 
     /** How long the loop may sleep: not at all if a frame is wanted, until the next timer otherwise. */
     private fun waitMillis(max: Int): Int {
         var deadline = Long.MAX_VALUE
         for (window in windows.values) {
-            if (window.frameRequested) return 0
+            if (window.frameRequested) {
+                val until = window.layerWaitsUntil()
+                if (until <= nowMillis()) return 0
+                if (until < deadline) deadline = until
+            }
             if (window.deadline < deadline) deadline = window.deadline
         }
+        if (dispatcher.nextDue < deadline) deadline = dispatcher.nextDue
         val untilTimer = if (deadline == Long.MAX_VALUE) -1 else (deadline - nowMillis()).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
         return when {
             max < 0 -> untilTimer
@@ -120,7 +201,7 @@ internal class EventLoop private constructor() {
         when (val type = event.type) {
             wakeType -> {}
             accessibilityType -> windows[event.user.windowID]?.handleAccessibility()
-            SDL_EVENT_QUIT -> for (window in windows.values.toList()) window.close()
+            SDL_EVENT_QUIT -> quit()
             SDL_EVENT_SYSTEM_THEME_CHANGED -> SystemAppearance.isDark = isDarkTheme()
             // A finger's window id sits elsewhere in the event; a touch screen that names no
             // window (0) goes to the only one there is.
@@ -141,6 +222,9 @@ internal class EventLoop private constructor() {
     companion object {
         private var current: EventLoop? = null
 
+        /** Wakes the loop that runs, if one does; for callbacks from C, which know none. */
+        fun wakeCurrent() { current?.wake() }
+
         /**
          * Starts SDL and the loop, or returns the one that runs. [videoDriver] picks SDL's video
          * driver, "offscreen" for tests without a screen; null lets SDL choose.
@@ -151,7 +235,12 @@ internal class EventLoop private constructor() {
             // Text fields show what an input method composes themselves, underlined at the caret;
             // without this, SDL asks input methods to show it in a window of their own.
             SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")
+            // A window that is asked to close may stay open (Div.onCloseRequest), so SDL must not
+            // end the program for it; the loop ends when the last window is gone.
+            SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0")
             check(SDL_Init(SDL_INIT_VIDEO)) { "SDL could not start: ${sdlError()}" }
+            // SDL is made for games and keeps the screen from going dark for as long as it runs.
+            SDL_EnableScreenSaver()
             installNativeImageDecoder()
             val loop = EventLoop()
             Kpui.uiDispatcher = loop.dispatcher
@@ -169,6 +258,7 @@ internal class EventLoop private constructor() {
         private val INPUT_EVENTS = setOf(
             SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_TEXT_EDITING,
             SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL,
+            SDL_EVENT_DROP_BEGIN, SDL_EVENT_DROP_POSITION, SDL_EVENT_DROP_FILE, SDL_EVENT_DROP_COMPLETE,
         )
     }
 }
@@ -176,20 +266,75 @@ internal class EventLoop private constructor() {
 /**
  * The UI thread's dispatcher: tasks wait in a queue until the [EventLoop] runs them between
  * events. Dispatching from another thread wakes the loop.
+ *
+ * It keeps the time of `delay` and `withTimeout` itself: the loop sleeps until the next of them
+ * is due and runs it. Left to kotlinx.coroutines, each waits on a thread that wakes ten times a
+ * second for as long as it is pending, so a clock that waits for the next minute would keep the
+ * processor from sleeping.
  */
-internal class UiDispatcher(private val loop: EventLoop) : CoroutineDispatcher() {
+@OptIn(InternalCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+internal class UiDispatcher(private val loop: EventLoop) : CoroutineDispatcher(), Delay {
+    // kotlinx.coroutines marks Delay as internal, and it is how a dispatcher takes over `delay`,
+    // as its own dispatchers for Swing and Android do and VirtualClock in kpui-core. The version
+    // is pinned in the build, and SdlWindowTest would show a change.
     private val queue = Channel<Runnable>(Channel.UNLIMITED)
+
+    /** What waits for its time, the soonest first; only the loop's thread touches the list. */
+    private val timers = ArrayList<Timer>()
+
+    private inner class Timer(val due: Long, @kotlin.concurrent.Volatile var block: Runnable?) : DisposableHandle {
+        override fun dispose() {
+            // What it holds on to is let go at once, the entry when the loop's thread gets to it.
+            block = null
+            if (loop.isLoopThread) timers.remove(this) else dispatch(EmptyCoroutineContext, Runnable { timers.remove(this) })
+        }
+    }
+
+    /** When the next `delay` or timeout is due, in [nowMillis]; `Long.MAX_VALUE` while none waits. */
+    val nextDue: Long get() = timers.firstOrNull()?.due ?: Long.MAX_VALUE
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
         queue.trySend(block)
         loop.wake()
     }
 
-    /** Runs what is queued, including what those tasks queue in turn. */
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+        // It is due on the loop's thread, where the coroutine runs: no need to queue it again.
+        val timer = schedule(timeMillis, Runnable { with(continuation) { resumeUndispatched(Unit) } })
+        continuation.invokeOnCancellation { timer.dispose() }
+    }
+
+    override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle =
+        schedule(timeMillis, block)
+
+    private fun schedule(timeMillis: Long, block: Runnable): Timer {
+        val now = nowMillis()
+        // A wait without an end (`withTimeout(Long.MAX_VALUE)`) must not wrap around into the past.
+        val wait = maxOf(0L, timeMillis)
+        val timer = Timer(if (wait > Long.MAX_VALUE - now) Long.MAX_VALUE else now + wait, block)
+        if (loop.isLoopThread) add(timer) else dispatch(EmptyCoroutineContext, Runnable { add(timer) })
+        return timer
+    }
+
+    private fun add(timer: Timer) {
+        if (timer.block == null) return
+        // Behind those due at the same time, which were asked for first.
+        var at = timers.size
+        while (at > 0 && timers[at - 1].due > timer.due) at--
+        timers.add(at, timer)
+    }
+
+    /** Runs what is queued and what is due, including what those tasks queue in turn. */
     fun runAll() {
         while (true) {
-            val task = queue.tryReceive().getOrNull() ?: return
-            task.run()
+            val task = queue.tryReceive().getOrNull()
+            if (task != null) {
+                task.run()
+                continue
+            }
+            val timer = timers.firstOrNull()?.takeIf { it.due <= nowMillis() } ?: return
+            timers.removeAt(0)
+            timer.block?.run()
         }
     }
 }

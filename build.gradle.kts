@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     // The root aggregates the libraries' API reference into one site: build/dokka/html.
     alias(libs.plugins.dokka)
     alias(libs.plugins.maven.publish) apply false
@@ -53,11 +54,11 @@ subprojects {
     // it from another project before it goes out: ./gradlew publishAllPublicationsToBuildRepository
     plugins.withId("maven-publish") {
         extensions.configure<PublishingExtension> {
-            repositories {
-                maven {
-                    name = "build"
-                    url = uri(rootProject.layout.buildDirectory.dir("repo"))
-                }
+            // In one call and not in a block of its own: F-Droid's scanner takes the address in
+            // such a block for a repository the build downloads from, and refuses the apps for it.
+            repositories.maven {
+                name = "build"
+                url = uri(rootProject.layout.buildDirectory.dir("repo"))
             }
         }
     }
@@ -172,13 +173,18 @@ tasks.register("verify") {
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
         ":examples:backend-client:desktopTest",
+        ":examples:gallery:desktopTest",
         ":examples:apps:desktopTest",
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
         ":examples:editor:shared:linuxX64Test",
-        ":examples:editor:desktop:compileKotlin",
+        // The desktop program, whose tests run real shells at a terminal.
+        ":examples:editor:desktop:test",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
+        // The released apps (UPDATES-ROADMAP.md, R1): that they build, shrunk as they are shipped,
+        // and that each manifest asks for what it should (check<App>ReleasePermissions).
+        ":examples:released-apps:assembleRelease",
         // The keyboard (W10): its model and keys, and its APK, whose manifests may ask for no
         // permission (checkDebugPermissions runs with the assemble; the release's is checked too).
         ":examples:keyboard:desktopTest",
@@ -203,6 +209,8 @@ tasks.register("verify") {
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
         if (!allNativeTargets || module == ":kpui-native" || module == ":kpui-wgpu") dependsOn("$module:checkKotlinAbi")
     }
+    // The desktop shell's model and views, which use kpui-native's layers; it links libsystemd.
+    dependsOn(":examples:shell:linuxX64Test")
     // The gallery and the editor (roadmap E4) as native programs with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64", ":examples:editor:native:linkDebugExecutableLinuxX64")
     // The browser (roadmap M10): the common tests in a headless Chrome, the gallery drawn with

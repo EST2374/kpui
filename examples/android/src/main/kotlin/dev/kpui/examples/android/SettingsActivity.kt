@@ -2,7 +2,7 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
-import android.app.AppOpsManager
+import dev.kpui.examples.apps.settings.QuietSchedule
 import android.app.NotificationManager
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
@@ -14,7 +14,12 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,7 +28,10 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.location.LocationManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
@@ -56,6 +64,12 @@ import dev.kpui.examples.apps.settings.Devices
 import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.NotificationsState
 import dev.kpui.examples.apps.settings.PermissionGroup
+import dev.kpui.examples.apps.settings.StorageParts
+import dev.kpui.examples.apps.settings.WifiDetails
+import dev.kpui.examples.apps.settings.DATA_DAYS
+import dev.kpui.examples.apps.settings.Tone
+import dev.kpui.examples.apps.settings.ToneKind
+import dev.kpui.examples.apps.settings.fontScales
 import dev.kpui.examples.apps.settings.WifiNetwork
 import dev.kpui.examples.apps.settings.WifiScan
 import dev.kpui.examples.apps.settings.Grant
@@ -93,6 +107,19 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { SettingsView(model) }
         view.keepState("screens", model.stateSaver())
+        if (savedInstanceState == null) showRule(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showRule(intent)
+    }
+
+    // Android's page of Do not disturb modes opens one of kpui's schedules here: kpui is the
+    // activity that changes the rules it made.
+    private fun showRule(intent: Intent?) {
+        val id = intent?.getStringExtra(NotificationManager.EXTRA_AUTOMATIC_RULE_ID) ?: return
+        model.showSchedule(id)
     }
 
     // Each time it comes to the front: the user was in the system's page, or anywhere.
@@ -204,6 +231,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             brightness = quiet { BrightnessCurve.toSlider(Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)) },
             screenTimeout = quiet { Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT) },
             autoRotate = quiet { Settings.System.getInt(resolver, Settings.System.ACCELEROMETER_ROTATION) != 0 },
+            fontScale = quiet { Settings.System.getFloat(resolver, Settings.System.FONT_SCALE, 1f) },
             darkMode = when (night) {
                 Configuration.UI_MODE_NIGHT_YES -> true
                 Configuration.UI_MODE_NIGHT_NO -> false
@@ -255,20 +283,9 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
-        if (usageAllowed()) add(Grant.UsageAccess)
+        if (UsageAccess.allowed(context)) add(Grant.UsageAccess)
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
     }
-
-    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
-    private fun usageAllowed(): Boolean = quiet {
-        val ops = context.getSystemService(AppOpsManager::class.java)
-        val mode = if (Build.VERSION.SDK_INT >= 29) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    } == true
 
     override fun offers(grant: Grant): Boolean = true
 
@@ -330,6 +347,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                     Settings.System.putInt(resolver, Settings.System.SCREEN_OFF_TIMEOUT, millis.toInt())
                 }
                 Knob.AutoRotate -> system { Settings.System.putInt(resolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0) }
+                // The system watches the setting and gives every app the new size.
+                Knob.FontSize -> system { Settings.System.putFloat(resolver, Settings.System.FONT_SCALE, fontScales.getOrNull(value) ?: return Change.Failed) }
                 Knob.Clock24 -> system { Settings.System.putString(resolver, Settings.System.TIME_12_24, if (on) "24" else "12") }
                 // The secure and global tables: only with the grant adb gives, else a
                 // SecurityException below. Writing the location mode makes the system turn
@@ -389,6 +408,12 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         PhoneSetting.Notifications -> Build.VERSION.SDK_INT >= 26
         // The storage lists its biggest apps once usage access is granted.
         PhoneSetting.Permissions, PhoneSetting.AllApps, PhoneSetting.Storage -> true
+        // The apps that used the most data, and the longest today (usage access).
+        PhoneSetting.MobileData, PhoneSetting.Battery -> Build.VERSION.SDK_INT >= 26
+        // Its three sounds, each with the phone's list.
+        PhoneSetting.Sound -> true
+        // kpui's own schedules, kept as automatic rules that name the configuration activity.
+        PhoneSetting.DoNotDisturb -> Build.VERSION.SDK_INT >= 29
         else -> false
     }
 
@@ -402,6 +427,57 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { context.getSystemService(LocationManager::class.java)?.isLocationEnabled } == false) return WifiScan.LocationOff
         if (scan) awaitScan(wifi)
         return withContext(Dispatchers.Default) { WifiScan.Found(networks(wifi)) }
+    }
+
+    @Suppress("DEPRECATION")
+    override suspend fun wifiDetails(): WifiDetails? = withContext(Dispatchers.Default) {
+        val wifi = context.getSystemService(WifiManager::class.java) ?: return@withContext null
+        if (!wifi.isWifiEnabled) return@withContext null
+        val info: WifiInfo = quiet { wifi.connectionInfo } ?: return@withContext null
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        // The addresses come from the network that is Wi-Fi, whichever the phone uses for data.
+        val network = quiet {
+            connectivity?.allNetworks?.firstOrNull { connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        } ?: return@withContext null
+        val link = quiet { connectivity?.getLinkProperties(network) }
+        val level = if (Build.VERSION.SDK_INT >= 30) {
+            wifi.calculateSignalLevel(info.rssi) * 4 / wifi.maxSignalLevel.coerceAtLeast(1)
+        } else {
+            WifiManager.calculateSignalLevel(info.rssi, 5)
+        }
+        WifiDetails(
+            name = info.ssid?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" },
+            level = level.coerceIn(0, 4),
+            linkMbps = info.linkSpeed.takeIf { it > 0 },
+            frequencyMhz = info.frequency.takeIf { it > 0 },
+            security = if (Build.VERSION.SDK_INT >= 31) securityName(info.currentSecurityType) else null,
+            ip = link?.linkAddresses?.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress,
+            gateway = link?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }?.gateway?.hostAddress,
+            dns = link?.dnsServers.orEmpty().mapNotNull { it.hostAddress },
+        )
+    }
+
+    private fun securityName(type: Int): String? = when (type) {
+        WifiInfo.SECURITY_TYPE_OPEN -> "None"
+        WifiInfo.SECURITY_TYPE_WEP -> "WEP"
+        WifiInfo.SECURITY_TYPE_PSK -> "WPA2"
+        WifiInfo.SECURITY_TYPE_SAE -> "WPA3"
+        WifiInfo.SECURITY_TYPE_OWE -> "Enhanced open"
+        WifiInfo.SECURITY_TYPE_EAP, WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE, WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT -> "Enterprise"
+        else -> null
+    }
+
+    override suspend fun clearCaches(): Change {
+        if (Build.VERSION.SDK_INT < 30) return Change.Failed
+        if (!Environment.isExternalStorageManager()) return Change.Needs(Grant.AllFiles)
+        // Android answers this only with a result, so it must come from an activity.
+        val from = activity ?: return Change.Failed
+        return try {
+            from.startActivityForResult(Intent(android.os.storage.StorageManager.ACTION_CLEAR_APP_CACHE), CLEAR_CACHE_REQUEST)
+            Change.Asked
+        } catch (e: Exception) {
+            Change.Failed
+        }
     }
 
     // Asks for a scan and waits for its results, at most a few seconds: Android allows four
@@ -528,7 +604,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     // What this package asks for at all, and what is a runtime permission on this Android:
-    // notifications from 13, nearby devices from 12, photos and videos by kind from 13.
+    // notifications from 13, nearby devices from 12, photos and videos by kind from 13, physical activity from 10.
     private val requested: Set<String> by lazy {
         quiet { context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() }.orEmpty()
     }
@@ -537,6 +613,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         name in requested && when (name) {
             Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO -> Build.VERSION.SDK_INT >= 33
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN -> Build.VERSION.SDK_INT >= 31
+            Manifest.permission.ACTIVITY_RECOGNITION -> Build.VERSION.SDK_INT >= 29
             else -> true
         }
     }
@@ -585,7 +662,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
-        if (!usageAllowed()) return@withContext emptyMap()
+        // StorageStatsManager came with Android 8.
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext emptyMap()
         val storage = context.getSystemService(StorageStatsManager::class.java)
         val usageStats = context.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
@@ -595,13 +673,143 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         }.timeInMillis
         val today = foreground(usageStats, midnight, now)
         val week = foreground(usageStats, now - WEEK_MILLIS, now)
+        val from = now - DATA_DAYS * DAY_MILLIS
+        val mobile = dataByUid(ConnectivityManager.TYPE_MOBILE, from, now)
+        val wifiData = dataByUid(ConnectivityManager.TYPE_WIFI, from, now)
         val user = Process.myUserHandle()
         apps.mapNotNull { app ->
             val stats = quiet { storage?.queryStatsForPackage(StorageManager.UUID_DEFAULT, app.id, user) } ?: return@mapNotNull null
             // The data's bytes include the cache's: split them, so that the three add up.
             val cache = stats.cacheBytes
-            app.id to AppUsage(stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L)
+            val uid = quiet { context.packageManager.getApplicationInfo(app.id, 0).uid }
+            app.id to AppUsage(
+                stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L,
+                mobileBytes = uid?.let { mobile[it] } ?: 0L,
+                wifiBytes = uid?.let { wifiData[it] } ?: 0L,
+                // Android 12 tells the shared part apart; before, the whole cache is the nearest.
+                sharedCacheBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stats.externalCacheBytes else cache,
+            )
         }.toMap()
+    }
+
+    // What each app sent and received over [networkType] between [from] and [to], by its uid.
+    // Usage access lets an app read it; a null subscriber counts every SIM (Android 10 and later).
+    private fun dataByUid(networkType: Int, from: Long, to: Long): Map<Int, Long> {
+        val manager = context.getSystemService(NetworkStatsManager::class.java) ?: return emptyMap()
+        val stats = quiet { manager.querySummary(networkType, null, from, to) } ?: return emptyMap()
+        val all = HashMap<Int, Long>()
+        val bucket = NetworkStats.Bucket()
+        try {
+            while (stats.hasNextBucket()) {
+                stats.getNextBucket(bucket)
+                all[bucket.uid] = (all[bucket.uid] ?: 0L) + bucket.rxBytes + bucket.txBytes
+            }
+        } finally {
+            stats.close()
+        }
+        return all
+    }
+
+    // kpui's schedules are automatic rules of its own, switched by kpui (QuietSchedules).
+    override suspend fun schedules(): List<QuietSchedule>? = withContext(Dispatchers.Default) { QuietSchedules.read(context) }
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val rule = QuietSchedules.ruleOf(context, schedule)
+        val kept = try {
+            if (schedule.id.isEmpty()) manager.addAutomaticZenRule(rule) != null else manager.updateAutomaticZenRule(schedule.id, rule)
+        } catch (e: Exception) {
+            // More rules than Android keeps for one app, or a rule it no longer knows.
+            false
+        }
+        // A schedule that holds now starts at once, one switched off ends at once.
+        if (kept) QuietSchedules.sync(context)
+        if (kept) Change.Done else Change.Failed
+    }
+
+    override suspend fun removeSchedule(id: String): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val removed = quiet { manager.removeAutomaticZenRule(id) } == true
+        if (removed) QuietSchedules.sync(context)
+        if (removed) Change.Done else Change.Failed
+    }
+
+    override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {
+        // StorageStatsManager came with Android 8.
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext null
+        val stats = context.getSystemService(StorageStatsManager::class.java) ?: return@withContext null
+        val user = Process.myUserHandle()
+        val shared = quiet { stats.queryExternalStatsForUser(StorageManager.UUID_DEFAULT, user) } ?: return@withContext null
+        // An app's data includes its folders in the shared storage (Android/data), so they are
+        // the apps' and not "other files".
+        var appBytes = 0L
+        for (app in apps) {
+            quiet { stats.queryStatsForPackage(StorageManager.UUID_DEFAULT, app.id, user) }?.let { appBytes += it.appBytes + it.dataBytes }
+        }
+        val other = (shared.totalBytes - shared.imageBytes - shared.videoBytes - shared.audioBytes - shared.appBytes).coerceAtLeast(0)
+        // The same measure as the page's free space and total, so that the parts and the free
+        // space fill the bar: what is left is Android, the apps without an icon, and what it keeps.
+        val disk = quiet { StatFs(Environment.getDataDirectory().path) } ?: return@withContext null
+        val used = disk.totalBytes - disk.availableBytes
+        val system = (used - appBytes - shared.imageBytes - shared.videoBytes - shared.audioBytes - other).coerceAtLeast(0)
+        StorageParts(appBytes, shared.imageBytes, shared.videoBytes, shared.audioBytes, other, system)
+    }
+
+    private fun ToneKind.type(): Int = when (this) {
+        ToneKind.Ringtone -> RingtoneManager.TYPE_RINGTONE
+        ToneKind.Notification -> RingtoneManager.TYPE_NOTIFICATION
+        ToneKind.Alarm -> RingtoneManager.TYPE_ALARM
+    }
+
+    // A sound's URI without its query: the setting keeps "?title=...&canonical=1" after the
+    // same sound the list gives bare.
+    private fun Uri.toneId(): String = buildUpon().clearQuery().build().toString()
+
+    override suspend fun tones(kind: ToneKind): List<Tone> = withContext(Dispatchers.Default) {
+        val manager = RingtoneManager(context).apply { setType(kind.type()) }
+        val cursor = quiet { manager.cursor } ?: return@withContext emptyList()
+        val all = ArrayList<Tone>()
+        while (cursor.moveToNext()) {
+            val uri = quiet { manager.getRingtoneUri(cursor.position) } ?: continue
+            all.add(Tone(uri.toneId(), cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue))
+        }
+        all.distinctBy { it.id }
+    }
+
+    override suspend fun tone(kind: ToneKind): Tone? = withContext(Dispatchers.Default) {
+        val uri = quiet { RingtoneManager.getActualDefaultRingtoneUri(context, kind.type()) } ?: return@withContext Tone(Tone.SILENT, "Silent")
+        val title = quiet { RingtoneManager.getRingtone(context, uri)?.getTitle(context) } ?: return@withContext null
+        Tone(uri.toneId(), title)
+    }
+
+    private var playing: Ringtone? = null
+
+    override fun preview(kind: ToneKind, tone: Tone?) {
+        quiet { playing?.stop() }
+        playing = null
+        if (tone == null || tone.id == Tone.SILENT) return
+        val usage = when (kind) {
+            ToneKind.Ringtone -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+            ToneKind.Notification -> AudioAttributes.USAGE_NOTIFICATION
+            ToneKind.Alarm -> AudioAttributes.USAGE_ALARM
+        }
+        // With the stream it rings on, so that it is as loud as the sound itself will be.
+        playing = quiet {
+            RingtoneManager.getRingtone(context, Uri.parse(tone.id))?.apply {
+                audioAttributes = AudioAttributes.Builder().setUsage(usage).build()
+                play()
+            }
+        }
+    }
+
+    override suspend fun setTone(kind: ToneKind, tone: Tone): Change = withContext(Dispatchers.Default) {
+        if (!Settings.System.canWrite(context)) return@withContext Change.Needs(Grant.WriteSettings)
+        val uri = if (tone.id == Tone.SILENT) null else Uri.parse(tone.id)
+        if (quiet { RingtoneManager.setActualDefaultRingtoneUri(context, kind.type(), uri); true } == true) Change.Done else Change.Failed
     }
 
     // The time each package was in front between [from] and [to]. Android sums whole buckets
@@ -621,20 +829,34 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override fun unlock(grant: Grant): Boolean {
-        val intent = when (grant) {
-            Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-            Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .takeIf { it.resolveActivity(context.packageManager) != null }
-                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        val own = Uri.parse("package:${context.packageName}")
+        // The page for kpui alone where the phone has it, the list of apps otherwise. Tried, not
+        // asked, as in open: the settings' activities are not visible to kpui from Android 11.
+        val pages = when (grant) {
+            Grant.WriteSettings -> listOf(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, own))
+            // kpui's own page of the access has no public name; AOSP and One UI answer this one.
+            Grant.DoNotDisturb -> listOf(
+                Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", own),
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+            )
+            Grant.UsageAccess -> listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, own), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, own),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            )
             Grant.SecureSettings -> return false
         }
-        return try {
-            launch(intent)
-            true
-        } catch (e: android.content.ActivityNotFoundException) {
-            false
+        for (page in pages) {
+            try {
+                launch(page)
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+                continue
+            } catch (e: SecurityException) {
+                continue
+            }
         }
+        return false
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {
@@ -703,6 +925,20 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             PhoneSetting.AirplaneMode -> listOf(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
             PhoneSetting.Nfc -> listOfNotNull(panel(Settings.Panel.ACTION_NFC), Intent(Settings.ACTION_NFC_SETTINGS))
             PhoneSetting.Location -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            // The list of SIMs and eSIMs from Android 12, the operator's page before.
+            PhoneSetting.Sim -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS) else null,
+                Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            )
+            PhoneSetting.Accessibility -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            // Its name is old but was hidden until lately; phones that do not answer it have the
+            // update on the page about the phone.
+            PhoneSetting.SoftwareUpdate -> listOf(Intent("android.settings.SYSTEM_UPDATE_SETTINGS"), Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+            // Android names no page of the lock screen alone; security has it, on Samsung's too.
+            PhoneSetting.LockScreen -> listOf(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Privacy -> listOf(Intent(Settings.ACTION_PRIVACY_SETTINGS), Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Accounts -> listOf(Intent(Settings.ACTION_SYNC_SETTINGS))
             PhoneSetting.Volume -> listOfNotNull(panel(Settings.Panel.ACTION_VOLUME), Intent(Settings.ACTION_SOUND_SETTINGS))
             PhoneSetting.Sound -> listOf(Intent(Settings.ACTION_SOUND_SETTINGS))
             // The page itself has no public name, only its part about priorities has.
@@ -752,7 +988,12 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 private const val PANELS = "android.settings.panel."
 
 // The seven days of the app page's weekly screen time.
-private const val WEEK_MILLIS = 7L * 24 * 60 * 60 * 1000
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+private const val WEEK_MILLIS = 7 * DAY_MILLIS
+
+// The request code of the system's dialog that empties the caches; its answer is not needed,
+// the page reads the sizes again when kpui comes back.
+private const val CLEAR_CACHE_REQUEST = 41
 
 // How long the Wi-Fi page waits for a scan it asked for.
 private const val SCAN_WAIT_MILLIS = 8_000L

@@ -8,6 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // ---------------------------------------------------------------------------------------------
 // Reading glTF 2.0 (K17): the file format 3D programs export, as text with buffers (.gltf) or as
@@ -367,6 +368,9 @@ internal class GltfReader(
     private class Material(
         val red: Float, val green: Float, val blue: Float, val alpha: Float, val blend: Int, val cutoff: Float, val twoSided: Boolean, val lit: Boolean,
         val texture: Texture? = null,
+        val finish: Finish? = null,
+        // Where the finish's pictures lie on a mesh, for a material without one for its colour.
+        val laid: Texture? = texture,
     )
 
     /**
@@ -377,6 +381,7 @@ internal class GltfReader(
      * picture itself as well ([TrianglePicture]), for the renderers that draw it.
      */
     private class Texture(
+        val image: Int,
         val pixels: TexturePixels,
         // Which of the mesh's sets of coordinates it goes by (`TEXCOORD_0`, ...).
         val set: Int,
@@ -390,6 +395,10 @@ internal class GltfReader(
     ) {
         // The picture as triangles carry it, for each way a material treats its alpha.
         val drawn = HashMap<Any, TrianglePicture>()
+
+        /** Whether [other] lies on a mesh where this does. */
+        fun liesAs(other: Texture): Boolean = set == other.set && wrapS == other.wrapS && wrapT == other.wrapT &&
+            uu == other.uu && uv == other.uv && u0 == other.u0 && vu == other.vu && vv == other.vv && v0 == other.v0
     }
 
     /** The texture that [info] (a material's `baseColorTexture`) names, if its picture can be read. */
@@ -399,7 +408,8 @@ internal class GltfReader(
         val source = obj(textures[index(info["index"], textures.size, "texture")]) ?: return null
         // WebP is not in glTF itself; a file that has one names it here, with or without a PNG beside it.
         val image = source["source"] ?: obj(obj(source["extensions"])?.get("EXT_texture_webp"))?.get("source") ?: return null
-        val pixels = picture(index(image, list(root["images"]).size, "image")) ?: return null
+        val number = index(image, list(root["images"]).size, "image")
+        val pixels = picture(number) ?: return null
         val samplers = list(root["samplers"])
         val sampler = source["sampler"]?.let { obj(samplers[index(it, samplers.size, "sampler")]) }
         var set = info["texCoord"]?.let { index(it, MAX_SETS, "set of texture coordinates") } ?: 0
@@ -420,7 +430,7 @@ internal class GltfReader(
             vu = -s * sx; vv = c * sy; v0 = offset?.get(1) ?: 0f
         }
         return Texture(
-            pixels, set,
+            number, pixels, set,
             wrapS = (sampler?.get("wrapS") as? Double)?.toInt() ?: REPEAT,
             wrapT = (sampler?.get("wrapT") as? Double)?.toInt() ?: REPEAT,
             smooth = (sampler?.get("magFilter") as? Double)?.toInt() != NEAREST,
@@ -571,15 +581,49 @@ internal class GltfReader(
         var blue = base?.get(2) ?: 1f
         val extensions = obj(source["extensions"])
         var lit = extensions?.containsKey("KHR_materials_unlit") != true
-        // What glows shows its glow unshaded: a lamp, a screen, a window at night.
+        // What glows shows its glow unshaded: a lamp, a screen, a window at night. With a picture
+        // that says which of its parts do, that is up to its finish.
         val emissive = source["emissiveFactor"]?.let { numbers(it, 3, "an emission") }
-        if (emissive != null) {
-            val strength = obj(extensions?.get("KHR_materials_emissive_strength"))?.get("emissiveStrength")?.let { number(it, "an emission's strength") } ?: 1f
+        val strength = obj(extensions?.get("KHR_materials_emissive_strength"))?.get("emissiveStrength")?.let { number(it, "an emission's strength") } ?: 1f
+        val glowing = if (lit && emissive != null) texture(obj(source["emissiveTexture"])) else null
+        if (emissive != null && glowing == null) {
             if (max(emissive[0], max(emissive[1], emissive[2])) * strength >= GLOWS) {
                 red = min(1f, red + emissive[0] * strength)
                 green = min(1f, green + emissive[1] * strength)
                 blue = min(1f, blue + emissive[2] * strength)
                 lit = false
+            }
+        }
+        val texture = texture(obj(pbr?.get("baseColorTexture")))
+        var laid = texture
+        // One place on the mesh serves all of a material's pictures; one that lies otherwise is left out.
+        fun fitting(other: Texture?): Texture? {
+            if (other == null) return null
+            val first = laid ?: other.also { laid = it }
+            return other.takeIf { it.liesAs(first) }
+        }
+        var finish: Finish? = null
+        if (lit) {
+            val metallic = (pbr?.get("metallicFactor")?.let { number(it, "how metallic a material is") } ?: if (pbr == null) 0f else 1f).coerceIn(0f, 1f)
+            val roughness = (pbr?.get("roughnessFactor")?.let { number(it, "how rough a material is") } ?: 1f).coerceIn(0f, 1f)
+            val shares = fitting(texture(obj(pbr?.get("metallicRoughnessTexture"))))
+            val relief = fitting(texture(obj(source["normalTexture"])))
+            val creases = fitting(texture(obj(source["occlusionTexture"])))
+            val glow = fitting(glowing)
+            // A matt surface without any of these looks the same lit at its vertices, for less.
+            if (metallic > MATT_METAL || roughness < MATT || shares != null || relief != null || creases != null || glow != null) {
+                val creased = obj(source["occlusionTexture"])?.get("strength")?.let { number(it, "how deep a material's creases are") } ?: 1f
+                val light = max(1f, max(emissive?.get(0) ?: 0f, max(emissive?.get(1) ?: 0f, emissive?.get(2) ?: 0f)))
+                finish = Finish(
+                    metallic, roughness,
+                    glow = if (emissive == null) Color.Black else shownColor(emissive[0] / light, emissive[1] / light, emissive[2] / light),
+                    // In light as it is shown, as the colour is.
+                    glowStrength = sqrt(light * strength),
+                    roughMetalPicture = roughMetal(shares, creases, creased),
+                    normalPicture = relief?.let { data(it.pixels, it) },
+                    normalScale = obj(source["normalTexture"])?.get("scale")?.let { number(it, "how deep a material's relief is") } ?: 1f,
+                    glowPicture = glow?.let { data(it.pixels, it) },
+                )
             }
         }
         return Material(
@@ -588,8 +632,47 @@ internal class GltfReader(
             cutoff = source["alphaCutoff"]?.let { number(it, "an alpha cutoff") } ?: 0.5f,
             twoSided = source["doubleSided"] == true,
             lit = lit,
-            texture = texture(obj(pbr?.get("baseColorTexture"))),
+            texture, finish, laid,
         )
+    }
+
+    private fun shownColor(red: Float, green: Float, blue: Float): Color =
+        Color((0xFF shl 24) or (channel(srgb(red)) shl 16) or (channel(srgb(green)) shl 8) or channel(srgb(blue)))
+
+    // The pictures of finishes, by what they were made of: materials share them.
+    private val finishPictures = HashMap<Any, TrianglePicture>()
+
+    /**
+     * What [Finish.roughMetalPicture] takes: [creases]' red, by [strength], beside the green and
+     * the blue of [shares], which most files have in one picture already.
+     */
+    private fun roughMetal(shares: Texture?, creases: Texture?, strength: Float): TrianglePicture? {
+        val laid = shares ?: creases ?: return null
+        return finishPictures.getOrPut(listOf(shares?.image, creases?.image, strength, laid.wrapS, laid.wrapT, laid.smooth)) {
+            val a = shares?.pixels?.atMost(MAX_FINISH_SIDE)
+            val b = creases?.pixels?.atMost(MAX_FINISH_SIDE)
+            val width = max(a?.width ?: 0, b?.width ?: 0)
+            val height = max(a?.height ?: 0, b?.height ?: 0)
+            val open = 255f * (1f - strength.coerceIn(0f, 1f))
+            carried(width, height, laid) { x, y ->
+                val rest = if (a == null) 0xFFFF else a.argb[y * a.height / height * a.width + x * a.width / width] and 0xFFFF
+                val red = if (b == null) 255 else (b.argb[y * b.height / height * b.width + x * b.width / width] shr 16) and 0xFF
+                (if (b == null) 255 else (open + red.toFloat() * strength.coerceIn(0f, 1f)).toInt()) shl 16 or rest
+            }
+        }
+    }
+
+    /** The colours of [pixels] as they are, on triangles as [laid] lies on them. */
+    private fun data(pixels: TexturePixels, laid: Texture): TrianglePicture =
+        finishPictures.getOrPut(listOf(laid.image, laid.wrapS, laid.wrapT, laid.smooth)) {
+            val small = pixels.atMost(MAX_FINISH_SIDE)
+            carried(small.width, small.height, laid) { x, y -> small.argb[y * small.width + x] }
+        }
+
+    private inline fun carried(width: Int, height: Int, laid: Texture, pixel: (x: Int, y: Int) -> Int): TrianglePicture {
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) pixels[y * width + x] = pixel(x, y) or (0xFF shl 24)
+        return TrianglePicture(imageOfPixels(width, height, pixels), repeat(laid.wrapS), repeat(laid.wrapT), laid.smooth)
     }
 
     private class MeshParts(val parts: Array<ModelPart>, val weights: Any?)
@@ -622,7 +705,8 @@ internal class GltfReader(
         }
         val material = source["material"]?.let { materials[index(it, materials.size, "material")] } ?: DEFAULT_MATERIAL
         val texture = material.texture
-        var places = texture?.let { attributes["TEXCOORD_${it.set}"] }?.let { floats(it, 2, "the texture coordinates of $what") }
+        val laid = material.laid
+        var places = laid?.let { attributes["TEXCOORD_${it.set}"] }?.let { floats(it, 2, "the texture coordinates of $what") }
         if (places != null && places.size != count * 2) fail("$what has ${places.size / 2} texture coordinates for $count vertices")
         var joints = attributes["JOINTS_0"]?.let { ints(it, 4, "the bones of $what") }
         var weights = attributes["WEIGHTS_0"]?.let { floats(it, 4, "the bone weights of $what") }
@@ -700,7 +784,9 @@ internal class GltfReader(
             }
         }
 
-        val carried = texture != null && places != null && finer(texture, places, corners)
+        val finish = material.finish
+        val textured = finish != null && finish.hasPictures && places != null
+        val carried = texture != null && places != null && (textured || finer(texture, places, corners))
         if (carried && joints == null && targets == null) {
             // A renderer lays a picture onto a triangle as if it stood upright, so on a large
             // one that leans away it would bend at the triangles' sides; small ones hide that.
@@ -718,7 +804,7 @@ internal class GltfReader(
 
         val mesh = Mesh()
         val tints = colors
-        val painted = places
+        val painted = places.takeIf { texture != null }
         val plain = color(material, 1f, 1f, 1f, 1f)
         val apart = if (carried) IntArray(count) else null
         for (v in 0 until count) {
@@ -765,16 +851,18 @@ internal class GltfReader(
             targets = targets?.let { all -> Array(all.size) { all[it] + all[it] } }
             targetNormals = targetNormals?.let { all -> Array(all.size) { k -> all[k]?.let { it + FloatArray(it.size) { i -> -it[i] } } } }
         }
-        if (apart != null) {
+        mesh.finish = if (textured) finish else finish?.plain()
+        if (apart != null || textured) {
             // Where in the picture each vertex lies, with the material's own transform of it.
             val at = FloatArray(count * 2)
             for (v in 0 until count) {
-                val u = painted!![v * 2]; val w = painted[v * 2 + 1]
-                at[v * 2] = texture!!.uu * u + texture.uv * w + texture.u0
-                at[v * 2 + 1] = texture.vu * u + texture.vv * w + texture.v0
+                val u = places!![v * 2]; val w = places[v * 2 + 1]
+                at[v * 2] = laid!!.uu * u + laid.uv * w + laid.u0
+                at[v * 2 + 1] = laid.vu * u + laid.vv * w + laid.v0
             }
             val twice = mesh.vertexCount > count
-            mesh.paint(drawn(material, texture!!), if (twice) at + at else at, if (twice) apart + apart else apart)
+            val own = apart ?: IntArray(count) { mesh.color(it).argb }
+            mesh.paint(if (apart != null) drawn(material, texture!!) else null, if (twice) at + at else at, if (twice) own + own else own)
         }
         return ModelPart(mesh, material.lit, joints, weights, targets, targetNormals)
     }
@@ -1023,6 +1111,14 @@ internal class GltfReader(
         // How bright an emission has to be for its material to show unshaded.
         const val GLOWS = 0.5f
 
+        // From how rough and up to how metallic a surface shows no shine worth its cost.
+        const val MATT = 0.45f
+        const val MATT_METAL = 0.05f
+
+        // How wide and high the pictures of a finish are at most: finer than a model of a few
+        // hundred points on the screen shows, and three of them beside the one of its colour.
+        const val MAX_FINISH_SIDE = 1024
+
         // More than any model has, and few enough that a broken count cannot ask for all memory.
         const val MAX_ELEMENTS = 50_000_000
         const val MAX_DEPTH = 512
@@ -1049,11 +1145,33 @@ internal class GltfReader(
 }
 
 /** A picture's colours as `0xAARRGGBB`, alpha apart from the colours (not multiplied in), row after row from the top. */
-internal class TexturePixels(val width: Int, val height: Int, val argb: IntArray)
+internal class TexturePixels(val width: Int, val height: Int, val argb: IntArray) {
+    /** The same halved, four pixels mixed into one, until neither side is longer than [side]. */
+    fun atMost(side: Int): TexturePixels {
+        var now = this
+        while (now.width > side || now.height > side) {
+            val from = now
+            val w = max(1, from.width / 2)
+            val h = max(1, from.height / 2)
+            now = TexturePixels(w, h, IntArray(w * h) { i ->
+                val x = i % w * 2; val y = i / w * 2
+                val x1 = min(x + 1, from.width - 1); val y1 = min(y + 1, from.height - 1)
+                val a = from.argb[y * from.width + x]; val b = from.argb[y * from.width + x1]
+                val c = from.argb[y1 * from.width + x]; val d = from.argb[y1 * from.width + x1]
+                var mixed = 0
+                for (shift in 0 until 32 step 8) {
+                    mixed = mixed or (((a ushr shift and 0xFF) + (b ushr shift and 0xFF) + (c ushr shift and 0xFF) + (d ushr shift and 0xFF) + 2) / 4 shl shift)
+                }
+                mixed
+            })
+        }
+        return now
+    }
+}
 
 /**
  * The colours of the picture file [bytes] as the platform decodes it, or `null` if it does not:
- * PNG everywhere, JPEG and WebP too with Skia and on Android.
+ * PNG, JPEG and WebP everywhere.
  */
 internal fun decodeTexture(bytes: ByteArray): TexturePixels? {
     val image = try {

@@ -1,0 +1,12 @@
+A home screen that starts fast and stays out of the way.
+
+• Pages, a dock, folders and an app drawer with search
+• Widgets, pinned shortcuts and an app's own shortcuts on a long press
+• Search finds apps, contacts and settings pages
+• Badges for apps with notifications, if you allow them
+• Double tap to lock the screen, and a status bar of its own, both only if you turn them on
+• Takes its light or dark look from your wallpaper
+
+The launcher has no internet permission: nothing it knows about your phone can leave it. There are no ads, no accounts and no tracking.
+
+It asks for a permission only when you use what needs it: contacts for the search, notifications for the badges, the accessibility service for the double tap and the status bar.

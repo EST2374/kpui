@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
@@ -616,6 +617,74 @@ class LauncherTest {
         assertTrue(window.scene.ops.any { it is DrawOp.GlyphShadow })
     }
 
+    @Test
+    fun eachBarFollowsItsOwnPartOfTheWallpaper() {
+        // A dark picture as a whole, with a white sky.
+        model.wallpaperTone = WallpaperTone.Dark
+        model.behindStatusBar = BarGround.Light
+        model.behindButtons = BarGround.Dark
+        assertTrue(model.darkSigns)
+        assertFalse(model.darkButtons)
+        host.renderPng()
+        assertEquals(false, window.contentIsDark)
+
+        // And the other way round.
+        model.wallpaperTone = WallpaperTone.Light
+        model.behindStatusBar = BarGround.Dark
+        model.behindButtons = BarGround.Light
+        assertFalse(model.darkSigns)
+        assertTrue(model.darkButtons)
+
+        // The drawer darkens both.
+        model.openDrawer()
+        assertFalse(model.darkSigns || model.darkButtons)
+    }
+
+    @Test
+    fun whiteSignsGetAShadeOnlyWhereTheyMayNotBeReadable() {
+        // Seldom known, since Android shows the picture only to apps that may manage all files.
+        for (tone in listOf(WallpaperTone.Dark, WallpaperTone.Unknown)) {
+            model.wallpaperTone = tone
+            assertTrue(model.shadesStatusBar, "$tone")
+        }
+        model.wallpaperTone = WallpaperTone.Light
+        assertFalse(model.shadesStatusBar, "dark signs on a light picture")
+        model.behindStatusBar = BarGround.Uneven
+        assertTrue(model.shadesStatusBar)
+        model.ownStatusBar = true
+        assertFalse(model.shadesStatusBar, "kpui's own bar brings its shade")
+        model.ownStatusBar = false
+        model.behindStatusBar = BarGround.Dark
+        assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theShadeOverTheSystemsWallpaperEndsJustBelowTheStatusBar() {
+        val before = SystemAppearance.safeArea
+        SystemAppearance.safeArea = Edges(34f, 0f, 48f, 0f)
+        try {
+            val home = HeadlessWindow(390, 800) { LauncherView(model, systemWallpaper = true) }
+            fun shades() = home.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient && it.bounds.y == 0f }.map { it.bounds }
+            home.renderPng()
+            // A quarter more than the bar, on whole pixels.
+            assertEquals(listOf(Rect(0f, 0f, 390f, 43f)), shades())
+            model.behindStatusBar = BarGround.Dark
+            home.renderPng()
+            assertEquals(emptyList(), shades())
+            home.dispose()
+        } finally {
+            SystemAppearance.safeArea = before
+        }
+    }
+
+    @Test
+    fun eachHalfOfTheStripBehindABarCounts() {
+        assertEquals(BarGround.Light, BarGround.of(0.9, 0.5))
+        assertEquals(BarGround.Dark, BarGround.of(0.0, 0.1))
+        assertEquals(BarGround.Uneven, BarGround.of(0.9, 0.05))
+        assertEquals(BarGround.Uneven, BarGround.of(0.25, 0.25), "in between")
+    }
+
     private fun openMenuOn(id: String) {
         val at = centerOf(id)
         window.mouseDown(at.x, at.y, MouseButton.Right)
@@ -952,6 +1021,46 @@ class LauncherTest {
         assertEquals(listOf("sample.mail"), catalog.launched)
         assertTrue(window.performAccessibilityAction(folder!!.id, AccessibilityAction.Default))
         assertEquals(model.folders.keys.single(), model.openFolder)
+    }
+
+    @Test
+    fun aScreenReaderReachesTheAppsOfAnOpenFolder() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        if (model.editing) model.stopEditing()
+        val folder = model.folders.values.single()
+        model.openFolder(folder.id)
+        settle()
+        // The dimmed page around the folder and its panel take taps too, and used to be read as
+        // one button without a name.
+        val tree = window.semantics()
+        val panel = tree.nodes.single { it.role == Role.Dialog }
+        fun inPanel(node: SemanticsNode): Boolean = node.parent == panel.id || tree.node(node.parent)?.let(::inPanel) == true
+        val inside = tree.nodes.filter(::inPanel)
+        assertEquals("Folder", panel.label)
+        assertTrue(inside.any { it.role == Role.TextField }, tree.dump())
+        for (name in listOf("Gallery", "Maps")) {
+            val app = inside.single { it.label == name }
+            assertTrue(app.role == Role.Button && AccessibilityAction.Default in app.actions, tree.dump())
+        }
+        assertTrue(window.performAccessibilityAction(inside.single { it.label == "Maps" }.id, AccessibilityAction.Default))
+        assertEquals(listOf("sample.maps"), catalog.launched)
+    }
+
+    @Test
+    fun aScreenReaderTakesAnAppOffTheHomeScreen() {
+        model.startEditing()
+        settle()
+        val remove = window.semantics().find("Remove Mail")!!
+        assertTrue(window.performAccessibilityAction(remove.id, AccessibilityAction.Default))
+        settle()
+        val tree = window.semantics()
+        for (text in listOf("Remove Mail from the home screen?", "The app stays installed and in All apps.")) {
+            assertTrue(tree.find(text)?.role == Role.Text, "'$text' in\n${tree.dump()}")
+        }
+        assertTrue(window.performAccessibilityAction(tree.find("Remove")!!.id, AccessibilityAction.Default))
+        settle()
+        assertTrue(window.semantics().find("Mail") == null)
     }
 
     @Test
@@ -1396,6 +1505,162 @@ class LauncherTest {
         assertEquals(0, model.page)
     }
 
+    // Three pages with one app each in the same column, by whose places a test sees where the
+    // pages are; the finger moves 8 ms a step, as on a phone with 120 Hz.
+    private fun threePages() {
+        val three = "kpui-launcher 2\ndock sample.phone\npage - sample.mail\npage - sample.notes\npage - sample.maps\n"
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(three))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+    }
+
+    /** Where the strip of pages is, as the last frame drew it: 0 for the first page, -390 for the second. */
+    private fun stripLeft(): Float {
+        val shown = listOf("Mail", "Notes", "Maps").withIndex().first { (_, name) -> window.shows(name) }
+        val icon = window.boundsOf("sample." + shown.value.lowercase())
+        return icon.x + icon.width / 2 - 1.5f * 390f / LauncherModel.COLUMNS - shown.index * 390f
+    }
+
+    /** Moves the finger from [from] to [to] in [steps] frames of 8 ms and gives the strip's place in each. */
+    private fun swipeFrames(from: Float, to: Float, steps: Int, y: Float = 600f): List<Float> = (1..steps).map { step ->
+        host.advance(8)
+        fingerMove(from + (to - from) * step / steps, y)
+        host.renderFrame()
+        stripLeft()
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun aSwipeBuildsNoPageAgain() {
+        threePages()
+        val rendered = ArrayList<Int>()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        assertEquals(10, rendered.size)
+        assertTrue(rendered.all { it == 1 }, "only the strip renders while the finger moves it: $rendered")
+
+        rendered.clear()
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertTrue(rendered.max() <= 2, "turning the page renders the strip and the dots: $rendered")
+
+        // The drawer's pages are the same: the page that comes within reach is built, no other.
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" })
+        host.dispose()
+        host = HeadlessWindow(390, 480, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.openDrawer()
+        settle()
+        rendered.clear()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 250f)
+        for (step in 1..10) {
+            host.advance(8)
+            fingerMove(300f - step * 20f, 250f)
+            host.renderFrame()
+        }
+        assertTrue(rendered.all { it == 1 }, "only the drawer's strip renders: $rendered")
+        rendered.clear()
+        fingerUp(100f, 250f)
+        settle()
+        assertEquals(1, model.drawerPage)
+        assertTrue(rendered.max() <= 3, "the strip, the dots and the page that came near: $rendered")
+    }
+
+    @Test
+    fun aSwipeStartsWithoutAJumpAndGoesOnFromWhereThePagesAre() {
+        threePages()
+        assertEquals(0f, stripLeft(), 0.5f)
+        // The pages wait until the finger has moved far enough to be a swipe, and start from there.
+        fingerDown(300f, 600f)
+        val first = swipeFrames(300f, 200f, steps = 20)
+        for ((a, b) in (listOf(0f) + first).zipWithNext()) {
+            assertTrue(a - b in -0.5f..5.5f, "5 pixels a frame at most, as the finger: $first")
+        }
+        assertEquals(-90f, first.last(), 0.5f)
+        fingerUp(200f, 600f)
+        assertEquals(1, model.page)
+
+        // A second swipe while they still glide takes hold of them where they are.
+        repeat(6) {
+            host.advance(8)
+            host.renderFrame()
+        }
+        val gliding = stripLeft()
+        assertTrue(gliding in -380f..-100f, "still on the way to page 1: $gliding")
+        fingerDown(300f, 600f)
+        host.renderFrame()
+        val held = stripLeft()
+        fingerMove(289f, 600f)
+        host.renderFrame()
+        assertEquals(held - 1f, stripLeft(), 0.5f)
+        fingerMove(150f, 600f)
+        fingerUp(150f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFlickTurnsThePageHoweverShortAndOneBackDoesNot() {
+        threePages()
+        // 45 pixels, less than the 15 % of the width a slow finger needs, but fast.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 4)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // The same way slowly stays.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 60)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // Far to the left, then flicked back to the right: the finger thought better of it.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        swipeFrames(100f, 200f, steps = 14)
+        fingerUp(200f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertEquals(-390f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFastSwipeGlidesOnAsFastAsTheFinger() {
+        threePages()
+        fingerDown(330f, 600f)
+        val swiped = swipeFrames(330f, 90f, steps = 10)
+        fingerUp(90f, 600f)
+        val glide = ArrayList<Float>()
+        glide.add(swiped.last())
+        repeat(40) {
+            host.advance(8)
+            host.renderFrame()
+            glide.add(stripLeft())
+        }
+        // 24 pixels a frame by finger; a glide of 280 ms would have begun with half of that.
+        // Nor do the pages stand still for a frame as the finger lifts.
+        val steps = glide.zipWithNext { a, b -> a - b }
+        assertTrue(steps[0] in 16f..30f && steps[1] in 16f..30f, "the glide begins at the finger's speed: $steps")
+        assertEquals(-390f, glide.last(), 0.5f)
+        // Past the last page the strip follows a third of the way and comes back.
+        model.showPage(2)
+        settle()
+        fingerDown(300f, 600f)
+        val past = swipeFrames(300f, 100f, steps = 20)
+        assertEquals(-780f - 190f / 3f, past.last(), 0.5f)
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
+    }
+
     @Test
     fun aLongPressOnAFreePlaceStartsTheEditModeAndATapThereEndsIt() {
         fingerDown(300f, 600f)
@@ -1558,6 +1823,7 @@ class LauncherTest {
         model.startEditing()
         model.openSettings()
         settle()
+        host.scrollSettingsTo("allow-lock")
         window.click("allow-lock")
         assertEquals(listOf("lock-access"), catalog.launched)
 
@@ -1810,6 +2076,9 @@ class LauncherTest {
         host.renderPng()
         assertEquals(SearchBarPlace.Bottom, model.settings.searchBar)
         assertEquals(ClockAlign.Center, model.settings.clockAlign)
+        // A screen reader hears which one is on, not only that there are two.
+        assertEquals(true, window.semantics().find("Centred")!!.selected)
+        assertEquals(false, window.semantics().find("Left")!!.selected)
         assertTrue(window.back())
         host.renderPng()
         assertFalse(model.settingsOpen)
@@ -1824,19 +2093,33 @@ class LauncherTest {
     }
 
     @Test
-    fun theSettingsAreABottomSheetThatATapBesideCloses() {
+    fun theSettingsAreAPageOverTheHomeScreen() {
+        model.wallpaperTone = WallpaperTone.Light
         model.startEditing()
         host.renderPng()
+        assertTrue(model.darkSigns)
         window.click("open-settings")
         host.renderPng()
-        val sheet = window.boundsOf("settings")
-        assertEquals(800f, sheet.bottom, 1f, "along the bottom edge")
-        assertEquals(390f, sheet.width, 1f, "full width")
-        // Over the home screen, which the scrim takes the tap from.
-        tap(195f, sheet.y / 2f)
+        val page = window.boundsOf("settings")
+        assertEquals(Rect(0f, 0f, 390f, 800f), page, "the whole screen")
+        assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
+        for (group in listOf("Clock", "Icons", "All apps")) assertTrue(window.shows(group), group)
+
+        // A tap or a swipe between the rows is not for the home screen under it.
+        tap(195f, window.boundsOf("clock-large").bottom + 24f)
+        fingerDown(300f, 200f)
+        for (step in 1..6) fingerMove(300f - step * 40f, 200f)
+        window.touchUp(0, 60f, 200f, host.timeNanos / 1_000_000)
+        host.renderPng()
+        assertTrue(model.settingsOpen && model.editing)
+        assertEquals(0, model.page)
+
+        // The arrow at the top goes back to where the settings were opened.
+        window.click("back")
         host.renderPng()
         assertFalse(model.settingsOpen)
         assertTrue(model.editing, "the edit mode stays")
+        assertTrue(window.find { it.key == "settings-rows" }.isEmpty())
         assertNull(model.drag)
     }
 
@@ -1848,14 +2131,49 @@ class LauncherTest {
         model.openSettings()
         host.renderPng()
         val rows = window.boundsOf("settings-rows")
-        assertTrue(window.boundsOf("settings").height <= 384f, "the sheet fits the window")
-        assertFalse(window.find { it.key == "double-tap-lock" }.single().isVisible, "the last row is below, to scroll to")
-        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 1000f)
-        host.renderPng()
-        assertTrue(window.boundsOf("double-tap-lock").bottom <= rows.bottom + 1f, "and comes into view")
+        assertEquals(384f, window.boundsOf("settings").height, "the page fits the window")
+        assertTrue(window.find { it.key == "guide-again" }.none { it.isVisible }, "the last rows are below, to scroll to")
+        host.scrollSettingsTo("double-tap-lock")
         window.click("double-tap-lock")
         host.renderPng()
         assertTrue(model.settings.doubleTapLock)
+        host.scrollSettingsTo("guide-again")
+        assertTrue(window.boundsOf("guide-again").width <= 640f, "not across the whole width: a label stays near its choices")
+        assertTrue(window.boundsOf("guide-again").y >= rows.y, "under the title")
+    }
+
+    @Test
+    fun theSettingsStayWhereTheyWereScrolledUnderAPageOfTheirs() {
+        model.openSettings()
+        host.renderPng()
+        val rows = window.boundsOf("settings-rows")
+        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 2000f)
+        host.renderPng()
+        val before = window.boundsOf("look-open")
+        window.click("look-open")
+        settle()
+        assertTrue(model.lookOpen)
+        assertTrue(window.back())
+        settle()
+        assertTrue(model.settingsOpen && !model.lookOpen, "one page back, not all the way")
+        assertEquals(before, window.boundsOf("look-open"))
+        // Closed for a look at what changed and opened again, they are where they were left.
+        model.closeSettings()
+        settle()
+        model.openSettings()
+        settle()
+        assertEquals(before, window.boundsOf("look-open"))
+    }
+
+    @Test
+    fun aRowOfTheSettingsHasRoomForAFinger() {
+        model.openSettings()
+        host.renderPng()
+        for (key in listOf("clock-shown", "icon-size-small", "badges-off", "search-top")) {
+            // The track around a choice belongs to it as far as the eye goes: 44 with it.
+            assertTrue(window.boundsOf(key).height >= 38f, key)
+        }
+        assertTrue(window.boundsOf("search-engine").height >= 44f)
     }
 
     /** A launcher on [store] whose settings put the drawer in the user's order, its drawer open. */
@@ -2045,6 +2363,23 @@ class LauncherTest {
             ),
         )
         assertEquals(mapOf("chat" to 5, "mail" to 5), counts)
+    }
+
+    @Test
+    fun whatAChatAppPostsQuietlyIsNoNewMessage() {
+        val quiet = listOf(
+            // "Checking for new messages", a finished backup: no sound, and no message in them.
+            PostedNotification("chat", silent = true),
+            PostedNotification("chat", silent = true, number = 1),
+            PostedNotification("chat", empty = true),
+        )
+        assertEquals(emptyMap(), countBadges(quiet))
+        // A muted group, or a mailbox without a sound, still has something to read.
+        val muted = listOf(
+            PostedNotification("chat", silent = true, messages = 2),
+            PostedNotification("mail", silent = true, category = "email"),
+        )
+        assertEquals(mapOf("chat" to 2, "mail" to 1), countBadges(quiet + muted))
     }
 
     @Test
@@ -2491,4 +2826,17 @@ class LauncherTest {
             SystemAppearance.safeArea = Edges.Zero
         }
     }
+}
+
+/** Scrolls the launcher's settings down until all of the row [key] is in sight, as a finger would. */
+internal fun HeadlessWindow.scrollSettingsTo(key: String) {
+    val rows = window.boundsOf("settings-rows")
+    // Step by step: what is far out of sight is not painted, so nobody knows yet where it is.
+    repeat(20) {
+        val row = window.find { it.key == key }.singleOrNull()
+        if (row != null && row.isVisible && row.visibleBounds == row.bounds) return
+        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 100f)
+        renderPng()
+    }
+    error("$key is not in the settings")
 }

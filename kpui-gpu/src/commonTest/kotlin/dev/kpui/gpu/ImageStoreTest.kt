@@ -4,7 +4,9 @@ import dev.kpui.Image
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class ImageStoreTest {
     private var reads = 0
@@ -93,6 +95,24 @@ class ImageStoreTest {
         repeat(4) { frame(picture()) }
         assertNotEquals(0, store.version(sheet))
         assertEquals(0, store.sizes(image)!!.parts[0])
+    }
+
+    @Test
+    fun theSheetOfAFinishIsForgottenLikeAnImage() {
+        val images = listOf(picture(), null, picture(), null)
+        val first = store.sheet(images)!!
+        store.endFrame()
+        repeat(3) {
+            assertSame(first, store.sheet(images), "one that is drawn stays")
+            frame(picture())
+        }
+        val version = store.version(first.id)
+        repeat(4) { frame(picture()) }
+        assertNotEquals(version, store.version(first.id))
+        val again = store.sheet(images)!!
+        assertNotSame(first, again)
+        assertEquals(again.id, again.pictures[0]!!.id)
+        assertEquals(store.width(again.id) * store.height(again.id) * 4, store.pixels(again.id).size)
     }
 
     @Test

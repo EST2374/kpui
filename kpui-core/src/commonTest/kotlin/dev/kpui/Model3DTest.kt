@@ -761,6 +761,73 @@ class Model3DTest {
     }
 
     @Test
+    fun aMaterialThatIsNotMattGivesItsMeshAFinish() {
+        val file = File()
+        val attributes = file.triangle()
+        fun finish(material: String) = Model3D.gltf(
+            file.glb(""""nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes},"material":0}]}],"materials":[$material]"""),
+        ).pose().mesh(0, 0).finish
+        assertNull(finish("{}"))
+        assertNull(finish("""{"pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.8}}"""), "matt: its vertices show it all")
+        assertNull(finish("""{"pbrMetallicRoughness":{},"extensions":{"KHR_materials_unlit":{}}}"""))
+        // Metal is what a file means that says nothing about it.
+        assertEquals(1f, finish("""{"pbrMetallicRoughness":{}}""")!!.metallic)
+        val lacquer = finish("""{"pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.2},"emissiveFactor":[0.2,0,0]}""")!!
+        assertEquals(0f, lacquer.metallic)
+        assertEquals(0.2f, lacquer.roughness)
+        assertTrue(lacquer.glow.red > 100 && lacquer.glow.green == 0, "a faint glow: ${lacquer.glow}")
+        assertFalse(lacquer.hasPictures)
+    }
+
+    @Test
+    fun thePicturesOfAFinishLieWhereTheColoursDo() {
+        val all = ""","normalTexture":{"index":0,"scale":0.5},"occlusionTexture":{"index":0},"emissiveTexture":{"index":0},"emissiveFactor":[1,1,1],""" +
+            """"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}}"""
+        val mesh = square(fields, 0f, 0f, 1f, 1f, material = all)
+        val finish = mesh.finish!!
+        assertNotNull(mesh.picture)
+        assertEquals(0.5f, finish.normalScale)
+        assertNear(2f, finish.glowStrength)
+        assertNotNull(finish.normalPicture)
+        assertTrue(finish.glowPicture === finish.normalPicture, "one file, one picture")
+        assertNotNull(finish.roughMetalPicture)
+        // One that lies elsewhere on the mesh is left out, as a mesh has one place a vertex.
+        val apart = square(fields, 0f, 0f, 1f, 1f, material = ""","normalTexture":{"index":0,"texCoord":1}""")
+        assertNull(apart.finish!!.normalPicture)
+        // Without a picture for its colour the mesh still says where the others lie.
+        val own = Model3D.gltf(relief(), null, ::decode).pose().mesh(0, 0)
+        assertNull(own.picture)
+        assertNotNull(own.finish!!.normalPicture)
+        assertEquals(listOf(0f, 0f, 1f, 0f, 0f, 1f), own.places.take(6))
+        // Changed by hand, it no longer knows where, and keeps the rest.
+        own.recolor(Color.White)
+        assertFalse(own.finish!!.hasPictures)
+        assertEquals(0.3f, own.finish!!.roughness)
+    }
+
+    private fun relief(): ByteArray {
+        val file = File()
+        val attributes = file.triangle()
+        val places = file.floats("VEC2", 0f, 0f, 1f, 0f, 0f, 1f)
+        val image = file.bytes(fields)
+        return file.glb(
+            """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes,"TEXCOORD_0":$places},"material":0}]}],""" +
+                """"materials":[{"pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.3},"normalTexture":{"index":0}}],""" +
+                """"textures":[{"source":0}],"images":[{"bufferView":$image}]""",
+        )
+    }
+
+    @Test
+    fun aLargePictureIsHalvedUntilItFits() {
+        val pixels = TexturePixels(4, 2, IntArray(8) { if (it % 2 == 0) 0xFF000000.toInt() else 0xFF0000FF.toInt() })
+        val half = pixels.atMost(2)
+        assertEquals(listOf(2, 1), listOf(half.width, half.height))
+        assertEquals(List(2) { 0xFF000080.toInt() }, half.argb.toList())
+        assertTrue(pixels.atMost(4) === pixels)
+        assertEquals(1, pixels.atMost(1).argb.size)
+    }
+
+    @Test
     fun aMeshCarriesAPictureOnlyWhereItsVerticesDoNotSayItAll() {
         // Every corner in one field of a colour sheet: the vertices have it all.
         val plain = square(fields, 0.1f, 0.1f, 0.2f, 0.2f, sampler = """{"magFilter":9728}""")

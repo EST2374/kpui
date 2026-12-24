@@ -31,9 +31,10 @@ class ModelFormatException(message: String, cause: Throwable? = null) : IllegalA
  * }
  * ```
  *
- * kpui lights a model per vertex ([Lighting]) and draws it in its materials' base colours, with
- * their pictures, times its vertices' own; gloss and metal are left out. Low-poly models in
- * plain colours come out as they were made.
+ * kpui draws a model in its materials' base colours, with their pictures, times its vertices'
+ * own, and lights it per vertex ([Lighting]). A material that is not matt, or that has relief or
+ * glowing parts, gives its mesh a [Finish] and is lit at each pixel. Low-poly models in plain
+ * colours come out as they were made.
  */
 class Model3D internal constructor(
     /** The name the file gives its scene, or an empty string. */
@@ -100,7 +101,7 @@ class Model3D internal constructor(
          * A material's picture (its base colour texture) gives each vertex the colour at the
          * place it points to; one that shows more between them, a painted skin, is drawn on
          * the triangles as well. The picture is in the file, or beside it and asked from
-         * [resource] like a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
+         * [resource] like a buffer. PNG, JPEG and WebP are read on every platform; a
          * picture that is missing or cannot be read is left out and the material keeps its colour.
          *
          * @throws ModelFormatException when the file is not glTF 2.0 or is broken
