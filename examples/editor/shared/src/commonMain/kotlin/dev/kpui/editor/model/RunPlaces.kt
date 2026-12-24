@@ -34,19 +34,22 @@ object RunPlaces {
         else -> null
     }
 
-    private val kotlinMain = Regex("""^(?:@[\w.]+(?:\([^)]*\))?\s+|suspend\s+|public\s+|internal\s+)*fun main\s*\(""")
-    private val javaMain = Regex("""^\s*(?:(?:public|static|final)\s+)*void\s+main\s*\(""")
-    private val csharpMain = Regex("""^\s*(?:(?:public|private|internal|protected|async|unsafe)\s+)*static\s+(?:async\s+)?(?:void|int|Task(?:<int>)?)\s+Main\s*\(""")
+    // The words before a declaration are counted, here and below: a pattern goes one call deeper
+    // with every repeat of a group, and a line of some thousand of them ends the stack.
+    private val kotlinMain = Regex("""^(?:@[\w.]+(?:\([^)]*\))?\s+|suspend\s+|public\s+|internal\s+){0,16}fun main\s*\(""")
+    private val javaMain = Regex("""^\s*(?:(?:public|static|final)\s+){0,16}void\s+main\s*\(""")
+    private val csharpMain = Regex("""^\s*(?:(?:public|private|internal|protected|async|unsafe)\s+){0,16}static\s+(?:async\s+)?(?:void|int|Task(?:<int>)?)\s+Main\s*\(""")
     private val cMain = Regex("""^(?:extern\s+"C"\s+)?(?:int|void|auto|signed)\s+main\s*\(""")
     private val pythonMain = Regex("""^if\s+__name__\s*==\s*["']__main__["']\s*:""")
 
-    private val kotlinFunction = Regex("""\bfun\s+(?:<[^>]*>\s*)?(`[^`]+`|\w+)\s*\(""")
+    // The types end within the line's start: without a limit each `fun <` of a line reads to its end.
+    private val kotlinFunction = Regex("""\bfun\s+(?:<[^>]{0,400}>\s*)?(`[^`]+`|\w+)\s*\(""")
     private val javaMethod = Regex("""\bvoid\s+(\w+)\s*\(""")
-    private val csharpMethod = Regex("""^\s*(?:(?:public|private|internal|protected|async|virtual|override|static|sealed|new)\s+)*[\w.<>\[\]?]+\s+(\w+)\s*\(""")
-    private val classLike = Regex("""^\s*(?:@[\w.]+(?:\([^)]*\))?\s+|(?:public|private|internal|protected|open|abstract|sealed|final|static|partial|inner|data|record|suspend)\s+)*(?:class|object|record|struct|interface|enum)\s+(\w+)""")
+    private val csharpMethod = Regex("""^\s*(?:(?:public|private|internal|protected|async|virtual|override|static|sealed|new)\s+){0,16}[\w.<>\[\]?]+\s+(\w+)\s*\(""")
+    private val classLike = Regex("""^\s*(?:@[\w.]+(?:\([^)]*\))?\s+|(?:public|private|internal|protected|open|abstract|sealed|final|static|partial|inner|data|record|suspend)\s+){0,16}(?:class|object|record|struct|interface|enum)\s+(\w+)""")
 
-    private val jvmTest = Regex("""@(?:[\w]+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b""")
-    private val csharpTest = Regex("""\[\s*(?:[\w.]+(?:\([^\]]*\))?\s*,\s*)*(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)(?:Attribute)?\s*[](,]""")
+    private val jvmTest = Regex("""@(?:[\w]+\.){0,16}(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b""")
+    private val csharpTests = listOf("Fact", "Theory", "Test", "TestCase", "TestCaseSource", "TestMethod", "DataTestMethod")
 
     private val packageLine = Regex("""^\s*(?:package|namespace)\s+([\w.`]+)""")
 
@@ -133,7 +136,81 @@ object RunPlaces {
     }
 
     private fun marks(text: String, language: Language): Boolean =
-        if (language == Language.CSharp) '[' in text && csharpTest.containsMatchIn(text) else '@' in text && jvmTest.containsMatchIn(text)
+        if (language == Language.CSharp) hasTestAttribute(text) else '@' in text && jvmTest.containsMatchIn(text)
+
+    // Whether a list of attributes in [text] has one of a test: `[Fact]`, `[Trait("a", "b"), Theory]`.
+    // By hand, as a pattern tries every bracket that could end an attribute's arguments with every
+    // other one: a line of some thousand attributes held the editor up for minutes.
+    private fun hasTestAttribute(text: String): Boolean {
+        var open = text.indexOf('[')
+        while (open >= 0) {
+            if (hasTestIn(text, open)) return true
+            open = text.indexOf('[', open + 1)
+        }
+        return false
+    }
+
+    // The same for the list that opens at [open]. An attribute is its name, arguments perhaps and
+    // a comma; where the arguments end the text does not say (a `)` may be in a string), so every
+    // `),` behind the first `(` may be followed by the next attribute.
+    private fun hasTestIn(text: String, open: Int): Boolean {
+        val until = minOf(text.length, open + ATTRIBUTES)
+        var next = afterSpace(text, open + 1)
+        var arguments = -1
+        var closed = -1
+        var comma = false
+        var i = open + 1
+        while (i < until) {
+            val c = text[i]
+            if (c == ']') return false
+            val space = isSpace(c)
+            if (i == next || comma && !space && arguments in 0 until closed) {
+                if (isTestName(text, i)) return true
+                var end = i
+                while (end < text.length && (isWord(text[end]) || text[end] == '.')) end++
+                if (end > i) {
+                    if (arguments < 0 && end < text.length && text[end] == '(') arguments = end
+                    val behind = afterSpace(text, end)
+                    if (behind < text.length && text[behind] == ',') next = afterSpace(text, behind + 1)
+                }
+            }
+            when {
+                c == ')' -> { closed = i; comma = false }
+                space -> {}
+                c == ',' && closed >= 0 && !comma -> comma = true
+                else -> { closed = -1; comma = false }
+            }
+            // Nothing that could be followed by an attribute is left.
+            if (arguments < 0 && next <= i) return false
+            i++
+        }
+        return false
+    }
+
+    private fun isTestName(text: String, at: Int): Boolean {
+        for (name in csharpTests) {
+            if (!text.startsWith(name, at)) continue
+            val end = at + name.length
+            if (text.startsWith("Attribute", end) && endsName(text, end + 9) || endsName(text, end)) return true
+        }
+        return false
+    }
+
+    private fun endsName(text: String, at: Int): Boolean {
+        val end = afterSpace(text, at)
+        return end < text.length && (text[end] == ']' || text[end] == '(' || text[end] == ',')
+    }
+
+    private fun afterSpace(text: String, from: Int): Int {
+        var at = from
+        while (at < text.length && isSpace(text[at])) at++
+        return at
+    }
+
+    // As a pattern's `\s` and `\w` have them.
+    private fun isSpace(c: Char): Boolean = c == ' ' || c in '\t'..'\r'
+
+    private fun isWord(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
 
     // A test has its annotation on its line or above it, among others and comments.
     private fun isTest(rope: Rope, line: Int, language: Language): Boolean {
@@ -212,7 +289,7 @@ object RunPlaces {
         return null
     }
 
-    private val declaration = Regex("""^(?:(?:public|internal|static|sealed|abstract|partial|file|readonly)\s+)*(?:namespace|class|record|struct|interface|enum|delegate)\b""")
+    private val declaration = Regex("""^(?:(?:public|internal|static|sealed|abstract|partial|file|readonly)\s+){0,16}(?:namespace|class|record|struct|interface|enum|delegate)\b""")
 
     private fun indentOf(text: String): Int {
         var column = 0
@@ -225,6 +302,7 @@ object RunPlaces {
     }
 
     private const val HEADER_LINES = 12
+    private const val ATTRIBUTES = 4000
     private const val CLASS_LINES = 3000
     private const val PACKAGE_LINES = 200
 }
