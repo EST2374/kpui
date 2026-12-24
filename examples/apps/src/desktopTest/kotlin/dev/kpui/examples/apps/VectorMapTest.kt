@@ -248,7 +248,7 @@ class VectorMapTest {
         // No street's name under a place's: Glyph Lane passes the Central Station, whose name stands over the map.
         val north = TileId(14, 8191, 8191)
         val west = TileId(15, 16383, 16383)
-        val station = MapStyle.labels(sample(north), north).single { it.text == "Central Station" }
+        val station = MapStyle.labels(sample(north), north).first { it.text == "Central Station" }
         val under = MapStyle.picture(sample(north), north, west, 512, MapPalette.Light)
         val at = ((station.x * 32768 - west.x) * 512).toFloat()
         val down = ((station.y * 32768 - west.y) * 512).toFloat()
@@ -307,7 +307,7 @@ class VectorMapTest {
         assertEquals(LabelKind.City, island.kind)
         assertEquals(0.5, island.x, 1e-9)
         assertEquals(0.5, island.y, 1e-9)
-        assertEquals(LabelKind.Station, labels.single { it.text == "Central Station" }.kind)
+        assertEquals(listOf(LabelKind.Station, LabelKind.Station), labels.filter { it.text == "Central Station" }.map { it.kind }, "its trains and its underground")
         assertEquals(LabelKind.Park, labels.single { it.text == "Entity Park" }.kind)
         assertEquals(LabelKind.Water, labels.single { it.text == "Lake Cache" }.kind)
         assertTrue(MapStyle.labels(sample(source), source).none { it.text == "Lake Cache" }, "a name belongs to the tile its point lies in")
@@ -372,6 +372,35 @@ class VectorMapTest {
         // The same stop on the other side of the street is one stop.
         assertEquals(listOf("First" to true), shown(first, stop("First", -30.0, 2)))
         assertEquals(1, shown(first, stop("Second", -30.0, 2), most = 1).size)
+    }
+
+    @Test
+    fun trainsAndAnUndergroundOfOneNameShareIt() {
+        val points = 1.0 / (256.0 * (1 shl 12))
+        fun stop(mode: LegMode, x: Double, order: Int, text: String = "Alexanderplatz") =
+            MapLabel(text, 0.5 + x * points, 0.5, LabelKind.Station, order, 0, 20, mode)
+        val trains = stop(LegMode.RegionalRail, 0.0, 1)
+        val underground = stop(LegMode.Subway, 40.0, 2)
+        val both = MapStyle.arrange(listOf(underground, trains), 12).single()
+        assertEquals(LegMode.RegionalRail to listOf(LegMode.Subway), both.transit to both.others)
+        assertEquals("Station", both.what)
+        assertTrue(both.beside > trains.beside + trains.mark, "the name begins after the second mark")
+        // Two exits of the underground are one, and so is what two tiles hold.
+        assertEquals(listOf(LegMode.Subway), MapStyle.arrange(listOf(trains, underground, stop(LegMode.Subway, 60.0, 3), trains), 12).single().others)
+        assertEquals(emptyList(), MapStyle.arrange(listOf(underground, stop(LegMode.Subway, 60.0, 3)), 12).single().others)
+        // Close in, each stands where it is.
+        assertEquals(2, MapStyle.arrange(listOf(trains, underground), 16).size)
+
+        // The second mark takes room from what comes later, and none from what is there.
+        val end = trains.beside + trains.text.length * trains.size * 0.6
+        fun next(gap: Double, order: Int) = MapLabel("Oslo", 0.5 + (end + gap) * points * 1.42, 0.5, LabelKind.Town, order, 0, 20)
+        fun marks(vararg labels: MapLabel) = MapStyle.arrange(labels.toList(), 12).associate { it.text to it.others.size }
+        assertEquals(mapOf("Alexanderplatz" to 0, "Oslo" to 0), marks(trains, next(30.0, 2), stop(LegMode.Subway, 40.0, 3)))
+        assertEquals(mapOf("Alexanderplatz" to 1), marks(trains, underground, next(30.0, 3)))
+        // Without its name the station still shows both.
+        val before = stop(LegMode.RegionalRail, -60.0, 2)
+        val alone = MapStyle.arrange(listOf(stop(LegMode.Tram, 0.0, 1, "First"), before, stop(LegMode.Subway, -58.0, 3)), 12).last()
+        assertEquals(false to listOf(LegMode.Subway), alone.named to alone.others)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -714,7 +743,7 @@ class VectorMapTest {
         window.click("route-offline-again")
         window.until("the save") { model.offline.state == OfflineState.Kept }
         window.renderFrame()
-        assertTrue(window.shows("Map saved for offline · ${OfflineMap.size(model.offline.bytes)}"))
+        assertTrue(window.shows("Route and map saved · ${OfflineMap.size(model.offline.bytes)}"))
         assertTrue(server.tilesAsked.size > before.size)
         for (url in before) assertEquals(1, server.tilesAsked.count { it == url }, "what is fresh on the disk is not fetched again: $url")
 
@@ -744,7 +773,11 @@ class VectorMapTest {
         val opened = open(phone = Phone(null), store = TileStore(folder()))
         opened.chooseRoute()
         assertFalse(opened.model.offline.available, "OpenStreetMap's server forbids it")
-        assertTrue(opened.window.find { it.key == "route-save" }.isEmpty())
+        // The route itself is, and the words do not promise more.
+        opened.window.click("route-save")
+        opened.window.renderFrame()
+        assertTrue(opened.window.shows("Route saved, its map needs a connection"))
+        assertTrue(opened.model.directions.isSaved)
         val nowhere = open()
         nowhere.chooseRoute()
         assertFalse(nowhere.model.offline.available, "no disk to save it on")

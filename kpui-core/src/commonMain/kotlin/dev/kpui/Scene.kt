@@ -227,11 +227,24 @@ class Scene {
     }
 
     /** The part [source] of [image], scaled into [bounds]. */
-    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) =
+        picture(image, bounds, source, radii, Color.Transparent.argb)
+
+    /**
+     * The shape of the part [source] of [image] in [tint], scaled into [bounds]: of the image
+     * only how opaque it is counts, not its colours. With a transparent [tint] nothing is drawn.
+     */
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Color) {
+        if (!tint.isTransparent) picture(image, bounds, source, radii, tint.argb)
+    }
+
+    /** A picture in the colour [tint], or in its own colours where that is 0. */
+    private fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Int) {
         val at = begin(PICTURE)
         putRect(at, bounds)
         putRect(at + 4, source)
         putCorners(at + 8, radii)
+        ints[intCount++] = tint
         objects[objectCount++] = image
     }
 
@@ -406,7 +419,22 @@ class Scene {
      * The scene only draws. That a press lands on what was turned is the window's part: an
      * element turned with `rotate()` tells it, a layer pushed by hand does not.
      */
-    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
+        layer(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+    /**
+     * Draws everything up to the matching [popLayer] as a group with the given [opacity] that
+     * mixes as [blend] says with what the layer around it holds so far.
+     *
+     * Put a layer around both, `pushLayer(1f)`: it keeps the mixing to what is in it, however
+     * the views below are drawn, and a GPU can read back what it has drawn into a layer but
+     * not into a window. Without one the group is laid over what is there on such a renderer,
+     * and a [BlendMode.Mask] cuts nothing.
+     */
+    @ExperimentalKpuiApi
+    fun pushLayer(opacity: Float, blend: BlendMode) = layer(opacity, 1f, 0f, 0f, 0f, blend)
+
+    private fun layer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
         // `begin` may replace the array: it must run before the array is read.
         val at = begin(PUSH_LAYER)
         val f = floats
@@ -415,6 +443,7 @@ class Scene {
         f[at + 2] = originX
         f[at + 3] = originY
         f[at + 4] = rotation
+        f[at + 5] = blend.ordinal.toFloat()
     }
 
     fun popLayer() {
@@ -440,11 +469,11 @@ class Scene {
             is DrawOp.Text -> text(op.layout, op.x, op.y)
             is DrawOp.Glyphs -> glyphs(op.run, op.x, op.y, op.color)
             is DrawOp.GlyphShadow -> glyphShadow(op.run, op.x, op.y, op.shadow)
-            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii)
+            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii, op.tint?.argb ?: 0)
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
             DrawOp.PopClip -> popClip()
-            is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY, op.rotation)
+            is DrawOp.PushLayer -> layer(op.opacity, op.scale, op.originX, op.originY, op.rotation, op.blend)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
             is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths, op.pictures)
@@ -522,12 +551,22 @@ class Scene {
                     objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3],
                     Color(ints[int]), f[at + 4], f[at + 5], f[at + 6],
                 )
-                PICTURE -> visitor.picture(
-                    objects[obj] as Image,
-                    f[at], f[at + 1], f[at + 2], f[at + 3],
-                    f[at + 4], f[at + 5], f[at + 6], f[at + 7],
-                    f[at + 8], f[at + 9], f[at + 10], f[at + 11],
-                )
+                PICTURE -> if (ints[int] == 0) {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                    )
+                } else {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                        Color(ints[int]),
+                    )
+                }
                 VECTOR -> visitor.vector(
                     objects[obj] as Path,
                     f[at], f[at + 1], f[at + 2], f[at + 3],
@@ -545,7 +584,9 @@ class Scene {
                 )
                 POP_CLIP -> visitor.popClip()
                 PUSH_LAYER -> {
-                    if (f[at + 4] != 0f) {
+                    if (f[at + 5] != 0f) {
+                        visitor.pushLayer(f[at], BlendMode.entries[f[at + 5].toInt()])
+                    } else if (f[at + 4] != 0f) {
                         visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3], f[at + 4])
                     } else if (f[at + 1] == 1f) {
                         visitor.pushLayer(f[at])
@@ -627,6 +668,21 @@ class Scene {
                     )
                 }
 
+                override fun picture(
+                    image: Image,
+                    x: Float, y: Float, width: Float, height: Float,
+                    sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+                    topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+                    tint: Color,
+                ) {
+                    result.add(
+                        DrawOp.Picture(
+                            image, Rect(x, y, width, height), Rect(sourceX, sourceY, sourceWidth, sourceHeight),
+                            Corners(topLeft, topRight, bottomRight, bottomLeft), tint,
+                        ),
+                    )
+                }
+
                 override fun vector(
                     path: Path,
                     x: Float, y: Float, scaleX: Float, scaleY: Float,
@@ -655,6 +711,7 @@ class Scene {
                 override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
                     result.add(DrawOp.PushLayer(opacity, scale, originX, originY, rotation))
                 }
+                override fun pushLayer(opacity: Float, blend: BlendMode) { result.add(DrawOp.PushLayer(opacity, blend)) }
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
@@ -763,7 +820,7 @@ class Scene {
                     paints = Color(ints[int]).alpha != 0 || Color(ints[int + 1]).alpha != 0
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
-                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f + path.softReach(scaleX, scaleY)
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
                     var j = 0
@@ -779,6 +836,7 @@ class Scene {
                     val path = objects[obj] as Path
                     val points = path.coordinates
                     val count = path.coordinateCount
+                    val reach = path.softReach()
                     paints = true
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
@@ -786,8 +844,8 @@ class Scene {
                     while (j + 1 < count) {
                         val x = f[at] + points[j]
                         val y = f[at + 1] + points[j + 1]
-                        left = min(left, x); right = max(right, x)
-                        top = min(top, y); bottom = max(bottom, y)
+                        left = min(left, x - reach); right = max(right, x + reach)
+                        top = min(top, y - reach); bottom = max(bottom, y + reach)
                         j += 2
                     }
                 }
@@ -949,8 +1007,12 @@ class Scene {
      * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
      * and shadows are left out. For colours of large areas, not for reading pixels: round
      * corners count as square, and a layer that grows into place as grown.
+     *
+     * While a layer is open, it is asked for the ground of what is drawn into that layer, whose
+     * opacity then comes to both: a page that is fading in has its own colour from the start.
      */
     internal fun colorAt(x: Float, y: Float): Color {
+        var nextOpen = findOpenLayers() - 1
         val f = floats
         var at = 0
         var int = 0
@@ -980,8 +1042,11 @@ class Scene {
                     var kept = opacities
                     if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
                     kept[layers++] = opacity
-                    // What is turned lies elsewhere than its numbers say.
-                    opacity *= if (f[at + 4] != 0f) 0f else f[at]
+                    val isOpen = nextOpen >= 0 && openLayers!![nextOpen] == i
+                    if (isOpen) nextOpen--
+                    // What is turned lies elsewhere than its numbers say, and what mixes with
+                    // what is under it shows in other colours than its own.
+                    opacity *= if (f[at + 4] != 0f || f[at + 5] != 0f) 0f else if (isOpen) 1f else f[at]
                 }
                 POP_LAYER -> opacity = opacities!![--layers]
                 else -> if (outside == 0 && opacity > 0f) when (kind) {
@@ -1019,6 +1084,24 @@ class Scene {
 
     // The opacities around the open layers while [colorAt] walks them.
     private var opacities: FloatArray? = null
+
+    // Where the layers begin that nothing has closed yet, the innermost first; how many is what
+    // [findOpenLayers] returns.
+    private var openLayers: IntArray? = null
+
+    private fun findOpenLayers(): Int {
+        var found = 0
+        var closed = 0
+        for (i in size - 1 downTo 0) when (kinds[i].toInt()) {
+            POP_LAYER -> closed++
+            PUSH_LAYER -> if (closed > 0) closed-- else {
+                var kept = openLayers
+                if (kept == null || found == kept.size) kept = (kept?.copyOf(found * 2) ?: IntArray(8)).also { openLayers = it }
+                kept[found++] = i
+            }
+        }
+        return found
+    }
 
     private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
         x >= left && y >= top && x < left + width && y < top + height
@@ -1117,8 +1200,8 @@ class Scene {
         const val PATH = 15
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 6, 0, 4, 4, 7, 6, 7, 5, 2)
+        val INTS = intArrayOf(1, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
         val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
@@ -1183,6 +1266,21 @@ interface SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     )
 
+    /**
+     * The shape of the `source` part of [image] in the colour [tint], scaled into the box: a
+     * pixel is as opaque as the image's times [tint]'s alpha. A renderer that does not know how
+     * draws the image in its own colours, which is what this does unless it is overridden.
+     */
+    fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight, topLeft, topRight, bottomRight, bottomLeft,
+    )
+
     /** A path moved to ([x], [y]) and scaled. A transparent [fill] or [stroke] is not drawn. */
     fun vector(
         path: Path,
@@ -1239,6 +1337,13 @@ interface SceneVisitor {
      */
     fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
         pushLayer(opacity, scale, originX, originY)
+
+    /**
+     * [pushLayer] for a group that mixes with what is under it as [blend] says, see
+     * [Scene.pushLayer]. A renderer that does not know how lays it over what is there, which is
+     * what this does unless it is overridden.
+     */
+    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(if (blend == BlendMode.Mask) 0f else opacity)
 
     fun popLayer()
 
@@ -1432,7 +1537,10 @@ sealed interface DrawOp {
         val text: String get() = run.text.substring(run.start, run.end)
     }
 
-    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners) : DrawOp
+    /** The part [source] of [image] in [bounds], in its own colours, or its shape in [tint]. */
+    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners, val tint: Color?) : DrawOp {
+        constructor(image: Image, bounds: Rect, source: Rect, radii: Corners) : this(image, bounds, source, radii, null)
+    }
 
     /** [path] is drawn translated to ([x], [y]) and scaled by ([scaleX], [scaleY]). */
     class Vector(
@@ -1458,11 +1566,18 @@ sealed interface DrawOp {
     /**
      * Draws everything up to the matching [PopLayer] as a group with the given [opacity],
      * [scale] times as large and turned by [rotation] degrees, clockwise, around
-     * ([originX], [originY]).
+     * ([originX], [originY]), mixed with what is under it as [blend] says.
      */
-    class PushLayer(
+    class PushLayer private constructor(
         val opacity: Float, val scale: Float, val originX: Float, val originY: Float, val rotation: Float,
+        val blend: BlendMode,
     ) : DrawOp {
+        constructor(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) :
+            this(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+        /** A layer that mixes with what is under it. */
+        constructor(opacity: Float, blend: BlendMode) : this(opacity, 1f, 0f, 0f, 0f, blend)
+
         /** A layer drawn at its own size. */
         constructor(opacity: Float) : this(opacity, 1f, 0f, 0f, 0f)
 

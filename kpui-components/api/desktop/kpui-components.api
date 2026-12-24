@@ -5,6 +5,13 @@ public final class dev/kpui/BadgeKt {
 	public static synthetic fun badge$default (Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/BarChartKt {
+	public static final fun barChart-hUXc2DI (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;Ljava/lang/Float;Ljava/lang/Float;FLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun barChart-hUXc2DI$default (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;Ljava/lang/Float;Ljava/lang/Float;FLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun barChart-ou71kVs (Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;Ljava/lang/Float;Ljava/lang/Float;FLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun barChart-ou71kVs$default (Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;Ljava/lang/Float;Ljava/lang/Float;FLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/ButtonVariant : java/lang/Enum {
 	public static final field Danger Ldev/kpui/ButtonVariant;
 	public static final field Default Ldev/kpui/ButtonVariant;
@@ -94,10 +101,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun selectableText (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static synthetic fun selectableText$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static synthetic fun selectableText$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
-	public static final fun slider-8pEWyCA (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static synthetic fun slider-8pEWyCA$default (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static final fun slider-C4oJKSg (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static synthetic fun slider-C4oJKSg$default (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun slider-CcyIbW4 (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun slider-CcyIbW4$default (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun slider-gsAVY2I (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun slider-gsAVY2I$default (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun surface (Ldev/kpui/Themes;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun surface (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun surface$default (Ldev/kpui/Themes;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
@@ -118,6 +125,17 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun textToolbar (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun textToolbar$default (Ldev/kpui/ParentElement;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun textToolbar$default (Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/Confirmation {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getCancel ()Ljava/lang/String;
+	public final fun getDanger ()Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRun ()Lkotlin/jvm/functions/Function0;
+	public final fun getTitle ()Ljava/lang/String;
 }
 
 public final class dev/kpui/CornerStyle : java/lang/Enum {
@@ -156,10 +174,10 @@ public final class dev/kpui/DateNames$Companion {
 }
 
 public final class dev/kpui/DatePickerKt {
-	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/Icons {
@@ -348,6 +366,10 @@ public final class dev/kpui/PanesKt {
 }
 
 public final class dev/kpui/PopoversKt {
+	public static final fun confirmDialog (Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun confirmDialog (Ldev/kpui/ParentElement;Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun confirmDialog$default (Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static synthetic fun confirmDialog$default (Ldev/kpui/ParentElement;Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun contextMenu (Ldev/kpui/ParentElement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun contextMenu (Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun contextMenu$default (Ldev/kpui/ParentElement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
@@ -385,6 +407,23 @@ public final class dev/kpui/ProgressCircleKt {
 	public static synthetic fun progressCircle-C81Q2t4$default (Ldev/kpui/ParentElement;Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun progressCircle-P0N4vsg (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun progressCircle-P0N4vsg$default (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/QrCode {
+	public static final field Companion Ldev/kpui/QrCode$Companion;
+	public final fun get (II)Z
+	public final fun getSize ()I
+}
+
+public final class dev/kpui/QrCode$Companion {
+	public final fun of (Ljava/lang/String;)Ldev/kpui/QrCode;
+}
+
+public final class dev/kpui/QrCodeKt {
+	public static final fun qrCode-kg0_Nfs (Ldev/kpui/ParentElement;Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun qrCode-kg0_Nfs$default (Ldev/kpui/ParentElement;Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun qrCode-vOHy_wc (Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun qrCode-vOHy_wc$default (Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/SearchFieldKt {
@@ -592,6 +631,13 @@ public final class dev/kpui/TimePickerKt {
 	public static synthetic fun timePicker-otNg-54$default (Ldev/kpui/ParentElement;IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun timePicker-wYuHetY (IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static synthetic fun timePicker-wYuHetY$default (IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/TimeWheelsKt {
+	public static final fun timeWheels (IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static final fun timeWheels (Ldev/kpui/ParentElement;IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun timeWheels$default (IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun timeWheels$default (Ldev/kpui/ParentElement;IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/ToggleCommandPalette : dev/kpui/Action {

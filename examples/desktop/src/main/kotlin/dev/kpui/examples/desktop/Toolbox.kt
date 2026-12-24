@@ -201,19 +201,22 @@ private fun pickFolder(owner: Component?, title: String, start: File?): File? = 
     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.takeIf { it.isDirectory } else null
 }
 
-/** Asks where to keep [file] and writes it there; a file that is there already is only replaced when the user says so. */
-internal suspend fun saveFile(owner: Component?, file: SharedFile) {
-    val to = sizedForScreen(owner) { units ->
-        val chooser = object : JFileChooser() {
-            override fun approveSelection() {
-                if (selectedFile?.exists() != true || JOptionPane.showConfirmDialog(this, "Replace ${selectedFile.name}?", dialogTitle, JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) super.approveSelection()
-            }
+/** Asks where to keep a file called [name]; one that is there already is only taken when the user says so. */
+internal fun placeFor(owner: Component?, name: String): File? = sizedForScreen(owner) { units ->
+    val chooser = object : JFileChooser() {
+        override fun approveSelection() {
+            if (selectedFile?.exists() != true || JOptionPane.showConfirmDialog(this, "Replace ${selectedFile.name}?", dialogTitle, JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) super.approveSelection()
         }
-        chooser.dialogTitle = "Save ${file.name}"
-        chooser.selectedFile = File(chooser.currentDirectory, file.name)
-        chooser.fitScreen(units)
-        if (chooser.showSaveDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
-    } ?: return
+    }
+    chooser.dialogTitle = "Save $name"
+    chooser.selectedFile = File(chooser.currentDirectory, name)
+    chooser.fitScreen(units)
+    if (chooser.showSaveDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
+/** Asks where to keep [file] and writes it there. */
+internal suspend fun saveFile(owner: Component?, file: SharedFile) {
+    val to = placeFor(owner, file.name) ?: return
     val bytes = file.read()
     try {
         withContext(Dispatchers.IO) { to.writeBytes(bytes) }

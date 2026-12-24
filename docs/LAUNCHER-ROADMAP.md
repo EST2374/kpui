@@ -2,10 +2,11 @@
 
 The launcher in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/launcher)
 is a phone's home screen built on kpui. On Android, `LauncherActivity` is a real home app over
-the user's wallpaper. Today it has a clock, pages of apps, a dock of five apps, an app drawer
-with search, a menu on a long press, drag and drop and an edit mode. This roadmap takes it to
-what a good modern launcher offers: folders, widgets, badges, shortcuts and a search that finds
-more than apps.
+the user's wallpaper. It has pages of apps with folders and widgets, a dock of five apps, an app
+drawer, a search that finds more than apps, shortcuts and badges, drag and drop with an edit
+mode, a guide on the first start, a kids' mode, and a status bar of its own for whoever turns it
+on. This roadmap says how it got there and what is left: resizing widgets, icon packs, more
+motion, the developer mode and a game mode.
 
 It has two purposes. The launcher becomes an app worth using. More importantly, every item tests
 kpui on something a real app needs. What is missing in the framework goes into
@@ -30,11 +31,12 @@ workaround in the example that hides the gap.
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
+- [ ] H17 A status bar of kpui's own (a prototype, off by default)
 - [ ] H18 Which app does what: kpui's or the phone's own · Depends on: H11, H14 (built; tried on an Android 11 emulator, not yet on a phone)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
-next for every kpui app. H9 and H10 can run in parallel at any time. H13 is a draft and starts
+next for every kpui app (done since 2026-12). H9 and H10 can run in parallel at any time. H13 is a draft and starts
 after H10, whose search it extends.
 
 ## Framework work this needs
@@ -224,8 +226,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   hold an app or nothing: an app stays on the cell it was dropped on, and free cells stay free.
   Saved as one `page` line each in a version 2 layout, `-` for a free cell; an older layout gets
   the catalog's `defaultHome` (empty on Android). The clock stays above the pages. A swipe
-  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip glides
-  with `animate`; dots above the dock show where one is and turn them on a tap. "Add to home"
+  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip goes on at
+  the finger's speed; dots above the dock show where one is and turn them on a tap. "Add to home"
   (the first free cell) and "Remove from home" in the app's menu. An app is in one place only,
   a page or the dock. Pages stay, empty or not, until "Remove page" takes them; only a page
   that a drag opened at the side goes again when the app lands elsewhere.
@@ -233,8 +235,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   takes it off, a press that moves drags at once, and a bar with Wallpaper
   (`ACTION_SET_WALLPAPER`), Add page, Remove page and Done; a tap on a free place, back and the
   home button end it.
-  Not yet: more columns on wide windows, a fling (no velocity before I4), and the pager as a
-  component in `kpui-components` (with I4's fling).
+  Not yet: more columns on wide windows. The pager is an element of `kpui-core` since (K11).
   Later, after the maintainer's first days with it as the home app: the clock became a widget in
   the grid (H8), a page turned by a drag at the side lands the app on the cell under the finger
   (it showed its outline in the first free cell, top left), and leaving the launcher (an app in
@@ -461,8 +462,8 @@ What the maintainer noticed with the launcher as their home app, and what change
   instead of closing under the finger, which showed the home screen for a moment. The drawer
   is pages of a grid instead of one long list (the maintainer's wish), with dots and a search
   that starts at the first page. **Settling by velocity:** the drawer settles the way the finger
-  flicked, even back against how far it came, and glides the rest of the way as fast as the
-  finger went (between 100 and 240 ms; the ease-out starts at three times its mean speed).
+  flicked, even back against how far it came, and goes the rest of the way on a `Spring` that
+  starts at the finger's speed (320 ms from rest, sooner after a flick); so do the pages.
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
 

@@ -28,9 +28,10 @@ one minor version first.
   ```
 
   It may change in any minor version, with a note in the changelog.
-- `kpui-gpu`, `kpui-wgpu` and `kpui-native` as a whole: the GPU renderer and the Kotlin/Native
-  host run on Linux only so far, and their API follows what macOS and Windows will need
-  (roadmap M5b, M6).
+- `kpui-gpu`, `kpui-wgpu`, `kpui-native` and `kpui-web` as a whole. The GPU renderer runs on
+  Linux, on Windows and in the browser, the Kotlin/Native host on Linux and, built there, on
+  Windows; their API still follows what macOS will need (roadmap M5b, M6). `kpui-web` is not on
+  Maven Central yet.
 - What is marked `@InternalKpuiApi` is for kpui's own tooling and not for applications at all;
   using it is an error until you opt in.
 

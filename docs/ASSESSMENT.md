@@ -9,12 +9,21 @@ architecture, the roadmap, the performance numbers, the feedback from building t
 Update this document when the picture changes substantially, not for every milestone; the
 roadmap's status table is the place for that.
 
-> **Since then (2026-12).** The P0 and P1 groups it recommended have landed: the Compose twin
-> and input latency (P1), typed actions, menus and the command palette (A1, A2), popovers (I3),
-> skipping unchanged child views and lists with rows of any height (V1, V2), and D1 to D6.
-> Publishing is set up (P2; no release yet), TalkBack reads the components on Android (M8,
-> part 1), and the common code and text run in the browser (M10, parts 1 and 2). The gaps below
-> that name these items describe the state of 2026-11.
+> **Since then (2026-12-24).** Everything below describes 2026-11. What changed after it:
+>
+> - The P0 and P1 groups it recommended have landed: the Compose twin and input latency (P1),
+>   typed actions, menus and the command palette (A1, A2), popovers (I3), skipping unchanged
+>   child views and lists with rows of any height (V1, V2), and D1 to D6.
+> - 0.1.0 is on Maven Central (P2).
+> - Screen readers read kpui on Android and on Linux, native and on the JVM; the browser builds a
+>   tree for them that none has read yet (M8).
+> - The browser is a platform of its own, with WebGPU, and WebGL 2 where there is none; the
+>   gallery and the example apps run on the project's site (M10). WebGPU also draws JVM windows on
+>   Windows (M5b).
+> - Text areas, touch gestures, input methods, CSS grids, a navigation library and most of the
+>   component set exist (I1, I4, M7, L1, "What comes next", 5).
+> - Still true: no iOS, macOS without the GPU renderer and native windows, no previews or other
+>   tooling as Compose has them, and one maintainer.
 
 **In one paragraph.** kpui already carries GPUI's architecture into Kotlin, and its performance
 claims are measured rather than assumed. What is missing is less engine than product: the
