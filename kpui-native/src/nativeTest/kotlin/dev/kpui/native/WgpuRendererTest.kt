@@ -1,5 +1,6 @@
 package dev.kpui.native
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Corners
 import dev.kpui.Edges
@@ -28,6 +29,7 @@ import dev.kpui.native.sdl.SDL_CreateDirectory
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -96,6 +98,27 @@ class WgpuRendererTest {
         )
     }
 
+    /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
+    @Test
+    fun forgottenPictures() {
+        val context = context ?: return println("WGPU no adapter: forgotten pictures skipped")
+        val few = ImageStore(maxUnusedBytes = 0) { it.platformImage as? ByteArray }
+        val batcher = SceneBatcher(atlas, few)
+        val renderer = WgpuRenderer(context, atlas, images = few)
+        val target = OffscreenTarget(context, 64, 64)
+        val frame = GpuFrame()
+        for (n in 0 until 40) {
+            val shade = n * 6
+            val picture = Image(16, 16, ByteArray(16 * 16 * 4) { if (it % 4 == 3) -1 else shade.toByte() })
+            batcher.batch(Scene().apply { picture(picture, Rect(0f, 0f, 64f, 64f), Rect(0f, 0f, 16f, 16f), Corners.Zero) }, 1f, 64, 64, frame)
+            renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
+            assertEquals(shade, target.read()[32 * 64 + 32] and 0xFF, "picture $n")
+        }
+        assertTrue(few.count <= 2, "${few.count} numbers")
+        target.close()
+        renderer.close()
+    }
+
     @Test
     fun primitives() {
         val scene = Scene().apply {
@@ -115,6 +138,52 @@ class WgpuRendererTest {
         }
         for (scale in listOf(1f, 1.5f, 2f)) {
             check("primitives-$scale", scene, (320 * scale).toInt(), (160 * scale).toInt(), scale)
+        }
+    }
+
+    @Test
+    fun blendedLayers() {
+        // Layers that mix with the one around them, which the shader reads back.
+        val scene = Scene().apply {
+            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+            // Every mode over stripes and over nothing, a third of them faded, with soft corners.
+            val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
+            pushLayer(1f)
+            for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
+                quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
+            }
+            for (mode in 1..BlendMode.Add.ordinal) {
+                val x = 4f + 39f * ((mode - 1) % 8)
+                val y = 4f + 70f * ((mode - 1) / 8)
+                pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
+                quad(Rect(x, y, 34f, 58f), Corners.all(6f), linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
+                popLayer()
+            }
+            popLayer()
+            // A mode within a group with a mode of its own, and what is drawn after each.
+            pushLayer(1f)
+            quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
+            pushLayer(0.9f, BlendMode.Multiply)
+            quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
+            pushLayer(1f, BlendMode.Difference)
+            quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
+            popLayer()
+            quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
+            popLayer()
+            quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+            popLayer()
+            // A group cut by another: what is outside of it goes, and what it half covers goes by half.
+            pushLayer(1f)
+            quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+            pushLayer(1f, BlendMode.Mask)
+            quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
+            quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+            popLayer()
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f)) {
+            check("blended-layers-$scale", scene, (320 * scale).toInt(), (200 * scale).toInt(), scale)
         }
     }
 
@@ -159,6 +228,9 @@ class WgpuRendererTest {
             vector(star, 80f, 6f, 1.5f, 1.5f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
             picture(photo, Rect(130f, 10f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
             picture(photo, Rect(190.5f, 6.25f, 120f, 80f), Rect(0f, 0f, 48f, 32f), Corners.all(12f))
+            // Its shape alone, in one colour and in a faint one.
+            picture(photo, Rect(15f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), rgb(0x0F9D6E))
+            picture(photo, Rect(250.5f, 110.25f, 60f, 36f), Rect(0f, 0f, 48f, 32f), Corners.Zero, rgba(0xD63B3080))
             pushLayer(0.5f)
             picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
             popLayer()

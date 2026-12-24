@@ -297,7 +297,7 @@ class ViewerTest {
         // A file its app no longer gives, and one that does not fit into memory.
         model.openPicked(listOf(handed("gone.gif") { throw java.io.IOException("no grant") }))
         window.renderFrame()
-        assertEquals("gone.gif could not be read: no grant", model.failure)
+        assertEquals("gone.gif could not be read. Something unexpected went wrong (no grant).", model.failure)
         model.openPicked(listOf(handed("huge.glb") { throw OutOfMemoryError() }))
         window.renderFrame()
         assertEquals("huge.glb is too large to be shown", model.failure)
