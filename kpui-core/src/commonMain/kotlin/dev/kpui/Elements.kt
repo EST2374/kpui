@@ -772,6 +772,12 @@ class PaintScope internal constructor(
     val frameTimeNanos: Long get() = cx.frameTimeNanos
 
     /**
+     * How many pixels of the screen one unit of the canvas is, for a drawing whose lines have to
+     * be sharp: `floor(x * scale) / scale` is a whole pixel.
+     */
+    val scale: Float get() = cx.scale
+
+    /**
      * Whether any of the canvas shows: `false` when it is scrolled out of what its surroundings
      * show, or lies beside the window. A drawing that costs something leaves it out then
      * (`if (!inSight) return`), after [nextFrame] if it moves; it is painted again as soon as

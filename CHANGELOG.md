@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `qrCode(code, label)` shows a QR code, black on white in any theme and on
+  whole pixels of the screen; `QrCode.of(text)` makes one of up to 2331 bytes. Style rule `qrcode`.
+- `kpui-core`: `PaintScope.scale` says how many pixels of the screen one unit of a canvas is, for
+  drawings that have to be sharp.
 - `kpui-core`: `gridColsFit(220.px)` gives a grid as many equal columns as it has room for, each at
   least that wide, as CSS's `repeat(auto-fill, minmax(220px, 1fr))`.
 - `kpui-core`: several lines that reach a single-line `textInput` at once as typed text, as a

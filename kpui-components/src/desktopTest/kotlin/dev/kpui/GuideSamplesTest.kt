@@ -519,6 +519,16 @@ class SlidersSample : View() {
     }
 }
 
+class QrCodeSample : View() {
+    private val invite = QrCode.of("https://example.org/join/7Q4X")
+
+    override fun render() = surface {
+        col(); gap(2); p(4); itemsCenter()
+        invite?.let { qrCode(it, "Invitation as a QR code") }
+        caption("Point another phone's camera at it")
+    }
+}
+
 class ProgressCircleSample : View() {
     private var loading by state(true)
 
@@ -1066,6 +1076,13 @@ class GuideSamplesTest {
         window.click("back")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Settings") && !window.shows("The Display page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theQrCodeSampleShowsItsCode() {
+        val window = HeadlessWindow(400, 300) { QrCodeSample() }
+        assertTrue(window.semantics().nodes.any { it.role == Role.Image && it.label == "Invitation as a QR code" })
         window.dispose()
     }
 

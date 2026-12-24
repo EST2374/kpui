@@ -273,6 +273,17 @@ final class dev.kpui/Palette { // dev.kpui/Palette|null[0]
     final fun toString(): kotlin/String // dev.kpui/Palette.toString|toString(){}[0]
 }
 
+final class dev.kpui/QrCode { // dev.kpui/QrCode|null[0]
+    final val size // dev.kpui/QrCode.size|{}size[0]
+        final fun <get-size>(): kotlin/Int // dev.kpui/QrCode.size.<get-size>|<get-size>(){}[0]
+
+    final fun get(kotlin/Int, kotlin/Int): kotlin/Boolean // dev.kpui/QrCode.get|get(kotlin.Int;kotlin.Int){}[0]
+
+    final object Companion { // dev.kpui/QrCode.Companion|null[0]
+        final fun of(kotlin/String): dev.kpui/QrCode? // dev.kpui/QrCode.Companion.of|of(kotlin.String){}[0]
+    }
+}
+
 final class dev.kpui/StyleSheet { // dev.kpui/StyleSheet|null[0]
     final fun apply(dev.kpui/Div, kotlin/String) // dev.kpui/StyleSheet.apply|apply(dev.kpui.Div;kotlin.String){}[0]
     final fun extend(kotlin/Function1<dev.kpui/StyleSheetBuilder, kotlin/Unit>): dev.kpui/StyleSheet // dev.kpui/StyleSheet.extend|extend(kotlin.Function1<dev.kpui.StyleSheetBuilder,kotlin.Unit>){}[0]
@@ -429,6 +440,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/navigationBar(kotlin/Function1<dev.k
 final fun (dev.kpui/ParentElement).dev.kpui/navigationItem(kotlin/String, kotlin/String, kotlin/Boolean, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/navigationItem|navigationItem@dev.kpui.ParentElement(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/progressBar(kotlin/Float, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/progressBar|progressBar@dev.kpui.ParentElement(kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/progressCircle(kotlin/Float? = ..., dev.kpui/Px = ..., dev.kpui/Px = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/progressCircle|progressCircle@dev.kpui.ParentElement(kotlin.Float?;dev.kpui.Px;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/qrCode(dev.kpui/QrCode, kotlin/String = ..., dev.kpui/Px = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/qrCode|qrCode@dev.kpui.ParentElement(dev.kpui.QrCode;kotlin.String;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/radio(kotlin/Boolean, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/radio|radio@dev.kpui.ParentElement(kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/searchField(kotlin/String, kotlin/String = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/searchField|searchField@dev.kpui.ParentElement(kotlin.String;kotlin.String;kotlin.Function0<kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/selectableText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/selectableText|selectableText@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
@@ -536,6 +548,7 @@ final fun dev.kpui/navigationBar(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = .
 final fun dev.kpui/navigationItem(kotlin/String, kotlin/String, kotlin/Boolean, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/navigationItem|navigationItem(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
 final fun dev.kpui/progressBar(kotlin/Float, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/progressBar|progressBar(kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/progressCircle(kotlin/Float? = ..., dev.kpui/Px = ..., dev.kpui/Px = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/progressCircle|progressCircle(kotlin.Float?;dev.kpui.Px;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/qrCode(dev.kpui/QrCode, kotlin/String = ..., dev.kpui/Px = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/qrCode|qrCode(dev.kpui.QrCode;kotlin.String;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/radio(kotlin/Boolean, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/radio|radio(kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
 final fun dev.kpui/searchField(kotlin/String, kotlin/String = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/searchField|searchField(kotlin.String;kotlin.String;kotlin.Function0<kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun dev.kpui/selectableText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/selectableText|selectableText(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]

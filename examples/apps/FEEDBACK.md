@@ -1967,8 +1967,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 237. **kpui reads QR codes and cannot show one (account).** The camera app knows what a code says; for
     the key of an authenticator app the account page needed the other direction, some 250 lines in
     `QrCode.kt` that have nothing to do with accounts. An invite, a Wi-Fi password or a contact on
-    the screen want the same. *Would help:* `qrCode(text)` in the components, which draws modules
-    on whole device pixels and keeps the white edge in dark themes.
+    the screen want the same. *Done:* `QrCode.of(text)` and `qrCode(code, label)` in the
+    components, up to 2331 bytes, which draws modules on whole device pixels and keeps the white
+    edge in dark themes; the account page uses it.
 238. **The screen did not know how seldom the island draws (isle).** On a phone a calm island
     draws 30 frames a second, 20 once nobody touches it, but nothing said so to Android, which
     has a view as large as the window refresh at 60 Hz or faster whatever it does. With

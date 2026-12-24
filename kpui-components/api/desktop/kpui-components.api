@@ -387,6 +387,23 @@ public final class dev/kpui/ProgressCircleKt {
 	public static synthetic fun progressCircle-P0N4vsg$default (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/QrCode {
+	public static final field Companion Ldev/kpui/QrCode$Companion;
+	public final fun get (II)Z
+	public final fun getSize ()I
+}
+
+public final class dev/kpui/QrCode$Companion {
+	public final fun of (Ljava/lang/String;)Ldev/kpui/QrCode;
+}
+
+public final class dev/kpui/QrCodeKt {
+	public static final fun qrCode-kg0_Nfs (Ldev/kpui/ParentElement;Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun qrCode-kg0_Nfs$default (Ldev/kpui/ParentElement;Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun qrCode-vOHy_wc (Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun qrCode-vOHy_wc$default (Ldev/kpui/QrCode;Ljava/lang/String;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/SearchFieldKt {
 	public static final fun searchField (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun searchField (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;

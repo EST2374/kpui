@@ -1710,6 +1710,7 @@ public final class dev/kpui/PaintScope {
 	public final fun getFrameTimeNanos ()J
 	public final fun getHeight ()F
 	public final fun getInSight ()Z
+	public final fun getScale ()F
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
 	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;)V
