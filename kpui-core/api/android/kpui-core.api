@@ -124,6 +124,29 @@ public abstract interface class dev/kpui/BaselineFunction {
 	public abstract fun baseline (FF)F
 }
 
+public final class dev/kpui/BlendMode : java/lang/Enum {
+	public static final field Add Ldev/kpui/BlendMode;
+	public static final field Color Ldev/kpui/BlendMode;
+	public static final field ColorBurn Ldev/kpui/BlendMode;
+	public static final field ColorDodge Ldev/kpui/BlendMode;
+	public static final field Darken Ldev/kpui/BlendMode;
+	public static final field Difference Ldev/kpui/BlendMode;
+	public static final field Exclusion Ldev/kpui/BlendMode;
+	public static final field HardLight Ldev/kpui/BlendMode;
+	public static final field Hue Ldev/kpui/BlendMode;
+	public static final field Lighten Ldev/kpui/BlendMode;
+	public static final field Luminosity Ldev/kpui/BlendMode;
+	public static final field Multiply Ldev/kpui/BlendMode;
+	public static final field Normal Ldev/kpui/BlendMode;
+	public static final field Overlay Ldev/kpui/BlendMode;
+	public static final field Saturation Ldev/kpui/BlendMode;
+	public static final field Screen Ldev/kpui/BlendMode;
+	public static final field SoftLight Ldev/kpui/BlendMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BlendMode;
+	public static fun values ()[Ldev/kpui/BlendMode;
+}
+
 public final class dev/kpui/BoxShadow {
 	public synthetic fun <init> (IFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (IFFFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -489,6 +512,8 @@ public final class dev/kpui/DrawOp$PushLayer : dev/kpui/DrawOp {
 	public fun <init> (F)V
 	public fun <init> (FFFF)V
 	public fun <init> (FFFFF)V
+	public fun <init> (FLdev/kpui/BlendMode;)V
+	public final fun getBlend ()Ldev/kpui/BlendMode;
 	public final fun getOpacity ()F
 	public final fun getOriginX ()F
 	public final fun getOriginY ()F
@@ -2242,6 +2267,7 @@ public final class dev/kpui/Scene {
 	public final fun pushLayer (F)V
 	public final fun pushLayer (FFFF)V
 	public final fun pushLayer (FFFFF)V
+	public final fun pushLayer (FLdev/kpui/BlendMode;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;I)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/Scene;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;IILjava/lang/Object;)V
 	public final fun replay (Ldev/kpui/SceneVisitor;)V
@@ -2297,6 +2323,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public abstract fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
@@ -2314,6 +2341,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFFF)V
+	public static fun pushLayer (Ldev/kpui/SceneVisitor;FLdev/kpui/BlendMode;)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;)V
 }
@@ -3696,6 +3724,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
 	public final fun setScale (F)V

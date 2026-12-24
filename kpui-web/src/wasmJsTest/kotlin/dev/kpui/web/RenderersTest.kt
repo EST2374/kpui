@@ -1,5 +1,6 @@
 package dev.kpui.web
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Corners
 import dev.kpui.Edges
@@ -190,6 +191,49 @@ class RenderersTest {
             }
             for (scale in listOf(1f, 2.6f)) {
                 check(with, "text-shadows-$scale", scene, (240 * scale).toInt(), (120 * scale).toInt(), scale)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
+    /** Layers that mix with the one around them, which each shader reads back. */
+    @Test
+    fun blendedLayers() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val scene = Scene().apply {
+                quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+                // Every mode over stripes and over nothing, a third of them faded, with soft corners.
+                val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
+                pushLayer(1f)
+                for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
+                    quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
+                }
+                for (mode in 1 until BlendMode.entries.size) {
+                    val x = 4f + 39f * ((mode - 1) % 8)
+                    val y = 4f + 70f * ((mode - 1) / 8)
+                    pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
+                    quad(Rect(x, y, 34f, 58f), Corners.all(6f), linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                    quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
+                    popLayer()
+                }
+                popLayer()
+                // A mode within a group with a mode of its own, and what is drawn after each.
+                pushLayer(1f)
+                quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
+                pushLayer(0.9f, BlendMode.Multiply)
+                quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
+                pushLayer(1f, BlendMode.Difference)
+                quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
+                popLayer()
+                quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
+                popLayer()
+                quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f)) {
+                check(with, "blended-layers-$scale", scene, (320 * scale).toInt(), (200 * scale).toInt(), scale)
             }
         } finally {
             with.close()

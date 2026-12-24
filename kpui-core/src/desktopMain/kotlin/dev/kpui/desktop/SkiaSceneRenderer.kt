@@ -1,5 +1,6 @@
 package dev.kpui.desktop
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
@@ -39,6 +40,7 @@ import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextBlob
+import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
@@ -346,6 +348,32 @@ class SkiaSceneRenderer internal constructor(
         canvas.rotate(rotation)
         if (scale != 1f) canvas.scale(scale, scale)
         canvas.translate(-originX, -originY)
+    }
+
+    override fun pushLayer(opacity: Float, blend: BlendMode) {
+        val layerPaint = Paint().apply {
+            alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+            blendMode = when (blend) {
+                BlendMode.Normal -> SkiaBlendMode.SRC_OVER
+                BlendMode.Multiply -> SkiaBlendMode.MULTIPLY
+                BlendMode.Screen -> SkiaBlendMode.SCREEN
+                BlendMode.Overlay -> SkiaBlendMode.OVERLAY
+                BlendMode.Darken -> SkiaBlendMode.DARKEN
+                BlendMode.Lighten -> SkiaBlendMode.LIGHTEN
+                BlendMode.ColorDodge -> SkiaBlendMode.COLOR_DODGE
+                BlendMode.ColorBurn -> SkiaBlendMode.COLOR_BURN
+                BlendMode.HardLight -> SkiaBlendMode.HARD_LIGHT
+                BlendMode.SoftLight -> SkiaBlendMode.SOFT_LIGHT
+                BlendMode.Difference -> SkiaBlendMode.DIFFERENCE
+                BlendMode.Exclusion -> SkiaBlendMode.EXCLUSION
+                BlendMode.Hue -> SkiaBlendMode.HUE
+                BlendMode.Saturation -> SkiaBlendMode.SATURATION
+                BlendMode.Color -> SkiaBlendMode.COLOR
+                BlendMode.Luminosity -> SkiaBlendMode.LUMINOSITY
+                BlendMode.Add -> SkiaBlendMode.PLUS
+            }
+        }
+        canvas.saveLayer(EVERYTHING, layerPaint)
     }
 
     override fun popLayer() { canvas.restore() }

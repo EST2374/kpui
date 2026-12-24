@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -74,6 +75,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     current = if (depth == 0) target else layers[depth - 1]
                     val data = GpuFrame.LAYER_FLOATS * depth
                     val scale = if (layerData[data + 1] <= 0f) 1f else layerData[data + 1]
+                    mode = BlendMode.entries[layerData[data + GpuFrame.LAYER_BLEND].toInt()]
                     if (scale == 1f && layerData[data + 4] == 1f && layerData[data + 5] == 0f) {
                         composite(layer, current, layerData[data], frame.width * frame.height)
                     } else {
@@ -82,6 +84,19 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 }
             }
         }
+    }
+
+    // How the layer that is laid down mixes with what is under it.
+    private var mode = BlendMode.Normal
+
+    /** Lays a pixel of a layer down as [mode] says. */
+    private fun mix(onto: IntArray, pixel: Int, r: Float, g: Float, b: Float, a: Float) {
+        if (mode == BlendMode.Normal) return blend(onto, pixel, r, g, b, a)
+        BlendPixel.mix(mode, onto[pixel], r, g, b, a)
+        val out = BlendPixel.out
+        // Over nothing: what is mixed holds what was there.
+        onto[pixel] = 0
+        blend(onto, pixel, out[0], out[1], out[2], out[3])
     }
 
     private var depths = FloatArray(0)
@@ -129,7 +144,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                         ((p01 ushr 8) and 0xFF) * w01 + ((p11 ushr 8) and 0xFF) * w11
                     val b = (p00 and 0xFF) * w00 + (p10 and 0xFF) * w10 + (p01 and 0xFF) * w01 + (p11 and 0xFF) * w11
                     val k = opacity * clip / 255f
-                    blend(onto, pixel, r * k, g * k, b * k, a * k)
+                    mix(onto, pixel, r * k, g * k, b * k, a * k)
                 }
             }
         }
@@ -142,7 +157,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         for (i in 0 until size) {
             val p = layer[i]
             if (p == 0) continue
-            blend(
+            mix(
                 onto, i,
                 ((p ushr 16) and 0xFF) / 255f * opacity, ((p ushr 8) and 0xFF) / 255f * opacity,
                 (p and 0xFF) / 255f * opacity, ((p ushr 24) and 0xFF) / 255f * opacity,

@@ -54,6 +54,8 @@ class WebGpuRenderer(
     private var depthWidth = 0
     private var depthHeight = 0
     private val layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
+    private val blendPipeline =
+        pipeline(jsPipelineLayout(device, instanceLayout, textureLayout, textureLayout), Shaders.LAYER_VERTEX, Shaders.BLEND_FRAGMENT)
 
     private val viewport = jsCreateBuffer(device, 16, BUFFER_UNIFORM or BUFFER_COPY_DST)
     private val viewportSize = FloatArray(4)
@@ -94,6 +96,7 @@ class WebGpuRenderer(
     private val pageTextures = ArrayList<Texture>()
     private val imageTextures = ArrayList<Texture?>()
     private val layerTextures = ArrayList<Texture>()
+    private var spareTexture: Texture? = null
 
     private class Texture(val texture: JsAny, val view: JsAny, val group: JsAny, val width: Int, val height: Int)
 
@@ -191,9 +194,21 @@ class WebGpuRenderer(
                     jsEnd(pass)
                     targets.removeAt(targets.size - 1)
                     val texture = layerTextures[targets.size - 1]
-                    pass = beginPass(encoder, targets[targets.size - 1], null)
                     val index = layerIndices.removeAt(layerIndices.size - 1)
-                    jsDraw(pass, layerPipeline, layerOpacities.group!!, texture.group, index, 1)
+                    if (opacities[GpuFrame.LAYER_FLOATS * index + GpuFrame.LAYER_BLEND] > 0f) {
+                        // Mixed with the outer layer into another texture, which takes its place.
+                        val below = targets.size - 2
+                        val outer = layerTextures[below]
+                        val mixed = spareTexture(frame.width, frame.height)
+                        pass = beginPass(encoder, mixed.view, TRANSPARENT)
+                        jsDraw(pass, blendPipeline, layerOpacities.group!!, texture.group, index, 1, outer.group)
+                        layerTextures[below] = mixed
+                        targets[below + 1] = mixed.view
+                        spareTexture = outer
+                    } else {
+                        pass = beginPass(encoder, targets[targets.size - 1], null)
+                        jsDraw(pass, layerPipeline, layerOpacities.group!!, texture.group, index, 1)
+                    }
                 }
             }
         }
@@ -264,9 +279,21 @@ class WebGpuRenderer(
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
         existing?.let { jsRelease(it.texture) }
-        val made = texture(width, height, format, TEXTURE_RENDER_ATTACHMENT or TEXTURE_BINDING)
+        val made = layerTexture(width, height)
         if (depth < layerTextures.size) layerTextures[depth] = made else layerTextures.add(made)
         return made
+    }
+
+    private fun layerTexture(width: Int, height: Int): Texture =
+        texture(width, height, format, TEXTURE_RENDER_ATTACHMENT or TEXTURE_BINDING)
+
+    /** What a layer that mixes with the one around it is drawn into. */
+    private fun spareTexture(width: Int, height: Int): Texture {
+        spareTexture?.let {
+            if (it.width == width && it.height == height) return it
+            jsRelease(it.texture)
+        }
+        return layerTexture(width, height).also { spareTexture = it }
     }
 
     private fun texture(width: Int, height: Int, format: String, usage: Int): Texture {
@@ -282,6 +309,7 @@ class WebGpuRenderer(
     fun close() {
         for (texture in pageTextures) jsRelease(texture.texture)
         for (texture in layerTextures) jsRelease(texture.texture)
+        jsRelease(spareTexture?.texture)
         for (texture in imageTextures) texture?.let { jsRelease(it.texture) }
         jsRelease(depthTexture)
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) instances.release()

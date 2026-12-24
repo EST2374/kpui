@@ -1319,7 +1319,8 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
 triangles, clip push/pop, layer push/pop and the marker of a platform view, which
 draws nothing. A layer is a group drawn as one: faded (`opacity`), at another size around a
-point (a popover growing into place) or turned around a point (`rotate`, below). `scene.text(layout, x, y)` writes a shaped layout as one
+point (a popover growing into place), turned around a point (`rotate`, below) or mixed with what
+the layer around it holds so far (`BlendMode`). `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1763,6 +1764,11 @@ change it there and in the text above together.
   scale and the point it turns around; cosine and sine; and the clip that was around the
   layer with its corner radii, which cuts the picture in the frame, since inside a turned
   layer clips lie as the layer does and begin anew (`GpuFrame.layerInstance`).
+- **Layers with a blend mode** read what is under them, which a pass cannot do with the texture
+  it draws into. So the layer and the one around it are mixed into a third texture, which then
+  takes the outer one's place (`Shaders.BLEND_FRAGMENT`, the formulas in `BlendPixel`). A window's
+  own surface cannot be read at all: a blend mode counts only within another layer, and is
+  `Normal` without one.
 - **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
   along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so

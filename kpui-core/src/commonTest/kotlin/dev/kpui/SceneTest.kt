@@ -19,6 +19,26 @@ class SceneTest {
     }
 
     @Test
+    fun aLayerKeepsHowItMixesAndAVisitorThatDoesNotKnowHowDrawsItPlain() {
+        val scene = Scene()
+        scene.pushLayer(0.5f, BlendMode.Multiply)
+        scene.popLayer()
+        scene.pushLayer(0.25f)
+        scene.popLayer()
+        val copy = Scene()
+        for (op in scene.ops) copy.add(op)
+        val layers = copy.ops.filterIsInstance<DrawOp.PushLayer>()
+        assertEquals(listOf(BlendMode.Multiply, BlendMode.Normal), layers.map { it.blend })
+        assertEquals(listOf(0.5f, 0.25f), layers.map { it.opacity })
+        val plain = ArrayList<Float>()
+        copy.replay(object : SceneVisitor by LottieTest.Nothing {
+            override fun pushLayer(opacity: Float) { plain.add(opacity) }
+            override fun pushLayer(opacity: Float, blend: BlendMode) = super<SceneVisitor>.pushLayer(opacity, blend)
+        })
+        assertEquals(listOf(0.5f, 0.25f), plain)
+    }
+
+    @Test
     fun aLineAndACircleAreNumbersThatReadAsTheShapesTheyLookLike() {
         val scene = Scene()
         scene.line(1f, 2f, 30f, 40f, rgb(0x112233), 3f)

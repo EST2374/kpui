@@ -42,6 +42,7 @@ class WebGlRenderer(
     private val depthFinishTriangleProgram =
         jsGlProgram(gl, GlslShaders.DEPTH_FINISH_TRIANGLE_VERTEX, GlslShaders.FINISH_TRIANGLE_FRAGMENT)
     private val layerProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.LAYER_FRAGMENT)
+    private val blendProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.BLEND_FRAGMENT)
 
     /**
      * A texture of instances, [GlslShaders.INSTANCE_ROW] texels wide and as many rows as were
@@ -81,6 +82,7 @@ class WebGlRenderer(
     private val pageTextures = ArrayList<JsAny>()
     private val imageTextures = ArrayList<JsAny?>()
     private val layers = ArrayList<Layer>()
+    private var spareLayer: Layer? = null
 
     private class Layer(val texture: JsAny, val framebuffer: JsAny, val width: Int, val height: Int)
 
@@ -185,9 +187,21 @@ class WebGlRenderer(
                     if (targets.size < 2) continue
                     targets.removeAt(targets.size - 1)
                     val drawn = layers[targets.size - 1]
-                    target(targets[targets.size - 1], frame, null)
                     val index = layerIndices.removeAt(layerIndices.size - 1)
-                    jsGlDraw(gl, layerProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6)
+                    if (opacities[GpuFrame.LAYER_FLOATS * index + GpuFrame.LAYER_BLEND] > 0f) {
+                        // Mixed with the outer layer into another texture, which takes its place.
+                        val below = targets.size - 2
+                        val outer = layers[below]
+                        val mixed = spareLayer(frame.width, frame.height)
+                        target(mixed.framebuffer, frame, TRANSPARENT)
+                        jsGlDraw(gl, blendProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6, outer.texture)
+                        layers[below] = mixed
+                        targets[below + 1] = mixed.framebuffer
+                        spareLayer = outer
+                    } else {
+                        target(targets[targets.size - 1], frame, null)
+                        jsGlDraw(gl, layerProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6)
+                    }
                 }
             }
         }
@@ -271,30 +285,42 @@ class WebGlRenderer(
     private fun layer(depth: Int, width: Int, height: Int): Layer {
         val existing = layers.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
-        existing?.let {
-            jsGlDeleteFramebuffer(gl, it.framebuffer)
-            jsGlDeleteTexture(gl, it.texture)
-        }
-        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
-        val made = Layer(texture, jsGlFramebuffer(gl, texture), width, height)
+        release(existing)
+        val made = layer(width, height)
         if (depth < layers.size) layers[depth] = made else layers.add(made)
         return made
+    }
+
+    private fun layer(width: Int, height: Int): Layer {
+        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
+        return Layer(texture, jsGlFramebuffer(gl, texture), width, height)
+    }
+
+    /** What a layer that mixes with the one around it is drawn into. */
+    private fun spareLayer(width: Int, height: Int): Layer {
+        spareLayer?.let { if (it.width == width && it.height == height) return it }
+        release(spareLayer)
+        return layer(width, height).also { spareLayer = it }
+    }
+
+    private fun release(layer: Layer?) {
+        if (layer == null) return
+        jsGlDeleteFramebuffer(gl, layer.framebuffer)
+        jsGlDeleteTexture(gl, layer.texture)
     }
 
     /** Releases the GPU's memory for the textures and programs; the renderer cannot draw after. */
     fun close() {
         for (texture in pageTextures) jsGlDeleteTexture(gl, texture)
-        for (layer in layers) {
-            jsGlDeleteFramebuffer(gl, layer.framebuffer)
-            jsGlDeleteTexture(gl, layer.texture)
-        }
+        for (layer in layers) release(layer)
+        release(spareLayer)
         for (texture in imageTextures) jsGlDeleteTexture(gl, texture)
         releaseDepth()
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) instances.release()
         val programs = listOf(
             quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram,
             depthTriangleProgram, pictureTriangleProgram, depthPictureTriangleProgram,
-            finishTriangleProgram, depthFinishTriangleProgram, layerProgram,
+            finishTriangleProgram, depthFinishTriangleProgram, layerProgram, blendProgram,
         )
         for (program in programs) {
             jsGlDeleteProgram(gl, program)

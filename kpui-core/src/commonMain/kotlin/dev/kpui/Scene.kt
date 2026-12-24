@@ -406,7 +406,21 @@ class Scene {
      * The scene only draws. That a press lands on what was turned is the window's part: an
      * element turned with `rotate()` tells it, a layer pushed by hand does not.
      */
-    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
+        layer(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+    /**
+     * Draws everything up to the matching [popLayer] as a group with the given [opacity] that
+     * mixes as [blend] says with what the layer around it holds so far.
+     *
+     * Put a layer around both, `pushLayer(1f)`: it keeps the mixing to what is in it, however
+     * the views below are drawn, and a GPU can read back what it has drawn into a layer but
+     * not into a window. Without one the group is laid over what is there on such a renderer.
+     */
+    @ExperimentalKpuiApi
+    fun pushLayer(opacity: Float, blend: BlendMode) = layer(opacity, 1f, 0f, 0f, 0f, blend)
+
+    private fun layer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
         // `begin` may replace the array: it must run before the array is read.
         val at = begin(PUSH_LAYER)
         val f = floats
@@ -415,6 +429,7 @@ class Scene {
         f[at + 2] = originX
         f[at + 3] = originY
         f[at + 4] = rotation
+        f[at + 5] = blend.ordinal.toFloat()
     }
 
     fun popLayer() {
@@ -444,7 +459,7 @@ class Scene {
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
             DrawOp.PopClip -> popClip()
-            is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY, op.rotation)
+            is DrawOp.PushLayer -> layer(op.opacity, op.scale, op.originX, op.originY, op.rotation, op.blend)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
             is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths, op.pictures)
@@ -545,7 +560,9 @@ class Scene {
                 )
                 POP_CLIP -> visitor.popClip()
                 PUSH_LAYER -> {
-                    if (f[at + 4] != 0f) {
+                    if (f[at + 5] != 0f) {
+                        visitor.pushLayer(f[at], BlendMode.entries[f[at + 5].toInt()])
+                    } else if (f[at + 4] != 0f) {
                         visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3], f[at + 4])
                     } else if (f[at + 1] == 1f) {
                         visitor.pushLayer(f[at])
@@ -655,6 +672,7 @@ class Scene {
                 override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
                     result.add(DrawOp.PushLayer(opacity, scale, originX, originY, rotation))
                 }
+                override fun pushLayer(opacity: Float, blend: BlendMode) { result.add(DrawOp.PushLayer(opacity, blend)) }
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
@@ -980,8 +998,9 @@ class Scene {
                     var kept = opacities
                     if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
                     kept[layers++] = opacity
-                    // What is turned lies elsewhere than its numbers say.
-                    opacity *= if (f[at + 4] != 0f) 0f else f[at]
+                    // What is turned lies elsewhere than its numbers say, and what mixes with
+                    // what is under it shows in other colours than its own.
+                    opacity *= if (f[at + 4] != 0f || f[at + 5] != 0f) 0f else f[at]
                 }
                 POP_LAYER -> opacity = opacities!![--layers]
                 else -> if (outside == 0 && opacity > 0f) when (kind) {
@@ -1117,7 +1136,7 @@ class Scene {
         const val PATH = 15
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 6, 0, 4, 4, 7, 6, 7, 5, 2)
         val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
         val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
@@ -1239,6 +1258,13 @@ interface SceneVisitor {
      */
     fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
         pushLayer(opacity, scale, originX, originY)
+
+    /**
+     * [pushLayer] for a group that mixes with what is under it as [blend] says, see
+     * [Scene.pushLayer]. A renderer that does not know how lays it over what is there, which is
+     * what this does unless it is overridden.
+     */
+    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(opacity)
 
     fun popLayer()
 
@@ -1458,11 +1484,18 @@ sealed interface DrawOp {
     /**
      * Draws everything up to the matching [PopLayer] as a group with the given [opacity],
      * [scale] times as large and turned by [rotation] degrees, clockwise, around
-     * ([originX], [originY]).
+     * ([originX], [originY]), mixed with what is under it as [blend] says.
      */
-    class PushLayer(
+    class PushLayer private constructor(
         val opacity: Float, val scale: Float, val originX: Float, val originY: Float, val rotation: Float,
+        val blend: BlendMode,
     ) : DrawOp {
+        constructor(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) :
+            this(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+        /** A layer that mixes with what is under it. */
+        constructor(opacity: Float, blend: BlendMode) : this(opacity, 1f, 0f, 0f, 0f, blend)
+
         /** A layer drawn at its own size. */
         constructor(opacity: Float) : this(opacity, 1f, 0f, 0f, 0f)
 

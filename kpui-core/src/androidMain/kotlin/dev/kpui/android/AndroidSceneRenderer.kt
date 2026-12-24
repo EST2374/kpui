@@ -7,6 +7,8 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
@@ -14,6 +16,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.util.LongSparseArray
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
@@ -43,6 +46,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import android.graphics.BlendMode as AndroidBlendMode
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect as AndroidRect
@@ -603,6 +607,45 @@ class AndroidSceneRenderer : SceneVisitor {
         if (opacity < 1f) pushLayer(opacity) else canvas.save()
         canvas.rotate(rotation, originX, originY)
         if (scale != 1f) canvas.scale(scale, scale, originX, originY)
+    }
+
+    override fun pushLayer(opacity: Float, blend: BlendMode) {
+        val paint = Paint()
+        paint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            paint.blendMode = when (blend) {
+                BlendMode.Normal -> AndroidBlendMode.SRC_OVER
+                BlendMode.Multiply -> AndroidBlendMode.MULTIPLY
+                BlendMode.Screen -> AndroidBlendMode.SCREEN
+                BlendMode.Overlay -> AndroidBlendMode.OVERLAY
+                BlendMode.Darken -> AndroidBlendMode.DARKEN
+                BlendMode.Lighten -> AndroidBlendMode.LIGHTEN
+                BlendMode.ColorDodge -> AndroidBlendMode.COLOR_DODGE
+                BlendMode.ColorBurn -> AndroidBlendMode.COLOR_BURN
+                BlendMode.HardLight -> AndroidBlendMode.HARD_LIGHT
+                BlendMode.SoftLight -> AndroidBlendMode.SOFT_LIGHT
+                BlendMode.Difference -> AndroidBlendMode.DIFFERENCE
+                BlendMode.Exclusion -> AndroidBlendMode.EXCLUSION
+                BlendMode.Hue -> AndroidBlendMode.HUE
+                BlendMode.Saturation -> AndroidBlendMode.SATURATION
+                BlendMode.Color -> AndroidBlendMode.COLOR
+                BlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
+                BlendMode.Add -> AndroidBlendMode.PLUS
+            }
+        } else {
+            // What Android 9 and older have. Their "multiply" leaves nothing where only one of
+            // the two has a colour, so it is not among them.
+            val mode = when (blend) {
+                BlendMode.Screen -> PorterDuff.Mode.SCREEN
+                BlendMode.Overlay -> PorterDuff.Mode.OVERLAY
+                BlendMode.Darken -> PorterDuff.Mode.DARKEN
+                BlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
+                BlendMode.Add -> PorterDuff.Mode.ADD
+                else -> null
+            }
+            if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
+        }
+        target().saveLayer(null, paint)
     }
 
     override fun popLayer() { target().restore() }

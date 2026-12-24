@@ -200,6 +200,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: merged paths and even-odd fills of a Lottie are drawn (roadmap K17). After Effects'
   Merge Paths makes one shape of several, their union, what the first has alone, what all share or
   what one has and not the other, and what is below it fills, strokes and trims that shape.
+- `kpui-core`: `Scene.pushLayer(opacity, blend)` lays a group down mixed with what the layer
+  around it holds so far, in one of the sixteen modes that design tools and CSS share or added to
+  it (`BlendMode`: multiply, screen, overlay, ...), on every renderer; Android before version 10
+  knows five of them.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.
