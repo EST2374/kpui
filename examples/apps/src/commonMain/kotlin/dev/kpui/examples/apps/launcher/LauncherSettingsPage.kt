@@ -102,6 +102,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
 
     private fun ParentElement.iconRows() {
         val settings = model.settings
+        settingRow("Apps on a page") {
+            for (grid in HomeGrid.entries) {
+                choice("grid-${grid.key}", grid.label, settings.grid == grid, "${grid.columns} columns, ${grid.rows} rows") {
+                    model.changeSettings { it.copy(grid = grid) }
+                }
+            }
+        }
         settingRow("App names") {
             choice("labels-on", "Shown", settings.homeLabels) { model.changeSettings { it.copy(homeLabels = true) } }
             choice("labels-off", "Hidden", !settings.homeLabels) { model.changeSettings { it.copy(homeLabels = false) } }
@@ -214,11 +221,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
         }
     }
 
-    private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
+    /** One of a row's choices; [spoken] is what a screen reader says instead of [label]. */
+    private fun Div.choice(key: String, label: String, selected: Boolean, spoken: String? = null, pick: () -> Unit) {
         val palette = theme.palette
         val chip = Div()
         chip.apply {
             id(key); selected(selected)
+            if (spoken != null) this.label(spoken)
             flex1(); minW(0.px); row(); center(); minH(38.px); px(6.px); roundedFull(); cursorPointer()
             if (selected) bg(palette.accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }

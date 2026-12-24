@@ -10,7 +10,6 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.matches
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
 /**
  * An app the launcher can start. [id] is what the platform knows it by (a component name on
@@ -189,7 +188,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * empty one included, with its cells in reading order: an app's or a folder's id, or `-` for a
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
  * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high, and `:col:cols`
- * after that for one narrower than the page,
+ * after that for one narrower than the page (the cells of a page and what its width is follow
+ * from the grid, the setting `grid`: [HomeGrid]),
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
  * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids, and `guide due` while the
@@ -212,8 +212,12 @@ data class LauncherLayout(
     /** Whether the guide of the first start ([LauncherGuide]) was begun and not ended yet. */
     val guideDue: Boolean = false,
 ) {
+    /** The grid of the [pages], by the settings: cells in reading order mean nothing without it. */
+    val grid: HomeGrid get() = HomeGrid.of(settings[LauncherSettings.GRID])
+
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
+        val columns = grid.columns
         append(HEADER).append(' ').append(VERSION).append('\n')
         append("dock")
         for (id in dock) append(' ').append(id)
@@ -227,8 +231,9 @@ data class LauncherLayout(
             append("widgets")
             for ((name, spot) in widgets) {
                 append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
-                if (spot.rows != LauncherModel.WIDGET_ROWS || !spot.wide) append(':').append(spot.rows)
-                if (!spot.wide) append(':').append(spot.col).append(':').append(spot.cols)
+                val wide = spot.spans(columns)
+                if (spot.rows != LauncherModel.WIDGET_ROWS || !wide) append(':').append(spot.rows)
+                if (!wide) append(':').append(spot.col).append(':').append(spot.cols)
             }
             append('\n')
         }
@@ -261,8 +266,11 @@ data class LauncherLayout(
     companion object {
         private const val HEADER = "kpui-launcher"
 
-        /** The version of the text [write] makes; [parse] reads this one and every older one. */
-        const val VERSION = 2
+        /**
+         * The version of the text [write] makes; [parse] reads this one and every older one. 3
+         * has the grid: a launcher that knows only one keeps a copy before it writes over it.
+         */
+        const val VERSION = 3
         private const val FREE = "-"
 
         // A name may hold spaces and be empty; written escaped behind a prefix, it is one word.
@@ -281,6 +289,9 @@ data class LauncherLayout(
         fun parse(text: String?): LauncherLayout? {
             val lines = text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: return null
             if (versionOf(text) == null) return null
+            // The widgets' line comes before the settings, and how wide a page is stands there.
+            val gridLine = "set ${LauncherSettings.GRID} "
+            val columns = HomeGrid.of(lines.lastOrNull { it.startsWith(gridLine) }?.removePrefix(gridLine)?.trim()).columns
             var dock: List<String>? = null
             val pages = ArrayList<List<String?>>()
             var widgets: Map<String, WidgetSpot>? = null
@@ -299,8 +310,8 @@ data class LauncherLayout(
                         val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 || it.size == 6 } ?: return@mapNotNull null
                         val rows = if (fields.size >= 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
                         val col = if (fields.size == 6) fields[4].toIntOrNull() ?: return@mapNotNull null else 0
-                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else LauncherModel.COLUMNS
-                        if (cols < 1 || col < 0 || col + cols > LauncherModel.COLUMNS) return@mapNotNull null
+                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else columns
+                        if (cols < 1 || col < 0 || col + cols > columns) return@mapNotNull null
                         WidgetSpot(
                             fields[1].toIntOrNull() ?: return@mapNotNull null,
                             fields[2].toIntOrNull() ?: return@mapNotNull null,
@@ -371,15 +382,15 @@ data class WidgetSpot(
     val col: Int = 0,
     val cols: Int = LauncherModel.COLUMNS,
 ) {
-    /** Whether the widget covers cell [index] of its page. */
-    fun covers(index: Int): Boolean {
-        val r = index / LauncherModel.COLUMNS - row
-        val c = index % LauncherModel.COLUMNS - col
+    /** Whether the widget covers cell [index] of its page, which is [columns] wide. */
+    fun covers(index: Int, columns: Int): Boolean {
+        val r = index / columns - row
+        val c = index % columns - col
         return r in 0 until rows && c in 0 until cols
     }
 
-    /** Whether it spans the page's width. */
-    val wide: Boolean get() = col == 0 && cols == LauncherModel.COLUMNS
+    /** Whether it spans the width of a page of [columns]. */
+    fun spans(columns: Int): Boolean = col == 0 && cols == columns
 }
 
 /**
@@ -435,6 +446,8 @@ data class LauncherSettings(
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
     /** Where a search of the web goes. */
     val searchEngine: SearchEngine = SearchEngine.Startpage,
+    /** How many apps a home page holds. */
+    val grid: HomeGrid = HomeGrid.FourByFive,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -448,9 +461,13 @@ data class LauncherSettings(
         "icon-size" to iconSize.name.lowercase(),
         "badge-style" to badgeStyle.name.lowercase(),
         "search-engine" to searchEngine.name.lowercase(),
+        GRID to grid.key,
     )
 
     companion object {
+        /** The key of [grid], which the layout's text needs to be read ([LauncherLayout.grid]). */
+        const val GRID = "grid"
+
         /** The settings in [map], with the default for every key it lacks or does not know. */
         fun of(map: Map<String, String>): LauncherSettings {
             val default = LauncherSettings()
@@ -465,6 +482,7 @@ data class LauncherSettings(
                 iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
                 searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
+                grid = HomeGrid.of(map[GRID]),
             )
         }
     }
@@ -625,6 +643,14 @@ class LauncherModel(
     // for a shortcut that may well be there: the layout keeps it, under a stand-in.
     private var pinsKnown = firstPins != null
 
+    // Before the pages and the widgets, which are read by its grid.
+    /** What the user chose in the settings. */
+    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
+        private set
+
+    /** The grid of the home pages, as the settings have it. */
+    val grid: HomeGrid get() = settings.grid
+
     /**
      * The ids of the apps in the dock, left to right, at most [DOCK_SIZE]. Apps that were
      * uninstalled leave it when the apps are read again ([refresh]).
@@ -641,7 +667,7 @@ class LauncherModel(
         private set
 
     /**
-     * The home screen's pages, each [PAGE_SIZE] cells in reading order that hold an app's id, or
+     * The home screen's pages, each the cells of the [grid] in reading order that hold an app's id, or
      * `null` where the cell is free; never no page. A page stays until "Remove page" takes it,
      * empty or not.
      */
@@ -683,10 +709,6 @@ class LauncherModel(
 
     /** What a minus in the edit mode would take off the home screen, while the user is asked. */
     var pendingRemoval by state<Removal?>(null)
-        private set
-
-    /** What the user chose in the settings. */
-    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
         private set
 
     /** Whether the settings are open, a page over the whole screen and the edit mode. */
@@ -1049,10 +1071,10 @@ class LauncherModel(
         // The apps and widgets where the widget would land are already moved aside, as for a dragged app.
         if (landing != null) shown = withWidget(landing, except = dragged)?.cells ?: shown
         return shown.mapIndexed { i, id ->
-            val widget = onPage.firstOrNull { it.value.covers(i) }
+            val widget = onPage.firstOrNull { it.value.covers(i, grid.columns) }
             when {
                 widget != null -> HomeCell.Widget(widget.key, widget.value.rows)
-                landing != null && landing.covers(i) -> HomeCell.WidgetLanding(landing.rows)
+                landing != null && landing.covers(i, grid.columns) -> HomeCell.WidgetLanding(landing.rows)
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
@@ -1065,10 +1087,10 @@ class LauncherModel(
 
     /** Which cells of page [index] the widgets cover, except [except]'s (the dragged one's). */
     private fun blocked(index: Int, except: String? = widgetDrag?.id): BooleanArray {
-        val blocked = BooleanArray(PAGE_SIZE)
+        val blocked = BooleanArray(grid.size)
         for ((id, spot) in widgets) {
             if (spot.page != index || id == except) continue
-            for (i in 0 until PAGE_SIZE) if (spot.covers(i)) blocked[i] = true
+            for (i in blocked.indices) if (spot.covers(i, grid.columns)) blocked[i] = true
         }
         return blocked
     }
@@ -1531,8 +1553,13 @@ class LauncherModel(
 
     /** Changes the settings and saves them. */
     fun changeSettings(change: (LauncherSettings) -> LauncherSettings) {
+        val before = grid
         settings = change(settings)
-        save()
+        if (grid == before) return save()
+        // The pages and the widgets go along.
+        val moved = regrid(pages, widgets, before, grid)
+        widgets = moved.widgets
+        changeLayout(dockIds, moved.pages)
     }
 
     /** Asks the platform to let the launcher read notifications, for the badges. */
@@ -1664,9 +1691,15 @@ class LauncherModel(
         closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
-            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from, provider.cols.coerceIn(1, COLUMNS))
+            if (id != null) addWidget(id, provider.rows.coerceIn(1, grid.rows), from, columnsOf(provider))
         }
     }
+
+    /**
+     * How many columns a widget of [provider] gets: what is as wide as a page of the usual grid
+     * spans a page of any, and a narrower one takes the columns it asks for.
+     */
+    fun columnsOf(provider: WidgetProvider): Int = if (provider.cols >= COLUMNS) grid.columns else provider.cols.coerceAtLeast(1)
 
     /**
      * Puts widget [id], [rows] high and [cols] wide, on page [from] or the first page after it
@@ -1674,7 +1707,7 @@ class LauncherModel(
      * A page whose free cells are elsewhere takes it too: at the top, with its apps moved aside
      * ([withWidget]), as Samsung's home screen does.
      */
-    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = COLUMNS) {
+    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = grid.columns) {
         val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
         var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows, cols) }
         var cells: List<String?>? = null
@@ -1701,7 +1734,7 @@ class LauncherModel(
 
     /** The highest, then leftmost place on page [page] for a widget [rows] high and [cols] wide with its apps moved aside, or `null`. */
     private fun shovedSpot(page: Int, rows: Int, cols: Int): WidgetSpot? {
-        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+        for (row in 0..grid.rows - rows) for (col in 0..grid.columns - cols) {
             val spot = WidgetSpot(page, row, rows, col, cols)
             if (withWidget(spot, moveWidgets = false) != null) return spot
         }
@@ -1709,8 +1742,8 @@ class LauncherModel(
     }
 
     /** The highest, then leftmost place on page [page] where a widget [rows] high and [cols] wide fits, or `null`. */
-    private fun firstSpot(page: Int, rows: Int, cols: Int = COLUMNS, except: String? = null): WidgetSpot? {
-        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+    private fun firstSpot(page: Int, rows: Int, cols: Int, except: String? = null): WidgetSpot? {
+        for (row in 0..grid.rows - rows) for (col in 0..grid.columns - cols) {
             val spot = WidgetSpot(page, row, rows, col, cols)
             if (fitsWidget(spot, except)) return spot
         }
@@ -1720,10 +1753,14 @@ class LauncherModel(
     /** Whether the cells [spot] would cover hold no app and no widget but [except]. */
     private fun fitsWidget(spot: WidgetSpot, except: String? = null): Boolean {
         val cells = pages.getOrNull(spot.page) ?: return false
-        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return false
+        if (!onPage(spot)) return false
         val blocked = blocked(spot.page, except)
-        return (0 until PAGE_SIZE).all { !spot.covers(it) || (cells[it] == null && !blocked[it]) }
+        return cells.indices.all { !spot.covers(it, grid.columns) || (cells[it] == null && !blocked[it]) }
     }
+
+    /** Whether [spot] lies within the grid. */
+    private fun onPage(spot: WidgetSpot): Boolean =
+        spot.rows >= 1 && spot.row >= 0 && spot.row <= grid.rows - spot.rows && spot.col >= 0 && spot.col <= grid.columns - spot.cols
 
     /**
      * Page [spot]'s cells and widgets with widget [except] at [spot]: the widgets it would cover
@@ -1733,38 +1770,24 @@ class LauncherModel(
      */
     private fun withWidget(spot: WidgetSpot, except: String? = null, moveWidgets: Boolean = true): Arrangement? {
         val cells = pages.getOrNull(spot.page) ?: return null
-        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return null
+        if (!onPage(spot)) return null
         val others = widgets.filter { (id, s) -> s.page == spot.page && id != except }
         val hit = others.filter { (_, s) -> overlaps(s, spot) }
         if (hit.isNotEmpty() && !moveWidgets) return null
         // Taken: the new spot and the widgets that stay where they are.
-        val taken = BooleanArray(PAGE_SIZE) { spot.covers(it) }
-        for ((id, s) in others) if (id !in hit) for (i in 0 until PAGE_SIZE) if (s.covers(i)) taken[i] = true
+        val taken = BooleanArray(grid.size) { spot.covers(it, grid.columns) }
+        for ((id, s) in others) if (id !in hit) for (i in taken.indices) if (s.covers(i, grid.columns)) taken[i] = true
         val moved = LinkedHashMap<String, WidgetSpot>()
-        for ((id, s) in hit.entries.sortedBy { it.value.row * COLUMNS + it.value.col }) {
-            val place = nearestFree(s, taken) ?: return null
+        for ((id, s) in hit.entries.sortedBy { it.value.row * grid.columns + it.value.col }) {
+            val place = nearestFree(s, taken, grid) ?: return null
             moved[id] = place
-            for (i in 0 until PAGE_SIZE) if (place.covers(i)) taken[i] = true
+            for (i in taken.indices) if (place.covers(i, grid.columns)) taken[i] = true
         }
-        val shoved = shove(cells, taken, BooleanArray(PAGE_SIZE)) ?: return null
+        val shoved = shove(cells, taken, BooleanArray(grid.size)) ?: return null
         return Arrangement(shoved, moved)
     }
 
-    /** The place nearest to [from] on its page where it covers none of [taken], or `null`. */
-    private fun nearestFree(from: WidgetSpot, taken: BooleanArray): WidgetSpot? {
-        var best: WidgetSpot? = null
-        var bestDistance = Int.MAX_VALUE
-        for (row in 0..ROWS - from.rows) for (col in 0..COLUMNS - from.cols) {
-            val place = from.copy(row = row, col = col)
-            if ((0 until PAGE_SIZE).any { place.covers(it) && taken[it] }) continue
-            val distance = abs(row - from.row) * COLUMNS + abs(col - from.col)
-            if (distance < bestDistance) {
-                best = place
-                bestDistance = distance
-            }
-        }
-        return best
-    }
+    private fun emptyPage(): List<String?> = List(grid.size) { null }
 
     private fun overlaps(a: WidgetSpot, b: WidgetSpot): Boolean =
         a.page == b.page && a.row < b.row + b.rows && b.row < a.row + a.rows && a.col < b.col + b.cols && b.col < a.col + a.cols
@@ -1812,8 +1835,8 @@ class LauncherModel(
      */
     private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
         val spot = widgets[drag.id] ?: return null
-        val row = (index / COLUMNS).coerceAtMost(ROWS - spot.rows)
-        val col = (index % COLUMNS).coerceAtMost(COLUMNS - spot.cols)
+        val row = (index / grid.columns).coerceAtMost(grid.rows - spot.rows)
+        val col = (index % grid.columns).coerceAtMost(grid.columns - spot.cols)
         for (r in listOf(row, row - spot.rows + 1).distinct()) {
             for (c in listOf(col, col - spot.cols + 1).distinct()) {
                 val candidate = WidgetSpot(page, r, spot.rows, c, spot.cols)
@@ -2086,7 +2109,7 @@ class LauncherModel(
     private fun fit(slot: DropSlot, id: String): DropSlot? = when (slot) {
         is DropSlot.Page -> {
             val cells = pages.getOrNull(slot.page)
-            val index = slot.index.coerceIn(0, PAGE_SIZE - 1)
+            val index = slot.index.coerceIn(0, grid.size - 1)
             if (cells == null || blocked(slot.page)[index] || firstFree(slot.page, withoutApp(cells, id)) < 0) null
             else DropSlot.Page(slot.page, index)
         }
@@ -2214,18 +2237,18 @@ class LauncherModel(
     }
 
     /**
-     * The saved pages if there are some, else the catalog's first page, each [PAGE_SIZE] cells;
+     * The saved pages if there are some, else the catalog's first page, each as large as the [grid];
      * uninstalled apps, apps in a folder and an app's second place leave their cells free (one
      * in the dock may be on a page too). A folder left with one app is that app again.
      */
     private fun initialPages(): List<List<String?>> {
         // A new home screen has the clock widget at the top of its first page and the apps below.
         val saved = LauncherLayout.parse(store.load())?.pages
-            ?: (List<String?>(WIDGET_ROWS * COLUMNS) { null } + catalog.defaultHome()).chunked(PAGE_SIZE)
+            ?: (List<String?>(WIDGET_ROWS * grid.columns) { null } + catalog.defaultHome()).chunked(grid.size)
         val seen = HashSet<String>()
         for (folder in folders.values) seen.addAll(folder.apps)
         val pages = saved.map { page ->
-            List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
+            List(grid.size) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
         }
         val (tidyPages, tidyFolders) = tidy(pages.ifEmpty { listOf(emptyPage()) }, folders)
         folders = tidyFolders
@@ -2243,9 +2266,9 @@ class LauncherModel(
         val taken = LinkedHashMap<String, WidgetSpot>()
         fun fits(spot: WidgetSpot): Boolean {
             val cells = pages.getOrNull(spot.page) ?: return false
-            if (spot.rows < 1 || spot.row < 0 || spot.row > ROWS - spot.rows) return false
-            return (0 until PAGE_SIZE).all { i ->
-                !spot.covers(i) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i) })
+            if (!onPage(spot)) return false
+            return cells.indices.all { i ->
+                !spot.covers(i, grid.columns) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i, grid.columns) })
             }
         }
         for ((id, spot) in saved.orEmpty()) {
@@ -2257,10 +2280,10 @@ class LauncherModel(
         }
         if (saved == null || (CLOCK in saved && CLOCK !in taken)) {
             val spot = pages.indices.firstNotNullOfOrNull { p ->
-                (0..ROWS - WIDGET_ROWS).map { WidgetSpot(p, it) }.firstOrNull { fits(it) }
+                (0..grid.rows - WIDGET_ROWS).map { WidgetSpot(p, it, cols = grid.columns) }.firstOrNull { fits(it) }
             } ?: run {
                 pages = pages + listOf(emptyPage())
-                WidgetSpot(pages.lastIndex, 0)
+                WidgetSpot(pages.lastIndex, 0, cols = grid.columns)
             }
             taken[CLOCK] = spot
         }
@@ -2278,13 +2301,13 @@ class LauncherModel(
         /** How long the hint takes to fade in and out. */
         const val LOCK_HINT_FADE_MILLIS = 180L
 
-        /** The columns of a home page's grid. */
+        /** The columns of a home page in the usual grid ([HomeGrid.FourByFive]): how wide widgets count a page. */
         const val COLUMNS = 4
 
-        /** The rows of a home page's grid. */
+        /** The rows of a home page in the usual grid. */
         const val ROWS = 5
 
-        /** How many apps a home page holds. */
+        /** How many apps a home page holds in the usual grid. */
         const val PAGE_SIZE = COLUMNS * ROWS
 
         /** How many shortcuts an app's menu lists, as Android's own launcher does. */
@@ -2336,8 +2359,6 @@ class LauncherModel(
         // Stands for the dragged app in pageCells; ids never contain spaces.
         private const val LANDING = " landing"
 
-        private fun emptyPage(): List<String?> = List(PAGE_SIZE) { null }
-
         private fun withoutApp(cells: List<String?>, id: String) = cells.map { if (it == id) null else it }
 
         /**
@@ -2351,8 +2372,8 @@ class LauncherModel(
          * skipped); what finds none there takes the free cells before the widget, from its end.
          * `null` if the page has too few free cells.
          */
-        internal fun shove(cells: List<String?>, spot: WidgetSpot, blocked: BooleanArray): List<String?>? =
-            shove(cells, BooleanArray(PAGE_SIZE) { spot.covers(it) }, blocked)
+        internal fun shove(cells: List<String?>, spot: WidgetSpot, blocked: BooleanArray, columns: Int = COLUMNS): List<String?>? =
+            shove(cells, BooleanArray(cells.size) { spot.covers(it, columns) }, blocked)
 
         /** [shove] with the cells to empty given one by one: the cells of several widgets. */
         internal fun shove(cells: List<String?>, covered: BooleanArray, blocked: BooleanArray): List<String?>? {

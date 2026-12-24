@@ -489,7 +489,8 @@ class StatusBarTest {
     fun itIsOffUntilTurnedOnInTheLaunchersSettings() {
         assertFalse(StatusBarSwitch.isOn(SettingsStore.inMemory()))
         val model = LauncherModel(SampleCatalog().apply { lockAccess = false }, LauncherClock { "09:41" to "Monday" }, store = MemoryStore())
-        val window = HeadlessWindow(390, 844, scale = 2f, clock = VirtualClock()) { LauncherView(model) }
+        // As high as the settings are down to this row.
+        val window = HeadlessWindow(390, 1100, scale = 2f, clock = VirtualClock()) { LauncherView(model) }
         host = window
         window.renderPng()
         assertEquals(false, model.statusBar)

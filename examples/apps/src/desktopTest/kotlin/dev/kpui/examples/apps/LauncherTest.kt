@@ -2486,16 +2486,16 @@ class LauncherTest {
         assertTrue(gliding < before && gliding > after, "on its way: $before, $gliding, $after")
         assertEquals(WidgetSpot(0, 0, 2, 0, 2), model.shownWidgets(page)[id])
         val shown = model.shownWidgets(page).getValue(id)
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && shown.covers(it) }, "the weather stands aside while the clock is over it: $shown")
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && shown.covers(it, LauncherModel.COLUMNS) }, "the weather stands aside while the clock is over it: $shown")
         host.renderPng()
         model.drop()
         val weather = model.widgets.getValue(id)
         assertEquals(shown, weather, "it stays where it was shown")
         assertEquals(over, model.widgets.getValue(LauncherModel.CLOCK))
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && weather.covers(it) })
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && weather.covers(it, LauncherModel.COLUMNS) })
         // Every app is still on a page, none under a widget.
         for ((i, cell) in model.pages[page].withIndex()) {
-            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i) }, "app at $i under a widget")
+            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i, LauncherModel.COLUMNS) }, "app at $i under a widget")
         }
     }
 

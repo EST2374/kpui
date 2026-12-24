@@ -438,7 +438,12 @@ What the maintainer noticed with the launcher as their home app, and what change
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
-  the grid's size, the dock's number of apps and the icon's shape.
+  the dock's number of apps and the icon's shape.
+  **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
+  version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
+  pages along: everything keeps its row and column, what lost its cell moves to the next free
+  one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
+  columns or six rows leave no room for them.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a
