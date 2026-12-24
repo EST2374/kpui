@@ -13,14 +13,20 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect as Pixels
+import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -48,6 +54,7 @@ import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -355,20 +362,34 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val shortcutSide = (24 * context.resources.displayMetrics.density).toInt()
     private val icons = HashMap<String, Image>()
 
-    override fun apps(): List<LauncherApp> =
-        launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing. The one in another
-            // APK (the development build's beside the released app) is an app like any other.
-            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
-            .map { info ->
-                val id = info.componentName.flattenToString()
-                LauncherApp(
-                    id = id,
-                    label = info.label.toString(),
-                    hue = (id.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage(iconSide) },
-                )
-            }
+    // Not the launcher itself: starting it from itself would do nothing. The one in another
+    // APK (the development build's beside the released app) is an app like any other.
+    private fun activities(): List<LauncherActivityInfo> =
+        launcherApps.getActivityList(null, user).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
+
+    override fun apps(): List<LauncherApp> = activities().map { info ->
+        val id = info.componentName.flattenToString()
+        LauncherApp(
+            id = id,
+            label = info.label.toString(),
+            hue = (id.hashCode() and 0xFFFF) % 360f,
+            icon = icons.getOrPut(id) { info.picture() },
+        )
+    }
+
+    private var shape = IconShape.System
+
+    override fun shapeIcons(shape: IconShape) {
+        if (shape == this.shape) return
+        this.shape = shape
+        icons.clear()
+    }
+
+    private fun LauncherActivityInfo.picture(): Image {
+        val icon = getBadgedIcon(0)
+        if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return icon.toImage(iconSide)
+        return (icon as? AdaptiveIconDrawable)?.cutTo(shape, iconSide) ?: icon.toImage(iconSide)
+    }
 
     /**
      * Starts [app] out of its icon at [from]: the app's window grows from there, as it does from
@@ -631,10 +652,11 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
         )
-        val all = apps()
+        // Without the icons, which are not drawn before the launcher knows their shape.
+        val all = activities()
         return intents.mapNotNull { intent ->
             val pkg = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: return@mapNotNull null
-            all.firstOrNull { ComponentName.unflattenFromString(it.id)?.packageName == pkg }?.id
+            all.firstOrNull { it.componentName.packageName == pkg }?.componentName?.flattenToString()
         }.distinct()
     }
 }
@@ -645,6 +667,33 @@ internal fun Drawable.toImage(side: Int): Image {
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))
     return Image(side, side, bitmap)
+}
+
+/**
+ * The icon's two layers without the system's mask, cut to [shape]. The layers are half as wide
+ * again as what shows of them.
+ */
+@TargetApi(26)
+private fun AdaptiveIconDrawable.cutTo(shape: IconShape, side: Int): Image {
+    val whole = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(whole)
+    val outside = (side * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+    for (layer in listOfNotNull(background, foreground)) {
+        layer.setBounds(-outside, -outside, side + outside, side + outside)
+        layer.draw(canvas)
+    }
+    // Filled with the picture and not clipped to the path: a clip leaves the edge jagged.
+    val cut = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val corners = shape.corners(side.toFloat())
+    val path = Path().apply {
+        val (topLeft, topRight, bottomRight, bottomLeft) = corners
+        val radii = floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft)
+        addRoundRect(0f, 0f, side.toFloat(), side.toFloat(), radii, Path.Direction.CW)
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.shader = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    Canvas(cut).drawPath(path, paint)
+    return Image(side, side, cut)
 }
 
 /** The launcher's layout in the app's `SharedPreferences`, which outlive the process. */

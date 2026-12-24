@@ -1101,7 +1101,7 @@ class LauncherView(
     private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home, side: Px = iconSide(label)) = div {
         col(); itemsCenter(); gap(6.px)
         div {
-            size(side); rounded(18.px)
+            size(side); iconCorners(side)
             border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         }
         if (label) div { h(15.px) }
@@ -1391,7 +1391,7 @@ class LauncherView(
     private fun ParentElement.dragged(drag: AppDrag) = div {
         val side = 64f
         absolute(); left((drag.at.x - side / 2).px); top((drag.at.y - side / 2).px)
-        opacity(0.95f); rounded((side * 0.3f).px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
+        opacity(0.95f); iconCorners(side.px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
         val folder = model.folders[drag.app.id]
         if (folder != null) folderGlyph(model.appsOf(folder), side.px) else appGlyph(drag.app, side.px)
     }
@@ -1934,7 +1934,7 @@ class LauncherView(
         val gap = side.value * 0.06f
         val mini = Px((side.value - 2f * inset - gap) / 2f)
         size(side); flexNone(); col(); gap(gap.px); p(inset.px)
-        rounded((side.value * 0.3f).px); bg(Color.White.withAlpha(0.28f))
+        iconCorners(side); bg(Color.White.withAlpha(0.28f))
         for (row in 0 until 2) div {
             row(); gap(gap.px)
             for (column in 0 until 2) {
@@ -2050,8 +2050,14 @@ class LauncherView(
         if (image != null) {
             img(image) { size(side); flexNone() }
         } else {
-            cover(app.label, app.hue, app.hue + 40f, side, radius = Px(side.value * 0.3f))
+            cover(app.label, app.hue, app.hue + 40f, side).iconCorners(side)
         }
+    }
+
+    /** The corners of an icon [side] wide, as the settings cut icons. */
+    private fun <S : Styled> S.iconCorners(side: Px): S {
+        val corners = model.settings.iconShape.corners(side.value)
+        return rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
     }
 
     private fun iconSide(label: Boolean): Px {

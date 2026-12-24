@@ -2184,6 +2184,7 @@ class LauncherTest {
         host.renderPng()
         model.openSettings()
         host.renderPng()
+        host.scrollSettingsTo("drawer-custom")
         window.click("drawer-custom")
         host.renderPng()
         assertEquals(DrawerOrder.Custom, model.settings.drawerOrder)

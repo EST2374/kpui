@@ -15,6 +15,11 @@ import dev.kpui.examples.apps.whatsNew
 /** The narrowest a settings row's choices get, the same in every row. */
 private const val CHOICES_WIDTH = 176f
 
+/** How wide the icon's shapes are drawn. */
+private const val SHAPE_SIDE = 26f
+
+private const val PhoneIcon = "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"
+
 /** The widest the settings' cards get: across a phone on its side a label would lose its choices. */
 private const val PAGE_WIDTH = 640f
 
@@ -118,6 +123,7 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                 choice("icon-size-${size.name.lowercase()}", size.name, settings.iconSize == size) { model.changeSettings { it.copy(iconSize = size) } }
             }
         }
+        shapeRow()
         settingRow("Notification badges") {
             choice("badges-on", "Count", settings.badges && settings.badgeStyle == BadgeStyle.Count) {
                 model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Count) }
@@ -237,6 +243,43 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
             }
         }
         add(chip)
+    }
+
+    /** The icon's shapes, each drawn as it is: their names would not fit beside each other. */
+    private fun ParentElement.shapeRow() = div {
+        val palette = theme.palette
+        val chosen = model.settings.iconShape
+        col(); gap(8.px); px(12.px); py(12.px); bg(palette.surface)
+        div {
+            row(); itemsCenter(); gap(12.px); px(4.px)
+            text("Icon shape") { size(15.px); flex1(); minW(0.px) }
+            text(chosen.title) { size(13.px); color(palette.textMuted); flexNone() }
+        }
+        div {
+            row(); gap(2.px); p(3.px); rounded(20.px); bg(palette.track)
+            for (shape in IconShape.entries) shapeChoice(shape, shape == chosen)
+        }
+    }
+
+    private fun ParentElement.shapeChoice(shape: IconShape, selected: Boolean) = div {
+        val palette = theme.palette
+        val ink = if (selected) palette.onAccent else palette.text
+        id("icon-shape-${shape.name.lowercase()}"); selected(selected); label(shape.title)
+        flex1(); minW(0.px); row(); center(); h(46.px); rounded(17.px); cursorPointer()
+        if (selected) bg(palette.accent) else active { opacity(0.6f) }
+        onClick { if (!selected) model.changeSettings { it.copy(iconShape = shape) } }
+        div {
+            val corners = shape.corners(SHAPE_SIDE)
+            size(SHAPE_SIDE.px); flexNone(); row(); center()
+            rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
+            // What the phone cuts is not known here: an outline with a phone in it.
+            if (shape == IconShape.System) {
+                border(1.6f.px, ink)
+                icon(PhoneIcon) { size(16.px); stroke(1.8f); color(ink) }
+            } else {
+                bg(ink)
+            }
+        }
     }
 
     /** What a setting above it still waits for; a tap goes to where Android asks for it. */

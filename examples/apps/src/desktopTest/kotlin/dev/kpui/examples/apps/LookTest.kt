@@ -218,6 +218,7 @@ class LookTest {
         model.wallpaperTone = WallpaperTone.Light
         assertTrue(model.darkSigns)
         model.openSettings(); settle()
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         assertTrue(model.lookOpen)
         assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
@@ -231,11 +232,13 @@ class LookTest {
         open.window.back(); settle()
         assertFalse(model.lookOpen)
         assertTrue(model.settingsOpen, "back to where it was opened from")
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         open.click("back"); settle()
         assertTrue(model.settingsOpen)
 
         // The home button leaves all of it.
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         model.goHome(); settle()
         assertFalse(model.lookOpen || model.settingsOpen || model.editing)

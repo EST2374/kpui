@@ -38,6 +38,12 @@ interface AppCatalog {
     fun apps(): List<LauncherApp>
 
     /**
+     * From now on the icons of [apps] are cut to [shape]. An icon that comes in one piece, as old
+     * apps have them, keeps the form it has. Drawn that way once, a shape costs no frame anything.
+     */
+    fun shapeIcons(shape: IconShape) {}
+
+    /**
      * Starts [app]. [from] is where its icon is in the window, for an animation that opens the
      * app out of it; `null` where there is none.
      */
@@ -448,6 +454,8 @@ data class LauncherSettings(
     val searchEngine: SearchEngine = SearchEngine.Startpage,
     /** How many apps a home page holds. */
     val grid: HomeGrid = HomeGrid.FourByFive,
+    /** How app icons are cut. */
+    val iconShape: IconShape = IconShape.System,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -462,6 +470,7 @@ data class LauncherSettings(
         "badge-style" to badgeStyle.name.lowercase(),
         "search-engine" to searchEngine.name.lowercase(),
         GRID to grid.key,
+        "icon-shape" to iconShape.name.lowercase(),
     )
 
     companion object {
@@ -483,6 +492,7 @@ data class LauncherSettings(
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
                 searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
                 grid = HomeGrid.of(map[GRID]),
+                iconShape = IconShape.entries.firstOrNull { it.name.lowercase() == map["icon-shape"] } ?: default.iconShape,
             )
         }
     }
@@ -627,6 +637,15 @@ class LauncherModel(
     // Asked once while the model is made; [refreshPins] asks again.
     private val firstPins = catalog.pinnedShortcuts()
 
+    // First of all: the apps' icons are cut as it says, and the pages are read by its grid.
+    /** What the user chose in the settings. */
+    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
+        private set
+
+    init {
+        if (settings.iconShape != IconShape.System) catalog.shapeIcons(settings.iconShape)
+    }
+
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
         private set
@@ -642,11 +661,6 @@ class LauncherModel(
     // Whether the catalog said which shortcuts are pinned. While it did not, a pin's id stands
     // for a shortcut that may well be there: the layout keeps it, under a stand-in.
     private var pinsKnown = firstPins != null
-
-    // Before the pages and the widgets, which are read by its grid.
-    /** What the user chose in the settings. */
-    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
-        private set
 
     /** The grid of the home pages, as the settings have it. */
     val grid: HomeGrid get() = settings.grid
@@ -1553,11 +1567,15 @@ class LauncherModel(
 
     /** Changes the settings and saves them. */
     fun changeSettings(change: (LauncherSettings) -> LauncherSettings) {
-        val before = grid
+        val before = settings
         settings = change(settings)
-        if (grid == before) return save()
+        if (settings.iconShape != before.iconShape) {
+            catalog.shapeIcons(settings.iconShape)
+            apps = sorted(catalog.apps())
+        }
+        if (grid == before.grid) return save()
         // The pages and the widgets go along.
-        val moved = regrid(pages, widgets, before, grid)
+        val moved = regrid(pages, widgets, before.grid, grid)
         widgets = moved.widgets
         changeLayout(dockIds, moved.pages)
     }
