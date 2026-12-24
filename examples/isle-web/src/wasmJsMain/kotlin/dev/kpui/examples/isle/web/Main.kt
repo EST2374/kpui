@@ -25,8 +25,9 @@ import kotlin.js.Promise
  * `?app` the list of them all. The list opens an app by its address, so each can be linked to.
  *
  * The page keeps its settings and what is written in some apps in the browser ([BrowserStorage],
- * [KeptFiles]), and the browser's back button goes back in it ([BrowserWindow.backButton]). It can
- * be installed (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
+ * [KeptFiles]); `?app=backup` saves that as a file and brings it back ([Backup]). The browser's
+ * back button goes back in the page ([BrowserWindow.backButton]). It can be installed
+ * (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
  * Ctrl+Shift+I shows the inspector, as in the other examples.
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
@@ -40,11 +41,9 @@ fun main() {
     describePage(shown.name, shown.shape)
     MainScope().launch {
         try {
-            val fonts = WebFonts()
-            val list = fetchJson(base + "fonts/fonts.json").await<JsAny>()
-            for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
+            val fonts = loadFonts(base)
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
-            BrowserStorage.install("kpui-isle")
+            BrowserStorage.install(APP)
             AppLook.keepIn(Kpui.settings(AppLook.STORE))
             KeptFiles.onProblem = { reason -> showNotice("What you write here is gone when the page is closed. $reason") }
             KeptFiles.load()
@@ -57,6 +56,7 @@ fun main() {
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
             keepForOffline(base, viewerSamples)
+            if (shown.name != backupApp.entry.name) startAgainAfterBackups()
         } catch (e: Throwable) {
             showMessage("${shown.name} could not start: ${e.message}")
             throw e
@@ -64,11 +64,19 @@ fun main() {
     }
 }
 
+/** The fonts that `fonts/fonts.json` lists, both below [base]. */
+internal suspend fun loadFonts(base: String): WebFonts {
+    val fonts = WebFonts()
+    val list = fetchJson(base + "fonts/fonts.json").await<JsAny>()
+    for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
+    return fonts
+}
+
 /** What an address shows: its [name] for the page's title, and whether it takes a phone's shape, a window's or all of the page. */
 private class Shown(val name: String, val shape: String, val start: () -> RunningApp)
 
 private fun shownPage(app: String, host: WebHost): Shown {
-    val one = webApps.firstOrNull { it.entry.id == app }
+    val one = (webApps + backupApp).firstOrNull { it.entry.id == app }
     return when {
         one != null -> Shown(one.entry.name, if (one.wide) "wide" else "phone") { one.start(host) }
         app == "isle" -> Shown("Isle", "phone") { RunningApp(LauncherPage.isle(host)) }
@@ -83,7 +91,7 @@ private fun allApps(): View {
         ToolboxApp("isle", "Isle", "A launcher on an island in 3D, with all the apps in its sky", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen", "launcher", "3d")),
         ToolboxApp("launcher", "Launcher", "A phone's home screen, with all the apps", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen")),
     )
-    return ToolboxView(ToolboxModel({ app -> goTo(app.id) }, launchers + webApps.map { it.entry }))
+    return ToolboxView(ToolboxModel({ app -> goTo(app.id) }, launchers + (webApps + backupApp).map { it.entry }))
 }
 
 /**

@@ -107,11 +107,7 @@ internal class SettingsLauncherStore(private val settings: SettingsStore) : Laun
 internal suspend fun fetchText(url: String): String = jsFetchText(url).await<JsString>().toString()
 
 /** The bytes of [url], a file beside the page. */
-internal suspend fun fetchBytes(url: String): ByteArray {
-    // A string holds a byte a character, which crosses into WebAssembly in one step.
-    val text = jsFetchLatin(url).await<JsString>().toString()
-    return ByteArray(text.length) { text[it].code.toByte() }
-}
+internal suspend fun fetchBytes(url: String): ByteArray = bytesOf(jsFetchLatin(url).await<JsString>().toString())
 
 /** Opens a web page or writes a mail; nothing else a document or a note may name. */
 internal fun openAddress(address: String) {

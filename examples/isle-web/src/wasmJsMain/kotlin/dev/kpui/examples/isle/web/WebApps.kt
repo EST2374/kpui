@@ -222,6 +222,16 @@ internal val webApps: List<WebApp> = listOf(
     },
 )
 
+/**
+ * Saves what the apps keep as a file and brings it back. Not one of [webApps], since it is a page
+ * alone: an app that runs beside it in a launcher would go on with what was there before.
+ */
+internal val backupApp = WebApp(entry("backup", "Backup", "What you wrote here, as a file to keep", BackupIcon, "save", "export", "import", "restore"), "Tools", 160f) {
+    val model = BackupModel(Kpui.settings(Backup.OWN_SETTINGS))
+    onPage(shown = model::refresh, hidden = {})
+    RunningApp(BackupView(model))
+}
+
 /** What the animation viewer shows without a file, by its path in the page's folder. */
 internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
 
@@ -233,6 +243,13 @@ private val ContactsIcon get() = AppIcon(
     rgb(0x5EC8E5), rgb(0x2B7FB8),
     AppIconLayer("M54,30 a11,11 0 0 1 0,22 a11,11 0 0 1 0,-22 z"),
     AppIconLayer("M32,76 a22,18 0 0 1 44,0 z"),
+)
+
+/** A box with an arrow into it. */
+private val BackupIcon get() = AppIcon(
+    rgb(0x7BC8A4), rgb(0x2F8F68),
+    AppIconLayer("M54,30 v26 M43,46 l11,11 l11,-11", stroke = 5f),
+    AppIconLayer("M34,58 v14 h40 v-14", stroke = 5f),
 )
 
 /** The picture of the [taken]th photo of the made-up camera. */
