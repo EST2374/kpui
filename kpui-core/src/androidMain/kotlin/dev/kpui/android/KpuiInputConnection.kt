@@ -211,6 +211,10 @@ internal class KpuiInputConnection(
     }
 
     override fun performEditorAction(actionCode: Int): Boolean = edit {
+        // Keyboards built on AOSP's LatinIME send Done with the last word still composed, which an
+        // EditText counts as its text. A field has it only once it is committed, and would
+        // submit what was there before the word.
+        window.finishComposition()
         window.keyDown(Keys.Enter)
         window.keyUp(Keys.Enter)
         // The keyboard's Done ends the typing: it goes away and the field keeps its focus, as

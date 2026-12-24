@@ -266,6 +266,9 @@ class FeedbackButton(
     // Whether no mail app took the report: the address and a copy are all there is to offer.
     private var noMailApp by state(false)
 
+    // Whether [problem] is about the words of the report: it goes with the next change of them.
+    private var insulting by state(false)
+
     private val way: FeedbackWay get() = if (mailInstead) FeedbackWay.Mail else Feedback.way
 
     override fun render(): Element = div {
@@ -319,6 +322,10 @@ class FeedbackButton(
         // button would wait for that space.
         textArea(text, placeholder = placeholder(kind), minLines = 4, enabled = !sending, style = { id("feedback-text"); includeComposition() }) {
             text = it.take(Feedback.TEXT_LIMIT)
+            if (insulting) {
+                insulting = false
+                problem = null
+            }
         }
         if (by == FeedbackWay.Server) {
             // A mail carries its sender's address anyway; the service knows nobody.
@@ -359,6 +366,7 @@ class FeedbackButton(
     fun send() {
         if (text.isBlank() || sending) return
         problem = null
+        if (!isDecent()) return
         if (way == FeedbackWay.Server) {
             val json = Feedback.report(app, kind, text, details, contact)
             sending = true
@@ -389,9 +397,21 @@ class FeedbackButton(
 
     /** Opens the report as a new issue of the project in the browser, and closes the form. */
     fun sendToGitHub() {
-        if (text.isBlank() || sending) return
+        if (text.isBlank() || sending || !isDecent()) return
         Feedback.open(Feedback.issueAddress(app, kind, text, details))
         finish()
+    }
+
+    // Whether the report can go as it is; insults keep it in the form, which names them. They are
+    // looked for only now: a form that watches every word would scold someone still writing.
+    private fun isDecent(): Boolean {
+        val insults = Insults.find(text)
+        insulting = insults.isNotEmpty()
+        if (insulting) {
+            val named = insults.take(3).joinToString(", ") { "\"$it\"" }
+            problem = "Please say it without insults: $named. Nothing was sent, your text is still here."
+        }
+        return !insulting
     }
 
     // The report is in other hands: the form closes, emptied for the next one.
@@ -406,6 +426,7 @@ class FeedbackButton(
         problem = null
         mailInstead = false
         noMailApp = false
+        insulting = false
     }
 
     private fun placeholder(kind: FeedbackKind) = when (kind) {
