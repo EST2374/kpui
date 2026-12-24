@@ -18,6 +18,17 @@ enum class Quiet(val title: String) {
 }
 
 /**
+ * What the battery does, in the words of its page ([title]) and of its row in the list ([note]).
+ * A phone on its charger is not always charging: with battery protection it stops at 80 percent.
+ */
+enum class Charging(val title: String, val note: String?) {
+    Yes("Yes", "charging"),
+    No("No", null),
+    Full("Full", "full"),
+    Paused("Paused, though plugged in", "plugged in, not charging"),
+}
+
+/**
  * What the phone says about itself, as far as the platform lets an app read it. `null` is
  * "cannot be read here": the row then shows its title alone, never a guess.
  */
@@ -51,7 +62,8 @@ data class PhoneState(
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
-    val charging: Boolean? = null,
+    /** Whether the battery is filling up, which a phone on its charger need not do; `null` where nothing says. */
+    val charging: Charging? = null,
     val powerSaving: Boolean? = null,
     /** The battery's temperature in tenths of a degree Celsius, as Android gives it. */
     val batteryTemperature: Int? = null,
@@ -59,7 +71,7 @@ data class PhoneState(
     val batteryVoltage: Int? = null,
     /** The battery's health in a word or two: "Good", "Overheating". */
     val batteryHealth: String? = null,
-    /** How many times the battery went through a full charge (Android 14). */
+    /** How many times the battery went through a full charge (Android 14); `null` on a phone that does not count. */
     val batteryCycles: Int? = null,
     /** Bytes free and in all on the phone's own storage. */
     val storageFree: Long? = null,
@@ -134,7 +146,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
 
     /** The knob a switch in this setting's row changes, where the row has one. */
     val main: Knob? get() = when (this) {
+        Wifi -> Knob.WifiOn
         Bluetooth -> Knob.BluetoothOn
+        MobileData -> Knob.MobileDataOn
+        AirplaneMode -> Knob.AirplaneModeOn
+        Nfc -> Knob.NfcOn
+        DarkMode -> Knob.DarkModeOn
         Location -> Knob.LocationOn
         DoNotDisturb -> Knob.DoNotDisturb
         else -> null
@@ -175,6 +192,15 @@ enum class Grant(val title: String, val why: String) {
             "through a computer with adb, once; it stays until kpui is uninstalled. Connect the phone with " +
             "USB debugging on and run:",
     ),
+
+    /** The shell's rights through Shizuku; gone after each restart until Shizuku runs again. */
+    Shell(
+        "Shizuku",
+        "Lets kpui Settings switch Wi-Fi, mobile data, airplane mode, NFC and dark mode, and turn Bluetooth off. " +
+            "Shizuku gives an app the rights a computer has over adb, more than Android gives any app; kpui uses " +
+            "them only for what you change here. Shizuku has to be started again each time the phone restarts. " +
+            "Start it, then allow kpui.",
+    ),
 }
 
 /** The kind of control a [Knob] is shown as. */
@@ -198,6 +224,12 @@ enum class Knob(
     val needs: Grant? = null,
     val choices: List<String> = emptyList(),
 ) {
+    // The switches Android keeps from every app: only a shell turns them (Grant.Shell).
+    WifiOn(PhoneSetting.Wifi, "Wi-Fi", KnobKind.Switch, Grant.Shell),
+    MobileDataOn(PhoneSetting.MobileData, "Mobile data", KnobKind.Switch, Grant.Shell),
+    AirplaneModeOn(PhoneSetting.AirplaneMode, "Airplane mode", KnobKind.Switch, Grant.Shell),
+    NfcOn(PhoneSetting.Nfc, "NFC", KnobKind.Switch, Grant.Shell),
+    DarkModeOn(PhoneSetting.DarkMode, "Dark mode", KnobKind.Switch, Grant.Shell),
     BluetoothOn(PhoneSetting.Bluetooth, "Bluetooth", KnobKind.Switch),
     LocationOn(PhoneSetting.Location, "Use location", KnobKind.Switch, Grant.SecureSettings),
     RingVolume(PhoneSetting.Volume, "Ring", KnobKind.Level),
@@ -277,6 +309,12 @@ interface PhoneSettings {
      * [Grant.SecureSettings], which only a computer gives.
      */
     fun unlock(grant: Grant): Boolean = false
+
+    /**
+     * Gives kpui [Grant.SecureSettings] through the shell ([Grant.Shell]) in place of a
+     * computer; [Change.Needs] without the shell.
+     */
+    suspend fun unlockSecureSettings(): Change = Change.Needs(Grant.Shell)
 
     /**
      * Calls [changed] whenever a setting changes elsewhere (the quick settings, the volume
@@ -439,6 +477,11 @@ fun PhoneState.isOn(setting: PhoneSetting): Boolean? = when (setting) {
 fun PhoneState.value(knob: Knob): Int? {
     fun Boolean?.bit() = this?.let { if (it) 1 else 0 }
     return when (knob) {
+        Knob.WifiOn -> wifi.bit()
+        Knob.MobileDataOn -> mobileData.bit()
+        Knob.AirplaneModeOn -> airplaneMode.bit()
+        Knob.NfcOn -> nfc.bit()
+        Knob.DarkModeOn -> darkMode.bit()
         Knob.BluetoothOn -> bluetooth.bit()
         Knob.LocationOn -> location.bit()
         Knob.RingVolume -> volume
@@ -466,6 +509,11 @@ fun PhoneState.value(knob: Knob): Int? {
 fun PhoneState.with(knob: Knob, value: Int): PhoneState {
     val on = value != 0
     return when (knob) {
+        Knob.WifiOn -> copy(wifi = on)
+        Knob.MobileDataOn -> copy(mobileData = on)
+        Knob.AirplaneModeOn -> copy(airplaneMode = on)
+        Knob.NfcOn -> copy(nfc = on)
+        Knob.DarkModeOn -> copy(darkMode = on)
         Knob.BluetoothOn -> copy(bluetooth = on)
         Knob.LocationOn -> copy(location = on)
         Knob.RingVolume -> copy(volume = value)
@@ -502,7 +550,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", "charging".takeIf { charging == true }, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -533,11 +581,10 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
  * a name and its value; those that cannot be read are left out.
  */
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
-    fun yesNo(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
             "Charge" to battery?.let { "$it %" },
-            "Charging" to yesNo(charging),
+            "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,
             "Voltage" to batteryVoltage?.let { "${it / 1000}.${(it % 1000 / 10).toString().padStart(2, '0')} V" },
@@ -577,8 +624,10 @@ class SamplePhoneSettings(
     var now: PhoneState = sample,
     val missing: Set<PhoneSetting> = emptySet(),
     val granted: MutableSet<Grant> = mutableSetOf(),
-    /** The knobs this phone lets an app change; all of them unless told otherwise. */
-    val knobs: Set<Knob> = Knob.entries.toSet(),
+    /** Whether Shizuku is installed: only then are the knobs that need a shell offered. */
+    val shizuku: Boolean = false,
+    /** The knobs this phone lets an app change; all that it can offer unless told otherwise. */
+    val knobs: Set<Knob> = Knob.entries.filterTo(HashSet()) { shizuku || it.needs != Grant.Shell },
 ) : PhoneSettings {
     val opened = ArrayList<PhoneSetting>()
     val unlocked = ArrayList<Grant>()
@@ -604,7 +653,7 @@ class SamplePhoneSettings(
         if (knob == Knob.Ringer && value == RingerMode.Silent.ordinal && Grant.DoNotDisturb !in granted) {
             return Change.Needs(Grant.DoNotDisturb)
         }
-        if (knob == Knob.BluetoothOn && value == 0) {
+        if (knob == Knob.BluetoothOn && value == 0 && Grant.Shell !in granted) {
             opened.add(PhoneSetting.Bluetooth)
             return Change.Opened
         }
@@ -616,6 +665,12 @@ class SamplePhoneSettings(
         if (grant == Grant.SecureSettings) return false
         unlocked.add(grant)
         return true
+    }
+
+    override suspend fun unlockSecureSettings(): Change {
+        if (Grant.Shell !in granted) return Change.Needs(Grant.Shell)
+        granted.add(Grant.SecureSettings)
+        return Change.Done
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {
@@ -861,7 +916,7 @@ class SamplePhoneSettings(
             autoRotate = false,
             darkMode = false,
             battery = 82,
-            charging = true,
+            charging = Charging.Yes,
             powerSaving = false,
             batteryTemperature = 315,
             batteryVoltage = 4210,

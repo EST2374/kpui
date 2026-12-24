@@ -4,15 +4,20 @@ import dev.kpui.Entity
 import dev.kpui.Kpui
 import dev.kpui.SettingsStore
 import dev.kpui.Subscription
+import dev.kpui.Window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.URI
 import java.net.URISyntaxException
@@ -299,6 +304,12 @@ class Backend(
         signInOutdated = false
         unknownServer = null
         try {
+            // Without the permission the call would only run into its time limit.
+            permissionFor(address)?.let {
+                barredBy = it
+                signInError = BARRED
+                return false
+            }
             val session = try {
                 ask(apiAt(address))
             } catch (e: UnknownServerException) {
@@ -324,7 +335,7 @@ class Backend(
             return false
         } catch (e: IOException) {
             barredBy = permissionFor(address)
-            signInError = if (barredBy != null) "The server is in your own network, which this app may not reach."
+            signInError = if (barredBy != null) BARRED
             else "$address cannot be reached. Check the address, and that the server is running. (${e.message ?: e::class.simpleName})"
             return false
         } catch (e: IllegalArgumentException) {
@@ -427,7 +438,133 @@ class Backend(
     val isAdmin: Boolean get() = account?.role == "admin"
 
     /** Makes an invite for one new account on the server; only an admin may. */
-    suspend fun invite(): Invite = authorized { api, token -> api.createInvite(token) }
+    suspend fun invite(): Invite {
+        val made = authorized { api, token -> api.createInvite(token) }
+        loadInvites()
+        return made
+    }
+
+    /** The invites that nobody used yet, for an admin ([loadInvites]); `null` until listed, and where the server does not list them. */
+    var invites: List<OpenInvite>? by state(null)
+        private set
+
+    /** Lists the open invites into [invites]; it stays as it was when that fails. */
+    suspend fun loadInvites() {
+        if (!isAdmin) return
+        try {
+            invites = authorized { api, token -> api.invites(token) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline, or a server from before contract 0.24: the screen leaves them out.
+        }
+    }
+
+    /** Withdraws [invite]; `false` when it was not open any more, as somebody used it or it ran out. */
+    suspend fun withdraw(invite: OpenInvite): Boolean {
+        val open = try {
+            authorized { api, token -> api.withdrawInvite(token, invite.id) }
+            true
+        } catch (e: ProblemException) {
+            if (e.problem.status != 404) throw e
+            false
+        }
+        loadInvites()
+        return open
+    }
+
+    /** How this device keeps a file that the user downloads ([downloadAll]); a host that can sets it. */
+    var savePlace: SavePlace? = null
+
+    /** How the last [downloadAll] stands; `null` before one, and after one that was called off. */
+    var download: Download? by state(null)
+        private set
+
+    private var downloading: Job? = null
+
+    /**
+     * Saves everything that the server keeps of the account as one ZIP file, where the user says in
+     * a dialog over [window] ([savePlace]). It goes on when the screen that started it is left;
+     * [download] tells how far it is, [cancelDownload] ends it.
+     */
+    fun downloadAll(window: Window) {
+        val place = savePlace ?: return
+        val who = account ?: return
+        if (downloading?.isActive == true) return
+        download = null
+        downloading = launch {
+            download = try {
+                val name = "kpui-${who.username}-${Iso.format(System.currentTimeMillis()).take(10)}.zip"
+                if (place.save(window, name, ::fetchAll)) Download.Done else null
+            } catch (e: CancellationException) {
+                download = null
+                throw e
+            } catch (e: ProblemException) {
+                Download.Failed(wordsFor(e.problem))
+            } catch (e: SignedOutException) {
+                null
+            } catch (e: NotWritten) {
+                Download.Failed("The file could not be written. Is there enough room for it?")
+            } catch (e: IOException) {
+                Download.Failed("The download broke off, and nothing was kept. Check the connection and try again.")
+            }
+        }
+    }
+
+    /** Ends the download that runs; what came of the file is gone. */
+    fun cancelDownload() {
+        downloading?.cancel()
+    }
+
+    private suspend fun fetchAll(file: OutputStream) = coroutineScope {
+        val out = Counted(file)
+        download = Download.Running(0)
+        val counting = this.launch {
+            while (true) {
+                delay(250)
+                download = Download.Running(out.count)
+            }
+        }
+        try {
+            authorized { api, token ->
+                // The answer starts at its beginning again, and half of the first one is in the file.
+                if (out.count > 0) throw IOException("The download broke off")
+                api.exportAccount(token, out)
+            }
+        } finally {
+            counting.cancel()
+        }
+    }
+
+    // What goes wrong with the file is no trouble with the network, which [authorized] would look into.
+    private class NotWritten(cause: IOException) : Exception(cause)
+
+    private class Counted(private val file: OutputStream) : OutputStream() {
+        @Volatile var count = 0L
+            private set
+
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            try {
+                file.write(b, off, len)
+            } catch (e: IOException) {
+                throw NotWritten(e)
+            }
+            count += len
+        }
+    }
+
+    /**
+     * Erases the account on the server, for its [password], and signs this device out: the others
+     * are signed out by the server. What the devices have stays on them.
+     */
+    suspend fun deleteAccount(password: String) {
+        val where = server.removePrefix("https://").removePrefix("http://")
+        authorized { api, token -> api.deleteAccount(token, password) }
+        forget(null)
+        signedOutBecause = "Your account on $where is deleted. What this device has stays here."
+    }
 
     /** Whether signing in to the account takes a code of an authenticator app, as last asked ([loadTotp]). */
     var totp: TotpStatus? by state(null)
@@ -586,6 +723,8 @@ class Backend(
         deviceId = null
         devices = emptyList()
         appPasswords = null
+        invites = null
+        download = null
         totp = null
         if (reason != null && was) signedOutBecause = reason
         if (was) listeners.toList().forEach { it(false) }
@@ -615,6 +754,7 @@ class Backend(
         // The server's code for an app that is too old for it (426).
         internal const val CLIENT_OUTDATED = "client.outdated"
 
+        private const val BARRED = "The server is in your own network, which this app may not reach."
         private const val SERVER = "server"
         private const val ACCOUNT = "account"
         private const val DEVICE = "device"
@@ -695,6 +835,28 @@ class Backend(
             return host?.lowercase() in HERE
         }
     }
+}
+
+/** How this device keeps a file that the user downloads: with a dialog, or a place of its own. */
+interface SavePlace {
+    /**
+     * Asks over [window] where to keep a file, suggesting [name], and has [write] fill it, in the
+     * context that this was called in. Answers `false` when the user keeps none. When [write]
+     * fails or is cancelled, no half of a file stays, and the failure goes on to the caller.
+     */
+    suspend fun save(window: Window, name: String, write: suspend (OutputStream) -> Unit): Boolean
+}
+
+/** How a download stands ([Backend.download]). */
+sealed interface Download {
+    /** [bytes] have come so far; the server does not know how many there will be. */
+    data class Running(val bytes: Long) : Download
+
+    /** The file is where the user wanted it. */
+    data object Done : Download
+
+    /** There is no file; [message] says why. */
+    data class Failed(val message: String) : Download
 }
 
 /** The session is over: the device was signed out ([Backend.signedOutBecause] says why). */

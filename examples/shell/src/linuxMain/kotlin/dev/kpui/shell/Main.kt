@@ -69,6 +69,7 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
     "windows" to { it.nextWindow(1) },
     "windows-back" to { it.nextWindow(-1) },
     "dock" to { it.toggleDock() },
+    "wallpaper-next" to { it.nextWallpaper() },
     "keyboard-layout" to { it.system.nextLayout() },
     "play-pause" to { it.media(MediaCommand.PlayPause) },
     "next" to { it.media(MediaCommand.Next) },
