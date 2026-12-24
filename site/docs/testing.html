@@ -92,6 +92,9 @@ calls <code>delay</code> is tested without waiting:</p>
 val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
 window.advance(3000)
 assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+<p>Work that another thread really does, such as reading a file on <code>Dispatchers.IO</code>,
+does not follow that clock. <code>window.awaitUntil { shows(&quot;12 files&quot;) }</code> waits for
+it, and fails with the texts the window shows when it does not come.</p>
 <p>Popups come in and go out with motion, and a test does not wait for it: a menu can be
 clicked in the frame it opens in, and one that closed is no longer found, though it is still
 painted for a moment. A test that looks at pixels lets the motion finish

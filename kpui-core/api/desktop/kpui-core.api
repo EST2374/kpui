@@ -3729,6 +3729,8 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun advance (J)V
 	public final fun answer (Ldev/kpui/PlatformRequest;Ljava/lang/Object;)V
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public final fun awaitUntil (JLkotlin/jvm/functions/Function1;)V
+	public static synthetic fun awaitUntil$default (Ldev/kpui/desktop/HeadlessWindow;JLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun boundsOf (Ljava/lang/Object;)Ldev/kpui/Rect;
 	public final fun click (FF)V
 	public final fun click (Ldev/kpui/Found;)V
@@ -3775,6 +3777,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public fun resetInputMethod ()V
 	public final fun resize (II)V
 	public final fun screenshot (Ljava/io/File;)V
+	public final fun semantics ()Ldev/kpui/SemanticsTree;
 	public final fun setAnswerRequests (Lkotlin/jvm/functions/Function1;)V
 	public fun setClipboardText (Ljava/lang/String;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
