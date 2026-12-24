@@ -124,6 +124,30 @@ public abstract interface class dev/kpui/BaselineFunction {
 	public abstract fun baseline (FF)F
 }
 
+public final class dev/kpui/BlendMode : java/lang/Enum {
+	public static final field Add Ldev/kpui/BlendMode;
+	public static final field Color Ldev/kpui/BlendMode;
+	public static final field ColorBurn Ldev/kpui/BlendMode;
+	public static final field ColorDodge Ldev/kpui/BlendMode;
+	public static final field Darken Ldev/kpui/BlendMode;
+	public static final field Difference Ldev/kpui/BlendMode;
+	public static final field Exclusion Ldev/kpui/BlendMode;
+	public static final field HardLight Ldev/kpui/BlendMode;
+	public static final field Hue Ldev/kpui/BlendMode;
+	public static final field Lighten Ldev/kpui/BlendMode;
+	public static final field Luminosity Ldev/kpui/BlendMode;
+	public static final field Mask Ldev/kpui/BlendMode;
+	public static final field Multiply Ldev/kpui/BlendMode;
+	public static final field Normal Ldev/kpui/BlendMode;
+	public static final field Overlay Ldev/kpui/BlendMode;
+	public static final field Saturation Ldev/kpui/BlendMode;
+	public static final field Screen Ldev/kpui/BlendMode;
+	public static final field SoftLight Ldev/kpui/BlendMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BlendMode;
+	public static fun values ()[Ldev/kpui/BlendMode;
+}
+
 public final class dev/kpui/BoxShadow {
 	public synthetic fun <init> (IFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (IFFFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -326,8 +350,10 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
 	public final fun animate (FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun animate (FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public final fun animate (FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun animate$default (Ldev/kpui/Div;FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun autoFocus ()Ldev/kpui/Div;
 	protected fun buildLayout (Ldev/kpui/Window;)Ldev/kpui/LayoutNode;
 	public final fun caretBounds (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -357,6 +383,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun level (I)Ldev/kpui/Div;
 	public final fun liveRegion (Ldev/kpui/LiveRegion;)Ldev/kpui/Div;
 	public static synthetic fun liveRegion$default (Ldev/kpui/Div;Ldev/kpui/LiveRegion;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun modal (Z)Ldev/kpui/Div;
+	public static synthetic fun modal$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -372,6 +400,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun onDragAfterLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -491,6 +520,8 @@ public final class dev/kpui/DrawOp$PushLayer : dev/kpui/DrawOp {
 	public fun <init> (F)V
 	public fun <init> (FFFF)V
 	public fun <init> (FFFFF)V
+	public fun <init> (FLdev/kpui/BlendMode;)V
+	public final fun getBlend ()Ldev/kpui/BlendMode;
 	public final fun getOpacity ()F
 	public final fun getOriginX ()F
 	public final fun getOriginY ()F
@@ -1424,6 +1455,7 @@ public final class dev/kpui/Model3D {
 	public final fun getNodeNames ()Ljava/util/List;
 	public final fun getTriangleCount ()I
 	public final fun pose ()Ldev/kpui/ModelPose;
+	public final fun recolored (Lkotlin/jvm/functions/Function3;)Ldev/kpui/Model3D;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1746,15 +1778,20 @@ public final class dev/kpui/Path {
 	public static final field Companion Ldev/kpui/Path$Companion;
 	public fun <init> ()V
 	public final fun arcTo (FFFZZFF)Ldev/kpui/Path;
+	public final fun blurred (F)Ldev/kpui/Path;
 	public final fun close ()Ldev/kpui/Path;
 	public final fun coordinate (I)F
 	public final fun cubicTo (FFFFFF)Ldev/kpui/Path;
+	public final fun evenOdd (Z)Ldev/kpui/Path;
+	public static synthetic fun evenOdd$default (Ldev/kpui/Path;ZILjava/lang/Object;)Ldev/kpui/Path;
+	public final fun getBlur ()F
 	public final fun getCoordinateCount ()I
 	public final fun getPlatformPath ()Ljava/lang/Object;
 	public final fun getPoints ()Ljava/util/List;
 	public final fun getRevision ()I
 	public final fun getVerbCount ()I
 	public final fun getVerbs ()Ljava/util/List;
+	public final fun isEvenOdd ()Z
 	public final fun lineTo (FF)Ldev/kpui/Path;
 	public final fun moveTo (FF)Ldev/kpui/Path;
 	public final fun quadTo (FFFF)Ldev/kpui/Path;
@@ -1784,6 +1821,7 @@ public final class dev/kpui/PathClip {
 	public final fun getHoles ()Ljava/util/List;
 	public final fun getPlatformClip ()Ljava/lang/Object;
 	public final fun getShapes ()Ljava/util/List;
+	public final fun isSoft ()Z
 	public final fun setPlatformClip (Ljava/lang/Object;)V
 }
 
@@ -2242,6 +2280,7 @@ public final class dev/kpui/Scene {
 	public final fun pushLayer (F)V
 	public final fun pushLayer (FFFF)V
 	public final fun pushLayer (FFFFF)V
+	public final fun pushLayer (FLdev/kpui/BlendMode;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;I)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/Scene;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;IILjava/lang/Object;)V
 	public final fun replay (Ldev/kpui/SceneVisitor;)V
@@ -2297,6 +2336,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public abstract fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
@@ -2314,6 +2354,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFFF)V
+	public static fun pushLayer (Ldev/kpui/SceneVisitor;FLdev/kpui/BlendMode;)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;)V
 }
@@ -2549,6 +2590,16 @@ public final class dev/kpui/SizeClass : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/SizeClass;
 	public static fun values ()[Ldev/kpui/SizeClass;
+}
+
+public final class dev/kpui/Spring {
+	public fun <init> ()V
+	public fun <init> (I)V
+	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDurationMillis ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/StaleRead {
@@ -3033,6 +3084,7 @@ public final class dev/kpui/TerminalGrid : dev/kpui/Div {
 	public final fun cursorBlink (Z)Ldev/kpui/TerminalGrid;
 	public final fun getSelection ()Ljava/lang/String;
 	public final fun getTerminal ()Ldev/kpui/Terminal;
+	public final fun links (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public final fun palette (Ldev/kpui/TerminalPalette;)Ldev/kpui/TerminalGrid;
 }
 
@@ -3041,6 +3093,13 @@ public final class dev/kpui/TerminalGridKt {
 	public static final fun terminalGrid (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/ParentElement;Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
+}
+
+public final class dev/kpui/TerminalLink {
+	public fun <init> (IILkotlin/jvm/functions/Function0;)V
+	public final fun getEnd ()I
+	public final fun getOpen ()Lkotlin/jvm/functions/Function0;
+	public final fun getStart ()I
 }
 
 public final class dev/kpui/TerminalPalette {
@@ -3439,8 +3498,10 @@ public final class dev/kpui/Window {
 	public final fun acceptsFiles (FF)Z
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;)F
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
+	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFF)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
+	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFFILjava/lang/Object;)F
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
@@ -3702,6 +3763,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
 	public final fun setScale (F)V

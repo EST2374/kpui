@@ -1200,7 +1200,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the label, a row that adds one, the caret in a new row) with two copies of the view and the
     model's five functions each. *Would help:* a component for an editable list of labelled
     values, or at least an example of the pattern with a generic row type.
-142. **What made T7 easy:** `confirmDialog` from the apps' `Confirm.kt` gave deleting a contact
+142. **What made T7 easy:** `confirmDialog` (then in the apps, now in kpui-components) gave deleting a contact
     the same question as every other app in one line; `chip` made the labels; and
     `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
     a failed write.
@@ -1430,7 +1430,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in
     `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
-    kpui-components, so that apps need no shared module of their own for them.
+    kpui-components, so that apps need no shared module of their own for them. *Done:*
+    `corners(radius)` cuts the corners as the theme says, and `confirmDialog(asking, onClose)`
+    is in kpui-components. The keyboard and all the apps use them; `Confirm.kt` keeps only the
+    words of a question asked often (`discardChanges`).
 173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
     Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
     only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the
@@ -1618,8 +1621,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
 199. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
-    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
-    `Easing`, with the speed it starts at.
+    overshoot for the camera (`Glide`) and one with (`StarField`). *Done:* `Spring`, for
+    `animate(target, Spring(), held, velocity)`: the launcher's drawer and pages, the status
+    bar's panel, the cards of Maps and the photo viewer let go with it. Isle keeps its own two:
+    its stage is drawn on a canvas and steps some twenty numbers itself, and the one in
+    `StarField` overshoots, which kpui's never does.
 200. **Text drawn on a canvas with a halo is a blurred shadow (W8).** A map's names need the
     land's colour around the letters so that a street's line does not run through them.
     `TextStyle.shadow` with a small blur does it, softly; a real halo is a stroke of the
@@ -1735,7 +1741,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the toolbox stacks one `icon(...)` per layer with `absolute()` (`appIcon`). The photos'
     icon uses Android's even-odd fill for its holes; here its hills had to run the other way
     round to stay a hole. *Would help:* `icon` taking several paths with a colour and a stroke
-    each, and an even-odd fill for a path.
+    each, and an even-odd fill for a path. *Done:* the fill, `Path.evenOdd()`; an icon is
+    still one path.
 213. **A Swing dialog is half as large as the kpui window beside it (toolbox).** Where the
     compositor leaves XWayland's windows unscaled (Hyprland's `xwayland:force_zero_scaling`),
     a kpui window multiplies by the screen's scale itself (`desktopScale`); Swing knows nothing
@@ -1940,9 +1947,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Done:* the strip of pages, each page and the dots are views of their own and the page that
     shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
     one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
-    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
-    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
-    the inspector could say which views render in every frame of a gesture.
+    finger's speed, and a short flick turns the page. *Done since:* what a finger
+    lets go of stood still for one frame, since `animate` started from rest; on a `Spring` (199)
+    it does not. *Would help:* the inspector could say which views render in every frame of a gesture.
 236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
     stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
     every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
@@ -2030,3 +2037,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
     and a margin. *Would help:* the thumb in the middle of whatever height the slider has.
     *Done:* the thumb is placed from the middle.
+247. **A layer above shows through from behind (Isle).** The island's windows, the lamp and the
+    mill's sails were on a layer over the buildings (see 111), which is right while the camera
+    stays in front. Isle's turns: from behind the house its front windows were painted over the
+    back wall, the sails over the mill. Workaround: the Blender models leave holes in the walls
+    and set frame and glass into them in the wall's plane, and nothing but the lighthouse's beam
+    is on a layer of its own. And `castShadow` takes a `Mesh`, not a `Model3D`, so the old
+    meshes stayed as the outlines that cast the shadows. *Would help:* `castShadow(model)`, and
+    in `layer`'s KDoc that it holds for one side only: a scene that is walked round needs its
+    decals in the mesh.

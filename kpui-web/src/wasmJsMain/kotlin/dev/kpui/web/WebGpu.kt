@@ -195,8 +195,8 @@ internal fun jsTextureLayout(device: JsAny): JsAny = js(
     ] })""",
 )
 
-internal fun jsPipelineLayout(device: JsAny, first: JsAny, second: JsAny?): JsAny =
-    js("device.createPipelineLayout({ bindGroupLayouts: second ? [first, second] : [first] })")
+internal fun jsPipelineLayout(device: JsAny, first: JsAny, second: JsAny?, third: JsAny? = null): JsAny =
+    js("device.createPipelineLayout({ bindGroupLayouts: [first, second, third].filter(group => group) })")
 
 /** A pipeline that blends premultiplied colours over what is there, as the CPU reference and Skia do. */
 internal fun jsPipeline(device: JsAny, layout: JsAny, module: JsAny, vertex: String, fragment: String, format: String): JsAny = js(
@@ -264,12 +264,15 @@ internal fun jsBeginDepthPass(encoder: JsAny, view: JsAny, depth: JsAny): JsAny 
     })""",
 )
 
-internal fun jsDraw(pass: JsAny, pipeline: JsAny, instances: JsAny, texture: JsAny?, first: Int, count: Int) {
+internal fun jsDraw(
+    pass: JsAny, pipeline: JsAny, instances: JsAny, texture: JsAny?, first: Int, count: Int, backdrop: JsAny? = null,
+) {
     js(
         """{
             pass.setPipeline(pipeline);
             pass.setBindGroup(0, instances);
             if (texture) pass.setBindGroup(1, texture);
+            if (backdrop) pass.setBindGroup(2, backdrop);
             pass.draw(6, count, 0, first);
         }""",
     )
