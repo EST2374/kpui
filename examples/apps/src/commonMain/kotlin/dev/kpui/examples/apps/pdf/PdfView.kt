@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.abs
@@ -12,7 +13,7 @@ import kotlin.math.min
 private val pdfAccent = rgb(0xC0483E)
 
 /** The reader's light and dark theme, starting in [mode]. The pages stay as their paper is. */
-fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(pdfAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xE9E9E6), surface = Color.White, text = rgb(0x111111)))
     },
@@ -316,15 +317,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     // A link out of the document says where it goes before it goes there.
     private fun Div.leaveDialog() {
-        val address = model.leaving
-        dialog(address != null, onClose = { model.stay() }, title = "Open this link?") {
-            text(address.orEmpty()) { size(14.px); color(theme.palette.textMuted) }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("link-stay"); onClick { model.stay() } }
-                button("Open", ButtonVariant.Primary) { id("link-open"); onClick { model.leave() } }
-            }
+        val question = model.leaving?.let { address ->
+            Confirmation("Open this link?", address, "Open", danger = false) { model.leave(address) }
         }
+        confirmDialog(question, onClose = { model.stay() })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -334,6 +330,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
     private fun Div.searchBar(document: PdfDocument) = div {
         val palette = theme.palette
         id("search-bar"); row(); itemsCenter(); gap(2.px); h(52.px); pl(12.px); pr(8.px); flexNone()
+        // The reader is the first screen, where the `navHost` leaves back to the system: without
+        // a handler here, back would close the document instead of the search.
+        onBack { model.back() }
         borderB(1.px); borderColor(palette.border)
         if (!document.searchable) {
             text("Searching the text needs Android 15.") { flex1(); size(13.px); color(palette.textMuted) }

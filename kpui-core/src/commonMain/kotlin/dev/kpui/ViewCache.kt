@@ -148,6 +148,9 @@ internal class ViewCache(
      */
     var wakeNanos = 0L
 
+    /** How long after one frame the canvas that set [wakeNanos] wants the next; 0 if it did not say. */
+    var wakeEveryNanos = 0L
+
     /** Whether the window has this cache in its list of those with a [wakeNanos]. */
     var waking = false
 
@@ -560,11 +563,12 @@ internal class ViewCache(
                 Scene.PATH -> {
                     val path = scene.objects[obj] as Path
                     val points = path.coordinates
+                    val reach = path.softReach() + 1f
                     var j = 0
                     while (j + 1 < path.coordinateCount) {
                         val x = f[at] + points[j]
                         val y = f[at + 1] + points[j + 1]
-                        include(x - 1f, y - 1f, x + 1f, y + 1f)
+                        include(x - reach, y - reach, x + reach, y + reach)
                         j += 2
                     }
                 }
@@ -589,7 +593,7 @@ internal class ViewCache(
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
                     // The stroke may be absent; allowing for it anyway only errs on the safe side.
-                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) + 1f
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) + path.softReach(scaleX, scaleY) + 1f
                     var j = 0
                     while (j + 1 < count) {
                         val x = f[at] + points[j] * scaleX

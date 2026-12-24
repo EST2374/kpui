@@ -2,10 +2,11 @@
 
 The launcher in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/launcher)
 is a phone's home screen built on kpui. On Android, `LauncherActivity` is a real home app over
-the user's wallpaper. Today it has a clock, pages of apps, a dock of five apps, an app drawer
-with search, a menu on a long press, drag and drop and an edit mode. This roadmap takes it to
-what a good modern launcher offers: folders, widgets, badges, shortcuts and a search that finds
-more than apps.
+the user's wallpaper. It has pages of apps with folders and widgets, a dock of five apps, an app
+drawer, a search that finds more than apps, shortcuts and badges, drag and drop with an edit
+mode, a guide on the first start, a kids' mode, and a status bar of its own for whoever turns it
+on. This roadmap says how it got there and what is left: resizing widgets, icon packs, more
+motion, the developer mode and a game mode.
 
 It has two purposes. The launcher becomes an app worth using. More importantly, every item tests
 kpui on something a real app needs. What is missing in the framework goes into
@@ -30,10 +31,12 @@ workaround in the example that hides the gap.
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
+- [ ] H17 A status bar of kpui's own (a prototype, off by default)
+- [ ] H18 Which app does what: kpui's or the phone's own · Depends on: H11, H14 (built; tried on an Android 11 emulator, not yet on a phone)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
-next for every kpui app. H9 and H10 can run in parallel at any time. H13 is a draft and starts
+next for every kpui app (done since 2026-12). H9 and H10 can run in parallel at any time. H13 is a draft and starts
 after H10, whose search it extends.
 
 ## Framework work this needs
@@ -116,6 +119,16 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   the wallpaper look duller than under Samsung's launcher. A new
   screenshot shows `launcher-home-light.png`. The navigation bar shows the wallpaper once
   `KpuiView` drops the contrast scrim for transparent content (PR #61).
+- **Each bar by itself.** A picture that is dark as a whole can have a white sky, and the clock
+  was white on it. Where the launcher may read the picture (access to all files), it looks at the
+  strip behind the status bar and at the one behind the buttons (`BarGround`), and each gets
+  light or dark signs by its own. Where it may not, or a strip is light in one half only, the
+  white signs above get a soft shade that ends just below the status bar and leaves the rest of
+  the wallpaper as it is.
+- **The user has the last word.** Samsung's live wallpapers report no colours and cannot be read
+  at all, and white signs were hard to see on a light pink one. "Status bar symbols" in the
+  settings (Auto, White, Dark) picks the colour for the home screen, for the system's bar and for
+  kpui's own; the drawer and the settings stay dark with white signs.
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -217,8 +230,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   hold an app or nothing: an app stays on the cell it was dropped on, and free cells stay free.
   Saved as one `page` line each in a version 2 layout, `-` for a free cell; an older layout gets
   the catalog's `defaultHome` (empty on Android). The clock stays above the pages. A swipe
-  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip glides
-  with `animate`; dots above the dock show where one is and turn them on a tap. "Add to home"
+  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip goes on at
+  the finger's speed; dots above the dock show where one is and turn them on a tap. "Add to home"
   (the first free cell) and "Remove from home" in the app's menu. An app is in one place only,
   a page or the dock. Pages stay, empty or not, until "Remove page" takes them; only a page
   that a drag opened at the side goes again when the app lands elsewhere.
@@ -226,8 +239,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   takes it off, a press that moves drags at once, and a bar with Wallpaper
   (`ACTION_SET_WALLPAPER`), Add page, Remove page and Done; a tap on a free place, back and the
   home button end it.
-  Not yet: more columns on wide windows, a fling (no velocity before I4), and the pager as a
-  component in `kpui-components` (with I4's fling).
+  Not yet: more columns on wide windows. The pager is an element of `kpui-core` since (K11).
   Later, after the maintainer's first days with it as the home app: the clock became a widget in
   the grid (H8), a page turned by a drag at the side lands the app on the cell under the finger
   (it showed its outline in the first free cell, top left), and leaving the launcher (an app in
@@ -407,6 +419,11 @@ What the maintainer noticed with the launcher as their home app, and what change
   when they change; the launcher looks at the access each time it comes back. On a Galaxy S24
   (contacts allowed): "ma" lists three contacts, a tap opens Samsung's contact page. Waiting
   for the answer of a request is FEEDBACK, everyday apps 15.
+- **Which search engine** (2026-12-23, X4): "Web search" in the settings has Startpage (the
+  default), Ecosia, Qwant, DuckDuckGo, Google and "Phone's choice", which is the
+  `ACTION_WEB_SEARCH` of before and mostly ends at Google. The result's row names who gets the
+  words: "Search Startpage for …". The launcher sends nothing itself, the browser opens the
+  engine's page (`SearchEngine`). A launcher from before the setting changes to the default too.
 
 ### H11 · Settings and icon packs
 
@@ -427,7 +444,16 @@ What the maintainer noticed with the launcher as their home app, and what change
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
-  the grid's size, the dock's number of apps and the icon's shape.
+  the dock's number of apps and the icon's shape.
+  **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
+  version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
+  pages along: everything keeps its row and column, what lost its cell moves to the next free
+  one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
+  columns or six rows leave no room for them.
+  **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
+  whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
+  bar, more. A choice between two or three words stays in its row; what is more than that is a
+  page of its own, on the settings' `Nav`, reached from "More". A new setting goes into its group.
 
 ### H12 · Motion and transitions
 
@@ -445,8 +471,8 @@ What the maintainer noticed with the launcher as their home app, and what change
   instead of closing under the finger, which showed the home screen for a moment. The drawer
   is pages of a grid instead of one long list (the maintainer's wish), with dots and a search
   that starts at the first page. **Settling by velocity:** the drawer settles the way the finger
-  flicked, even back against how far it came, and glides the rest of the way as fast as the
-  finger went (between 100 and 240 ms; the ease-out starts at three times its mean speed).
+  flicked, even back against how far it came, and goes the rest of the way on a `Spring` that
+  starts at the finger's speed (320 ms from rest, sooner after a flick); so do the pages.
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
 
@@ -557,6 +583,12 @@ colour with alpha instead of an opacity. A view depends on whole entities, so th
 open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
 have rendered the apps again (FEEDBACK.md, launcher 15).
 
+Turning pages went the same way later (FEEDBACK.md, launcher 236): the strip that a swipe moves,
+each page on it and the dots are views of their own, and the page that shows is an entity of its
+own (`ShownPage`). At the desk, three full pages at scale 3, building a frame of a swipe takes
+some 25 µs instead of 250 and allocates 5 KB instead of 343, the frame after the finger lifts some
+125 µs instead of 650. On the phone this is not measured yet.
+
 ### H14 · A guide on the first start
 
 - The first time the launcher starts after it is installed, a short guide shows how it is used,
@@ -608,7 +640,7 @@ is still open, and the first step is to ask what is wanted.
 Asked as a benchmark of kpui more than as a product: a home screen a child can use, built
 with the framework's ordinary pieces.
 
-- The settings sheet's "Kids mode · Set up…" opens a list of every app; a parent picks the
+- "Kids mode" in the settings opens a list of every app; a parent picks the
   ones a child may open, then chooses a four-digit PIN and enters it again.
 - The kids mode then replaces the whole launcher: the time and large drop-shaped tiles of the
   chosen apps, two to a row. No drawer, dock, edit mode, menus, search, drag or double tap;
@@ -625,7 +657,7 @@ with the framework's ordinary pieces.
 
 ### H17 · A status bar of kpui's own
 
-A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
+A prototype, off by default: "kpui status bar" in the settings turns it on.
 
 - A bar in kpui's look lies over the system's in every app: time, notification icons, Wi-Fi,
   mobile network, battery. Pulled down, it opens a panel that follows the finger: brightness,
@@ -644,7 +676,7 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
 - **On the home screen the wallpaper shows through.** The launcher hides the system's bar there
   itself. The signs are dark or white after the strip of the wallpaper behind them; Android
   shows an app that picture only with the access to all files, without it the tone of the
-  whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
+  whole picture decides, and white signs lie on a soft shade unless the strip is known to be dark. Android brings a hidden bar in
   with every swipe from the edge, so from the finger on the bar to the end of the panel the
   bar is opaque with the system's below it, as in apps.
 - **What plays** stands beside the clock, as in One UI's bar: a drop with the cover and the
@@ -654,6 +686,10 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   the panel, in place of the player's notification. A paused song keeps its pill for a minute.
   `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
   notifications. Not there: choosing the headphones from the card.
+- **Something that goes on right now** stands beside the clock in the few letters its app has for
+  the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
+  Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
+  shows as well. A tap opens the app; a song beside it keeps its cover.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.
@@ -672,6 +708,32 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   a player's buttons on a real phone (built and tested without one).
 - Tests: `StatusBarTest` (the wallpaper behind the bar, the player, pull, flick, back, tiles,
   notifications, groups, a player's buttons, the switch).
+
+### H18 · Which app does what
+
+Whoever installs kpui has a phone that already does everything. The launcher lets them swap it
+piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
+
+- **Where.** A step of the guide (H14), only on phones where kpui has an app to offer, and
+  "Your apps" at the top of the launcher's settings, the same page.
+- **The page.** A row per job, thirteen of them, with the user's own app and kpui's side by side,
+  the one in use lit; a tap on the other switches, and back again. A tap on the row lists every
+  app that can do it and says what comes along and what does not. "Use kpui for all" and "Back to
+  mine" do it in one go. No app is uninstalled.
+- **Who decides.** Home screen, phone, messages and keyboard are Android's: it asks in its own
+  dialog, or on its own page where an app cannot ask (the keyboard, an app in another package,
+  after a refusal). The icons follow once Android has changed it. The other nine are the
+  launcher's: the tap on the clock and the date opens the chosen app, and the icons change places
+  on the home screen, in the dock and in folders.
+- **What is kept.** Someone new starts with the phone's apps, also where kpui's are installed.
+  A launcher from before this page goes on opening kpui's clock and calendar, unless only the
+  other one is on the home screen.
+- **kpui's other apps follow.** A place in the calendar, a place or a date in a message or a QR
+  code, and the camera's last photo open in the app chosen here (`ChosenApps`). Without a choice
+  each goes on as before, as it does when the chosen app does not answer.
+- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1); an
+  app in a package of its own does not hear the choice, but none of those opens another app yet.
+- Tests: `AppChoicesTest`.
 
 ## How each item is checked
 
