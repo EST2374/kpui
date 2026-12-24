@@ -26,19 +26,30 @@ import kotlin.js.Promise
 internal fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
     if (!jsUserActive()) return answer(request.fallback)
     jsPickFiles(acceptOf(request.types), request.multiple) { files ->
-        answer(
-            PickFilesAnswer(
-                List(jsLength(files)) { index ->
-                    val file = jsItem(files, index)
-                    // A type the computer does not know is empty.
-                    PickedFile(jsFileName(file), jsFileSize(file).toLong(), jsFileType(file).ifEmpty { null }) {
-                        jsReadFile(file).await<JsAny>().toByteArray()
-                    }
-                },
-            ),
-        )
+        answer(PickFilesAnswer(pickedFiles(files)))
     }
 }
+
+/** An array of the browser's `File`s for the app. */
+private fun pickedFiles(files: JsAny): List<PickedFile> = List(jsLength(files)) { index ->
+    val file = jsItem(files, index)
+    // A type the computer does not know is empty.
+    PickedFile(jsFileName(file), jsFileSize(file).toLong(), jsFileType(file).ifEmpty { null }) {
+        jsReadFile(file).await<JsAny>().toByteArray()
+    }
+}
+
+/**
+ * Hands the files in [transfer], the `DataTransfer` of a drop, to [take], those in dropped folders
+ * too. Call it while the browser tells of the drop: afterwards [transfer] is empty.
+ */
+internal fun droppedFiles(transfer: JsAny, take: (List<PickedFile>) -> Unit) {
+    val files = jsDroppedFiles(transfer, MOST_DROPPED)
+    CoroutineScope(Kpui.uiDispatcher).launch { take(pickedFiles(files.await())) }
+}
+
+/** How many files a drop hands over: a folder can hold any number. */
+private const val MOST_DROPPED = 1000
 
 /**
  * What a file input takes for the MIME [types]. The endings of a kind go with it, since many a
@@ -93,6 +104,41 @@ private fun jsFileSize(file: JsAny): Double = js("file.size")
 private fun jsFileType(file: JsAny): String = js("file.type")
 
 private fun jsReadFile(file: JsAny): Promise<JsAny> = js("file.arrayBuffer().then(buffer => new Uint8Array(buffer))")
+
+/**
+ * The files of a drop. A folder comes as a file that cannot be read; its entry gives what is in it,
+ * a hundred at a time. Hidden files (`.DS_Store`) are no one's to open.
+ */
+private fun jsDroppedFiles(transfer: JsAny, most: Int): Promise<JsAny> = js(
+    """(() => {
+        const dropped = Array.from(transfer.items).filter(item => item.kind === 'file')
+            .map(item => ({ file: item.getAsFile(), entry: item.webkitGetAsEntry ? item.webkitGetAsEntry() : null }));
+        const files = [];
+        const look = async folder => {
+            const reader = folder.createReader();
+            const inside = [];
+            for (;;) {
+                const some = await new Promise(done => reader.readEntries(done, () => done([])));
+                if (!some.length) break;
+                inside.push(...some);
+            }
+            inside.sort((a, b) => a.name < b.name ? -1 : 1);
+            for (const entry of inside) {
+                if (files.length >= most) return;
+                if (entry.name.startsWith('.')) continue;
+                if (entry.isDirectory) await look(entry);
+                else await new Promise(done => entry.file(file => { files.push(file); done(); }, done));
+            }
+        };
+        return (async () => {
+            for (const { file, entry } of dropped) {
+                if (files.length >= most) break;
+                if (entry && entry.isDirectory) await look(entry); else if (file) files.push(file);
+            }
+            return files;
+        })();
+    })()""",
+)
 
 private fun jsArray(): JsAny = js("[]")
 

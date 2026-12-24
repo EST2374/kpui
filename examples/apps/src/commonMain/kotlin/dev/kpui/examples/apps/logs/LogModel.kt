@@ -412,18 +412,24 @@ class LogModel(
 
     /** Asks for a file with [window]'s picker and opens it. */
     fun pick(window: Window) {
-        launch {
-            val file = window.pickFiles().firstOrNull() ?: return@launch
-            // The picker hands over a file whole; it is read where it is (FEEDBACK 133).
-            val content = try {
-                file.read()
-            } catch (e: Exception) {
-                notice = "${file.name} could not be read. ${reasonOf(e)}"
-                return@launch
-            }
-            val store = ArrayBytes(content)
-            begin(file.name, store) { take(store, follow = false) }
+        launch { window.pickFiles().firstOrNull()?.let { show(it) } }
+    }
+
+    /** Opens [file], one that was picked or dropped onto the window. */
+    fun openPicked(file: PickedFile) {
+        launch { show(file) }
+    }
+
+    private suspend fun show(file: PickedFile) {
+        // The picker hands over a file whole; it is read where it is (FEEDBACK 133).
+        val content = try {
+            file.read()
+        } catch (e: Exception) {
+            notice = "${file.name} could not be read. ${reasonOf(e)}"
+            return
         }
+        val store = ArrayBytes(content)
+        begin(file.name, store) { take(store, follow = false) }
     }
 
     // Puts a file in place of the log and reads it with [read], away from what was there.

@@ -407,11 +407,7 @@ class DesktopWindow internal constructor(
         }
         chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
-        answer(PickFilesAnswer(chosen.map { file ->
-            PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
-                onReadThread { file.readBytes() }
-            }
-        }))
+        answer(PickFilesAnswer(chosen.map(::pickedFile)))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -494,7 +490,7 @@ class DesktopWindow internal constructor(
                 // The other program may be gone, or hand over something else than it promised.
                 val paths = runCatching { droppedPaths(e.transferable.getTransferData(DataFlavor.javaFileListFlavor)) }.getOrDefault(emptyList())
                 val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
-                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths))
+                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths, files = droppedFiles(paths)))
             }
         }
         layer.dropTarget = DropTarget(layer, DnDConstants.ACTION_COPY, drops, true)
@@ -646,3 +642,11 @@ internal fun chosenFiles(chooser: JFileChooser): List<File> =
 /** The paths of a drag's file list ([DataFlavor.javaFileListFlavor]); what is no file in it is left out. */
 internal fun droppedPaths(data: Any?): List<String> =
     (data as? List<*>).orEmpty().mapNotNull { (it as? File)?.absolutePath }
+
+/** The files among the dropped [paths], to be read; what is a folder or gone is left out. */
+internal fun droppedFiles(paths: List<String>): List<PickedFile> = paths.map(::File).filter { it.isFile }.map(::pickedFile)
+
+private fun pickedFile(file: File) =
+    PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
+        onReadThread { file.readBytes() }
+    }

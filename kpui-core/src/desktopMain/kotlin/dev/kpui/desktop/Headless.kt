@@ -5,6 +5,7 @@ import dev.kpui.Cursor
 import dev.kpui.Haptic
 import dev.kpui.Found
 import dev.kpui.Kpui
+import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
@@ -276,8 +277,13 @@ class HeadlessWindow(
     /** Drags files over the element that was given `id(key)` without letting go; see [Window.dragFiles]. */
     fun dragFiles(key: Any) = input { current().dragFiles(key) }
 
-    /** Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles]. */
-    fun dropFiles(key: Any, vararg paths: String) = input { current().dropFiles(key, *paths) }
+    /**
+     * Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles].
+     * Those of [paths] that are there can be read, as in a real window; pass [files] alone for a
+     * drop as a browser tells of it.
+     */
+    fun dropFiles(key: Any, vararg paths: String, files: List<PickedFile> = droppedFiles(paths.asList())) =
+        input { current().dropFiles(key, *paths, files = files) }
 
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }

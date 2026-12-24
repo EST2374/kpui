@@ -63,6 +63,11 @@ internal class BackupModel(private val settings: SettingsStore, private val save
         launch { window.pickFiles(listOf("application/zip")).firstOrNull()?.let { read(it) } }
     }
 
+    /** Reads [file], which was dropped onto the page. */
+    fun open(file: PickedFile) {
+        if (!busy) launch { read(file) }
+    }
+
     /** Reads [file]; it waits in [picked] then, or [problem] says what is wrong with it. */
     suspend fun read(file: PickedFile) {
         problem = null
@@ -125,7 +130,10 @@ internal class BackupView(val model: BackupModel) : View() {
     private val themes = kpuiThemes(snackbars = true)
 
     override fun render(): Element = surface(themes) {
-        col(); relative(); bg(theme.palette.window)
+        val palette = theme.palette
+        col(); relative(); bg(palette.window)
+        onFileDrop { event -> event.files.firstOrNull()?.let(model::open) }
+        filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
         confirmDialog(
             model.picked?.let { backup ->
                 Confirmation(

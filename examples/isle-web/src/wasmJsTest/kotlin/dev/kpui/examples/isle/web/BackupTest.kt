@@ -5,6 +5,7 @@ import dev.kpui.Kpui
 import dev.kpui.PickedFile
 import dev.kpui.SettingsStore
 import dev.kpui.clickText
+import dev.kpui.dropFiles
 import dev.kpui.shows
 import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.notes.Note
@@ -139,6 +140,12 @@ class BackupTest {
             otherPageWrites("kpui-isle-files", File(home, "notes/d.md").path, "later")
             assertEquals(3, files().size)
             assertTrue(!window.shows("Undo"))
+
+            // Dropped onto the page it asks as well.
+            window.dropFiles("page", files = listOf(picked(Backup(5L, listOf(Backup.Kept("notes/e.md", ByteArray(3), 5L)), emptyMap()).zip())))
+            pause(600).await<JsAny?>()
+            window.clickText("Replace")
+            assertEquals(listOf("notes/e.md"), files())
         } finally {
             host.close()
             removeCanvas("backup-test")

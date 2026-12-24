@@ -195,6 +195,9 @@ class BrowserWindow private constructor(
             onComposition = ::composition,
             onSelection = ::selection,
             onPaste = ::paste,
+            onFilesOver = { x, y -> !closed && window.dragFiles(x.toFloat(), y.toFloat()) },
+            onFilesGone = { if (!closed) window.dragFilesExit() },
+            onFilesDropped = ::filesDropped,
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
@@ -416,6 +419,12 @@ class BrowserWindow private constructor(
 
     // The gestures are told apart in common code (Window.touchDown, roadmap I4), as on Android
     // and with SDL; this only numbers the fingers. A browser's pointer ids grow with every touch.
+    private fun filesDropped(x: Double, y: Double, mods: Int, transfer: JsAny) {
+        droppedFiles(transfer) { files ->
+            if (!closed) window.dropFiles(x.toFloat(), y.toFloat(), emptyList(), modifiers(mods), files)
+        }
+    }
+
     private fun touch(kind: Int, pointerId: Int, x: Float, y: Float, time: Double) {
         val millis = time.toLong()
         when (kind) {
@@ -831,6 +840,9 @@ private fun jsAttach(
     onComposition: (Int, String) -> Unit,
     onSelection: () -> Unit,
     onPaste: (String) -> Unit,
+    onFilesOver: (Double, Double) -> Boolean,
+    onFilesGone: () -> Unit,
+    onFilesDropped: (Double, Double, Int, JsAny) -> Unit,
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
@@ -896,6 +908,22 @@ private fun jsAttach(
         };
         listen(area, 'paste', paste);
         listen(canvas, 'paste', paste);
+        // Files dragged over the page from another program. Always taken from the browser, which
+        // would leave the page and show the file; the pointer says whether an element wants them.
+        const hasFiles = e => e.dataTransfer && e.dataTransfer.types.includes('Files');
+        for (const type of ['dragenter', 'dragover']) listen(canvas, type, e => {
+            if (!hasFiles(e)) return;
+            const [x, y] = position(e);
+            e.dataTransfer.dropEffect = onFilesOver(x, y) ? 'copy' : 'none';
+            e.preventDefault();
+        });
+        listen(canvas, 'dragleave', () => onFilesGone());
+        listen(canvas, 'drop', e => {
+            if (!hasFiles(e)) return;
+            const [x, y] = position(e);
+            e.preventDefault();
+            onFilesDropped(x, y, mods(e), e.dataTransfer);
+        });
         const observer = new ResizeObserver(() => onResize());
         observer.observe(canvas);
         listeners.push(() => observer.disconnect());

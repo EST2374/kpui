@@ -697,6 +697,12 @@ class ToolsTest {
         assertEquals("trips.db", model.database.name)
         assertEquals("broken.db could not be opened. It is not a database, or it is locked with a password.", model.error)
         assertFalse(model.opening)
+
+        // Dropped onto the window it opens as well.
+        window.dropFiles("tables", files = listOf(PickedFile("dropped.db", 3) { ByteArray(3) }))
+        window.advance(0)
+        window.renderFrame()
+        assertEquals("dropped.db", model.database.name)
     }
 
     @Test
@@ -997,5 +1003,14 @@ class ToolsTest {
         assertEquals("picked.log", model.title)
         assertEquals(1, model.total)
         assertTrue(window.window.shows("picked"))
+
+        // Dropped onto the window it opens too, whichever part of it is under the pointer.
+        val other = "2026-12-18 10:00:00 WARN a - one\n2026-12-18 10:00:01 INFO a - two\n"
+        window.dropFiles("open", files = listOf(PickedFile("dropped.log", null) { other.toByteArray() }))
+        window.advance(0)
+        window.renderFrame()
+        window.renderFrame()
+        assertEquals("dropped.log", model.title)
+        assertEquals(2, model.total)
     }
 }

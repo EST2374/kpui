@@ -4,6 +4,7 @@ package dev.kpui.web
 
 import dev.kpui.*
 import dev.kpui.examples.gallery.GalleryView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
 import kotlin.js.Promise
@@ -50,6 +51,44 @@ class BrowserFilesTest {
             actAsUser(false)
             assertEquals(0, window.pickFiles(listOf("text/plain")).size)
             assertEquals(" false", askedOfPicker(), "no picker was opened")
+        }
+    }
+
+    @Test
+    fun takesDroppedFiles() = runTest {
+        makeBox("kpui-drops")
+        val dropped = CompletableDeferred<FileDropEvent>()
+        val over = ArrayList<Boolean>()
+        val host = BrowserWindow.open("kpui-drops", machineFonts(), renderer = BrowserRenderer.Cpu) {
+            object : View() {
+                override fun render(): Element = div {
+                    size(320.px, 240.px)
+                    div { size(100.px); onFilesOver { over += it }; onFileDrop { dropped.complete(it) } }
+                }
+            }
+        }
+        try {
+            host.window.draw(320f, 240f)
+            val bytes = ByteArray(70_001) { (it * 7).toByte() }
+            val files = transfer(bytes.toUint8Array(), "Größe.glb")
+            assertEquals("copy true", drag("kpui-drops", "dragover", 40, 50, files))
+            assertEquals("none true", drag("kpui-drops", "dragover", 200, 50, files), "nobody wants them here, and the browser must not open them either")
+            drag("kpui-drops", "dragover", 40, 50, files)
+            drag("kpui-drops", "dragleave", 40, 50, files)
+            assertEquals(listOf(true, false, true, false), over)
+            assertEquals("none false", drag("kpui-drops", "dragover", 40, 50, textTransfer()), "a dragged text is the browser's")
+
+            assertEquals("true", drag("kpui-drops", "drop", 40, 50, files).substringAfter(' '))
+            val event = dropped.await()
+            assertEquals(emptyList(), event.paths)
+            assertEquals(Point(40f, 50f), event.position)
+            // The folder's files in the order of their names, the one below it and no hidden one.
+            assertEquals(listOf("Größe.glb", "a.bin", "deep.png", "z.gltf"), event.files.map { it.name })
+            assertContentEquals(bytes, event.files[0].read())
+            assertContentEquals(ByteArray(2), event.files[2].read())
+        } finally {
+            host.close()
+            putBack()
         }
     }
 
@@ -150,6 +189,40 @@ private fun answerShare(how: String) {
         }""",
     )
 }
+
+/** A drop of a file and of a folder, which a page cannot make: its entry stands in. */
+private fun transfer(bytes: JsAny, name: String): JsAny = js(
+    """(() => {
+        const data = new DataTransfer();
+        data.items.add(new File([bytes], name));
+        data.items.add(new File([], 'folder'));
+        const file = (name, size) => ({ name, isDirectory: false, file: done => done(new File([new Uint8Array(size)], name)) });
+        const folder = (name, ...inside) => ({ name, isDirectory: true, createReader: () => ({
+            // One at a time, as a browser hands over a large folder in parts.
+            readEntries: done => setTimeout(() => done(inside.splice(0, 1))),
+        }) });
+        const entry = folder('folder', file('z.gltf', 1), file('.hidden', 1), folder('textures', file('deep.png', 2)), file('a.bin', 3));
+        const items = [
+            { kind: 'file', getAsFile: () => data.files[0], webkitGetAsEntry: () => ({ isDirectory: false }) },
+            { kind: 'file', getAsFile: () => data.files[1], webkitGetAsEntry: () => entry },
+        ];
+        return { types: ['Files'], items, dropEffect: 'none' };
+    })()""",
+)
+
+private fun textTransfer(): JsAny = js("({ types: ['text/plain'], items: [], dropEffect: 'none' })")
+
+/** Sends the canvas a drag's event and answers with the effect it chose and whether it took the event. */
+private fun drag(canvas: String, type: String, x: Int, y: Int, data: JsAny): String = js(
+    """(() => {
+        const target = document.getElementById(canvas);
+        const box = target.getBoundingClientRect();
+        const event = new DragEvent(type, { bubbles: true, cancelable: true, clientX: box.left + x, clientY: box.top + y });
+        Object.defineProperty(event, 'dataTransfer', { value: data });
+        target.dispatchEvent(event);
+        return data.dropEffect + ' ' + event.defaultPrevented;
+    })()""",
+)
 
 private fun handedOut(): Promise<JsString> = js(
     "Promise.all(globalThis.kpuiFilesTest.out).then(all => all.map(it => typeof it === 'string' ? it : it.name + ':' + it.type + ':' + it.size).join(' '))",
