@@ -2990,6 +2990,13 @@ that "remind me on that day to do this" rings.
   lead to the contact. On the phone they are read from its contacts, whichever account those are in
   (`AndroidBirthdays`), after asking for the permission; on the computer from the folder of kpui's
   contacts, or any folder `contacts` with vCards beside the calendar's (`StoredBirthdays`).
+- [x] **Public holidays** (`HolidayCalendar`) of 33 countries, to switch on by name under "Public holidays",
+  the device's own country first; Germany's states, Switzerland's cantons, the parts of the United Kingdom, and
+  Alsace and Moselle have their own. Nothing is fetched: `HolidayPlaces` has the laws' rules (the 26th of
+  October, the Friday before Easter, the first Monday of May, a day off for a holiday on a weekend), which
+  were compared with the Python package `holidays` for 2024 to 2040. Each place is a calendar with a name, a colour and
+  a reminder to set. Not in it are the countries whose holidays go by the moon, and the days off that
+  a government moves by decree (Hungary, Latvia, Greece's first of May): a calendar from the web has those.
 - [x] **Moved by hand** (`HoursDrag`): in the week and the day an event goes to another time or day under
   a finger that has rested on it, or under the mouse at once, by quarters of an hour; its lower edge
   sets the end, and a free place dragged over is a new event of that length. The hours scroll along near

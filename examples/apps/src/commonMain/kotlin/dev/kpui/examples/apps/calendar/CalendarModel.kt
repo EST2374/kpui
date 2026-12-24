@@ -39,6 +39,9 @@ sealed interface CalendarScreen {
     /** The events of a file, and which calendar they go to. */
     data object Import : CalendarScreen
 
+    /** The countries whose public holidays there are to choose. */
+    data object Holidays : CalendarScreen
+
     /** The account the calendars sync with. */
     data object Account : CalendarScreen
 }
@@ -119,12 +122,14 @@ class CalendarModel(
     private val subscriptions: SubscribedCalendars? = null,
     /** The birthdays of the contacts, part of [source] too ([JoinedCalendars.withBirthdays]); `null` where there are no contacts. */
     private val birthdays: BirthdayCalendar? = null,
+    /** The public holidays, part of [source] too ([JoinedCalendars.withHolidays]); `null` where they are not offered. */
+    private val holidays: HolidayCalendar? = null,
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
-    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true || birthdays?.on == true
+    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true || birthdays?.on == true || holidays?.on == true
 
     /** Whether only the app's own calendars show, since the phone's may not be read. */
     val lacksPhone: Boolean get() = reads && !access.allowed && access.access != Access.Unknown
@@ -174,6 +179,7 @@ class CalendarModel(
                 CalendarScreen.Edit, CalendarScreen.Import -> null
                 CalendarScreen.Search -> "search"
                 CalendarScreen.Calendars -> "calendars"
+                CalendarScreen.Holidays -> "holidays"
                 CalendarScreen.Account -> "account"
             }
         },
@@ -182,6 +188,7 @@ class CalendarModel(
                 text == "pages" -> CalendarScreen.Pages
                 text == "search" -> CalendarScreen.Search
                 text == "calendars" -> CalendarScreen.Calendars
+                text == "holidays" && holidays != null -> CalendarScreen.Holidays
                 text == "account" -> CalendarScreen.Account
                 text.startsWith("event ") -> CalendarRings.event(text.removePrefix("event "))?.let { CalendarScreen.Event(it.first, it.second) }
                 else -> null
@@ -342,8 +349,42 @@ class CalendarModel(
         }?.let { own(it) }
     }
 
-    /** Reminds of the events of the calendar [id], one from the web or the birthdays, as [leads] says. */
+    // -----------------------------------------------------------------------------------------
+    // Public holidays
+    // -----------------------------------------------------------------------------------------
+
+    /** The places whose public holidays show. */
+    var holidayPlaces: Set<String> by state(holidays?.chosen.orEmpty())
+        private set
+
+    /** The countries whose public holidays can be chosen, the user's own first; empty where they are not offered. */
+    val holidayCountries: List<HolidayPlace> = holidays?.countries.orEmpty()
+
+    /** Whether [place] is the country this device is set to. */
+    fun isHome(place: HolidayPlace): Boolean = holidays?.isHome(place) == true
+
+    /** Shows the public holidays of [place], or takes them out again. */
+    fun showHolidays(place: HolidayPlace, on: Boolean) {
+        val calendar = holidays ?: return
+        // Hidden before it was taken out, it would come back hidden.
+        switched = switched.filterTo(HashSet()) { JoinedCalendars.holidays(it.drop(1)) != place.id }
+        settings.setLines(SWITCHED, switched)
+        if (on) calendar.add(place) else calendar.remove(place)
+        holidayPlaces = calendar.chosen
+        load()
+    }
+
+    /** Reminds of the events of the calendar [id], one from the web, the birthdays or public holidays, as [leads] says. */
     fun remindOf(id: String, leads: CalendarLeads) {
+        val place = JoinedCalendars.holidays(id)
+        if (place != null) {
+            launch {
+                if (leads.any) allowNotifications()
+                holidays?.remind(place, leads.wholeDays)
+                load()
+            }
+            return
+        }
         if (JoinedCalendars.isBirthdays(id)) {
             launch {
                 if (leads.any) allowNotifications()
@@ -366,6 +407,7 @@ class CalendarModel(
         launch {
             if (!source.deleteCalendar(id)) problem = "The calendar could not be deleted."
             hasBirthdays = birthdays?.on == true
+            holidayPlaces = holidays?.chosen.orEmpty()
             load()
         }
     }

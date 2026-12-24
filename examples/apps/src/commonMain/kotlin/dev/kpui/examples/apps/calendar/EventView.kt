@@ -401,6 +401,10 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
                         view.asking = Confirmation("Remove “${old.name}”?", "The birthdays do not show here any more. The contacts keep them.", "Remove") { view.model.deleteCalendar(old.id) }
                         return@onClick
                     }
+                    if (JoinedCalendars.holidays(old.id) != null) {
+                        view.asking = Confirmation("Remove “${old.name}”?", "They do not show here any more. You can add them again under “Public holidays”.", "Remove") { view.model.deleteCalendar(old.id) }
+                        return@onClick
+                    }
                     if (old.from != null) {
                         view.asking = Confirmation("Remove “${old.name}”?", "Its events do not show here any more. You can add it again with its link.", "Remove") { view.model.deleteCalendar(old.id) }
                         return@onClick
@@ -498,11 +502,12 @@ internal fun Div.calendarsPage(view: CalendarView) {
                 }
             }
         }
-        if (model.makesCalendars || model.subscribes || model.offersBirthdays) div {
+        if (model.makesCalendars || model.subscribes || model.offersBirthdays || model.holidayCountries.isNotEmpty()) div {
             row(); wrap(); gap(8.px)
             if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
             if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }
             if (model.offersBirthdays) button("Add birthdays") { id("add-birthdays"); h(44.px); onClick { model.addBirthdays() } }
+            if (model.holidayCountries.isNotEmpty()) button("Public holidays") { id("holidays"); h(44.px); onClick { model.nav.push(CalendarScreen.Holidays) } }
         }
         if (model.platform.canNotify || model.platform.reminds) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }

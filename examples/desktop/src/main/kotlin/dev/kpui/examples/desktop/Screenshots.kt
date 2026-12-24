@@ -1355,6 +1355,31 @@ private fun appShots(shot: Shot) {
             }
         }
     }
+    // Public holidays: where to choose them, and a December with two countries' of them.
+    for ((name, mode) in listOf("calendar-holidays" to ThemeMode.Light, "calendar-holidays-dark" to ThemeMode.Dark, "calendar-holidays-month" to ThemeMode.Light)) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val settings = SettingsStore.inMemory()
+        val holidays = dev.kpui.examples.apps.calendar.HolidayCalendar(settings, home = if (mode == ThemeMode.Dark) "DE" else "AT")
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(
+            dev.kpui.examples.apps.calendar.JoinedCalendars.withHolidays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), holidays), object : PlatformAsker {
+                override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+                override suspend fun openSettings() {}
+            }, dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L), settings, holidays = holidays,
+        )
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (name.endsWith("month")) {
+                holidays.countries.first().let { model.showHolidays(it, true) }
+            } else {
+                model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Holidays)
+                window.renderFrame()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.click(if (mode == ThemeMode.Dark) "holidays-DE-BY" else "holidays-AT")
+            }
+            window.advance(1_000)
+        }
+    }
     // The contacts that a desktop keeps itself.
     fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
         val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()

@@ -88,6 +88,9 @@ class CalendarView(
     // Whether the tasks page lists what is done.
     internal var showsDone: Boolean by state(false)
 
+    // The country whose parts show among the public holidays, by its id: the user's own to begin with.
+    internal var openCountry: String? by state(model.holidayCountries.firstOrNull(model::isHome)?.id)
+
     private var menuOpen by state(false)
 
     // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
@@ -108,6 +111,7 @@ class CalendarView(
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
                 CalendarScreen.Import -> model.importing?.let { importPage(this@CalendarView, it) }
+                CalendarScreen.Holidays -> holidaysPage(this@CalendarView)
                 CalendarScreen.Account -> account?.let { child(it) }
             }
         }
@@ -207,6 +211,7 @@ class CalendarView(
                 item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
                 if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
                 if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
+                if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }
