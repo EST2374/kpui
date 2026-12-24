@@ -126,7 +126,7 @@ numbers and no titles in capitals.</p>
 <p>Any text takes <code>textSize(…)</code>, <code>medium()</code>, <code>semibold()</code>,
 <code>bold()</code> and <code>color(…)</code> in its block. Headings are announced as such to
 screen readers. Numbers that change while one looks at them (a timer, a percentage) should not
-make the text beside them move: give them a minimum width.</p>
+make the text beside them move: <code>tabularNums()</code> makes all digits equally wide.</p>
 
 <h2 id="spacing">Spacing and sizes</h2>
 <p>Whole numbers are steps of <code>metrics.spacingUnit</code>, 4 px as in Tailwind:
@@ -150,9 +150,10 @@ itself; a theme with another unit makes everything denser or roomier at once.</p
 <p><code>rounded(radius)</code> rounds all corners, <code>rounded(topLeft, topRight,
 bottomRight, bottomLeft)</code> each its own, <code>roundedT</code> and <code>roundedB</code>
 the top or bottom ones, as a sheet along the bottom edge has, and <code>roundedFull()</code>
-makes a pill or a circle. kpui's own apps give their surfaces the drop: three round corners and
-a nearly square top-right one, from <code>metrics.dropCorner</code>, so that one app does not
-mix two of them. Round things stay round where that means something: avatars, radio buttons,
+makes a pill or a circle. <code>corners(radius)</code> rounds them the way the theme's
+<a href="theming.html#shape">corner style</a> says. kpui's own apps have the drop unless their
+user picks another shape: three round corners and a nearly square top-right one, from
+<code>metrics.dropCorner</code>, as in the card below. Round things stay round where that means something: avatars, radio buttons,
 the thumb of a switch.</p>
 <pre class="code"><code class="language-kotlin">class OrderCard : View() {
     override fun render() = surface {

@@ -11,7 +11,7 @@ Project site: [est2374.github.io/kpui](https://est2374.github.io/kpui/), with
 the [example apps to try in the browser](https://est2374.github.io/kpui/try/).
 
 **Here for the apps, not for the code?** A launcher, a keyboard, notes, weather, photos and more
-for Android phones are made with kpui. [Using the kpui apps](docs/USING-THE-APPS.md) says in plain
+for Android phones are made with kpui. [Using the kpui apps](https://est2374.github.io/kpui/guide/) says in plain
 words what there is, what each app may see, and how to try them.
 
 | Desktop, light | Desktop, dark | Android |
@@ -271,10 +271,10 @@ benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), example apps (launcher, phone, messages, notes, files, weather,
                    ...), the keyboard, the code editor, a Linux desktop shell, and the desktop,
                    Android, native and web hosts
-docs/              USING-THE-APPS.md for the apps' users; ARCHITECTURE.md, ROADMAP.md,
-                   PERFORMANCE.md, ASSESSMENT.md, STABILITY.md, ... for developers
-site/              the project site and its guides, published to GitHub Pages with docs/images
-                   and the API reference that Dokka makes
+docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, STABILITY.md, ...
+site/              the project site, its guides and the page for the apps' users (guide/),
+                   published to GitHub Pages with docs/images and the API reference that Dokka
+                   makes
 ```
 
 Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in

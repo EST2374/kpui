@@ -69,10 +69,16 @@ layers, as in Qt: the palette, style rules per component, and the single instanc
 
 <h2 id="components">The components</h2>
 <p><code>button</code>, <code>checkbox</code>, <code>radio</code>, <code>switch</code>,
-<code>slider</code>, <code>textField</code>, <code>progressBar</code>, <code>card</code>,
-<code>divider</code>, <code>heading</code>, <code>caption</code> and <code>surface</code>, and
-on popovers <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>,
-<code>commandPalette</code>, <code>tooltip</code>, <code>dialog</code> and <code>sheet</code>.
+<code>chip</code>, <code>segmentedButton</code>, <code>select</code>, <code>slider</code>,
+<code>timePicker</code> and <code>datePicker</code> for choices; <code>textField</code>,
+<code>searchField</code> and <code>textArea</code> for text; <code>surface</code>,
+<code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code>,
+<code>badge</code>, <code>progressBar</code> and <code>progressCircle</code> to show things;
+<code>topBar</code>, <code>navigationBar</code>, <code>navHost</code>, <code>drawer</code>,
+<code>tabBar</code>, <code>splitPane</code> and <code>tree</code> to hold an app together; and
+over the rest <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>,
+<code>commandPalette</code>, <code>tooltip</code>, <code>dialog</code>, <code>sheet</code> and
+<code>snackbar</code>.
 Inputs are controlled: you pass the value and get the new one in <code>onChange</code>. Each has a page with a live demo among the <a href="../components/">components</a>.</p>
 <pre class="code"><code class="language-kotlin">class Settings : View() {
     private var name by state(&quot;&quot;)

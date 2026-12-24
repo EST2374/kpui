@@ -21,7 +21,7 @@ The root `AGENTS.md` applies; besides it:
 - **Roadmaps.** The launcher has `docs/LAUNCHER-ROADMAP.md`, the messenger
   `docs/MESSENGER-ROADMAP.md`, the settings `docs/SETTINGS-ROADMAP.md`, the rest
   `docs/APPS-ROADMAP.md`. How releases and updates reach people is `docs/UPDATES-ROADMAP.md`.
-- **Users read about the apps** in `docs/USING-THE-APPS.md`, most of them no developers: a new
+- **Users read about the apps** in `site/guide/index.html`, most of them no developers: a new
   app, a new permission or a new server that an app asks belongs there too, in plain words.
 - **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive
   them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.

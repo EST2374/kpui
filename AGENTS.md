@@ -124,8 +124,8 @@ examples/isle-web/ the example apps that run in a browser, each on its own page,
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
-docs/              USING-THE-APPS.md (for the apps' users, in plain words), ARCHITECTURE.md,
-                   ROADMAP.md, APPS-ROADMAP.md (with APPS-CHECKPOINT.md, FILES-CONCEPT.md),
+docs/              ARCHITECTURE.md, ROADMAP.md,
+                   APPS-ROADMAP.md (with APPS-CHECKPOINT.md, FILES-CONCEPT.md),
                    LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
                    finished fixes in DESIGN-ROADMAP.md),
@@ -133,8 +133,9 @@ docs/              USING-THE-APPS.md (for the apps' users, in plain words), ARCH
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images,
-                   examples/web as /gallery/ and examples/isle-web as /try/
+site/              the project site (static HTML; guide/ is for the apps' users, in plain words);
+                   .github/workflows/pages.yml publishes it with docs/images, examples/web as
+                   /gallery/ and examples/isle-web as /try/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
