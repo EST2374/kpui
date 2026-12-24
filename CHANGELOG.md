@@ -6,13 +6,60 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
+  Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
+  lines draw a thousand million shapes, so the picture never came and the memory ran out. A
+  picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
+  on a position that moves along a path) is drawn, the missing number read as 0. Painting it
+  ended in an `IndexOutOfBoundsException`.
+- `kpui-core`: `Div.onDragAfterLongPress { }`, a drag that begins once a finger has rested on the
+  element: a row picked up out of a list that scrolls, an icon, a selection to draw. A mouse
+  drags at once. A drag that is cancelled also says rightly that a finger made it.
+- `kpui-core`: a finger that swipes over free space, or off the element it pressed, leaves focus
+  where it is, as a scroll does: the soft keyboard of a search field stays open while something
+  beside the field is dragged. So does a press taken with `Window.claimPress()`. A tap moves
+  focus as before.
+- `kpui-core`: a screen reader no longer reads what lies behind a modal popover (`dialog`, `sheet`,
+  a drawer), on every platform. `Window.semantics()` leaves it out; it
+  has the same ids again afterwards, and a live region in it speaks once the popover is gone, if
+  it changed. The new `Div.modal()` does the same for something opened over a page that is no
+  popover: it covers the siblings before it, for a screen reader, for Tab and for the pointer.
+- `kpui-core` on Android: typing on a hardware keyboard (Bluetooth, USB, a foldable's) while a screen
+  keyboard such as Gboard marks the word at the caret no longer loses or swaps letters. The key
+  replaced the marked word, and Backspace and the arrows did nothing. `Window.finishComposition` leaves the caret
+  where it is, and an `ImeEditable` keeps it there when `imeCompose` marks a word beside it.
+- `kpui-core`: `Spring`, for what a finger lets go of. `animate(target, Spring(), held, velocity)`,
+  on an element and on `Window`, has the value under the finger while it is held and then goes on
+  at the finger's speed, without a jerk, without standing still for a frame and without ever
+  passing the target. Sheets, drawers and `pager` move that way too: let go of, they keep the
+  finger's speed instead of starting a glide of their own, a sheet caught on its way back stays
+  under the finger, and a flick up keeps a sheet however far it was pulled down.
+- The weather's scene is modelled in Blender at every hour of the day, and four people live in it:
+  each place has its own, or one picked in the settings is in all of them (roadmap W5). When it
+  snows, snow lies on the roofs, the trees and the ground.
+- The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
+  window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
+  the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
+  sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
+  building from behind any more.
+- `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
+  colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
+- `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
+  sorted, and what moves is put between what stands still in longer runs. The picture is the same;
+  the 3D of the weather's train takes 1.6 ms a frame instead of 2.5 on a desktop JVM.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
   fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
   colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
   activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
-  Nothing to do for an app that uses `surface { }`.
+  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
+  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
+  color)`.
+  Nothing to do for an app that uses `surface { }`. Under an input method's keys the strip with
+  the buttons has the colour the keys lie on.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -45,9 +92,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Color.tone` says the one it has. `Themes.current`
   is open, for a theme with the user's own choice on top. New style rule `switch.thumb.on`,
   and `StyleSheet + StyleSheet` for the rules of both.
-  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
-  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
-  color)`.
 - `kpui-core` (Android): an app that the user leaves forgets most of the pictures `Kpui.images`
   kept, down to a quarter of its limit (16 MB of 64). What was on the screen last stays. Before,
   they went only once Android counted the app among the background ones that it may end.
@@ -947,6 +991,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
+  browser. So far it was drawn as the box of a missing glyph.
 
 ## 0.1.0
 
