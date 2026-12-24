@@ -326,8 +326,10 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
 	public final fun animate (FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun animate (FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public final fun animate (FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun animate$default (Ldev/kpui/Div;FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun autoFocus ()Ldev/kpui/Div;
 	protected fun buildLayout (Ldev/kpui/Window;)Ldev/kpui/LayoutNode;
 	public final fun caretBounds (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -357,6 +359,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun level (I)Ldev/kpui/Div;
 	public final fun liveRegion (Ldev/kpui/LiveRegion;)Ldev/kpui/Div;
 	public static synthetic fun liveRegion$default (Ldev/kpui/Div;Ldev/kpui/LiveRegion;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun modal (Z)Ldev/kpui/Div;
+	public static synthetic fun modal$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -372,6 +376,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun onDragAfterLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -1422,6 +1427,7 @@ public final class dev/kpui/Model3D {
 	public final fun getNodeNames ()Ljava/util/List;
 	public final fun getTriangleCount ()I
 	public final fun pose ()Ldev/kpui/ModelPose;
+	public final fun recolored (Lkotlin/jvm/functions/Function3;)Ldev/kpui/Model3D;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -2546,6 +2552,16 @@ public final class dev/kpui/SizeClass : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/SizeClass;
 }
 
+public final class dev/kpui/Spring {
+	public fun <init> ()V
+	public fun <init> (I)V
+	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDurationMillis ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/StaleRead {
 	public final fun getDifference ()Ljava/lang/String;
 	public final fun getMessage ()Ljava/lang/String;
@@ -3430,8 +3446,10 @@ public final class dev/kpui/Window {
 	public final fun acceptsFiles (FF)Z
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;)F
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
+	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFF)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
+	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFFILjava/lang/Object;)F
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;

@@ -1799,6 +1799,7 @@ final class dev.kpui/Model3D { // dev.kpui/Model3D|null[0]
 
     final fun animation(kotlin/String): dev.kpui/ModelAnimation? // dev.kpui/Model3D.animation|animation(kotlin.String){}[0]
     final fun pose(): dev.kpui/ModelPose // dev.kpui/Model3D.pose|pose(){}[0]
+    final fun recolored(kotlin/Function3<dev.kpui/Point3D, dev.kpui/Point3D, dev.kpui/Color, dev.kpui/Color>): dev.kpui/Model3D // dev.kpui/Model3D.recolored|recolored(kotlin.Function3<dev.kpui.Point3D,dev.kpui.Point3D,dev.kpui.Color,dev.kpui.Color>){}[0]
     final fun toString(): kotlin/String // dev.kpui/Model3D.toString|toString(){}[0]
 
     final object Companion { // dev.kpui/Model3D.Companion|null[0]
@@ -2833,6 +2834,17 @@ final class dev.kpui/Size { // dev.kpui/Size|null[0]
     }
 }
 
+final class dev.kpui/Spring { // dev.kpui/Spring|null[0]
+    constructor <init>(kotlin/Int = ...) // dev.kpui/Spring.<init>|<init>(kotlin.Int){}[0]
+
+    final val durationMillis // dev.kpui/Spring.durationMillis|{}durationMillis[0]
+        final fun <get-durationMillis>(): kotlin/Int // dev.kpui/Spring.durationMillis.<get-durationMillis>|<get-durationMillis>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Spring.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/Spring.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Spring.toString|toString(){}[0]
+}
+
 final class dev.kpui/StaleRead { // dev.kpui/StaleRead|null[0]
     final val difference // dev.kpui/StaleRead.difference|{}difference[0]
         final fun <get-difference>(): kotlin/String // dev.kpui/StaleRead.difference.<get-difference>|<get-difference>(){}[0]
@@ -3649,6 +3661,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun <#A1: kotlin/Any?> get(dev.kpui/Inherited<#A1>): #A1 // dev.kpui/Window.get|get(dev.kpui.Inherited<0:0>){0§<kotlin.Any?>}[0]
     final fun <#A1: kotlin/Any?> set(dev.kpui/Inherited<#A1>, #A1) // dev.kpui/Window.set|set(dev.kpui.Inherited<0:0>;0:0){0§<kotlin.Any?>}[0]
     final fun acceptsFiles(kotlin/Float, kotlin/Float): kotlin/Boolean // dev.kpui/Window.acceptsFiles|acceptsFiles(kotlin.Float;kotlin.Float){}[0]
+    final fun animate(dev.kpui/ElementId, kotlin/Any, kotlin/Float, dev.kpui/Spring, kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ...): kotlin/Float // dev.kpui/Window.animate|animate(dev.kpui.ElementId;kotlin.Any;kotlin.Float;dev.kpui.Spring;kotlin.Boolean;kotlin.Float;kotlin.Float){}[0]
     final fun animate(dev.kpui/ElementId, kotlin/Any, kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ...): kotlin/Float // dev.kpui/Window.animate|animate(dev.kpui.ElementId;kotlin.Any;kotlin.Float;kotlin.Int;dev.kpui.Easing){}[0]
     final fun animate(dev.kpui/ElementId, kotlin/Any, kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ..., kotlin/Float): kotlin/Float // dev.kpui/Window.animate|animate(dev.kpui.ElementId;kotlin.Any;kotlin.Float;kotlin.Int;dev.kpui.Easing;kotlin.Float){}[0]
     final fun availableActions(): kotlin.collections/List<kotlin.reflect/KClass<out dev.kpui/Action>> // dev.kpui/Window.availableActions|availableActions(){}[0]
@@ -3867,6 +3880,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun <#A1: dev.kpui/Action> onAction(kotlin.reflect/KClass<#A1>, kotlin/Function2<dev.kpui/ActionEvent, #A1, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAction|onAction(kotlin.reflect.KClass<0:0>;kotlin.Function2<dev.kpui.ActionEvent,0:0,kotlin.Unit>){0§<dev.kpui.Action>}[0]
     final fun accessibilityText(kotlin/Function1<dev.kpui/AccessibilityTextScope, dev.kpui/AccessibilityText?>): dev.kpui/Div // dev.kpui/Div.accessibilityText|accessibilityText(kotlin.Function1<dev.kpui.AccessibilityTextScope,dev.kpui.AccessibilityText?>){}[0]
     final fun active(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.active|active(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
+    final fun animate(kotlin/Float, dev.kpui/Spring, kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Function2<dev.kpui/StyleScope, kotlin/Float, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.animate|animate(kotlin.Float;dev.kpui.Spring;kotlin.Boolean;kotlin.Float;kotlin.Float;kotlin.Function2<dev.kpui.StyleScope,kotlin.Float,kotlin.Unit>){}[0]
     final fun animate(kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ..., kotlin/Float, kotlin/Function2<dev.kpui/StyleScope, kotlin/Float, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.animate|animate(kotlin.Float;kotlin.Int;dev.kpui.Easing;kotlin.Float;kotlin.Function2<dev.kpui.StyleScope,kotlin.Float,kotlin.Unit>){}[0]
     final fun animate(kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ..., kotlin/Function2<dev.kpui/StyleScope, kotlin/Float, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.animate|animate(kotlin.Float;kotlin.Int;dev.kpui.Easing;kotlin.Function2<dev.kpui.StyleScope,kotlin.Float,kotlin.Unit>){}[0]
     final fun autoFocus(): dev.kpui/Div // dev.kpui/Div.autoFocus|autoFocus(){}[0]
@@ -3890,6 +3904,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]
     final fun level(kotlin/Int): dev.kpui/Div // dev.kpui/Div.level|level(kotlin.Int){}[0]
     final fun liveRegion(dev.kpui/LiveRegion = ...): dev.kpui/Div // dev.kpui/Div.liveRegion|liveRegion(dev.kpui.LiveRegion){}[0]
+    final fun modal(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.modal|modal(kotlin.Boolean){}[0]
     final fun occlude(): dev.kpui/Div // dev.kpui/Div.occlude|occlude(){}[0]
     final fun onAccessKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessKey|onAccessKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onAccessibilityAction(dev.kpui/AccessibilityAction, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessibilityAction|onAccessibilityAction(dev.kpui.AccessibilityAction;kotlin.Function0<kotlin.Unit>){}[0]
@@ -3903,6 +3918,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDrag(dev.kpui/DragAxis = ..., kotlin/Function1<dev.kpui/DragEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDrag|onDrag(dev.kpui.DragAxis;kotlin.Function1<dev.kpui.DragEvent,kotlin.Unit>){}[0]
+    final fun onDragAfterLongPress(kotlin/Function1<dev.kpui/DragEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDragAfterLongPress|onDragAfterLongPress(kotlin.Function1<dev.kpui.DragEvent,kotlin.Unit>){}[0]
     final fun onFileDrop(kotlin/Function1<dev.kpui/FileDropEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFileDrop|onFileDrop(kotlin.Function1<dev.kpui.FileDropEvent,kotlin.Unit>){}[0]
     final fun onFilesOver(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFilesOver|onFilesOver(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onHover(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onHover|onHover(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]

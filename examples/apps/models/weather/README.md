@@ -1,0 +1,56 @@
+# The models of the weather's scene
+
+The house and its rooms, the office, the train and the town it passes, the park, and the people
+who live the day in them are modelled in Blender, by the scripts here: so they can be changed
+without starting over. They end up in Kotlin objects (`HouseModels.kt`, `MilaModels.kt`, ...),
+since the example apps have no files of their own on their platforms. `DayStage.kt` draws them.
+
+    pip install bpy                          # Blender as a Python module
+    python build.py                          # everything, in half a minute
+    python build.py --keep out office noah   # only these, and their files stay in out/
+
+The `.blend` files that `--keep` leaves open in Blender, the `.glb` files in the animation viewer
+(`./gradlew :examples:desktop:runViewer`). `WeatherTest` pictures every hour, and everybody in
+it, in `examples/apps/build/weather/`.
+
+| Script | What it holds |
+| --- | --- |
+| `kit.py` | shapes, colours, shade, bones, and writing the files small |
+| `house.py` | the house that three rooms share, its window, lamp and garden |
+| `bedroom.py`, `kitchen.py`, `living.py`, `office.py` | the rooms, and what people do there |
+| `park.py`, `train.py` | outside |
+| `person.py` | the bones everybody has, what they can wear, and the people themselves (`CAST`) |
+| `cast.py` | everybody in every scene |
+
+## Somebody new
+
+Add a `Who` to `CAST` in `person.py`: skin, hair and how it is worn, build, beard or glasses, and
+the colours for the night, the armchair, the desk and the park. Movements are made for the bones
+and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Each takes about
+400 KB of files, 550 KB of source as base64 text.
+
+## Rules
+
+- One unit is as in the app's scene, y up, people looking along z. The camera stands in front and
+  never moves, so what it cannot see is left out (`seen`).
+- Colours sit on the vertices, with the shade in corners worked out once and multiplied in
+  (`Model.shade`). There are no pictures to load, and no light to work out for it. Large areas are
+  no lighter than about 0xD0: the noon sun would burn them out.
+- kpui sorts triangles by their distance. What lies flat on something else, a picture on a wall,
+  is a file of its own and drawn on a `layer` above it.
+- The same sorting is why no triangle may be long beside small ones, and why two faces never lie
+  in one plane: the far end of a long triangle comes out in front of what stands on it, as a
+  shard. Large flat things (a ceiling, the roof's underside, a wall of the train) are sheets cut
+  into pieces about as large as what stands near them, with nothing behind them that the camera
+  cannot see (`facing`, `sliced`, `without`).
+- A line between two colours is cut into the shape (`cuts` of `Model.add`), not left to the
+  triangles' corners, which would draw it as teeth. Where one colour runs into the next, the
+  paint changes slowly instead: no noise finer than the triangles.
+- What is round is made round (`cloud` for leaves, `lathe`, a closed `tube` for a frame) and then
+  evened (`melt` with `even`), rather than left with the lumps of a coarse mesh.
+- What stands still costs next to nothing after the first frame, what moves is worked out in
+  every frame: people have about 2,000 triangles, and all that passes the train about 4,000.
+- Snow is not in the files but for the heaps on the roofs (`snow`): the app paints what stands
+  outside white where it faces up (`Outside` in `WeatherModels.kt`), so a floor in the same file as a
+  roof needs its place left out there.
+- A movement starts where it ends.
