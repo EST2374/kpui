@@ -16,6 +16,19 @@ class IdeSessionTest {
     }
 
     @Test
+    fun whatRanIsKept() {
+        val runs = listOf(
+            RunTarget("CartTest", "./gradlew :test --tests a.B --info", "/p", "/p/src/B.kt", TestTask(TestTool.Gradle, "./gradlew :test", "/p/build/x"), "./gradlew :test --tests a.B"),
+            RunTarget("a.sh", "sh a.sh one 'two three'", "/p", "/p/a.sh", made = "sh a.sh"),
+        )
+        val session = IdeSession("/p", emptyList(), null, runs = runs)
+        assertEquals(session, IdeSession.decode(session.encode()))
+        // A name that would break the lines is left out, and so is a line that is no run.
+        val odd = RunTarget("a\tb.sh", "sh 'a\tb.sh'", "/p")
+        assertEquals(session, IdeSession.decode(session.copy(runs = listOf(odd) + runs).encode() + "run\tx\n"))
+    }
+
+    @Test
     fun brokenTextGivesNoSessionOrLeavesOutWhatIsBroken() {
         assertNull(IdeSession.decode(""))
         assertNull(IdeSession.decode("file\t/p/a.kt\n"))
