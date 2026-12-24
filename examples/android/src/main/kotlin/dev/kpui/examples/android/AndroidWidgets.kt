@@ -6,17 +6,15 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import dev.kpui.Image
-import dev.kpui.Kpui
 import android.os.Bundle
 import android.util.SizeF
 import dev.kpui.android.KpuiView
@@ -38,7 +36,7 @@ import kotlin.math.ceil
  */
 class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private val manager = AppWidgetManager.getInstance(activity)
-    private val host = AppWidgetHost(activity, HOST_ID)
+    private val host = Host(activity)
 
     // Read each time: the activity lives on when the user picks another display size.
     private val density get() = activity.resources.displayMetrics.density
@@ -61,26 +59,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private var pendingId = -1
     private var pendingDone: ((String?) -> Unit)? = null
 
-    fun startListening() {
-        host.startListening()
-        drawOwnAfterUpdate()
-    }
-
-    /**
-     * Has this app's own widgets draw themselves once after it was updated. Android empties them
-     * then and asks them to, in a message that is lost when the launcher, which is this very app,
-     * is started again at the same moment: the widget stayed empty until its next half hour
-     * (FEEDBACK.md, launcher 237).
-     */
-    private fun drawOwnAfterUpdate() {
-        val updated = activity.packageManager.getPackageInfo(activity.packageName, 0).lastUpdateTime
-        val settings = Kpui.settings("launcher-widgets")
-        if (settings.long(DRAWN_FOR) == updated) return
-        settings[DRAWN_FOR] = updated
-        val app = activity.applicationContext
-        // A moment later, so that the system is done emptying them.
-        Handler(Looper.getMainLooper()).postDelayed({ WeatherWidgets.updateAll(app) }, AFTER_UPDATE_MILLIS)
-    }
+    fun startListening() = host.startListening()
 
     fun stopListening() = host.stopListening()
 
@@ -293,6 +272,46 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         }
     }
 
+    /**
+     * Has the widget [id] of this app draw itself, with the message Android sends for that. When
+     * the app is updated Android empties its widgets and asks them to draw, but that message is
+     * lost where the launcher is this very app: Android stops the home screen's process for the
+     * update, more than once, and the message goes with it. The widget then stayed empty until
+     * its next half hour (FEEDBACK.md, launcher 237).
+     */
+    private fun askToDraw(id: Int, provider: ComponentName) {
+        activity.sendBroadcast(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(id)),
+        )
+    }
+
+    /** The host, whose views notice when they have nothing to show. */
+    private inner class Host(context: Context) : AppWidgetHost(context, HOST_ID) {
+        override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?): AppWidgetHostView = HostView(context)
+    }
+
+    /**
+     * A widget's view that asks a widget of this app to draw itself whenever Android has nothing
+     * for it: once it was made, and after each update of the app, whatever became of the message
+     * the system sends. Other apps are asked by Android and get theirs.
+     */
+    private inner class HostView(context: Context) : AppWidgetHostView(context), Runnable {
+        override fun updateAppWidget(views: RemoteViews?) {
+            super.updateAppWidget(views)
+            removeCallbacks(this)
+            // A moment later: a drawing of its own may be on its way, and an update of the app
+            // tells of its new providers one after the other.
+            if (views == null) postDelayed(this, EMPTY_MILLIS)
+        }
+
+        override fun run() {
+            val provider = appWidgetInfo?.provider ?: return
+            if (provider.packageName == context.packageName) askToDraw(appWidgetId, provider)
+        }
+    }
+
     private fun tellSize(view: AppWidgetHostView, width: Float, height: Float) {
         if (Build.VERSION.SDK_INT >= 31) {
             view.updateAppWidgetSize(Bundle(), listOf(SizeF(width, height)))
@@ -314,9 +333,8 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         /** The host's own id, which keeps its widgets apart from other hosts' in this app ("kp"). */
         const val HOST_ID = 0x6B70
 
-        /** The app's update after which its own widgets were last drawn, in the settings. */
-        const val DRAWN_FOR = "drawn-for"
-        const val AFTER_UPDATE_MILLIS = 2_000L
+        /** How long a widget of this app may have nothing to show before it is asked to draw. */
+        const val EMPTY_MILLIS = 1_000L
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72

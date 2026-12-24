@@ -1958,8 +1958,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
     that pixel once and keeps it, and a widget hears of its size once that has settled. That uncovered another: after an
     update of the app its own weather widget stayed empty, since Android's one request to draw it
-    was lost with the old process, and the many sizes had hidden it. The launcher now has the
-    app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
+    was lost with the old process, and the many sizes had hidden it. The launcher first had the
+    weather drawn once after each update, which was lost in turn when Android stopped the
+    launcher a second time; now the view of a widget asks this app to draw it whenever Android
+    has nothing for it, the steps' and the calendar's too. *Would help:* nothing at the desk has a widget of
     Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
     phone comes first, not last.
 237. **kpui reads QR codes and cannot show one (account).** The camera app knows what a code says; for
