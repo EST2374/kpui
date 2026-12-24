@@ -43,6 +43,7 @@ class RemoteProject private constructor(
     private val deletesToTrash: Boolean,
     private val knowsGit: Boolean,
     private val commits: Boolean,
+    private val splits: Boolean,
     first: JsonRpc,
 ) : AutoCloseable {
     /** The project's files, through the host. */
@@ -132,7 +133,7 @@ class RemoteProject private constructor(
             once("delete", mapOf("path" to path))
         }
 
-        override val git: Git? = if (knowsGit) RemoteGit(commits, ::request, ::once) else null
+        override val git: Git? = if (knowsGit) RemoteGit(commits, splits, ::request, ::once) else null
 
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
@@ -219,7 +220,9 @@ class RemoteProject private constructor(
             val knowsGit = welcome["git"].asBoolean() == true
             // A host from before only says what changed.
             val commits = welcome["commits"].asBoolean() == true
-            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, commits, rpc)
+            // And one that does not know of parts would commit the whole file.
+            val splits = welcome["splits"].asBoolean() == true
+            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, commits, splits, rpc)
         }
 
         /** How long a handshake may take, connecting included, before it counts as no answer. */

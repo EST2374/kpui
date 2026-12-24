@@ -160,13 +160,15 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram { arguments, complaints ->
+    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } }) { call ->
         withContext(Dispatchers.IO) {
             try {
-                val builder = ProcessBuilder(listOf("git") + arguments)
-                if (complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+                val builder = ProcessBuilder(listOf("git") + call.arguments)
+                if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+                builder.environment() += call.environment
                 val process = builder.start()
-                process.outputStream.close()
+                // What reads something says nothing before it has all of it.
+                process.outputStream.use { input -> call.input?.let { input.write(it.encodeToByteArray()) } }
                 val printed = process.inputStream.readBytes()
                 GitAnswer(process.waitFor() == 0, printed.decodeToString())
             } catch (failure: IOException) {

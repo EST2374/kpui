@@ -66,6 +66,7 @@ class RemoteHost(
                 "deletesToTrash" to fs.deletesToTrash,
                 "git" to (fs.git != null),
                 "commits" to (fs.git?.commits == true),
+                "splits" to (fs.git?.splits == true),
             )
             if (server == null) {
                 transport.send(Json.write(welcome))

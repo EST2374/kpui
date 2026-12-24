@@ -3199,7 +3199,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     index, runs the repository's hooks and shows what they or Git have against it; the last
     commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
     A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
-    Git can ask for a password. Not done: choosing single lines of a file. Pictures `commit-*`.
+    Git can ask for a password. Pictures `commit-*`.
+  - [x] Committing a part of a file: each change in the comparison has a tick (on a phone a tap
+    anywhere on it), and what stays out is in the file as before, for the next commit. The text
+    that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
+    own, so that hooks run and what waits in the repository's index stays there; the same from a
+    phone in a project on a computer. The choice follows the file while it is edited; where it
+    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
+    change, a part of a new file.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before

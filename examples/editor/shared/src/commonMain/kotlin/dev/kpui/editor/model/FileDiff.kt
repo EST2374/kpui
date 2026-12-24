@@ -27,6 +27,29 @@ class FileDiff(old: String, new: String) {
     private val changes = lineChanges(this.old.toString(), this.new.toString())
     private val lines = this.new.toString().lineTotal()
 
+    // How the old text ends its lines; a single line has no say in it.
+    private val windowsBreaks = "\r\n" in if ('\n' in old) old else new
+
+    /**
+     * The line of the old text that each change starts at, from the top: what a change is known
+     * by, since it stays the same while others are made and undone in the new text.
+     */
+    val changeStarts: List<Int> = ArrayList<Int>(changes.size).also { starts ->
+        // The lines that the changes before made the new text longer by.
+        var longer = 0
+        for (change in changes) {
+            starts += change.fromLine - longer
+            longer += change.toLine - change.fromLine - change.old.lineTotal()
+        }
+    }
+
+    /**
+     * Whether [part] gives a text that can stand for the file: not where a character was in no
+     * encoding that is read here, and not where the old lines end now in one way, now in another.
+     */
+    val splits: Boolean = '\uFFFD' !in old && '\uFFFD' !in new &&
+        !("\r\n" in old && old.indices.any { old[it] == '\n' && (it == 0 || old[it - 1] != '\r') })
+
     /** How many lines are new, and how many are gone. */
     val added: Int = changes.sumOf { it.toLine - it.fromLine }
     val removed: Int = changes.sumOf { it.old.lineTotal() }
@@ -62,6 +85,38 @@ class FileDiff(old: String, new: String) {
         }
         if (changes.isNotEmpty()) same(lines, after = 0)
         return out
+    }
+
+    /** The change that [row] belongs to, by its line in [changeStarts], or -1 for a line that is the same in both. */
+    fun changeOf(row: DiffRow.Line): Int {
+        if (!row.isAdded && !row.isRemoved) return -1
+        var low = 0
+        var high = changes.size - 1
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            val from = if (row.isRemoved) changeStarts[middle] else changes[middle].fromLine
+            if (from <= (if (row.isRemoved) row.old else row.new)) low = middle else high = middle - 1
+        }
+        return changeStarts[low]
+    }
+
+    /** The old text with the changes in it, but for those that start at the lines [leftOut] ([changeStarts]). Its lines end as the old ones do. */
+    fun part(leftOut: Set<Int>): String {
+        val before = old.toString()
+        val after = new.toString()
+        val out = StringBuilder(after.length)
+        // Up to where the old text is taken over, and how far the new one is ahead of it.
+        var taken = 0
+        var ahead = 0
+        for ((index, change) in changes.withIndex()) {
+            val start = change.start - ahead
+            out.append(before, taken, start)
+            if (changeStarts[index] in leftOut) out.append(change.old) else out.append(after, change.start, change.end)
+            taken = start + change.old.length
+            ahead += change.end - change.start - change.old.length
+        }
+        out.append(before, taken, before.length)
+        return if (windowsBreaks) out.toString().replace("\n", "\r\n") else out.toString()
     }
 
     // The lines of a text; what follows its last line break is one only when there is something.

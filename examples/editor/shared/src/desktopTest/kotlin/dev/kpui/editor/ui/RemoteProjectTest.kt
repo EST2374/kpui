@@ -141,7 +141,13 @@ class RemoteProjectTest {
         assertEquals(3, same("authors") { it.annotate(root, app, status) }!!.size)
         same("message") { it.lastMessage(root) }
 
-        // And what the phone tells it to do is done.
+        // And what the phone tells it to do is done, also with a part of a file.
+        val whole = File(app).readText()
+        assertNull(answer { far.commit(root, listOf(app), status, "A part", parts = mapOf(app to "// first\n" + whole)) })
+        assertEquals("// first\n" + whole, answer { near.committed(app, near.files(root)!!) })
+        assertEquals(whole, File(app).readText())
+        assertTrue(answer { far.commit(root, listOf(app), status, "Late", parts = mapOf(app to "x\n")) }.orEmpty().startsWith("There is another commit since"))
+        assertFailsWith<LspException> { answer { far.commit(root, listOf(app), status, "no", parts = mapOf("/etc/passwd" to "x")) } }
         assertNull(answer { far.commit(root, listOf(app, "$root/New.kt"), status, "From the phone") })
         assertEquals("From the phone", answer { near.lastMessage(root) })
         assertEquals(emptyMap(), answer { near.status(root) }!!.changes)

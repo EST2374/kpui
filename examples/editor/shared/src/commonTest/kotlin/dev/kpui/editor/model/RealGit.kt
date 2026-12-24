@@ -106,6 +106,8 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     run("rm .git/hooks/pre-commit")
     assertNull(git.commit(root, listOf("$app/One.kt"), status(), "Hooked"))
 
+    checkParts(git, fs, root, ::run)
+
     // A merge with a conflict goes in as a whole.
     run("git switch -q -c side HEAD~1 && echo side > app/One.kt && echo s > Side.kt && git add . && git commit -q -m side && git switch -q main && ! git merge -q side > /dev/null 2>&1")
     val merge = status()
@@ -270,4 +272,69 @@ private suspend fun checkMerges(git: Git, root: String, run: (command: String) -
     assertEquals(0, git.onlyOn(root, GitBranch("feat/better")))
     assertNull(git.deleteBranch(root, GitBranch("feat/better")))
     assertEquals(false, "feat/better" in names())
+}
+
+// Commits a part of what changed in a file; leaves everything committed.
+private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (String) -> Unit) {
+    val app = "$root/app"
+    suspend fun said(command: String): String {
+        run("git $command > .git/said")
+        return fs.read("$root/.git/said")
+    }
+    suspend fun status(): GitStatus = assertNotNull(git.files(root))
+    val lines = (1..9).joinToString("") { "$it\n" }
+    val names = listOf("Part ü.sh", "Was.kt", "Whole.kt", "Gone.kt")
+    for (name in names) fs.write("$app/$name", "// $name\n$lines")
+    run("cd app && chmod +x 'Part ü.sh' && git add . && git commit -q -m parts && git rm -q Gone.kt && git mv Was.kt Is.kt")
+    val new = lines.replace("2\n", "two\n").replace("8\n", "eight\n")
+    val part = lines.replace("2\n", "two\n")
+    fs.write("$app/Part ü.sh", "// Part ü.sh\n$new")
+    fs.write("$app/Is.kt", "// Was.kt\n$new")
+    fs.write("$app/Whole.kt", "// Whole.kt\n$new")
+    fs.write("$app/New.kt", "new\n")
+    // Something else that waits in the index is not taken along, nor lost.
+    fs.write("$app/One.kt", "in the index\n")
+    run("git add app/One.kt && echo later > app/One.kt")
+    val before = status()
+    val paths = listOf("Part ü.sh", "Is.kt", "Whole.kt", "Gone.kt", "New.kt").map { "$app/$it" }
+    val parts = mapOf("$app/Part ü.sh" to "// Part ü.sh\n$part", "$app/Is.kt" to "// Was.kt\n$part")
+
+    // One that a hook refuses changes nothing.
+    val index = said("ls-files --stage")
+    run("printf '#!/bin/sh\\ngit diff --cached --name-only | grep -q One.kt || echo not now >&2\\nexit 1\\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit")
+    assertEquals("not now", git.commit(app, paths, before, "Parts", parts = parts))
+    assertEquals(index, said("ls-files --stage"))
+    run("rm .git/hooks/pre-commit")
+
+    // From a folder of the repository, as the project may be one.
+    assertNull(git.commit(app, paths, before, "Parts", parts = parts))
+    assertEquals("Parts", git.lastMessage(root))
+    assertEquals("A\tapp/New.kt\nD\tapp/Gone.kt\nD\tapp/Was.kt\nA\tapp/Is.kt\nM\tapp/Part ü.sh\nM\tapp/Whole.kt\n".lines().sorted(), said("-c core.quotePath=false show --format= --name-status --no-renames").lines().sorted())
+    assertEquals("// Part ü.sh\n$part", said("cat-file blob 'HEAD:app/Part ü.sh'"))
+    assertEquals("// Was.kt\n$part", said("cat-file blob HEAD:app/Is.kt"))
+    assertEquals("// Whole.kt\n$new", said("cat-file blob HEAD:app/Whole.kt"))
+    assertEquals("100755", said("ls-tree HEAD 'app/Part ü.sh'").substringBefore(' '), "it can still be run")
+    // The files are as they were, and the rest of what changed waits.
+    assertEquals("// Part ü.sh\n$new", fs.read("$app/Part ü.sh"))
+    val after = status()
+    assertEquals(mapOf("$app/Part ü.sh" to GitChange.Modified, "$app/Is.kt" to GitChange.Modified, "$app/One.kt" to GitChange.Modified), after.changes - "$root/Extra.kt")
+    assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
+    assertEquals(emptyList(), fs.list(after.folder).map { it.name }.filter { it.startsWith("kpui-commit") })
+
+    // Into the last commit; and not onto one that nobody has seen.
+    assertNull(git.commit(root, listOf("$app/Is.kt"), after, "Parts, more", amend = true, parts = mapOf("$app/Is.kt" to "// Was.kt\n${lines.replace("8\n", "eight\n")}")))
+    assertEquals("// Was.kt\n${lines.replace("8\n", "eight\n")}", said("cat-file blob HEAD:app/Is.kt"))
+    assertEquals(true, git.commit(root, listOf("$app/Is.kt"), after, "Late", parts = mapOf("$app/Is.kt" to "x\n"))?.startsWith("There is another commit since"))
+    assertEquals("Parts, more", git.lastMessage(root))
+
+    // Git's own way with line breaks applies: plain ones in the repository, whatever the text has.
+    run("echo '*.kt text eol=crlf' > .git/info/attributes")
+    fs.write("$app/Whole.kt", "// Whole.kt\r\n${lines.replace("\n", "\r\n")}")
+    assertNull(git.commit(root, listOf("$app/Whole.kt"), status(), "Breaks", parts = mapOf("$app/Whole.kt" to "// Whole.kt\n$part")))
+    assertEquals("// Whole.kt\n$part", said("cat-file blob HEAD:app/Whole.kt"))
+    run("rm .git/info/attributes && git add app && git commit -q -m rest && rm 'app/Part ü.sh' && ln -s One.kt 'app/Part ü.sh' && git add app && git commit -q -m link && ln -sfn New.kt 'app/Part ü.sh'")
+    // What a link leads to is no text with lines.
+    assertEquals("Part ü.sh can only be committed as a whole", git.commit(root, listOf("$app/Part ü.sh"), status(), "Link", parts = mapOf("$app/Part ü.sh" to "x")))
+    run("git checkout -q -- . && printf 'hooked\\n' > app/One.kt && git commit -q -a -m One")
+    assertEquals(setOf("$root/Extra.kt"), status().changes.keys)
 }

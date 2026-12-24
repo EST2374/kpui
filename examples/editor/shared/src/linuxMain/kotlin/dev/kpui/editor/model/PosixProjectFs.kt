@@ -4,8 +4,10 @@ import kotlin.concurrent.AtomicReference
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -44,6 +46,7 @@ import platform.posix.DT_REG
 import platform.posix.EEXIST
 import platform.posix.EINTR
 import platform.posix.FD_CLOEXEC
+import platform.posix.FILE
 import platform.posix.F_SETFD
 import platform.posix.O_CLOEXEC
 import platform.posix.O_CREAT
@@ -57,15 +60,21 @@ import platform.posix.__environ
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fclose
 import platform.posix.fcntl
+import platform.posix.fflush
+import platform.posix.fileno
+import platform.posix.fwrite
 import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.opendir
 import platform.posix.pipe
 import platform.posix.readdir
+import platform.posix.rewind
 import platform.posix.rmdir
 import platform.posix.stat
 import platform.posix.strerror
+import platform.posix.tmpfile
 import platform.posix.unlink
 import platform.posix.waitpid
 
@@ -275,15 +284,21 @@ object PosixProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram { arguments, complaints ->
-        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(listOf(it) + arguments, complaints) } }
+    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { unlink(path) } }) { call ->
+        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(it, call) } }
     }
 
-    // How the program ends and what it prints, or null when it does not start. It reads nothing;
-    // what it complains about goes in between with [complaints], else nowhere.
-    private fun answerOf(command: List<String>, complaints: Boolean): GitAnswer? = memScoped {
+    // How the program ends and what it prints, or null when it does not start.
+    private fun answerOf(program: String, call: GitCall): GitAnswer? = memScoped {
+        val command = listOf(program) + call.arguments
+        // What it reads comes from a file without a name, not from a pipe: a program that ends
+        // before it has read all of it would end this one, too.
+        val input = call.input?.let { text -> unnamed(text.encodeToByteArray()) ?: return null }
         val fds = allocArray<IntVar>(2)
-        if (pipe(fds) != 0) return null
+        if (pipe(fds) != 0) {
+            input?.let { fclose(it) }
+            return null
+        }
         val from = fds[0]
         val to = fds[1]
         // Only the child's copy as its output stays open in it.
@@ -291,14 +306,16 @@ object PosixProjectFs : ProjectFs {
         fcntl(to, F_SETFD, FD_CLOEXEC)
         val actions = alloc<posix_spawn_file_actions_t>()
         posix_spawn_file_actions_init(actions.ptr)
-        posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
+        if (input == null) posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
+        else posix_spawn_file_actions_adddup2(actions.ptr, fileno(input), 0)
         posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
-        if (complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
+        if (call.complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
         else posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
         val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
         val child = alloc<IntVar>()
-        val started = posix_spawn(child.ptr, command.first(), actions.ptr, null, argv, __environ)
+        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(call.environment))
         posix_spawn_file_actions_destroy(actions.ptr)
+        input?.let { fclose(it) }
         close(to)
         if (started != 0) {
             close(from)
@@ -317,6 +334,31 @@ object PosixProjectFs : ProjectFs {
         val status = alloc<IntVar>()
         while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
         GitAnswer(status.value == 0, bytes.decodeToString(0, size))
+    }
+
+    // This program's environment with [more] in it.
+    private fun MemScope.environmentWith(more: Map<String, String>): CPointer<CPointerVar<ByteVar>>? {
+        val own = __environ
+        if (more.isEmpty() || own == null) return own
+        val all = ArrayList<CPointer<ByteVar>?>()
+        // The first of two with one name counts.
+        for ((name, value) in more) all += "$name=$value".cstr.getPointer(this)
+        var at = 0
+        while (true) all += own[at++] ?: break
+        all += null
+        return allocArrayOf(all)
+    }
+
+    // An open file with [bytes] in it, at its start; it is gone when it is closed.
+    private fun unnamed(bytes: ByteArray): CPointer<FILE>? {
+        val file = tmpfile() ?: return null
+        val written = if (bytes.isEmpty()) 0uL else bytes.usePinned { fwrite(it.addressOf(0), 1u, bytes.size.convert(), file) }
+        if (written == bytes.size.toULong() && fflush(file) == 0) {
+            rewind(file)
+            return file
+        }
+        fclose(file)
+        return null
     }
 
     private inline fun update(change: (Map<Int, Watch>) -> Map<Int, Watch>) {

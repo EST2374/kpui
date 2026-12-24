@@ -43,7 +43,10 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
                 // It takes in everything, which is not what was ticked if the phone does not know of it.
                 if (status.merging != (params["merging"].asBoolean() == true)) return "A merge was started or ended on the computer meanwhile. Look at the files again."
-                git.commit(root, paths, status, text(params, "message"), params["amend"].asBoolean() == true)
+                val parts = params["parts"].asObject().orEmpty().entries.associate { (file, text) -> below(file) to (text.asString() ?: throw invalid("No text")) }
+                // The parts were made from this commit's text, which need not be the last one any more.
+                val seen = if (parts.isEmpty()) status else status.copy(commit = id(params["commit"]))
+                git.commit(root, paths, seen, text(params, "message"), params["amend"].asBoolean() == true, parts)
             }
             "gitRollback" -> {
                 val status = ask(git) ?: return NO_REPOSITORY
@@ -115,6 +118,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
  */
 internal class RemoteGit(
     override val commits: Boolean,
+    override val splits: Boolean,
     private val request: suspend (method: String, params: Map<String, Any?>) -> Any?,
     private val once: suspend (method: String, params: Map<String, Any?>) -> Any?,
 ) : Git {
@@ -124,8 +128,12 @@ internal class RemoteGit(
 
     override suspend fun committed(path: String, status: GitStatus): String? = request("gitCommitted", mapOf("path" to path)).asString()
 
-    override suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean): String? =
-        change("gitCommit", mapOf("path" to root, "paths" to paths, "message" to message, "amend" to amend, "merging" to status.merging))
+    override suspend fun commit(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
+    ): String? = change(
+        "gitCommit",
+        mapOf("path" to root, "paths" to paths, "message" to message, "amend" to amend, "merging" to status.merging, "parts" to parts, "commit" to status.commit),
+    )
 
     override suspend fun rollback(root: String, path: String, status: GitStatus): String? = change("gitRollback", mapOf("path" to path))
 

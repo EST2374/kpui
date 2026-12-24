@@ -1,5 +1,9 @@
 package dev.kpui.editor.model
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
 /**
  * What Git knows about a project's files: the editor marks what changed since the last commit.
  * That is only read; the calls that change something ([commit], [rollback]) are there where
@@ -30,9 +34,17 @@ interface Git {
      * committed Git allows no choice: everything that it knows goes in. [amend] puts them into
      * the last commit instead and gives that the message. Returns what Git, or a hook of the
      * repository, said against it, or `null` when it is done.
+     *
+     * Where [splits] says so, a file of [paths] can have another text in the commit than on
+     * disk: the one that [parts] has for it, made from the text in the last commit of [status].
+     * The file itself stays as it is.
      */
-    suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean = false): String? =
-        throw UnsupportedOperationException("Nothing can be committed here")
+    suspend fun commit(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean = false, parts: Map<String, String> = emptyMap(),
+    ): String? = throw UnsupportedOperationException("Nothing can be committed here")
+
+    /** Whether [commit] takes a part of what changed in a file. */
+    val splits: Boolean get() = false
 
     /**
      * Gives the file at [path] back the text and the name it has in the last commit; one that
@@ -293,11 +305,20 @@ class GitPush(val name: String, val command: String)
 class GitAnswer(val succeeded: Boolean, val printed: String)
 
 /**
- * [Git] through the `git` program: [run] starts it with the given arguments and gives its
- * answer, with what it complained about in between where `complaints` is true, or `null` when it
- * is not installed.
+ * A run of `git` with [arguments]: whether what it complains about stands between what it prints
+ * ([complaints]) or goes nowhere, what it reads ([input]; nothing by default), and what its
+ * [environment] has beside the editor's own.
  */
-class GitProgram(private val run: suspend (arguments: List<String>, complaints: Boolean) -> GitAnswer?) : Git {
+class GitCall(
+    val arguments: List<String>, val complaints: Boolean = false, val input: String? = null, val environment: Map<String, String> = emptyMap(),
+)
+
+/**
+ * [Git] through the `git` program: [run] starts it and gives its answer, or `null` when it is not
+ * installed. [remove] deletes a file for good, if there is one: Git's work on a part of a file
+ * leaves one behind.
+ */
+class GitProgram(private val remove: suspend (path: String) -> Unit, private val run: suspend (GitCall) -> GitAnswer?) : Git {
     override suspend fun status(root: String): GitStatus? = status(root, "normal")
 
     private suspend fun status(root: String, newFiles: String): GitStatus? {
@@ -314,6 +335,8 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
 
     override val commits: Boolean get() = true
 
+    override val splits: Boolean get() = true
+
     override suspend fun files(root: String): GitStatus? {
         val status = status(root, "all") ?: return null
         val remotes = git(root, "remote").orEmpty().lines().filter { it.isNotEmpty() }
@@ -323,7 +346,10 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         )
     }
 
-    override suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean): String? {
+    override suspend fun commit(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
+    ): String? {
+        if (parts.isNotEmpty()) return commitParts(root, paths, status, message, amend, parts)
         // One that is in a conflict counts as solved once it is added, as on the command line.
         val untold = paths.filter { status.changes[it] == GitChange.Untracked || status.changes[it] == GitChange.Conflicted }
         if (status.merging) refusal(root, "add", "--update")?.let { return it }
@@ -342,6 +368,44 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
             }
         }
         return refusal(root, *arguments.toTypedArray())
+    }
+
+    // As `git commit --only`, which takes files from the disk alone: the commit is put together in an
+    // index of its own, so that the one of the repository keeps what else was added to it.
+    private suspend fun commitParts(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
+    ): String? {
+        if (status.merging) return "A merge can only be committed as a whole"
+        // The parts would take back what another commit did to the same files.
+        if (git(root, "rev-parse", "--verify", "HEAD")?.trim() != status.commit) return "There is another commit since. Look at the files again."
+        val (up, prefix) = git(root, "rev-parse", "--show-cdup", "--show-prefix")?.split('\n') ?: return "The project is in no Git repository"
+        val file = PathText.child(status.folder, "kpui-commit-" + Random.nextLong().toULong().toString(16))
+        val index = mapOf("GIT_INDEX_FILE" to file)
+        try {
+            refusal(root, "read-tree", "HEAD", environment = index)?.let { return it }
+            val modes = parts.keys.associateWith { path ->
+                val was = status.renamedFrom[path]?.let { TOP + it } ?: spec(root, path)
+                val mode = git(root, "ls-files", "--stage", "-z", "--", was, environment = index)?.substringBefore(' ')
+                // A link's text is where it leads, and a repository in this one has none.
+                if (mode != "100644" && mode != "100755") return "${PathText.name(path)} can only be committed as a whole"
+                mode
+            }
+            // Whether a file is there or gone, new or known: each as it is on the disk.
+            val names = paths.flatMap { path -> listOfNotNull(relative(root, path), status.renamedFrom[path]?.let { up + it }) }
+            refusal(root, "update-index", "--add", "--remove", "--", *names.toTypedArray(), environment = index)?.let { return it }
+            for ((path, text) in parts) {
+                val name = relative(root, path)
+                val blob = git(root, "hash-object", "-w", "--stdin", "--path=$name", input = text)?.trim() ?: return "Git could not keep the text of ${PathText.name(path)}"
+                // Of all of Git's names this one counts from the repository's top, wherever it runs.
+                refusal(root, "update-index", "--add", "--cacheinfo", modes.getValue(path), blob, prefix + name, environment = index)?.let { return it }
+            }
+            val arguments = listOfNotNull("commit", "--quiet", "--message=$message", if (amend) "--amend" else null)
+            refusal(root, *arguments.toTypedArray(), environment = index)?.let { return it }
+        } finally {
+            withContext(NonCancellable) { remove(file) }
+        }
+        val specs = paths.flatMap { path -> listOfNotNull(spec(root, path), status.renamedFrom[path]?.let { TOP + it }) }
+        return refusal(root, "reset", "--quiet", "HEAD", "--", *specs.toTypedArray())?.let { "The commit is made, but Git could not note it in its index:\n$it" }
     }
 
     override suspend fun rollback(root: String, path: String, status: GitStatus): String? {
@@ -515,12 +579,12 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
 
     private fun relative(root: String, path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
 
-    private suspend fun git(folder: String, vararg arguments: String): String? =
-        run(listOf("-C", folder) + CAREFUL + arguments, false)?.takeIf { it.succeeded }?.printed
+    private suspend fun git(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? =
+        run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }?.printed
 
     // Runs a command that changes something; what it says when it fails, else null.
-    private suspend fun refusal(folder: String, vararg arguments: String): String? {
-        val answer = run(listOf("-C", folder) + CAREFUL + arguments, true) ?: return "The git program could not be started"
+    private suspend fun refusal(folder: String, vararg arguments: String, environment: Map<String, String> = emptyMap()): String? {
+        val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, environment = environment)) ?: return "The git program could not be started"
         return if (answer.succeeded) null else answer.printed.trim()
             // Git sets the files it lists in with a tab, which a text on the screen has no glyph for.
             .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }

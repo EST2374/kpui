@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitExchange
@@ -15,17 +16,30 @@ import kotlinx.coroutines.Job
  * What goes into the next commit of the project at [root], in the place of its tree (Ctrl+K):
  * the files that changed, each with a tick, the message, and the button that commits. The file
  * that is selected shows what changed in it, beside the panel ([DiffView]). New files are not
- * ticked by themselves, as in IntelliJ; the message and the ticks stay while the panel is
+ * ticked by themselves, as in IntelliJ; of a changed file single changes can stay out, each
+ * with a tick of its own in the comparison; the message and the ticks stay while the panel is
  * closed. A push runs in the terminal ([inTerminal]), where Git can ask for a password; without
  * a terminal, as for a phone's project on a computer, Git does it here and says how it went.
  */
 class CommitTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
     // What the comparison shows, and its buttons.
-    private val compared = object : DiffSource {
+    private val compared: DiffSource = object : DiffSource {
         override val path: String? get() = shown
         override val fontSize: Float get() = this@CommitTool.fontSize
         override val tabSize: Int get() = this@CommitTool.tabSize
         override fun close() = show(null)
+
+        override val leftOut: Set<Int>?
+            get() {
+                val path = shown ?: return null
+                val now = status ?: return null
+                // A file that is new or gone is so as a whole, and so is a merge.
+                if (!git.splits || now.merging || now.changes[path] != GitChange.Modified) return null
+                if (!isTicked(path)) return comparison.diff?.changeStarts?.toSet()
+                return parted[path]?.starts ?: emptySet()
+            }
+
+        override fun toggle(start: Int) = tickChange(start)
 
         override fun buttons(row: Div, height: Px) {
             val path = shown ?: return
@@ -96,6 +110,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
 
     // The ticks the user set or took away, by path.
     private var chosen: Map<String, Boolean> by state(emptyMap())
+
+    // What stays out of the ticked files that go in with a part of their changes only, by path.
+    private var parted: Map<String, Parted> by state(emptyMap())
     private var selected: Any? by state(null)
     private var folded: Set<Boolean> by state(emptySet())
     private var asked: String? by state(null)
@@ -119,9 +136,35 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         return chosen[path] ?: (now.changes[path] != GitChange.Untracked)
     }
 
-    /** Puts the files at [paths] into the commit, or leaves them out. */
+    /** Puts the files at [paths] into the commit with all that changed in them, or leaves them out. */
     fun tick(paths: Collection<String>, on: Boolean) {
         chosen = chosen + paths.associateWith { on }
+        parted = parted - paths.toSet()
+    }
+
+    /** Whether only a part of what changed in the file at [path] goes into the commit. */
+    fun isParted(path: String): Boolean = isTicked(path) && path in parted
+
+    /** Puts the change of the file [shown] that starts at the line [start] of the committed text into the commit, or leaves it out. */
+    fun tickChange(start: Int) {
+        val path = shown ?: return
+        val diff = comparison.diff ?: return
+        val out = compared.leftOut ?: return
+        leaveOut(path, diff, if (start in out) out - start else out + start)
+    }
+
+    private fun leaveOut(path: String, diff: FileDiff, starts: Set<Int>) {
+        tick(listOf(path), on = starts.size < diff.changeStarts.size)
+        if (starts.isNotEmpty() && isTicked(path)) parted = parted + (path to Parted(diff.old.toString(), starts, diff.changeStarts))
+    }
+
+    // The choice among the changes of [path] once more, for what the file and the last commit are now.
+    private fun chooseAgain(path: String) {
+        val diff = comparison.diff ?: return
+        val choice = parted[path] ?: return
+        // Where the last commit has another text the lines say nothing any more; nothing goes in unasked.
+        if (diff.old.toString() != choice.old) tick(listOf(path), false)
+        else leaveOut(path, diff, choice.starts.filterTo(HashSet()) { it in diff.changeStarts })
     }
 
     /** The files that go into the commit. */
@@ -142,6 +185,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         status = now
         val paths = now?.changes?.keys.orEmpty()
         chosen = chosen.filterKeys { it in paths }
+        parted = if (now?.merging == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
         val path = shown
         if (path != null) show(path.takeIf { it in paths })
         looking?.cancel()
@@ -188,6 +232,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 old = { if (change == GitChange.Untracked || change == GitChange.Added) "" else git.committed(path, now).orEmpty() },
                 new = { if (change == GitChange.Deleted) "" else fs.read(path) },
             )
+            if (shown == path) chooseAgain(path)
         }
     }
 
@@ -233,11 +278,23 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
         val again = amend
         work {
-            (save(paths) ?: marked(paths, now) ?: git.commit(root, paths, now, text, again))?.let { return@work it }
+            (save(paths) ?: marked(paths, now))?.let { return@work it }
+            val parts = HashMap<String, String>()
+            for (path in paths) {
+                val choice = parted[path] ?: continue
+                val diff = FileDiff(git.committed(path, now).orEmpty(), fs.read(path))
+                if (!choice.fits(diff)) {
+                    show(path)
+                    return@work "${PathText.name(path)} changed since you chose what goes in. Look at its ticks again."
+                }
+                parts[path] = diff.part(choice.starts)
+            }
+            git.commit(root, paths, now, text, again, parts)?.let { return@work it }
             message = ""
             amend = false
             amended = null
             chosen = emptyMap()
+            parted = emptyMap()
             val files = if (paths.size == 1) "1 file" else "${paths.size} files"
             done = if (again) "Changed the last commit" else if (now.merging) "Committed the merge" else "Committed $files"
             null
@@ -413,7 +470,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             rows += TreeRow(Group(new, paths), "", 0, expandable = true, expanded = new !in closed)
             if (new !in closed) for (path in paths) rows += TreeRow(path, "", 1)
         }
-        fun toggle(paths: List<String>) = tick(paths, paths.any { !isTicked(it) })
+        fun toggle(paths: List<String>) = tick(paths, paths.any { !isTicked(it) || isParted(it) })
         box.div {
             id("commitFiles")
             col(); flex1(); minH(0.px)
@@ -437,15 +494,18 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 val group = row.key as? Group
                 val paths = group?.paths ?: listOf(row.key as String)
                 val some = paths.any { isTicked(it) }
-                val all = some && paths.all { isTicked(it) }
+                val all = some && paths.all { isTicked(it) && !isParted(it) }
                 val name = group?.name ?: relative(row.key as String)
+                val part = if (group == null) parted[row.key]?.let { "${it.all.size - it.starts.size} of ${it.all.size} changes" } else null
                 checkbox(all, enabled = !now.merging || group?.new ?: (now.changes[row.key] == GitChange.Untracked), style = {
-                    id("tick"); label("Commit $name"); shrink0()
+                    id("tick"); label("Commit $name" + if (part == null) "" else ", $part"); shrink0()
+                    // Neither all nor nothing.
+                    if (some && !all) div { absolute(); left(4.px); top(50.percent); mt((-1).px); w(8.px); h(2.px); bg(palette.accent) }
                 }) { toggle(paths) }
                 if (group != null) {
                     text(group.name) { medium(); shrink0() }
                     val count = paths.count { isTicked(it) }
-                    text(if (some && !all) "$count of ${paths.size}" else "${paths.size}") { textColor(palette.textMuted); textSize(12.px); shrink0() }
+                    text(if (some && count < paths.size) "$count of ${paths.size}" else "${paths.size}") { textColor(palette.textMuted); textSize(12.px); shrink0() }
                     return@tree
                 }
                 val path = row.key as String
@@ -456,7 +516,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 }
                 val folder = relative(path).substringBeforeLast('/', "")
                 val was = now.renamedFrom[path]?.let { PathText.name(it) }?.takeIf { it != PathText.name(path) }
-                text(listOfNotNull(folder.ifEmpty { null }, was?.let { "was $it" }, if (change != GitChange.Conflicted) null else if (path in unsolved) "in conflict" else "solved").joinToString(", ")) {
+                text(listOfNotNull(part, folder.ifEmpty { null }, was?.let { "was $it" }, if (change != GitChange.Conflicted) null else if (path in unsolved) "in conflict" else "solved").joinToString(", ")) {
                     textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0()
                 }
             }
@@ -508,6 +568,12 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 }
             }
         }
+    }
+
+    // A choice among the changes of a file: those of [all] that stay out, by the line of the [old]
+    // text that they start at.
+    private class Parted(val old: String, val starts: Set<Int>, val all: List<Int>) {
+        fun fits(diff: FileDiff): Boolean = diff.splits && diff.changeStarts == all && diff.old.toString() == old
     }
 
     private data class Group(val new: Boolean, val paths: List<String>) {

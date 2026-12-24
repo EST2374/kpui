@@ -55,7 +55,7 @@ class GitCommandsTest {
     private val now = "package shop\n\nclass Cart {\n    private val items = ArrayList<Item>()\n\n    fun total(discount: Int = 0) = items.sumOf { it.price } - discount\n\n    fun isEmpty() = items.isEmpty()\n}\n$filler"
     private val disk = TestDisk(cart to now, notes to "- ship it\n", "$root/src/Item.kt" to "class Item\n")
 
-    private class Commit(val paths: List<String>, val message: String, val amend: Boolean)
+    private class Commit(val paths: List<String>, val message: String, val amend: Boolean, val parts: Map<String, String>)
 
     // Keeps what it is told, and has no changes in what was committed.
     private inner class FakeGit : Git {
@@ -73,10 +73,12 @@ class GitCommandsTest {
         override val commits: Boolean get() = true
         override suspend fun lastMessage(root: String): String = "Last one"
 
-        override suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean): String? {
+        override val splits: Boolean get() = true
+
+        override suspend fun commit(root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>): String? {
             against?.let { return it }
-            made += Commit(paths, message, amend)
-            this.status = this.status.copy(changes = this.status.changes - paths.toSet(), ahead = this.status.ahead + if (amend) 0 else 1)
+            made += Commit(paths, message, amend, parts)
+            this.status = this.status.copy(changes = this.status.changes - (paths - parts.keys).toSet(), ahead = this.status.ahead + if (amend) 0 else 1)
             return null
         }
 
@@ -325,6 +327,85 @@ class GitCommandsTest {
         assertEquals(listOf(cart, gone), tool.ticked)
         window.press(Keys.Space)
         assertEquals(emptyList(), tool.ticked)
+    }
+
+    @Test
+    fun commitsSingleChangesOfAFile() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        fun ticks() = window.find { it.key == "tick" && it.bounds.x > window.boundsOf("comparison").x }
+        assertEquals(2, ticks().size, "one for each change, however many lines it has")
+        // The items' line stays out; the new method and the changed one over it are one change.
+        tool.tickChange(3)
+        window.renderFrame()
+        assertTrue(tool.isTicked(cart) && tool.isParted(cart))
+        assertTrue(window.shows("1 of 2 changes"))
+        assertFalse(tool.isParted(gone))
+        tool.message = "Only some"
+        window.renderFrame()
+        window.click("commit")
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        val commit = git.made.single()
+        assertEquals(listOf(gone, cart), commit.paths.sortedDescending())
+        assertEquals(mapOf(cart to now.replace("private val", "val")), commit.parts)
+        assertFalse(tool.isParted(cart), "the rest is for the next one")
+
+        // Without its last change the file stays out; one more puts it in again.
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        for (start in listOf(3, 5)) tool.tickChange(start)
+        assertFalse(tool.isTicked(cart))
+        tool.tickChange(5)
+        window.renderFrame()
+        assertTrue(window.shows("1 of 2 changes"))
+        // The file's own tick takes all of it, then nothing.
+        window.clickText("todo.md")
+        window.press(Keys.Up)
+        window.press(Keys.Up)
+        assertEquals(cart, tool.shown)
+        window.press(Keys.Space)
+        assertTrue(tool.isTicked(cart) && !tool.isParted(cart))
+        window.press(Keys.Space)
+        assertFalse(tool.isTicked(cart))
+    }
+
+    @Test
+    fun aChoiceAmongChangesFollowsTheFile() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        tool.tickChange(5)
+        // Another line changes further up, and the one that stays out changes again.
+        fun write(text: String, shown: String) {
+            disk.contents[cart] = text
+            tool.refresh(git.status)
+            until(window, shown) { window.shows(shown) }
+        }
+        write(now.replace("package shop", "package store").replace("- discount", "- 2 * discount"), "2 of 3 changes")
+        // Behind the panel's back nothing goes in that was not seen.
+        tool.message = "x"
+        disk.contents[cart] = "// more\n" + disk.contents.getValue(cart).replace("class Cart", "class Basket")
+        tool.commit()
+        until(window, "the refusal") { tool.refused != null && !tool.busy }
+        assertEquals("Cart.kt changed since you chose what goes in. Look at its ticks again.", tool.refused)
+        assertTrue(git.made.isEmpty())
+        until(window, "what is there now") { window.shows("class Basket {") }
+        assertTrue(window.shows("2 of 3 changes"))
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        assertTrue(git.made.single().parts.getValue(cart).startsWith("// more\npackage store") && "discount" !in git.made.single().parts.getValue(cart))
+        // Undone, there is nothing left out.
+        tool.show(cart)
+        until(window, "the comparison") { tool.comparison.diff != null }
+        tool.tickChange(5)
+        assertTrue(tool.isParted(cart))
+        disk.contents[cart] = before.replace("package shop", "package store")
+        tool.refresh(git.status)
+        until(window, "the only change") { !tool.isParted(cart) }
+        assertTrue(tool.isTicked(cart))
     }
 
     @Test
@@ -867,6 +948,13 @@ class GitCommandsTest {
         until(window, "the comparison") { window.shows("+4") }
         assertTrue(window.boundsOf("comparison").let { it.width == 412f && it.right <= 412f })
         assertTrue(window.boundsOf("closeComparison").right <= 412f, "all buttons fit")
+        // A tap anywhere on a change takes it out, and in again.
+        window.clickText("    fun isEmpty() = items.isEmpty()")
+        window.renderFrame()
+        assertTrue(tool.isParted(cart))
+        window.clickText("    fun isEmpty() = items.isEmpty()")
+        window.renderFrame()
+        assertFalse(tool.isParted(cart))
         assertTrue(window.window.back())
         window.renderFrame()
         assertNull(tool.shown)
@@ -942,6 +1030,8 @@ class GitCommandsTest {
             window.screenshot(File(out, "git-phone-commit-$name.png"))
             window.clickText("Cart.kt")
             until(window, "the comparison") { window.shows("+4") }
+            ide.commits!!.tickChange(5)
+            window.renderFrame()
             window.screenshot(File(out, "git-phone-changes-$name.png"))
             ide.openLog()
             until(window, "the commits") { window.shows("Name the items of the cart") }
@@ -980,6 +1070,7 @@ class GitCommandsTest {
             ide.commits!!.show(cart)
             until(window, "the comparison") { window.shows("+4") }
             assertNotNull(ide.commits!!.shown)
+            ide.commits!!.tickChange(5)
             pass(window, 600)
             window.screenshot(File(out, "commit-$name.png"))
             ide.closeCommit()

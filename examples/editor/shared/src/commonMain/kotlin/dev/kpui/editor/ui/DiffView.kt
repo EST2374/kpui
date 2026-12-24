@@ -20,6 +20,15 @@ internal interface DiffSource {
     val fontSize: Float
     val tabSize: Int
 
+    /**
+     * The changes that are to stay out of what is done with the file, by their
+     * [FileDiff.changeStarts], each with a tick that puts it in; `null` where there is no choice.
+     */
+    val leftOut: Set<Int>? get() = null
+
+    /** Puts the change that starts at the line [start] of the old text in, or leaves it out. */
+    fun toggle(start: Int) {}
+
     /** Shows the editors again. */
     fun close()
 
@@ -33,7 +42,9 @@ internal interface DiffSource {
  * Lines far from a change are left out behind a row that shows them with a click.
  */
 internal class DiffView(private val source: DiffSource) : View() {
-    private var diff: FileDiff? by state(null)
+    /** What shows, or `null` until it is there. */
+    var diff: FileDiff? by state(null)
+        private set
     private var said: String? by state(null)
     private var opened: Set<Int> by state(emptySet())
     private var rows: List<DiffRow> = emptyList()
@@ -119,11 +130,17 @@ internal class DiffView(private val source: DiffSource) : View() {
         val size = source.fontSize
         val tab = source.tabSize
         val shownRows = rows
+        val out = if (found.splits) source.leftOut else null
+        // A line is not as high as a finger needs it; on a phone all of the change takes a tap.
+        val phone = windowSizeClass() == SizeClass.Compact
         val lineHeight = size * 1.5f
         val digits = maxOf(found.old.lineCount, found.new.lineCount).toString().length
         val numberWidth = (digits * size * 0.62f + 14f).px
         val newBack = colors.added.withAlpha(if (theme.isDark) 0.16f else 0.2f)
         val goneBack = palette.danger.withAlpha(if (theme.isDark) 0.16f else 0.1f)
+        // Behind the lines that stay out.
+        val fadedNew = colors.added.withAlpha(if (theme.isDark) 0.06f else 0.08f)
+        val fadedGone = palette.danger.withAlpha(if (theme.isDark) 0.06f else 0.04f)
         box.uniformList(shownRows.size, lineHeight.px, block = {
             // The keys stay with the list of files, whose next file they show.
             id("diffLines"); keepFocus(); flex1(); minH(0.px); overflowXScroll(); py(4.px)
@@ -140,9 +157,31 @@ internal class DiffView(private val source: DiffSource) : View() {
                     onClick { open(line) }
                 }
                 is DiffRow.Line -> {
-                    if (line.isAdded) bg(newBack) else if (line.isRemoved) bg(goneBack)
-                    number(this, line.old, numberWidth, colors)
-                    number(this, line.new, numberWidth, colors)
+                    val change = if (out == null) -1 else found.changeOf(line)
+                    val goes = out == null || change !in out
+                    if (line.isAdded) bg(if (goes) newBack else fadedNew)
+                    else if (line.isRemoved) bg(if (goes) goneBack else fadedGone)
+                    if (out != null && change >= 0 && phone) {
+                        keepFocus(); onClick { source.toggle(change) }
+                    }
+                    div {
+                        row(); itemsCenter(); h(lineHeight.px); shrink0()
+                        if (out != null) {
+                            if (change >= 0) {
+                                // The numbers are part of the tick.
+                                id("change"); cursorPointer(); keepFocus(); onClick { source.toggle(change) }
+                            }
+                            div {
+                                row(); justifyEnd(); w((TICK + 8f).px); shrink0()
+                                val before = (shownRows.getOrNull(index - 1) as? DiffRow.Line)?.let { found.changeOf(it) } ?: -1
+                                if (change >= 0 && before != change) checkbox(goes, style = {
+                                    id("tick"); label("Commit the change at line ${(if (line.isRemoved) line.old else line.new) + 1}"); shrink0()
+                                }) { source.toggle(change) }
+                            }
+                        }
+                        number(this, line.old, numberWidth, colors)
+                        number(this, line.new, numberWidth, colors)
+                    }
                     // The sign says it as well, for whoever does not tell the colours apart.
                     text(if (line.isAdded) "+" else if (line.isRemoved) "−" else " ") {
                         w((size * 1.4f).px); shrink0(); textCenter(); textColor(if (line.isAdded) colors.addedName else palette.danger)
@@ -153,6 +192,11 @@ internal class DiffView(private val source: DiffSource) : View() {
                 }
             }
         }
+    }
+
+    private companion object {
+        // How wide the box of a tick is.
+        const val TICK = 16f
     }
 
     private fun number(row: Div, line: Int, width: Px, colors: CodeColors) {
