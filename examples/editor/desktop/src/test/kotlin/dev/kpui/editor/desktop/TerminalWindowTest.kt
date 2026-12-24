@@ -34,9 +34,10 @@ class TerminalWindowTest {
     // The same prompt on every machine, whatever its user likes.
     private object Plain : Shells {
         override val name = "sh"
-        override suspend fun start(folder: String, columns: Int, rows: Int): Shell {
-            val command = PtyShell.command(folder, "/bin/sh")
-            return PtyShell(LinuxPty(command.dropLast(1) + listOf("PS1=~/demo> ", "ENV=", "/bin/sh"), columns, rows))
+        override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell {
+            val shell = if (command != null) PtyShell.command(folder, "/bin/sh", command)
+            else PtyShell.command(folder, "/bin/sh").dropLast(1) + listOf("PS1=~/demo> ", "ENV=", "/bin/sh")
+            return PtyShell(LinuxPty(shell, columns, rows))
         }
     }
 
@@ -109,5 +110,31 @@ class TerminalWindowTest {
             window.dispose()
             host = null
         }
+    }
+
+    @Test
+    fun aRealProgramIsRunFromItsFile() {
+        if (!LinuxShells.available) return
+        val script = File(folder, "greet me.sh").apply { writeText("#!/bin/sh\nprintf 'Who? '\nread name\necho \"Hello, \$name\"\nsleep 100 & wait\n") }
+        val shown = IdeView(NioProjectFs, folder.path).also { ide = it }
+        shown.shells = LinuxShells
+        val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), shown) }.also { host = it }
+        shown.open(script.path)
+        until(window, "the file") { shown.activeEditor?.loading == false }
+        shown.runAtCaret()
+        until(window, "the program") { shown.terminals?.tabs?.isNotEmpty() == true }
+        val tool = shown.terminals!!
+        val tab = tool.tabs.single()
+        assertEquals("/bin/sh 'greet me.sh'", tab.target!!.command)
+        // It asks at the terminal, as in the shell.
+        tool.activate(0)
+        until(window, "its question") { tool.isFocused && "Who?" in tab.terminal.screenText }
+        window.window.textInput("kpui")
+        window.window.keyDown(Keys.Enter)
+        until(window, "the answer") { "Hello, kpui" in tab.terminal.screenText }
+        assertTrue(tool.isRunning(tab))
+        tool.stop()
+        until(window, "the end") { "Stopped" in tab.terminal.screenText }
+        assertTrue(!tool.isRunning(tab))
     }
 }

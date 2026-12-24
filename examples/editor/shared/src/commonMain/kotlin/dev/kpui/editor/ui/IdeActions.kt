@@ -157,6 +157,21 @@ object OpenInTerminal : Action {
     override val label: String get() = "Open in terminal"
 }
 
+/** Starts again what was started last; the first time, what the caret is in (IntelliJ's Shift+F10). */
+object RunAgain : Action {
+    override val label: String get() = "Run"
+}
+
+/** Starts the test or the class of tests the caret is in, else the file's program (IntelliJ's Ctrl+Shift+F10). */
+object RunAtCaret : Action {
+    override val label: String get() = "Run what is at the caret"
+}
+
+/** Ends the program that runs (IntelliJ's Ctrl+F2). */
+object StopRun : Action {
+    override val label: String get() = "Stop"
+}
+
 /** Lists where the name at the caret is used, in the tool window under the editors. */
 object FindUsages : Action {
     override val label: String get() = "Find usages"
@@ -289,6 +304,9 @@ object IdeKeys {
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
             bind("alt-f12", ToggleTerminal)
+            bind("shift-f10", RunAgain)
+            bind("ctrl-shift-f10", RunAtCaret)
+            bind("ctrl-f2", StopRun)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
@@ -343,6 +361,8 @@ object IdeKeys {
         Kpui.keymap.context(TERMINAL) {
             bind("alt-f12", ToggleTerminal)
             bind("ctrl-shift-t", NewTerminal)
+            bind("shift-f10", RunAgain)
+            bind("ctrl-f2", StopRun)
             bind("ctrl-f4", CloseTab)
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)

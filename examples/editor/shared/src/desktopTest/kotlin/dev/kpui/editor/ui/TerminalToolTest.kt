@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlin.test.AfterTest
@@ -24,7 +25,7 @@ class TerminalToolTest {
         host?.dispose()
     }
 
-    private class FakeShell(val folder: String, val columns: Int, val rows: Int) : Shell {
+    private class FakeShell(val folder: String, val columns: Int, val rows: Int, val command: String?) : Shell {
         val prints = Channel<String>(Channel.UNLIMITED)
         val ends = CompletableDeferred<Int>()
         var got = ""
@@ -60,16 +61,17 @@ class TerminalToolTest {
         var fails = false
         override val name = "fish"
 
-        override suspend fun start(folder: String, columns: Int, rows: Int): Shell {
+        override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell {
             check(!fails) { "Could not open a terminal" }
-            return FakeShell(folder, columns, rows).also { started += it }
+            return FakeShell(folder, columns, rows, command).also { started += it }
         }
     }
 
     private val shells = FakeShells()
+    private val files = TestDisk("/work/kpui/App.kt" to "fun main() {}\n", "/work/kpui/src/Util.kt" to "val x = 1\n")
 
     private fun open(): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(TestDisk("/work/kpui/App.kt" to "fun main() {}\n", "/work/kpui/src/Util.kt" to "val x = 1\n"), "/work/kpui")
+        val ide = IdeView(files, "/work/kpui")
         ide.mainMenu = true
         ide.shells = shells
         val window = HeadlessWindow(1000, 700, clock = clock) { ide }
@@ -304,5 +306,169 @@ class TerminalToolTest {
         printAndClick(ide, window, "at UtilKt.x(Util.kt:1)", 14)
         assertTrue(ide.goToFileOpen)
         assertEquals(listOf("a/Util.kt", "b/Util.kt"), ide.fileMatches().map { it.file.relative }.sorted())
+    }
+
+    private fun TerminalTool.Tab.text(): String = terminal.screenText.lines().map { it.trimEnd() }.filter { it.isNotEmpty() }.joinToString("\n")
+
+    @Test
+    fun theArrowBesideMainRunsTheProgram() {
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        assertFalse(ide.terminals != null)
+        window.window.textInput("// ")
+        window.key("z", "ctrl")
+        val before = code.document.primary
+        window.click("run-0")
+        pass(window)
+        val shell = shells.started.single()
+        assertEquals("/work/kpui", shell.folder)
+        assertTrue(shell.command!!.startsWith("out=\$(mktemp -d)") && "kotlinc App.kt" in shell.command, shell.command)
+        val tool = ide.terminals!!
+        assertEquals(listOf("App.kt"), tool.tabs.map { it.name })
+        assertTrue(tool.isRunning(tool.tabs.single()))
+        // One goes on writing while it runs, and the arrow does not move the caret.
+        assertTrue(code.focus.isFocused)
+        assertEquals(before, code.document.primary)
+        shell.prints.trySend("Hello")
+        shell.end(0)
+        pass(window)
+        assertEquals("Hello\nProcess finished with exit code 0", tool.tabs.single().text())
+        assertFalse(tool.isRunning(tool.tabs.single()))
+
+        // Again, in the same tab, with nothing of what was there before.
+        window.key("f10", "shift")
+        assertEquals(2, shells.started.size)
+        assertEquals(shell.command, shells.started[1].command)
+        assertEquals("", tool.tabs.single().text())
+        shells.started[1].end(2)
+        pass(window)
+        assertEquals("Process finished with exit code 2", tool.tabs.single().text())
+        // The key for the terminal goes to a shell from here: nothing can be typed at an end.
+        window.key("f12", "alt")
+        assertEquals(listOf("App.kt", "fish"), tool.tabs.map { it.name })
+        assertNull(shells.started[2].command)
+        assertTrue(tool.isFocused)
+    }
+
+    @Test
+    fun aProgramIsStoppedAndRunAgain() {
+        val (ide, window) = open()
+        window.key("f10", "ctrl", "shift")
+        val first = shells.started.single()
+        val tool = ide.terminals!!
+        window.key("f2", "ctrl")
+        assertTrue(first.hungUp)
+        assertEquals("Stopped", tool.tabs.single().text())
+        assertNull(tool.stoppable)
+        window.key("f10", "shift")
+        val second = shells.started[1]
+        assertFalse(second.hungUp)
+        // Run while it runs: the old one ends, and the new one waits for that.
+        window.key("f10", "shift")
+        assertTrue(second.hungUp)
+        assertEquals(3, shells.started.size)
+        assertTrue(tool.isRunning(tool.tabs.single()))
+        assertFalse(shells.started[2].hungUp)
+        tool.close()
+        pass(window)
+        assertTrue(shells.started[2].hungUp)
+        assertNull(ide.bottomTool)
+    }
+
+    @Test
+    fun whatIsTypedIsSavedBeforeItRuns() {
+        val (ide, window) = open()
+        val disk = files
+        window.window.textInput("// new\n")
+        window.key("f10", "ctrl", "shift")
+        assertEquals("// new\nfun main() {}\n", disk.contents["/work/kpui/App.kt"])
+        assertEquals(1, shells.started.size)
+        // A file without anything to run says so.
+        ide.open("/work/kpui/src/Util.kt")
+        pass(window)
+        window.key("f10", "ctrl", "shift")
+        assertTrue(window.shows("Nothing to run here: no main function and no test"))
+        assertEquals(1, shells.started.size)
+        // The key for what ran last still runs that, from any file.
+        window.key("f10", "shift")
+        assertEquals(2, shells.started.size)
+    }
+
+    @Test
+    fun withoutShellsThereAreNoArrows() {
+        val ide = IdeView(TestDisk("/work/kpui/App.kt" to "fun main() {}\n"), "/work/kpui")
+        ide.mainMenu = true
+        val window = HeadlessWindow(1000, 700, clock = clock) { ide }
+        host = window
+        pass(window)
+        ide.open("/work/kpui/App.kt")
+        pass(window)
+        assertTrue(window.shows("1"))
+        assertFalse(window.shows("Run"))
+    }
+
+    private class Themed(private val theme: Theme, private val inner: View) : View() {
+        override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
+    }
+
+    @Test
+    fun pictures() {
+        val out = File("build/editor").apply { mkdirs() }
+        val test = """
+            package shop
+
+            import kotlin.test.Test
+            import kotlin.test.assertEquals
+
+            class CartTest {
+                private val cart = Cart()
+
+                @Test
+                fun addsUpWhatIsInIt() {
+                    cart.add(Item("Tea", 3), 2)
+                    assertEquals(6, cart.total)
+                }
+
+                @Test
+                fun `an empty cart costs nothing`() {
+                    assertEquals(0, cart.total)
+                }
+            }
+
+            fun main() {
+                println(Cart().total)
+            }
+        """.trimIndent()
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            host?.dispose()
+            shells.started.clear()
+            val path = "/work/shop/src/test/kotlin/CartTest.kt"
+            val disk = TestDisk(path to test, "/work/shop/build.gradle.kts" to "", "/work/shop/settings.gradle.kts" to "", "/work/shop/gradlew" to "")
+            val ide = IdeView(disk, "/work/shop")
+            ide.mainMenu = true
+            ide.shells = shells
+            val window = HeadlessWindow(1000, 780, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            pass(window)
+            ide.open(path)
+            pass(window)
+            window.click("run-15")
+            pass(window)
+            val shell = shells.started.single()
+            assertEquals("./gradlew :cleanTest :test --tests 'shop.CartTest.an empty cart costs nothing'", shell.command)
+            shell.prints.trySend(
+                "\u001b[1m> Task :test\u001b[0m\r\n\r\nCartTest > an empty cart costs nothing \u001b[31mFAILED\u001b[0m\r\n" +
+                    "    java.lang.AssertionError at CartTest.kt:17\r\n\r\n1 test completed, 1 failed\r\n",
+            )
+            shell.end(1)
+            pass(window)
+            window.click("run-20")
+            pass(window)
+            shells.started[1].prints.trySend("\u001b[1m> Task :run\u001b[0m\r\n")
+            pass(window)
+            window.click(ide.terminals!!.tabs.first())
+            pass(window, 400)
+            window.screenshot(File(out, "run-$name.png"))
+        }
     }
 }

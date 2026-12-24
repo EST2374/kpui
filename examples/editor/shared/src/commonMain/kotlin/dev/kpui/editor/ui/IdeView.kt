@@ -35,6 +35,9 @@ import dev.kpui.editor.model.ProjectTree
 import dev.kpui.editor.model.QuickDoc
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.RunCommands
+import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
@@ -654,6 +657,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.onFocus = { focusedIn(path) }
         editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
         editor.code.declared = { name -> declarationsOf(name, path) }
+        editor.code.fileName = PathText.name(path)
+        if (shells != null) editor.code.onRun = { place -> run(path, place) }
         editor.code.projectImports = { projectImports(path) }
     }
 
@@ -1623,6 +1628,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     onAction<ToggleTerminal> { toggleTerminal() }
                     onAction<NewTerminal> { openTerminal() }
                     if (path != null) onAction<OpenInTerminal> { openTerminal(folderOf(path)) }
+                    onAction<RunAgain> { runAgain() }
+                    onAction<RunAtCaret> { runAtCaret() }
+                    // Without it the key is the terminal's, and the menu's entry is grey.
+                    if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
@@ -1944,6 +1953,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val managesFiles = fs.managesFiles
         val hasGit = gitStatus != null
         val hasShells = shells != null
+        val started = runs
+        val last = started.firstOrNull()
+        val stoppable = terminals?.stoppable
         box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
             id("mainMenu")
             bg(palette.window); borderB(1.px); borderColor(palette.border)
@@ -2034,14 +2046,28 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(EditAction(EditCommand.FoldAll))
                 action(EditAction(EditCommand.UnfoldAll))
             }
+            if (hasShells) menu("Run", mnemonic = 'r') {
+                action(RunAgain, label = if (last == null) "Run" else "Run ${last.name}", mnemonic = 'r')
+                action(RunAtCaret, mnemonic = 'c')
+                action(StopRun, mnemonic = 's')
+                if (started.size > 1) {
+                    separator()
+                    for (target in started.drop(1)) item(target.name) { run(target) }
+                }
+            }
             if (hasGit) menu("Git", mnemonic = 'g') {
                 action(EditAction(EditCommand.NextChange), mnemonic = 'n')
                 action(EditAction(EditCommand.PreviousChange), mnemonic = 'p')
                 separator()
                 action(EditAction(EditCommand.RollbackLines), mnemonic = 'r')
             }
-            // At the bar's end, where IntelliJ's toolbar has its magnifier.
+            // At the bar's end, where IntelliJ's toolbar has its run buttons and its magnifier.
             div { flex1() }
+            if (hasShells) {
+                val what = last?.name ?: "what is at the caret"
+                barAction(this, "Run $what", keysOf(RunAgain), RUN_ICON, CodeColors.forTheme(theme).addedName) { runAgain() }
+                barAction(this, if (stoppable == null) "Stop" else "Stop ${stoppable.name}", keysOf(StopRun), STOP_ICON, if (stoppable == null) null else palette.danger) { terminals?.stop() }
+            }
             div {
                 id("searchEverywhere")
                 w(28.px); h(26.px); center(); shrink0(); rounded(6.px); cursorPointer(); keepFocus()
@@ -2150,6 +2176,26 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     /** The tool window under the editors: a divider that drags, a header, and its tree. */
+    // A button at the menu bar's end; grey and still without an [ink].
+    private fun barAction(box: ParentElement, name: String, keys: String, path: String, ink: Color?, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(path)
+            w(28.px); h(26.px); center(); shrink0(); rounded(6.px)
+            role(Role.Button); label(name)
+            if (ink == null) {
+                opacity(0.35f)
+            } else {
+                cursorPointer(); keepFocus()
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+                tooltip(if (keys.isEmpty()) name else "$name ($keys)", placement = Placement.BelowEnd)
+                onClick { press() }
+            }
+            icon(path) { size(16.px); stroke(1.75f); color(ink ?: palette.textMuted) }
+        }
+    }
+
     private fun bottomPanel(box: Div, tool: BottomTool) {
         val palette = theme.palette
         val height = bottomHeight
@@ -2225,6 +2271,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 role(Role.Tab); label(tab.name); selected(index == active)
                 if (index == active) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
                 textColor(if (index == active) palette.text else palette.textMuted)
+                if (tool.isRunning(tab)) div { id("running"); size(6.px); shrink0(); roundedFull(); bg(CodeColors.forTheme(theme).added) }
                 text(tab.name) { maxLines(1) }
                 onClick { tool.activate(index) }
                 headerButton(this, "×", "Close ${tab.name}") { tool.close(index) }
@@ -2302,6 +2349,44 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tool.open(folder)
     }
 
+    /** What was started last, the latest first. */
+    var runs: List<RunTarget> by state(emptyList())
+        private set
+
+    /** Starts [target] in the terminal's tool window, after the open files are saved. */
+    fun run(target: RunTarget) {
+        val tool = terminalTool() ?: return
+        runs = (listOf(target) + runs.filter { it.name != target.name || it.folder != target.folder }).take(RUNS_KEPT)
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            bottomTool = BottomTool.Terminal
+            tool.run(target)
+        }
+    }
+
+    /** Starts [place] of the file at [path]. */
+    fun run(path: String, place: RunPlace) {
+        launch {
+            val target = RunCommands(fs).of(path, place)
+            if (target != null) run(target) else editors[path]?.code?.say("${place.name} belongs to no Gradle, Maven or .NET project that could run it")
+        }
+    }
+
+    /** Starts what the caret is in: a test, a class of tests, or the file's program. */
+    fun runAtCaret() {
+        val editor = activeEditor ?: return
+        val path = files.activePath ?: return
+        val place = editor.code.runPlaceAtCaret()
+        if (place != null) run(path, place) else editor.code.say("Nothing to run here: no main function and no test")
+    }
+
+    /** Starts again what was started last, or what the caret is in. */
+    fun runAgain() {
+        val last = runs.firstOrNull()
+        if (last != null) run(last) else runAtCaret()
+    }
+
     // What runs in it goes on. The keys go back to the code.
     private fun hideTerminal() {
         if (bottomTool != BottomTool.Terminal) return
@@ -2311,7 +2396,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // As IntelliJ's key does: from elsewhere it goes to the terminal, from there it hides it.
     private fun toggleTerminal() {
-        if (bottomTool == BottomTool.Terminal && terminals?.isFocused == true) hideTerminal() else showTerminal()
+        if (bottomTool == BottomTool.Terminal && terminals?.isFocused == true) return hideTerminal()
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.showShell()
     }
 
     private fun folderOf(path: String): String =
@@ -3361,8 +3449,11 @@ private const val EVERYWHERE_ALONE = 30
 
 // As many projects as a menu lists; the start screen has all of them.
 private const val RECENT_IN_MENU = 12
+private const val RUNS_KEPT = 8
 
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
+private const val RUN_ICON = "M8 5v14l11-7z"
+private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
 private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"

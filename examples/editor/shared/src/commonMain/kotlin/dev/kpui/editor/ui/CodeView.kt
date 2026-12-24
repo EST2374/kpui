@@ -31,6 +31,9 @@ import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.RunKind
+import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TokenKind
@@ -299,6 +302,36 @@ class CodeView : View() {
      * usages in this file are selected, each with a caret of its own.
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
+
+    /**
+     * Starts what a line has to run ([RunPlaces]): with a handler, an arrow takes the place of
+     * the line's number at a `main` function, a test and a class of tests.
+     */
+    var onRun: ((RunPlace) -> Unit)? by state(null)
+
+    /** What the file is called: the language of what [onRun] starts comes from it. */
+    var fileName: String by state("")
+
+    // What each line drawn so far has to run, as long as the text stays the same.
+    private val runPlaces = HashMap<Int, RunPlace?>()
+    private var runPlacesFor: Rope? = null
+
+    private fun runPlaceAt(line: Int, lines: Highlighter): RunPlace? {
+        val rope = document.rope
+        if (runPlacesFor !== rope) {
+            runPlaces.clear()
+            runPlacesFor = rope
+        }
+        if (line !in runPlaces) runPlaces[line] = RunPlaces.at(fileName, rope, lines, line)
+        return runPlaces[line]
+    }
+
+    /** What to run with the caret where it is: the test or the class of tests around it, else the file's program. */
+    fun runPlaceAtCaret(): RunPlace? =
+        RunPlaces.around(fileName, document.rope, currentHighlighter(), document.rope.lineOf(document.primary.head))
+
+    /** Says [text] in a card at the caret, until typing goes on. */
+    fun say(text: String) = note(text, document.primary.head)
 
     /** Called after each change of the text, typed or not: a file that saves itself waits from here. */
     var onTextChanged: (() -> Unit)? = null
@@ -821,6 +854,7 @@ class CodeView : View() {
         val semantic = semanticTokens
         val overlaid = Tokens()
         val changed = lineChanges()
+        val runs = onRun
         val shownChange = changeCard
 
         val box = Div()
@@ -858,7 +892,8 @@ class CodeView : View() {
                 if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
-                text("${line + 1}") {
+                val place = if (runs == null) null else runPlaceAt(line, lines)
+                if (place != null) runMarker(this, place, gutter - FOLD_WIDTH, colors) else text("${line + 1}") {
                     w((gutter - FOLD_WIDTH).px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
@@ -3385,6 +3420,29 @@ class CodeView : View() {
             i += 2
         }
         return out
+    }
+
+    // The green arrow that starts what is on the line, two of them for all tests of a class.
+    private fun runMarker(row: Div, place: RunPlace, width: Float, colors: CodeColors) {
+        row.div {
+            id("run-${place.line}")
+            w(width.px); hFull(); shrink0(); cursorPointer(); keepFocus()
+            role(Role.Button); label("Run ${place.name}")
+            hover { bg(colors.currentLine) }
+            // The list would move the caret to the press.
+            onMouseDown { }
+            onClick { onRun?.invoke(place) }
+            val arrow = Canvas {
+                val a = 4.5f
+                val right = this.width - NUMBER_GAP
+                val cy = height / 2f
+                fun triangle(x: Float) = path(Path().moveTo(x, cy - a).lineTo(x + a * 1.6f, cy).lineTo(x, cy + a).close(), fill = colors.addedName)
+                triangle(right - a * 1.6f)
+                if (place.kind == RunKind.TestClass) triangle(right - a * 2.9f)
+            }
+            arrow.absolute(); arrow.inset(0.px)
+            add(arrow)
+        }
     }
 
     // The gutter's column of arrows: down where a block can fold, right where a row has folds.

@@ -30,8 +30,8 @@ object LinuxShells : Shells {
     /** Whether they can be started here. */
     val available: Boolean = System.getProperty("os.name") == "Linux"
 
-    override suspend fun start(folder: String, columns: Int, rows: Int): Shell =
-        withContext(Dispatchers.IO) { PtyShell(LinuxPty(PtyShell.command(folder, shell), columns, rows)) }
+    override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell =
+        withContext(Dispatchers.IO) { PtyShell(LinuxPty(PtyShell.command(folder, shell, command), columns, rows)) }
 }
 
 /** [command] started at a new pseudo-terminal, with the editor's environment. */

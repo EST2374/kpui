@@ -4,10 +4,12 @@ import dev.kpui.*
 import dev.kpui.editor.model.OutputPlace
 import dev.kpui.editor.model.OutputPlaces
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,18 +20,24 @@ import kotlin.time.TimeSource
 /**
  * The terminals of a project, one a tab, that the [IdeView] shows under the editors
  * (Alt+F12): each runs the user's shell, from [shells], in the project's folder [root] or in
- * the one it was opened for. They go on while the tool window is hidden, and end with the
- * project. All keys are the shell's, except those bound for [IdeKeys.TERMINAL].
+ * the one it was opened for, or a program that was started from the code ([run]). They go on
+ * while the tool window is hidden, and end with the project. All keys are the shell's, except
+ * those bound for [IdeKeys.TERMINAL].
  *
  * A file that the output names is underlined under the pointer, and a click opens it
  * ([filesFor], [onOpenPlace]).
  */
 class TerminalTool(private val shells: Shells, private val root: String) : View() {
-    /** A tab: its [name] and the [terminal] in it. */
-    class Tab internal constructor(val name: String, val folder: String, val terminal: Terminal) {
+    /** A tab: its [name] and the [terminal] in it, of a shell or of the program that [target] is. */
+    class Tab internal constructor(val name: String, val folder: String, val terminal: Terminal, val target: RunTarget? = null) {
         internal val focus = FocusHandle()
         internal var shell: Shell? = null
+        internal var job: Job? = null
+        internal var stopped = false
     }
+
+    // The programs that have not ended.
+    private var running: Set<Tab> by state(emptySet())
 
     /** The tabs, in the order they were opened. */
     var tabs: List<Tab> by state(emptyList())
@@ -89,6 +97,14 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         if (tab == null) open() else tab.focus.focus()
     }
 
+    /** As [show], but goes from a program that has ended to a shell, to type the next command there. */
+    fun showShell() {
+        val tab = tabs.getOrNull(active)
+        if (tab?.target == null || tab in running) return show()
+        val shell = tabs.indexOfLast { it.target == null }
+        if (shell >= 0) activate(shell) else open()
+    }
+
     /** Starts a shell in [folder] in a new tab, which takes the focus. */
     fun open(folder: String = root) {
         val name = if (folder == root) shells.name else PathText.name(folder)
@@ -97,7 +113,46 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         tabs = tabs + tab
         active = tabs.lastIndex
         tab.focus.focus()
-        launch { run(tab, folder) }
+        tab.job = launch { run(tab, folder) }
+    }
+
+    /**
+     * Starts [target] in a tab of its own, which stays when it has ended, to be read. Started
+     * again it takes the tab it had; one that is still running is ended first. The focus stays
+     * where it is.
+     */
+    fun run(target: RunTarget) {
+        val before = tabs.indexOfFirst { it.target?.name == target.name && it.target.folder == target.folder }
+        val old = tabs.getOrNull(before)
+        val tab = Tab(target.name, target.folder, Terminal(), target)
+        val hadFocus = old?.focus?.isFocused == true
+        tabs = if (old == null) tabs + tab else tabs.toMutableList().also { it[before] = tab }
+        active = tabs.indexOf(tab)
+        if (hadFocus) tab.focus.focus()
+        running = running + tab
+        old?.shell?.hangUp()
+        tab.job = launch {
+            try {
+                // It may hold what the new one needs, a server its port.
+                old?.job?.join()
+                if (!tab.stopped && tab in tabs) run(tab, target.folder)
+            } finally {
+                running = running - tab
+            }
+        }
+    }
+
+    /** Whether the program in [tab] has not ended. */
+    fun isRunning(tab: Tab): Boolean = tab in running
+
+    /** The program that [stop] ends: the one in front, else the one started last. */
+    val stoppable: Tab? get() = tabs.getOrNull(active)?.takeIf { it in running } ?: tabs.lastOrNull { it in running }
+
+    /** Ends the program in [tab], whose output stays. */
+    fun stop(tab: Tab? = stoppable) {
+        if (tab == null || tab !in running) return
+        tab.stopped = true
+        tab.shell?.hangUp()
     }
 
     private suspend fun run(tab: Tab, folder: String) {
@@ -110,7 +165,7 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         val started = TimeSource.Monotonic.markNow()
         val shell = try {
             // Not to be dropped half way: whoever has a shell must hang up on it.
-            withContext(NonCancellable) { shells.start(folder, terminal.columns, terminal.rows) }
+            withContext(NonCancellable) { shells.start(folder, terminal.columns, terminal.rows, tab.target?.command) }
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             note(terminal, failure.message ?: "Could not start ${shells.name}")
@@ -120,11 +175,18 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         terminal.onSend = shell::send
         terminal.onResize = shell::resize
         shell.resize(terminal.columns, terminal.rows)
-        // Closed while it started.
-        if (tab !in tabs) shell.hangUp()
+        // Closed or stopped while it started.
+        if (tab !in tabs || tab.stopped) shell.hangUp()
         val code = shell.run { bytes -> withContext(Kpui.uiDispatcher) { terminal.write(bytes) } }
         tab.shell = null
         terminal.onSend = {}
+        if (tab.target != null) {
+            // The colours it left on are not those of what follows, and nobody types here any more.
+            terminal.write("\u001b[0m\u001b[?25l\r\n")
+            if (tab.stopped) terminal.write("Stopped\r\n")
+            else terminal.write("${if (code == 0) "" else "\u001b[31m"}Process finished with exit code $code\u001b[0m\r\n")
+            return
+        }
         // A shell that could not even start has said why.
         if (code != 0 && started.elapsedNow() < TOO_SOON) note(terminal, "Ended with code $code") else remove(tab)
     }

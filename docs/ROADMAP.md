@@ -3171,6 +3171,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     is underlined under the pointer once it is known to be there, and a click opens it at its
     line (`OutputPlaces`, `TerminalGrid.links`). Not done: web addresses in the output (kpui
     has no call yet that opens a browser), a phone's shell on the computer.
+  - [x] Running from the code, where there is a terminal: a green arrow takes the place of the
+    line number at a `main`, a test and a class of tests (Kotlin, Java, C#; programs also in
+    C, C++, Python and shell scripts; `RunPlaces`), and starts it in a tab of the terminal, so
+    that programs that ask for input work and a file named in an error opens with a click.
+    Shift+F10 runs again what ran last, Ctrl+Shift+F10 what the caret is in, Ctrl+F2 stops
+    it; the same in the Run menu and beside the magnifier. The open files are saved first. The
+    command is the one a person would type (`RunCommands`): Gradle's task for the file's
+    module and source set, Maven, `dotnet run` and `dotnet test`, CMake's target, or the
+    compiler for a file on its own; it starts from the user's shell, whose settings say
+    where the tools are. Not done: a tree of test results, arguments and settings of a run, a
+    debugger. Pictures `run-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
