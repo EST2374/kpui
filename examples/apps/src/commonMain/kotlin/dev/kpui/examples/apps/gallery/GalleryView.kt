@@ -965,6 +965,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         var zoomOf: Pair<Int, Long>? = null
         var swipe by state(0f)
         var swiping by state(false)
+
+        // How fast the finger let go of the strip, or of the photo it pulled, in pixels a second.
+        var swipeSpeed by state(0f)
+        var pullSpeed by state(0f)
         var pull by state(0f)
         var pulling by state(false)
         var closing by state(false)
@@ -1086,6 +1090,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 swipe > turn || (velocity > FLING && swipe > 0f) -> -1
                 else -> 0
             }
+            // Past the first or the last photo the strip moved a third as fast as the finger.
+            val end = (swipe < 0f && model.neighbour(1) == null) || (swipe > 0f && model.neighbour(-1) == null)
+            swipeSpeed = if (end) velocity / 3f else velocity
             if (by == 1 && model.neighbour(1) != null) model.next()
             if (by == -1 && model.neighbour(-1) != null) model.previous()
             swipe = 0f
@@ -1094,6 +1101,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
         fun endPull(velocity: Float, height: Float) {
             pulling = false
+            pullSpeed = velocity
             when {
                 pull > height * CLOSE_PULL || (velocity > FLING && pull > 0f) -> close()
                 pull < -height * DETAILS_PULL || (velocity < -FLING && pull < 0f) -> {
@@ -1156,7 +1164,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
 
         fun Div.viewerParts(item: MediaItem) {
-            id("viewer")
+            // The grid lies behind it, for a screen reader and for Tab too.
+            id("viewer"); modal()
             absolute(); inset(0.px)
             focusable()
             // Opened by another app, back belongs to the system (it returns to that app) unless
@@ -1205,7 +1214,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 div {
                     id("strip-${model.opened}")
                     absolute(); top(0.px); w(width.px); h(height.px)
-                    animate(-(index - baseIndex) * step + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
+                    animate(-(index - baseIndex) * step + swipe, SETTLE, held = swiping, velocity = swipeSpeed) { left(it.px) }
                     for (k in -1..1) {
                         val page = if (k == 0) item else model.neighbour(k) ?: continue
                         div {
@@ -1230,7 +1239,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 id("frame")
                 absolute()
-                animate(held, if (pulling || closing) 0 else SETTLE_MILLIS) { p ->
+                animate(held, SETTLE, held = pulling || closing, velocity = pullSpeed) { p ->
                     val s = shrink(p, height)
                     left((width * (1 - s) / 2).px); top((lift(p) + height * (1 - s) / 2).px)
                     w((width * s).px); h((height * s).px)
@@ -1740,8 +1749,8 @@ private const val PAGE_TURN = 0.15f
 /** How fast a finger lifts, in logical pixels a second, for a short flick to count. */
 private const val FLING = 500f
 
-/** How long the pages take to settle, and a photo pulled less far to come back. */
-private const val SETTLE_MILLIS = 260
+/** Takes the pages to where a finger let them go, and back a photo that was pulled less far. */
+private val SETTLE = Spring(350)
 
 /** How long a photo takes to grow from its cell, and to go back into it. */
 private const val GROW_MILLIS = 240
