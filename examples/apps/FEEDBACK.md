@@ -1766,9 +1766,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
 225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
     of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
     canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
-    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`. *Would help:* an
-    event while files are held over the window, for a hint of where to let go; on Android files
-    from the app beside it on a split screen, and in the browser those from the desktop.
+    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`, and
+    `onFilesOver` says while they are held over it, for the hint of what letting go does.
+    *Would help:* on Android files from the app beside it on a split screen, and in the browser
+    those from the desktop.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
@@ -1813,6 +1814,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **A file another app hands over is not a `PickedFile` (viewer).** What the picker answers
+    has a name, a size and its bytes; the same file from an "open with" or a share is a bare
+    URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
+    as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
+    (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
+    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.
 235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
     apps of an open folder were missing in the tree: the page around the folder closes it on a
     tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the

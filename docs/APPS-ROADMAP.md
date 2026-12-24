@@ -364,6 +364,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
     stroke ends other than round, image and text layers, expressions; they need paths with
     gradients and clips in the scene (FEEDBACK 209).
+  - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
+    the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
+    which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
+    `.gltf` needs its buffer and pictures shared or picked together with it.
 
 ## Shared groundwork
 
