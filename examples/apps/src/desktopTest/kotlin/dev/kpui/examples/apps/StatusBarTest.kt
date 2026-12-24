@@ -136,6 +136,31 @@ class StatusBarTest {
     }
 
     @Test
+    fun aJourneyStandsBesideTheClockAndATapOpensIt() {
+        val (model, window) = open()
+        val before = model.notifications
+        val journey = BarNotification("j", "Maps", "Tram 1 towards Lighthouse", "Leaves 08:52 from Harbour", glyph = dot(), clearable = false, live = "08:52")
+        model.notifications = listOf(journey) + before
+        window.settle()
+        assertTrue(window.shows("08:52"))
+        window.screenshot(File("build/statusbar/live-pill.png"))
+        model.notifications = listOf(journey.copy(live = "2 stops")) + before
+        // Beside it a song has room for its cover.
+        model.media = song
+        window.settle()
+        assertTrue(window.shows("2 stops"))
+        window.screenshot(File("build/statusbar/live-and-media-pill.png"))
+        window.clickText("2 stops")
+        assertEquals("open j", done.last())
+        assertFalse(model.showing || model.mediaOpen, "a tap on the pill opens its app alone")
+
+        // It goes with its notification.
+        model.notifications = before
+        window.settle()
+        assertFalse(window.shows("2 stops") && window.find { it.key == "live-pill" }.single().bounds.width > 0f)
+    }
+
+    @Test
     fun aSongStandsBesideTheClockAndATapOpensItsPlayer() {
         val (model, window) = open()
         assertFalse(window.shows("MIRROR"))

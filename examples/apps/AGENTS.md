@@ -33,7 +33,8 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   the few classes of Java's library they use (`examples/isle-web/src/commonMain/kotlin/java`).
   A change that brings another Java class into one of those sources fails
   `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
-  to the stand-ins what is small and exact (`JavaMathTest` holds the decimals to the JVM's).
+  to the stand-ins what is small and exact (`JavaMathTest` and `JavaStandInsTest` hold them to
+  the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.
