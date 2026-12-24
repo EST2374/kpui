@@ -19,7 +19,8 @@ private typealias RawBus = CPointer<cnames.structs.sd_bus>
 /**
  * A D-Bus connection for calls. What it reads becomes plain values: strings, `Int` for whole
  * numbers up to 32 bits and `Long` for larger or unsigned ones, `Double`, `Boolean`, lists,
- * maps, `ByteArray` for bytes, a variant's content for the variant.
+ * maps, `ByteArray` for bytes, a variant's content for the variant. A file descriptor is an `Int`
+ * and the caller's to close.
  */
 internal class Bus(private val system: Boolean) {
     private var bus: RawBus? = null
@@ -31,6 +32,8 @@ internal class Bus(private val system: Boolean) {
         name: String, path: String, iface: String, member: String, signature: String = "", vararg args: Any?,
         seconds: Int = 5, onError: (String) -> Unit = {},
     ): List<Any?>? = lock.withLock {
+        // A bus that ended, and maybe started again, shows only once its connection is read.
+        bus?.let { if (!alive(it)) { sd_bus_flush_close_unref(it); bus = null } }
         val open = bus ?: openBus(system)?.also { bus = it } ?: return@withLock null
         busCall(open, name, path, iface, member, signature, args, seconds, onError)
     }
@@ -58,7 +61,7 @@ internal class Bus(private val system: Boolean) {
 
 /**
  * A D-Bus connection that listens: to signals, and to calls under the names it owns. [run] keeps
- * its thread; [emit] may be called from any.
+ * its thread, and connects again should the bus end; [emit] may be called from any.
  */
 internal class BusListener(
     private val system: Boolean,
@@ -66,6 +69,8 @@ internal class BusListener(
     private val rules: List<String>,
     /** Answers a call with a signature and values, or null for one that is none of ours. */
     private val onCall: (BusMessage) -> Pair<String, List<Any?>>? = { null },
+    /** The bus is another than before: nobody on it knows what was said on the old one. */
+    private val onReconnect: () -> Unit = {},
     private val onSignal: (BusMessage) -> Unit,
 ) {
     private class Signal(val path: String, val iface: String, val member: String, val signature: String, val args: Array<out Any?>)
@@ -79,17 +84,32 @@ internal class BusListener(
     }
 
     fun run() {
-        val bus = openBus(system) ?: return
+        var before = false
+        while (true) {
+            val bus = openBus(system)
+            if (bus != null) {
+                if (before) onReconnect()
+                before = true
+                follow(bus)
+            }
+            // Asleep in the kernel, which wakes nobody else, until whoever keeps the bus has it back.
+            sleep(2u)
+        }
+    }
+
+    /** Listens until [bus] ends. */
+    private fun follow(bus: RawBus) {
         val self = StableRef.create(this)
         sd_bus_add_filter(bus, null, staticCFunction(::received), self.asCPointer())
         // Queued behind whoever owns a name now, so it comes to us once that program ends.
-        for (name in names) sd_bus_request_name(bus, name, 0u)
+        for (name in names) sd_bus_request_name(bus, name, QUEUE)
         for (rule in rules) busCall(bus, DBUS, "/org/freedesktop/DBus", DBUS, "AddMatch", "s", arrayOf(rule), 5) {}
         while (true) {
             while (true) send(bus, outbox.tryReceive().getOrNull() ?: break)
             var processed: Int
             do processed = sd_bus_process(bus, null) while (processed > 0)
-            if (processed < 0) break
+            // Without a connection there is nothing to wait for below, and it would be waited for without end.
+            if (processed < 0 || sd_bus_is_open(bus) <= 0) break
             sd_bus_flush(bus)
             memScoped {
                 val fds = allocArray<pollfd>(2)
@@ -133,6 +153,7 @@ internal class BusListener(
 
     private companion object {
         const val DBUS = "org.freedesktop.DBus"
+        const val QUEUE: ULong = 4u
         const val CALL = 1
         const val SIGNAL = 4
     }
@@ -149,6 +170,12 @@ private fun openBus(system: Boolean): RawBus? = memScoped {
     val bus = allocPointerTo<cnames.structs.sd_bus>()
     val result = if (system) sd_bus_open_system(bus.ptr) else sd_bus_open_user(bus.ptr)
     if (result < 0) null else bus.value
+}
+
+private fun alive(bus: RawBus): Boolean {
+    var processed: Int
+    do processed = sd_bus_process(bus, null) while (processed > 0)
+    return processed == 0 && sd_bus_is_open(bus) > 0
 }
 
 private fun busCall(
@@ -216,6 +243,8 @@ private fun readValue(message: Raw, type: Char, contents: String): Any? = memSco
                 'u' -> place.reinterpret<UIntVar>().value.toLong()
                 'x', 't' -> place.value
                 'd' -> place.reinterpret<DoubleVar>().value
+                // The message's own is closed with it.
+                'h' -> fcntl(place.reinterpret<IntVar>().value, F_DUPFD_CLOEXEC, 3)
                 's', 'o', 'g' -> place.reinterpret<CPointerVar<ByteVar>>().value?.toKString().orEmpty()
                 else -> null
             }

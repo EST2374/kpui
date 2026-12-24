@@ -27,6 +27,7 @@ import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDragEvent
 import java.awt.dnd.DropTargetDropEvent
+import java.awt.dnd.DropTargetEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -133,6 +134,9 @@ interface DesktopSurface {
         get() = null
         set(@Suppress("UNUSED_PARAMETER") value) {}
 
+    /** Whether it draws triangles by their depths, see [dev.kpui.WindowHost.hasDepthBuffer]. */
+    val hasDepthBuffer: Boolean get() = false
+
     /**
      * Draws a frame soon, on the UI thread. The surface asks [Window.draw] for the scene, at the
      * size of its component and the scale of the screen it is on.
@@ -169,6 +173,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
         override fun getInputMethodRequests(): InputMethodRequests? = this@SkiaDesktopSurface.inputMethodRequests
     }
     override val component: java.awt.Component get() = layer
+    private val triangles = SkiaTriangles()
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -179,7 +184,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 canvas.save()
                 canvas.scale(scale, scale)
                 val scene = window.draw(width / scale, height / scale, scale)
-                SkiaSceneRenderer(canvas).render(scene)
+                SkiaSceneRenderer(canvas, triangles).render(scene)
                 canvas.restore()
             }
         }
@@ -313,6 +318,8 @@ class DesktopWindow internal constructor(
     override fun requestFrame() {
         if (!closed) surface.requestFrame()
     }
+
+    override val hasDepthBuffer: Boolean get() = surface.hasDepthBuffer
 
     override fun requestFrameAfter(delayMillis: Long) {
         if (closed) return
@@ -448,7 +455,7 @@ class DesktopWindow internal constructor(
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
                 val key = keyName(e) ?: return
-                window.keyDown(key, modifiers(e))
+                window.keyDown(key, modifiers(e), text = typedBy(e))
             }
 
             override fun keyReleased(e: KeyEvent) {
@@ -457,19 +464,15 @@ class DesktopWindow internal constructor(
             }
 
             override fun keyTyped(e: KeyEvent) {
-                val char = e.keyChar
-                if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return
-                // AltGr produces characters on many layouts and reports as Ctrl+Alt.
-                val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
-                if ((e.isControlDown || e.isMetaDown) && !altGraph) return
-                window.textInput(char.toString())
+                window.textInput(typedBy(e) ?: return)
             }
         })
     }
 
     /**
      * Files dragged out of another program: the pointer says that they would be taken only
-     * over an element that asked for them, and what is let go there goes to the window.
+     * over an element that asked for them, which can show it too, and what is let go there goes
+     * to the window.
      */
     private fun installFileDrops() {
         val drops = object : DropTargetAdapter() {
@@ -479,9 +482,11 @@ class DesktopWindow internal constructor(
             private fun answer(e: DropTargetDragEvent) {
                 val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
                 val taken = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
-                    window.acceptsFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
+                    window.dragFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
                 if (taken) e.acceptDrag(DnDConstants.ACTION_COPY) else e.rejectDrag()
             }
+
+            override fun dragExit(e: DropTargetEvent) = window.dragFilesExit()
 
             override fun drop(e: DropTargetDropEvent) {
                 if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return e.rejectDrop()
@@ -554,6 +559,15 @@ class DesktopWindow internal constructor(
          */
         const val BACK_BUTTON = 4
     }
+}
+
+/** The character [e] types, or null for a key that types none or is part of a shortcut. */
+internal fun typedBy(e: KeyEvent): String? {
+    val char = e.keyChar
+    if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return null
+    // AltGr produces characters on many layouts and reports as Ctrl+Alt.
+    val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
+    return if ((e.isControlDown || e.isMetaDown) && !altGraph) null else char.toString()
 }
 
 /** What a surface's component tells before its window has given it the window's semantics: nothing. */

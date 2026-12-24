@@ -3,8 +3,8 @@
 The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
-the work can be picked up later. Little of it is implemented in `kpui-components` yet (see "Where
-motion stands" and "Where it stands" below).
+the work can be picked up later. The apps have it today ("Where it stands" below), and
+`kpui-components` brings the shape and the motion for anyone's theme.
 
 ## The signature: the drop ("Tropfen")
 
@@ -55,6 +55,33 @@ What people are used to, not a brand colour:
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one.
 - Red only for what is wrong or missed (`palette.danger`).
+
+### The user's own shape and colour
+
+That is the look as designed, and what everybody gets who changes nothing. Whoever wants another
+picks it once for all apps, in the settings app or the launcher's settings under "Shape and
+colour": the shape (drop, round, pill, square, leaf, or Material 3, which brings its own surfaces
+along) and one colour (nine by name, or any hue). `AppLook` in the apps' `Look.kt` holds both; open apps change right away.
+
+For an app that means:
+
+- Cut surfaces with `drop(radius)`, never with a drop written out, and fill with
+  `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
+- Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
+  look they take (a page over a picture or a wallpaper keeps its surfaces).
+- An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
+  for the choice and watches it, as the keyboard does (`KeyboardLook`).
+- The calculator, the clock and the photos, released as APKs of their own, do so by themselves
+  (`LookFollower`): they ask the APK with all apps and the released launcher. Their page "Shape
+  and colour" (`LookView`), where the user can also turn that off, is in the menu of the app's icon and
+  behind "Additional settings in the app" on Android's page about the app. A new one needs
+  only `LookActivity` in its manifest.
+- On a desktop with kpui's shell (`examples/shell`) the apps of `examples/desktop` have the shape
+  and the accent picked in its settings (`ShellLook`), until the page "Shape and colour" in the
+  settings app says otherwise.
+- A colour that means something stays: calling is green and hanging up red whatever the accent.
+- Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
+  a light page and a red is a light one on a dark page.
 
 ### Later: a glow in the colour of what heads a screen
 
@@ -143,13 +170,19 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
-- A sheet or drawer let go to close carries on from under the finger, at least as fast as the
-  finger was; it does not yet keep the finger's exact speed all the way.
+- What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
+  `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
+  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  round without a jerk when the target changes, and is on its way in the first frame after the
+  finger lifted. A spring's time runs until it is a thousandth from its target, so one of
+  320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.
+  What opens by a tap keeps its `Easing`; springs are for what fingers move.
 - The system's wish for less motion is read on Android (an animator duration scale of 0), in
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
 - An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion; a snackbar gets its line in `Theme.motion` when it lands.
+  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+  `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
   Skia and Android scale the canvas, the GPU renderers sample the layer's texture. Only the
@@ -174,15 +207,17 @@ rounded cards with a coloured left border, emoji as icons.
 
 ## Where it stands
 
-A first try lives on the branch `feat/fase-theme-phone`, the phone app only: the drop as a
-local helper `drop(fill, radius)` in `PhoneView.kt`, the colours above in `phoneThemes`.
+Every default app has the look. The shape is `Metrics.cornerStyle` in `kpui-components`, the
+drop one of five; the apps' colours are `kpuiThemes()` in `Common.kt` and their shared helper is
+`drop(radius)`. What the user picks instead is `AppLook` (`Look.kt`, "The user's own shape and
+colour" above). What each app was missing on the way is in [DESIGN-ROADMAP.md](DESIGN-ROADMAP.md),
+which is done, and the rules for new screens are in [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md).
 
 ## Next steps
 
-1. A metric in `Metrics` for the shape (the radius and which corner stays square), so the
-   drop is a theme value rather than a call in each app.
-2. The components (`button`, `textField`, cards, tabs, switches) take it from the theme.
-3. One shared theme for the default apps with the colours above; each app keeps only its
-   accent.
-4. Move the apps over one by one, the launcher last; check each on the phone, light and dark.
-5. An app icon or logo from the same shape: a drop with the "k" in it.
+1. Done: `Metrics.cornerStyle` is the shape of a theme, the drop one of five.
+2. Done: buttons, fields, cards, menus and dialogs take it from there.
+3. Done: one shared theme for the default apps, `kpuiThemes()`; each app keeps only its accent.
+4. Done: every app is over, the launcher and the keyboard too.
+5. Open: a glow in the colour of what heads a screen (above).
+6. Open: an app icon or logo from the same shape: a drop with the "k" in it.

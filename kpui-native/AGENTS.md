@@ -24,8 +24,9 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   ICU's functions are reached through the wrappers in `text.def`, which hide its versioned names.
 - `kpui-native`'s host needs SDL3 3.4. CI builds 3.4.18 from source into `/usr/local`, without
   X11 and Wayland (`SDL_UNIX_CONSOLE_BUILD`): its tests use SDL's offscreen driver and push SDL
-  events, so they need no screen. On the native desktop `decodeImage` goes through
-  `NativeImageDecoder`, which `kpui-native` fills (PNG only so far).
+  events, so they need no screen. On the native desktop `decodeImage` reads
+  JPEG and WebP in common code (`Jpeg.kt`, `Webp.kt`) and everything else through `NativeImageDecoder`, which
+  `kpui-native` fills (PNG only so far).
 - Native windows draw with WebGPU (wgpu-native through cinterop, `wgpu.def`); `KPUI_RENDERER=cpu`
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
@@ -48,6 +49,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- `ApplicationScope.lockSession` (`SessionLock.kt`) gives such windows the role of ext-session-lock's
+  surfaces. The protocol is strict, and a mistake leaves the session locked: nothing may be drawn
+  before the first size, a buffer has to be of just that size, and the lock is ended before its
+  windows go. Try it only in a nested compositor, with a PAM service of its own (the shell's debug
+  builds take `KPUI_SHELL_PAM_DIR`): wrong passwords count against the account.
 - `delay` and `withTimeout` on the UI dispatcher are the event loop's own timers
   (`UiDispatcher` implements kotlinx.coroutines' `Delay`): the loop sleeps until the next is
   due. Do not move waiting to `Dispatchers.Default` or `IO` in a program that should rest:

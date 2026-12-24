@@ -2,6 +2,8 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Appearance
+import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.MemoryStore
 import dev.kpui.editor.model.RecentProjects
@@ -138,6 +140,32 @@ class WorkbenchTest {
         assertEquals(listOf("src", "settings.gradle.kts"), ide.tree.rows.map { it.entry.name })
         assertTrue(window.shows("settings.gradle.kts"))
         assertEquals(listOf(kpui), RecentProjects.decode(store.texts.getValue(EditorStore.RECENT)).paths, "remembered for the next start")
+    }
+
+    @Test
+    fun theSettingsOutliveTheProjectAndTheProgram() {
+        val fs = disk()
+        val store = MemoryStore()
+        val first = bench(fs, store)
+        val window = open(first, kpui)
+        assertNull(store.texts[EditorStore.SETTINGS], "nothing is written before something was changed")
+        window.key("s", Modifiers(control = true, alt = true))
+        window.clickText("Save files automatically")
+        window.clickText("Dark")
+        val chosen = EditorSettings(appearance = Appearance.Dark, autoSave = false)
+        assertEquals(chosen, first.ide!!.settings)
+        // The start screen after closing the project, and the next project.
+        first.closeProject()
+        settle(window)
+        assertEquals(chosen, first.settings)
+        first.openFolder(site)
+        settle(window)
+        assertEquals(chosen, first.ide!!.settings)
+        window.dispose()
+        // The next start.
+        val second = bench(fs, store)
+        open(second, kpui)
+        assertEquals(chosen, second.ide!!.settings)
     }
 
     @Test
@@ -334,6 +362,7 @@ class WorkbenchTest {
         window.type("~/notes.txt")
         window.key(Keys.Enter)
         assertEquals("/home/me/notes.txt", bench.ide!!.files.activePath, "a file from outside the project, in a tab")
+        assertTrue(window.shows("/home/me/notes.txt"), "the status bar has its whole path")
         assertTrue(window.shows("remember the milk"))
         // With the code focused, Alt+F opens the menu; Open recent hangs a menu of its own.
         window.clickText("remember the milk")
@@ -746,6 +775,36 @@ class WorkbenchTest {
         val second = bench(fs, store)
         open(second, kpui)
         assertEquals(listOf("$kpui/src/Util.kt"), second.ide!!.files.paths)
+    }
+
+    @Test
+    fun theFileInFrontTakesTheKeysWithoutAClick() {
+        val fs = disk()
+        val store = MemoryStore()
+        val first = bench(fs, store)
+        val window = open(first, "$kpui/src/App.kt", "$kpui/src/Util.kt", fs = fs)
+        window.type("// ")
+        fun text(bench: Workbench, path: String) = bench.ide!!.editorOf(path)!!.code.document.rope.toString()
+        assertEquals("// fun twice(x: Int) = 2 * x\n", text(first, "$kpui/src/Util.kt"))
+        // One opened by the prompt, which had the keys, and one let go over the window.
+        window.key("o", ctrl)
+        window.type("app")
+        window.key(Keys.Enter)
+        assertEquals("$kpui/src/App.kt", first.ide!!.files.activePath)
+        window.type("1")
+        assertEquals("1fun main() {", text(first, "$kpui/src/App.kt").lineSequence().first())
+        first.openDropped(listOf("/home/me/notes.txt"))
+        settle(window)
+        window.type("2")
+        assertEquals("2remember the milk\n", text(first, "/home/me/notes.txt"))
+        first.keep()
+        window.dispose()
+        // The files of the last time, at the place they were left.
+        val second = bench(fs, store)
+        val again = open(second, kpui)
+        again.type("3")
+        assertEquals("/home/me/notes.txt", second.ide!!.files.activePath)
+        assertEquals("r3emember the milk\n", text(second, "/home/me/notes.txt"), "the 2 was not saved yet")
     }
 
     @Test

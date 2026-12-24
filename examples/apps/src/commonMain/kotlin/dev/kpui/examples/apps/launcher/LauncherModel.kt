@@ -10,7 +10,6 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.matches
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
 /**
  * An app the launcher can start. [id] is what the platform knows it by (a component name on
@@ -26,9 +25,9 @@ data class LauncherApp(
 
 /**
  * A shortcut into an app, such as "New message": what Android shows in a launcher's menu on the
- * app. [id] is the app's own name for it.
+ * app. [id] is the app's own name for it, [icon] its picture; without one the app's stands for it.
  */
-data class AppShortcut(val id: String, val label: String)
+data class AppShortcut(val id: String, val label: String, val icon: Image? = null)
 
 /**
  * Where the apps come from and how they start: the platform's half of the launcher. On Android
@@ -65,11 +64,48 @@ interface AppCatalog {
     /** Asks the system to uninstall [app]; it asks the user first. */
     fun uninstall(app: LauncherApp) {}
 
-    /** Opens the user's clock app at its alarms, as a tap on a launcher's clock does. */
-    fun showClock() {}
+    /**
+     * Opens the clock at its alarms, as a tap on a launcher's clock does: [app], the one the user
+     * chose ([AppChoices]), or without it whichever the platform finds.
+     */
+    fun showClock(app: LauncherApp? = null) {}
 
-    /** Opens the user's calendar at today, as a tap on a launcher's date does. */
-    fun showCalendar() {}
+    /** Opens the calendar at today, as a tap on a launcher's date does: [app] or, without it, the phone's. */
+    fun showCalendar(app: LauncherApp? = null) {}
+
+    /**
+     * The installed apps that can do [job], the ones that came with the phone first. They need
+     * not be in [apps]: the launcher itself can do [AppJob.Home]. Empty where the platform has
+     * no apps to choose from, and then the launcher offers no choice.
+     */
+    fun appsFor(job: AppJob): List<LauncherApp> = emptyList()
+
+    /** Whether [app] is one of kpui's own. */
+    fun isKpui(app: LauncherApp): Boolean = false
+
+    /** The id of the app that the system lets do [job], of those in [appsFor], or `null`. */
+    fun systemChoice(job: AppJob): String? = null
+
+    /**
+     * Whether the system's question can be asked for [app] to do [job]. Android lets an app ask
+     * for itself only, so not for one in another package.
+     */
+    fun canAskFor(job: AppJob, app: LauncherApp): Boolean = false
+
+    /** Shows the system's own page where the user says which app does [job]. */
+    fun openSystemChoice(job: AppJob) {}
+
+    /**
+     * Told which [apps] the user chose for what the launcher decides, as ids by [AppJob.name],
+     * when it starts and after every change: kpui's other apps open the same ones.
+     */
+    fun chose(apps: Map<String, String>) {}
+
+    /** Whether [get] leads somewhere: kpui has an app for [job] that this phone could install. */
+    fun canGet(job: AppJob): Boolean = false
+
+    /** Shows where kpui's app for [job] can be installed. */
+    fun get(job: AppJob) {}
 
     /** Opens the system's wallpaper picker, from the home screen's edit mode. */
     fun pickWallpaper() {}
@@ -126,8 +162,8 @@ interface AppCatalog {
     /** Opens one of the [settingsPages]. */
     fun openSettings(page: SettingsPage) {}
 
-    /** Searches the web for [query] in the user's browser. */
-    fun searchWeb(query: String) {}
+    /** Searches the web for [query] with [engine], in the user's browser. */
+    fun searchWeb(query: String, engine: SearchEngine) {}
 
     /** Shows [contact] in the user's contacts app. */
     fun showContact(contact: Contact) {}
@@ -189,7 +225,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * empty one included, with its cells in reading order: an app's or a folder's id, or `-` for a
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
  * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high, and `:col:cols`
- * after that for one narrower than the page,
+ * after that for one narrower than the page (the cells of a page and what its width is follow
+ * from the grid, the setting `grid`: [HomeGrid]),
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
  * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids, and `guide due` while the
@@ -211,9 +248,17 @@ data class LauncherLayout(
     val kids: KidsState = KidsState(),
     /** Whether the guide of the first start ([LauncherGuide]) was begun and not ended yet. */
     val guideDue: Boolean = false,
+    /** Which app the user chose for what the launcher decides, by [AppJob.name] ([AppChoices]). */
+    val choices: Map<String, String> = emptyMap(),
+    /** The user's own app from before kpui's took over, by [AppJob.name]. */
+    val before: Map<String, String> = emptyMap(),
 ) {
+    /** The grid of the [pages], by the settings: cells in reading order mean nothing without it. */
+    val grid: HomeGrid get() = HomeGrid.of(settings[LauncherSettings.GRID])
+
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
+        val columns = grid.columns
         append(HEADER).append(' ').append(VERSION).append('\n')
         append("dock")
         for (id in dock) append(' ').append(id)
@@ -227,8 +272,9 @@ data class LauncherLayout(
             append("widgets")
             for ((name, spot) in widgets) {
                 append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
-                if (spot.rows != LauncherModel.WIDGET_ROWS || !spot.wide) append(':').append(spot.rows)
-                if (!spot.wide) append(':').append(spot.col).append(':').append(spot.cols)
+                val wide = spot.spans(columns)
+                if (spot.rows != LauncherModel.WIDGET_ROWS || !wide) append(':').append(spot.rows)
+                if (!wide) append(':').append(spot.col).append(':').append(spot.cols)
             }
             append('\n')
         }
@@ -256,13 +302,18 @@ data class LauncherLayout(
         // Left out once it is over: a layout from before the guide has no such line either, and
         // its user knows the launcher.
         if (guideDue) append("guide due\n")
+        for ((job, id) in choices) append("app ").append(job).append(' ').append(id).append('\n')
+        for ((job, id) in before) append("app-before ").append(job).append(' ').append(id).append('\n')
     }
 
     companion object {
         private const val HEADER = "kpui-launcher"
 
-        /** The version of the text [write] makes; [parse] reads this one and every older one. */
-        const val VERSION = 2
+        /**
+         * The version of the text [write] makes; [parse] reads this one and every older one. 3
+         * has the grid: a launcher that knows only one keeps a copy before it writes over it.
+         */
+        const val VERSION = 3
         private const val FREE = "-"
 
         // A name may hold spaces and be empty; written escaped behind a prefix, it is one word.
@@ -281,6 +332,9 @@ data class LauncherLayout(
         fun parse(text: String?): LauncherLayout? {
             val lines = text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: return null
             if (versionOf(text) == null) return null
+            // The widgets' line comes before the settings, and how wide a page is stands there.
+            val gridLine = "set ${LauncherSettings.GRID} "
+            val columns = HomeGrid.of(lines.lastOrNull { it.startsWith(gridLine) }?.removePrefix(gridLine)?.trim()).columns
             var dock: List<String>? = null
             val pages = ArrayList<List<String?>>()
             var widgets: Map<String, WidgetSpot>? = null
@@ -290,6 +344,8 @@ data class LauncherLayout(
             var drawer = emptyList<String>()
             var kids = KidsState()
             var guideDue = false
+            val choices = LinkedHashMap<String, String>()
+            val before = LinkedHashMap<String, String>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -299,8 +355,8 @@ data class LauncherLayout(
                         val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 || it.size == 6 } ?: return@mapNotNull null
                         val rows = if (fields.size >= 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
                         val col = if (fields.size == 6) fields[4].toIntOrNull() ?: return@mapNotNull null else 0
-                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else LauncherModel.COLUMNS
-                        if (cols < 1 || col < 0 || col + cols > LauncherModel.COLUMNS) return@mapNotNull null
+                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else columns
+                        if (cols < 1 || col < 0 || col + cols > columns) return@mapNotNull null
                         WidgetSpot(
                             fields[1].toIntOrNull() ?: return@mapNotNull null,
                             fields[2].toIntOrNull() ?: return@mapNotNull null,
@@ -317,6 +373,8 @@ data class LauncherLayout(
                     }
                     "drawer" -> drawer = parts.drop(1).distinct()
                     "guide" -> guideDue = parts.getOrNull(1) == "due"
+                    "app" -> if (parts.size == 3) choices[parts[1]] = parts[2]
+                    "app-before" -> if (parts.size == 3) before[parts[1]] = parts[2]
                     "kids" -> if (parts.size >= 3) {
                         val pin = parts[2].takeIf { it != FREE && it.length == KidsMode.PIN_LENGTH && it.all(Char::isDigit) }
                         kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
@@ -327,7 +385,7 @@ data class LauncherLayout(
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids, guideDue)
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids, guideDue, choices, before)
         }
     }
 }
@@ -371,15 +429,15 @@ data class WidgetSpot(
     val col: Int = 0,
     val cols: Int = LauncherModel.COLUMNS,
 ) {
-    /** Whether the widget covers cell [index] of its page. */
-    fun covers(index: Int): Boolean {
-        val r = index / LauncherModel.COLUMNS - row
-        val c = index % LauncherModel.COLUMNS - col
+    /** Whether the widget covers cell [index] of its page, which is [columns] wide. */
+    fun covers(index: Int, columns: Int): Boolean {
+        val r = index / columns - row
+        val c = index % columns - col
         return r in 0 until rows && c in 0 until cols
     }
 
-    /** Whether it spans the page's width. */
-    val wide: Boolean get() = col == 0 && cols == LauncherModel.COLUMNS
+    /** Whether it spans the width of a page of [columns]. */
+    fun spans(columns: Int): Boolean = col == 0 && cols == columns
 }
 
 /**
@@ -414,6 +472,13 @@ enum class IconSize(val scale: Float) { Small(0.86f), Normal(1f), Large(1.14f) }
 enum class BadgeStyle { Count, Dot }
 
 /**
+ * The colour of the status bar's clock and symbols over the home screen. [Auto] goes by the
+ * wallpaper, as far as Android tells about it: of a live one it often says nothing, and there
+ * only the user sees which of the two can be read.
+ */
+enum class StatusBarSigns(val label: String) { Auto("Auto"), White("White"), Dark("Dark") }
+
+/**
  * What the user can change in the launcher's settings (from the edit mode). Saved with the
  * layout as `set` lines; a value this launcher does not know keeps the default.
  */
@@ -433,6 +498,12 @@ data class LauncherSettings(
     val iconSize: IconSize = IconSize.Normal,
     /** How a badge looks, where [badges] are on. */
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
+    /** Where a search of the web goes. */
+    val searchEngine: SearchEngine = SearchEngine.Startpage,
+    /** The colour of the status bar's clock and symbols over the home screen. */
+    val statusBarSigns: StatusBarSigns = StatusBarSigns.Auto,
+    /** How many apps a home page holds. */
+    val grid: HomeGrid = HomeGrid.FourByFive,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -445,9 +516,15 @@ data class LauncherSettings(
         "labels" to if (homeLabels) "on" else "off",
         "icon-size" to iconSize.name.lowercase(),
         "badge-style" to badgeStyle.name.lowercase(),
+        "search-engine" to searchEngine.name.lowercase(),
+        "status-bar-signs" to statusBarSigns.name.lowercase(),
+        GRID to grid.key,
     )
 
     companion object {
+        /** The key of [grid], which the layout's text needs to be read ([LauncherLayout.grid]). */
+        const val GRID = "grid"
+
         /** The settings in [map], with the default for every key it lacks or does not know. */
         fun of(map: Map<String, String>): LauncherSettings {
             val default = LauncherSettings()
@@ -461,6 +538,9 @@ data class LauncherSettings(
                 homeLabels = map["labels"]?.let { it != "off" } ?: default.homeLabels,
                 iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
+                searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
+                statusBarSigns = StatusBarSigns.entries.firstOrNull { it.name.lowercase() == map["status-bar-signs"] } ?: default.statusBarSigns,
+                grid = HomeGrid.of(map[GRID]),
             )
         }
     }
@@ -520,6 +600,31 @@ data class AppDrag(
  */
 enum class WallpaperTone { Dark, Light, Unknown }
 
+/**
+ * What the wallpaper has just behind one of the system's bars, which can differ from the
+ * picture as a whole: a white sky over a dark wood. [Uneven] is light in one half and not in
+ * the other, or lies between; white signs read there with a shade behind them.
+ */
+enum class BarGround {
+    Dark, Light, Uneven;
+
+    companion object {
+        // Black is easier to read than white from a luminance of 0.18 on, by WCAG's contrast.
+        private const val DARK = 0.18
+        private const val LIGHT = 0.3
+
+        /**
+         * From the mean luminance of the strip's two halves. Each counts by itself: dark signs
+         * on a dark half cannot be read.
+         */
+        fun of(first: Double, second: Double): BarGround = when {
+            first > LIGHT && second > LIGHT -> Light
+            first < DARK && second < DARK -> Dark
+            else -> Uneven
+        }
+    }
+}
+
 /** The clock on the home screen: the time and the date as the platform writes them. */
 fun interface LauncherClock {
     /** The time and the date now, e.g. `"09:41"` and `"Wednesday, 2 December"`. */
@@ -530,7 +635,14 @@ fun interface LauncherClock {
 private class DrawerMotion : Entity() {
     var open by state(false)
     var moving by state(false)
-    var millis by state(LauncherModel.DRAWER_MILLIS)
+
+    /** How fast a finger left it, in ways a second, opening being positive; 0 without a finger. */
+    var speed by state(0f)
+}
+
+/** Which page shows: [LauncherModel.page] and [LauncherModel.drawerPage]. */
+private class ShownPage : Entity() {
+    var index by state(0)
 }
 
 /**
@@ -583,6 +695,14 @@ class LauncherModel(
     // for a shortcut that may well be there: the layout keeps it, under a stand-in.
     private var pinsKnown = firstPins != null
 
+    // Before the pages and the widgets, which are read by its grid.
+    /** What the user chose in the settings. */
+    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
+        private set
+
+    /** The grid of the home pages, as the settings have it. */
+    val grid: HomeGrid get() = settings.grid
+
     /**
      * The ids of the apps in the dock, left to right, at most [DOCK_SIZE]. Apps that were
      * uninstalled leave it when the apps are read again ([refresh]).
@@ -599,7 +719,7 @@ class LauncherModel(
         private set
 
     /**
-     * The home screen's pages, each [PAGE_SIZE] cells in reading order that hold an app's id, or
+     * The home screen's pages, each the cells of the [grid] in reading order that hold an app's id, or
      * `null` where the cell is free; never no page. A page stays until "Remove page" takes it,
      * empty or not.
      */
@@ -643,13 +763,18 @@ class LauncherModel(
     var pendingRemoval by state<Removal?>(null)
         private set
 
-    /** What the user chose in the settings. */
-    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
-        private set
-
-    /** Whether the settings sheet is open, over the edit mode. */
+    /** Whether the settings are open, a page over the whole screen and the edit mode. */
     var settingsOpen by state(false)
         private set
+
+    /** The pages of the settings, the list of them first. */
+    val settingsNav = Nav(LauncherSettingsPage.List)
+
+    /** Whether the settings show their page for the shape and the colour of the apps. */
+    val lookOpen: Boolean get() = settingsOpen && settingsNav.top == LauncherSettingsPage.Look
+
+    /** Whether they show their page for which app does what ([choices]). */
+    val choicesOpen: Boolean get() = settingsOpen && settingsNav.top == LauncherSettingsPage.Apps
 
     /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
@@ -714,9 +839,14 @@ class LauncherModel(
     // lands elsewhere, since nobody asked for it.
     private var draggedOpenPage = -1
 
+    // The pages shown are entities of their own, as the drawer's motion is: turning a page should
+    // not build the apps on the pages again.
+    private val homePage = ShownPage()
+
     /** The page the home screen shows, from 0. */
-    var page by state(0)
-        private set
+    var page: Int
+        get() = homePage.index
+        private set(value) { homePage.index = value }
 
     /**
      * Whether the home screen is in its edit mode (a long press on an empty place): the pages
@@ -736,8 +866,43 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
-    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
-    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+    /**
+     * What the wallpaper has behind the status bar and behind the system's buttons, or `null`
+     * where the launcher may not look at the picture; its tone has to do then.
+     */
+    var behindStatusBar by state<BarGround?>(null)
+    var behindButtons by state<BarGround?>(null)
+
+    /** Whether kpui's own status bar lies over the launcher, which brings its own shade. */
+    var ownStatusBar by state(false)
+
+    /**
+     * Whether the status bar's signs over the launcher are dark: on a light wallpaper or by the
+     * user's choice, but not over the drawer's shade or the settings' dark page.
+     */
+    val darkSigns: Boolean get() = !drawerOpen && !settingsOpen && darkOnWallpaper
+
+    private val darkOnWallpaper: Boolean
+        get() = when (settings.statusBarSigns) {
+            StatusBarSigns.Auto -> isLight(behindStatusBar)
+            StatusBarSigns.White -> false
+            StatusBarSigns.Dark -> true
+        }
+
+    /** [darkSigns] for the system's buttons, which always go by the wallpaper. */
+    val darkButtons: Boolean get() = !drawerOpen && !settingsOpen && isLight(behindButtons)
+
+    /**
+     * Whether the status bar's white signs need a shade behind them: Android calls a picture
+     * dark that has a white sky, and says nothing at all of many live ones.
+     */
+    val signsNeedShade: Boolean get() = behindStatusBar != BarGround.Dark && !darkOnWallpaper
+
+    /** Whether the launcher draws that shade; kpui's own status bar does it itself. */
+    val shadesStatusBar: Boolean get() = !ownStatusBar && signsNeedShade
+
+    private fun isLight(ground: BarGround?): Boolean =
+        if (ground == null) wallpaperTone == WallpaperTone.Light else ground == BarGround.Light
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
@@ -760,14 +925,14 @@ class LauncherModel(
         private set(value) { drawerMotion.moving = value }
 
     /** The drawer's page, from 0; the view knows how many apps fit on one. */
-    var drawerPage by state(0)
-        private set
+    var drawerPage: Int
+        get() = shownDrawerPage.index
+        private set(value) { shownDrawerPage.index = value }
 
-    /**
-     * How long the drawer's glide in or out takes: [DRAWER_MILLIS], or less when a finger
-     * flicked it on its way faster than that would go (H12).
-     */
-    val drawerGlideMillis: Int get() = drawerMotion.millis
+    private val shownDrawerPage = ShownPage()
+
+    /** The speed a finger let go of the drawer at, in ways a second, opening being positive (H12). */
+    val drawerSpeed: Float get() = drawerMotion.speed
 
     private var drawerJob: Job? = null
 
@@ -784,7 +949,16 @@ class LauncherModel(
     val kids = KidsMode(LauncherLayout.parse(store.load())?.kids ?: KidsState()) { save() }
 
     /** The guide of the first start; the settings show it again. */
-    val guide = LauncherGuide(guideNewUsers && isGuideDue()) { save() }
+    val guide: LauncherGuide = LauncherGuide(guideNewUsers && isGuideDue(), { choices.jobs.isNotEmpty() }) { save() }
+
+    /** Which app does what on this phone: kpui's or the one that was there. */
+    val choices: AppChoices = LauncherLayout.parse(store.load()).let { saved ->
+        AppChoices(
+            catalog, asker, saved?.choices.orEmpty(), saved?.before.orEmpty(), newUser = guide.due,
+            placed = { id -> id in dockIds || pages.any { id in it } || folders.values.any { id in it.apps } },
+            shown = { choicesOpen }, exchange = ::exchange, save = ::save,
+        )
+    }
 
     // Only a launcher that never saved anything is new to its user: a text that cannot be read
     // was somebody's layout too.
@@ -793,6 +967,7 @@ class LauncherModel(
     /** Shows the [guide] again, from the settings. */
     fun startGuide() {
         stopEditing()
+        choices.lookOnce()
         guide.start()
     }
 
@@ -804,7 +979,7 @@ class LauncherModel(
         if (!guide.due || guideLook != null) return
         guideLook = launch {
             guideLook = null
-            guide.look(drawerOpen, appHeld = menu != null || drag != null, editing = editing)
+            guide.look(drawerOpen, appHeld = menu != null || drag != null, editing = editing, choosing = choicesOpen)
         }
     }
 
@@ -829,6 +1004,7 @@ class LauncherModel(
 
     init {
         observe(::showGuideWhatIsOpen)
+        settingsNav.observe(::showGuideWhatIsOpen)
         drawerMotion.observe(::showGuideWhatIsOpen)
     }
 
@@ -916,7 +1092,7 @@ class LauncherModel(
             is SearchResult.AllowContacts -> return askForContacts()
             is SearchResult.Person -> catalog.showContact(result.contact)
             is SearchResult.Settings -> catalog.openSettings(result.page)
-            is SearchResult.Web -> catalog.searchWeb(result.query)
+            is SearchResult.Web -> catalog.searchWeb(result.query, settings.searchEngine)
         }
         closeSoon()
     }
@@ -965,10 +1141,10 @@ class LauncherModel(
         // The apps and widgets where the widget would land are already moved aside, as for a dragged app.
         if (landing != null) shown = withWidget(landing, except = dragged)?.cells ?: shown
         return shown.mapIndexed { i, id ->
-            val widget = onPage.firstOrNull { it.value.covers(i) }
+            val widget = onPage.firstOrNull { it.value.covers(i, grid.columns) }
             when {
                 widget != null -> HomeCell.Widget(widget.key, widget.value.rows)
-                landing != null && landing.covers(i) -> HomeCell.WidgetLanding(landing.rows)
+                landing != null && landing.covers(i, grid.columns) -> HomeCell.WidgetLanding(landing.rows)
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
@@ -981,10 +1157,10 @@ class LauncherModel(
 
     /** Which cells of page [index] the widgets cover, except [except]'s (the dragged one's). */
     private fun blocked(index: Int, except: String? = widgetDrag?.id): BooleanArray {
-        val blocked = BooleanArray(PAGE_SIZE)
+        val blocked = BooleanArray(grid.size)
         for ((id, spot) in widgets) {
             if (spot.page != index || id == except) continue
-            for (i in 0 until PAGE_SIZE) if (spot.covers(i)) blocked[i] = true
+            for (i in blocked.indices) if (spot.covers(i, grid.columns)) blocked[i] = true
         }
         return blocked
     }
@@ -1033,6 +1209,7 @@ class LauncherModel(
             changeLayout(installed, installedPages, folders = installedFolders)
         }
         kids.keepOnly(apps.mapTo(HashSet()) { it.id })
+        choices.appsChanged()
         refreshPins()
     }
 
@@ -1062,7 +1239,7 @@ class LauncherModel(
     val kidsApps: List<LauncherApp>
         get() = kids.apps.mapNotNull { app(it) }
 
-    /** Opens the kids mode's setup from the settings sheet, which closes. */
+    /** Opens the kids mode's setup from the settings, which close. */
     fun openKidsSetup() {
         settingsOpen = false
         editing = false
@@ -1088,36 +1265,36 @@ class LauncherModel(
     }
 
     /**
-     * Opens the drawer at the page it showed last, as Android's launchers do; it glides in, in
-     * [glideMillis].
+     * Opens the drawer at the page it showed last, as Android's launchers do; it glides in, from
+     * [speed] on if a finger let go of it (see [drawerSpeed]).
      */
-    fun openDrawer(glideMillis: Int = DRAWER_MILLIS) {
+    fun openDrawer(speed: Float = 0f) {
         // The kids mode shows only its tiles: nothing else of the launcher opens under it.
         if (kids.active) return
         menu = null
-        moveDrawer(true, glideMillis)
+        moveDrawer(true, speed)
     }
 
-    /** Closes the drawer, which glides out in [glideMillis], and forgets the search. */
-    fun closeDrawer(glideMillis: Int = DRAWER_MILLIS) {
-        if (drawerOpen) moveDrawer(false, glideMillis)
+    /** Closes the drawer, which glides out from [speed] on, and forgets the search. */
+    fun closeDrawer(speed: Float = 0f) {
+        if (drawerOpen) moveDrawer(false, speed)
         query = ""
         menu = null
     }
 
     /**
      * Lets the drawer glide to where it is, open or closed: after a finger pulled it part of
-     * the way and let go.
+     * the way and let go at [speed].
      */
-    fun settleDrawer(glideMillis: Int = DRAWER_MILLIS) = moveDrawer(drawerOpen, glideMillis)
+    fun settleDrawer(speed: Float = 0f) = moveDrawer(drawerOpen, speed)
 
-    private fun moveDrawer(open: Boolean, millis: Int) {
+    private fun moveDrawer(open: Boolean, speed: Float) {
         drawerOpen = open
-        drawerMotion.millis = millis
+        drawerMotion.speed = speed
         drawerMoving = true
         drawerJob?.cancel()
         drawerJob = launch {
-            delay(millis.toLong())
+            delay(DRAWER_REST_MILLIS)
             drawerMoving = false
         }
     }
@@ -1140,10 +1317,7 @@ class LauncherModel(
      */
     fun checkContactsAccess() {
         val access = contactsAccess ?: return
-        access.check()
-        launch {
-            // The look answers at once on every platform; wait for it, then read if allowed.
-            while (access.access == Access.Unknown || access.access == Access.Asking) delay(50)
+        access.check {
             if (!access.allowed) {
                 contacts = null
                 contactsWatch?.cancel()
@@ -1155,13 +1329,7 @@ class LauncherModel(
     }
 
     private fun askForContacts() {
-        val access = contactsAccess ?: return
-        access.request()
-        launch {
-            // AccessModel says how a request ended only through its state.
-            while (access.access == Access.Asking) delay(50)
-            readContacts()
-        }
+        contactsAccess?.request { readContacts() }
     }
 
     /** Reads the contacts once the launcher may, and again whenever they change. */
@@ -1189,6 +1357,7 @@ class LauncherModel(
         cancelDrag()
         openFolder = null
         settingsOpen = false
+        choices.stopPicking()
         if (editing) stopEditing()
         page = 0
     }
@@ -1200,9 +1369,12 @@ class LauncherModel(
     fun arrive() {
         arrivals++
         arriving = true
+        choices.cameBack()
         arriveJob?.cancel()
         arriveJob = launch {
             delay(ARRIVE_MILLIS)
+            // Once more: Android switches the keyboard a moment after its list has closed.
+            choices.cameBack()
             arriving = false
             arriveJob = null
         }
@@ -1213,7 +1385,7 @@ class LauncherModel(
      * apps were shown. Coming back shows it where the user left it, at once, with nothing
      * gliding there: the page, the drawer and its page, an open folder. What only made sense
      * in the moment ends: the edit mode, a menu, a drag, a question, a search (the drawer then
-     * starts at its first page).
+     * starts at its first page), the settings, unless their page "Your apps" sent the user off.
      */
     fun leave() {
         drawerJob?.cancel()
@@ -1228,7 +1400,7 @@ class LauncherModel(
         }
         menu = null
         cancelDrag()
-        settingsOpen = false
+        if (!choices.away) settingsOpen = false
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
@@ -1291,10 +1463,10 @@ class LauncherModel(
     }
 
     /** A tap on the clock. */
-    fun openClock() = catalog.showClock()
+    fun openClock() = catalog.showClock(choices.toOpen(AppJob.Clock))
 
     /** A tap on the date. */
-    fun openCalendar() = catalog.showCalendar()
+    fun openCalendar() = catalog.showCalendar(choices.toOpen(AppJob.Calendar))
 
     fun uninstall(app: LauncherApp) {
         menu = null
@@ -1350,6 +1522,29 @@ class LauncherModel(
         } else {
             changeLayout(dockIds, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
         }
+    }
+
+    /**
+     * Puts [to] wherever [from] is on the home screen. Where both are there they change places,
+     * so that doing it the other way round brings everything back. The dock and the pages each
+     * do this for themselves, as an app may stand in both.
+     */
+    private fun exchange(from: String, to: String) {
+        // The home screen itself has no icon, and a pin is not an app.
+        if (app(to) == null) return
+        fun swap(id: String?) = when (id) {
+            from -> to
+            to -> from
+            else -> id
+        }
+        val dock = if (from in dockIds) dockIds.map { swap(it)!! } else dockIds
+        val onPages = pages.any { from in it } || folders.values.any { from in it.apps }
+        changeLayout(
+            dock,
+            if (onPages) pages.map { page -> page.map(::swap) } else pages,
+            save = false,
+            folders = if (onPages) folders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.map { swap(it)!! }) } else folders,
+        )
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1427,11 +1622,15 @@ class LauncherModel(
         pendingRemoval = null
     }
 
-    /** Opens the settings sheet, in the edit mode. */
+    /** Opens the settings, in the edit mode. */
     fun openSettings() {
         // The kids mode shows only its tiles: nothing else of the launcher opens under it.
         if (kids.active) return
         editing = true
+        if (settingsOpen) return
+        // Not when they close: the page would change while it still slides out.
+        settingsNav.reset(listOf(LauncherSettingsPage.List))
+        choices.lookOnce()
         settingsOpen = true
     }
 
@@ -1439,10 +1638,48 @@ class LauncherModel(
         settingsOpen = false
     }
 
+    /** Opens the settings' page for the shape and the colour. */
+    fun openLook() {
+        if (kids.active) return
+        openSettings()
+        if (!lookOpen) settingsNav.push(LauncherSettingsPage.Look)
+    }
+
+    /** Closes that page, back to the list of settings. */
+    fun closeLook() {
+        settingsNav.pop()
+    }
+
+    /**
+     * Opens the page where the user says which app does what: over the list of settings when that
+     * is open, else by itself, for the guide, whose home screen it then goes back to.
+     */
+    fun showChoices() {
+        if (kids.active || choicesOpen) return
+        choices.look()
+        if (settingsOpen) {
+            settingsNav.push(LauncherSettingsPage.Apps)
+        } else {
+            settingsNav.reset(listOf(LauncherSettingsPage.Apps))
+            settingsOpen = true
+        }
+    }
+
+    /** Leaves that page, to where it was opened from. */
+    fun closeChoices() {
+        choices.stopPicking()
+        if (!settingsNav.pop()) closeSettings()
+    }
+
     /** Changes the settings and saves them. */
     fun changeSettings(change: (LauncherSettings) -> LauncherSettings) {
+        val before = grid
         settings = change(settings)
-        save()
+        if (grid == before) return save()
+        // The pages and the widgets go along.
+        val moved = regrid(pages, widgets, before, grid)
+        widgets = moved.widgets
+        changeLayout(dockIds, moved.pages)
     }
 
     /** Asks the platform to let the launcher read notifications, for the badges. */
@@ -1574,9 +1811,15 @@ class LauncherModel(
         closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
-            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from, provider.cols.coerceIn(1, COLUMNS))
+            if (id != null) addWidget(id, provider.rows.coerceIn(1, grid.rows), from, columnsOf(provider))
         }
     }
+
+    /**
+     * How many columns a widget of [provider] gets: what is as wide as a page of the usual grid
+     * spans a page of any, and a narrower one takes the columns it asks for.
+     */
+    fun columnsOf(provider: WidgetProvider): Int = if (provider.cols >= COLUMNS) grid.columns else provider.cols.coerceAtLeast(1)
 
     /**
      * Puts widget [id], [rows] high and [cols] wide, on page [from] or the first page after it
@@ -1584,7 +1827,7 @@ class LauncherModel(
      * A page whose free cells are elsewhere takes it too: at the top, with its apps moved aside
      * ([withWidget]), as Samsung's home screen does.
      */
-    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = COLUMNS) {
+    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = grid.columns) {
         val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
         var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows, cols) }
         var cells: List<String?>? = null
@@ -1611,7 +1854,7 @@ class LauncherModel(
 
     /** The highest, then leftmost place on page [page] for a widget [rows] high and [cols] wide with its apps moved aside, or `null`. */
     private fun shovedSpot(page: Int, rows: Int, cols: Int): WidgetSpot? {
-        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+        for (row in 0..grid.rows - rows) for (col in 0..grid.columns - cols) {
             val spot = WidgetSpot(page, row, rows, col, cols)
             if (withWidget(spot, moveWidgets = false) != null) return spot
         }
@@ -1619,8 +1862,8 @@ class LauncherModel(
     }
 
     /** The highest, then leftmost place on page [page] where a widget [rows] high and [cols] wide fits, or `null`. */
-    private fun firstSpot(page: Int, rows: Int, cols: Int = COLUMNS, except: String? = null): WidgetSpot? {
-        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+    private fun firstSpot(page: Int, rows: Int, cols: Int, except: String? = null): WidgetSpot? {
+        for (row in 0..grid.rows - rows) for (col in 0..grid.columns - cols) {
             val spot = WidgetSpot(page, row, rows, col, cols)
             if (fitsWidget(spot, except)) return spot
         }
@@ -1630,10 +1873,14 @@ class LauncherModel(
     /** Whether the cells [spot] would cover hold no app and no widget but [except]. */
     private fun fitsWidget(spot: WidgetSpot, except: String? = null): Boolean {
         val cells = pages.getOrNull(spot.page) ?: return false
-        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return false
+        if (!onPage(spot)) return false
         val blocked = blocked(spot.page, except)
-        return (0 until PAGE_SIZE).all { !spot.covers(it) || (cells[it] == null && !blocked[it]) }
+        return cells.indices.all { !spot.covers(it, grid.columns) || (cells[it] == null && !blocked[it]) }
     }
+
+    /** Whether [spot] lies within the grid. */
+    private fun onPage(spot: WidgetSpot): Boolean =
+        spot.rows >= 1 && spot.row >= 0 && spot.row <= grid.rows - spot.rows && spot.col >= 0 && spot.col <= grid.columns - spot.cols
 
     /**
      * Page [spot]'s cells and widgets with widget [except] at [spot]: the widgets it would cover
@@ -1643,38 +1890,24 @@ class LauncherModel(
      */
     private fun withWidget(spot: WidgetSpot, except: String? = null, moveWidgets: Boolean = true): Arrangement? {
         val cells = pages.getOrNull(spot.page) ?: return null
-        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return null
+        if (!onPage(spot)) return null
         val others = widgets.filter { (id, s) -> s.page == spot.page && id != except }
         val hit = others.filter { (_, s) -> overlaps(s, spot) }
         if (hit.isNotEmpty() && !moveWidgets) return null
         // Taken: the new spot and the widgets that stay where they are.
-        val taken = BooleanArray(PAGE_SIZE) { spot.covers(it) }
-        for ((id, s) in others) if (id !in hit) for (i in 0 until PAGE_SIZE) if (s.covers(i)) taken[i] = true
+        val taken = BooleanArray(grid.size) { spot.covers(it, grid.columns) }
+        for ((id, s) in others) if (id !in hit) for (i in taken.indices) if (s.covers(i, grid.columns)) taken[i] = true
         val moved = LinkedHashMap<String, WidgetSpot>()
-        for ((id, s) in hit.entries.sortedBy { it.value.row * COLUMNS + it.value.col }) {
-            val place = nearestFree(s, taken) ?: return null
+        for ((id, s) in hit.entries.sortedBy { it.value.row * grid.columns + it.value.col }) {
+            val place = nearestFree(s, taken, grid) ?: return null
             moved[id] = place
-            for (i in 0 until PAGE_SIZE) if (place.covers(i)) taken[i] = true
+            for (i in taken.indices) if (place.covers(i, grid.columns)) taken[i] = true
         }
-        val shoved = shove(cells, taken, BooleanArray(PAGE_SIZE)) ?: return null
+        val shoved = shove(cells, taken, BooleanArray(grid.size)) ?: return null
         return Arrangement(shoved, moved)
     }
 
-    /** The place nearest to [from] on its page where it covers none of [taken], or `null`. */
-    private fun nearestFree(from: WidgetSpot, taken: BooleanArray): WidgetSpot? {
-        var best: WidgetSpot? = null
-        var bestDistance = Int.MAX_VALUE
-        for (row in 0..ROWS - from.rows) for (col in 0..COLUMNS - from.cols) {
-            val place = from.copy(row = row, col = col)
-            if ((0 until PAGE_SIZE).any { place.covers(it) && taken[it] }) continue
-            val distance = abs(row - from.row) * COLUMNS + abs(col - from.col)
-            if (distance < bestDistance) {
-                best = place
-                bestDistance = distance
-            }
-        }
-        return best
-    }
+    private fun emptyPage(): List<String?> = List(grid.size) { null }
 
     private fun overlaps(a: WidgetSpot, b: WidgetSpot): Boolean =
         a.page == b.page && a.row < b.row + b.rows && b.row < a.row + a.rows && a.col < b.col + b.cols && b.col < a.col + a.cols
@@ -1722,8 +1955,8 @@ class LauncherModel(
      */
     private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
         val spot = widgets[drag.id] ?: return null
-        val row = (index / COLUMNS).coerceAtMost(ROWS - spot.rows)
-        val col = (index % COLUMNS).coerceAtMost(COLUMNS - spot.cols)
+        val row = (index / grid.columns).coerceAtMost(grid.rows - spot.rows)
+        val col = (index % grid.columns).coerceAtMost(grid.columns - spot.cols)
         for (r in listOf(row, row - spot.rows + 1).distinct()) {
             for (c in listOf(col, col - spot.cols + 1).distinct()) {
                 val candidate = WidgetSpot(page, r, spot.rows, c, spot.cols)
@@ -1996,7 +2229,7 @@ class LauncherModel(
     private fun fit(slot: DropSlot, id: String): DropSlot? = when (slot) {
         is DropSlot.Page -> {
             val cells = pages.getOrNull(slot.page)
-            val index = slot.index.coerceIn(0, PAGE_SIZE - 1)
+            val index = slot.index.coerceIn(0, grid.size - 1)
             if (cells == null || blocked(slot.page)[index] || firstFree(slot.page, withoutApp(cells, id)) < 0) null
             else DropSlot.Page(slot.page, index)
         }
@@ -2090,7 +2323,7 @@ class LauncherModel(
             lookedBeforeSaving = true
             keepOtherVersion()
         }
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved, guide.due).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved, guide.due, choices.chosen, choices.before).write())
     }
 
     // The first save writes over what an older or a newer launcher left, or over a text this one
@@ -2124,18 +2357,18 @@ class LauncherModel(
     }
 
     /**
-     * The saved pages if there are some, else the catalog's first page, each [PAGE_SIZE] cells;
+     * The saved pages if there are some, else the catalog's first page, each as large as the [grid];
      * uninstalled apps, apps in a folder and an app's second place leave their cells free (one
      * in the dock may be on a page too). A folder left with one app is that app again.
      */
     private fun initialPages(): List<List<String?>> {
         // A new home screen has the clock widget at the top of its first page and the apps below.
         val saved = LauncherLayout.parse(store.load())?.pages
-            ?: (List<String?>(WIDGET_ROWS * COLUMNS) { null } + catalog.defaultHome()).chunked(PAGE_SIZE)
+            ?: (List<String?>(WIDGET_ROWS * grid.columns) { null } + catalog.defaultHome()).chunked(grid.size)
         val seen = HashSet<String>()
         for (folder in folders.values) seen.addAll(folder.apps)
         val pages = saved.map { page ->
-            List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
+            List(grid.size) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
         }
         val (tidyPages, tidyFolders) = tidy(pages.ifEmpty { listOf(emptyPage()) }, folders)
         folders = tidyFolders
@@ -2153,9 +2386,9 @@ class LauncherModel(
         val taken = LinkedHashMap<String, WidgetSpot>()
         fun fits(spot: WidgetSpot): Boolean {
             val cells = pages.getOrNull(spot.page) ?: return false
-            if (spot.rows < 1 || spot.row < 0 || spot.row > ROWS - spot.rows) return false
-            return (0 until PAGE_SIZE).all { i ->
-                !spot.covers(i) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i) })
+            if (!onPage(spot)) return false
+            return cells.indices.all { i ->
+                !spot.covers(i, grid.columns) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i, grid.columns) })
             }
         }
         for ((id, spot) in saved.orEmpty()) {
@@ -2167,10 +2400,10 @@ class LauncherModel(
         }
         if (saved == null || (CLOCK in saved && CLOCK !in taken)) {
             val spot = pages.indices.firstNotNullOfOrNull { p ->
-                (0..ROWS - WIDGET_ROWS).map { WidgetSpot(p, it) }.firstOrNull { fits(it) }
+                (0..grid.rows - WIDGET_ROWS).map { WidgetSpot(p, it, cols = grid.columns) }.firstOrNull { fits(it) }
             } ?: run {
                 pages = pages + listOf(emptyPage())
-                WidgetSpot(pages.lastIndex, 0)
+                WidgetSpot(pages.lastIndex, 0, cols = grid.columns)
             }
             taken[CLOCK] = spot
         }
@@ -2188,13 +2421,13 @@ class LauncherModel(
         /** How long the hint takes to fade in and out. */
         const val LOCK_HINT_FADE_MILLIS = 180L
 
-        /** The columns of a home page's grid. */
+        /** The columns of a home page in the usual grid ([HomeGrid.FourByFive]): how wide widgets count a page. */
         const val COLUMNS = 4
 
-        /** The rows of a home page's grid. */
+        /** The rows of a home page in the usual grid. */
         const val ROWS = 5
 
-        /** How many apps a home page holds. */
+        /** How many apps a home page holds in the usual grid. */
         const val PAGE_SIZE = COLUMNS * ROWS
 
         /** How many shortcuts an app's menu lists, as Android's own launcher does. */
@@ -2211,8 +2444,17 @@ class LauncherModel(
         /** How many rows of a page the clock widget spans. */
         const val WIDGET_ROWS = 2
 
+        /** Takes a page into place, from a finger's speed or from rest (H12). */
+        val PAGE_SPRING = Spring(370)
+
         /** How long the drawer takes to glide in or out. */
-        const val DRAWER_MILLIS = 240
+        const val DRAWER_MILLIS = 320
+
+        /** Takes the drawer in or out. */
+        val DRAWER_SPRING = Spring(DRAWER_MILLIS)
+
+        // When it has arrived even if the finger let go of it on the way back.
+        private const val DRAWER_REST_MILLIS = DRAWER_MILLIS + 80L
 
         /** How long the drawer stays after an app was started from it, where nothing covers it. */
         const val LEAVE_MILLIS = 500L
@@ -2243,8 +2485,6 @@ class LauncherModel(
         // Stands for the dragged app in pageCells; ids never contain spaces.
         private const val LANDING = " landing"
 
-        private fun emptyPage(): List<String?> = List(PAGE_SIZE) { null }
-
         private fun withoutApp(cells: List<String?>, id: String) = cells.map { if (it == id) null else it }
 
         /**
@@ -2258,8 +2498,8 @@ class LauncherModel(
          * skipped); what finds none there takes the free cells before the widget, from its end.
          * `null` if the page has too few free cells.
          */
-        internal fun shove(cells: List<String?>, spot: WidgetSpot, blocked: BooleanArray): List<String?>? =
-            shove(cells, BooleanArray(PAGE_SIZE) { spot.covers(it) }, blocked)
+        internal fun shove(cells: List<String?>, spot: WidgetSpot, blocked: BooleanArray, columns: Int = COLUMNS): List<String?>? =
+            shove(cells, BooleanArray(cells.size) { spot.covers(it, columns) }, blocked)
 
         /** [shove] with the cells to empty given one by one: the cells of several widgets. */
         internal fun shove(cells: List<String?>, covered: BooleanArray, blocked: BooleanArray): List<String?>? {
@@ -2320,9 +2560,10 @@ class LauncherModel(
 
 /**
  * Made-up apps for the desktop and the tests, which have no installed apps to show. It records
- * what was launched.
+ * what was launched. With [suite], kpui's apps are installed beside the phone's own, as after
+ * downloading them all, and the user can choose between the two ([AppChoices]).
  */
-class SampleCatalog : AppCatalog {
+class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
     /** The ids of the apps launched so far, oldest first; a shortcut as `app#shortcut`. */
     val launched = ArrayList<String>()
 
@@ -2330,7 +2571,56 @@ class SampleCatalog : AppCatalog {
     val uninstalled = ArrayList<String>()
 
     override fun apps(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
-        LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f)
+        LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f, icon = icons[idOf(label)])
+    } + kpuiApps.filter { it.id != kpuiId(AppJob.Home) && it.id != kpuiId(AppJob.Keyboard) }
+
+    /** The pictures of the apps by id, where the host has some; without one an app shows its initials. */
+    var icons: Map<String, Image> = emptyMap()
+
+    /** The jobs whose app of kpui's is not installed, for the tests and the pictures. */
+    var missing: Set<AppJob> = emptySet()
+
+    /** What the made-up system lets do each job that it decides. */
+    val systemChoices: MutableMap<AppJob, String> =
+        AppJob.entries.filter { it.decider == JobDecider.System }.associateWithTo(HashMap()) { phoneId(it) }
+
+    private fun kpuiId(job: AppJob) = "kpui.${job.name.lowercase()}"
+
+    private fun phoneId(job: AppJob) = idOf(phoneLabels[job] ?: job.title)
+
+    private val kpuiApps: List<LauncherApp>
+        get() = if (!suite) emptyList() else AppJob.entries.filter { it !in missing }.map { job ->
+            LauncherApp(kpuiId(job), "kpui " + (if (job == AppJob.Home) "Launcher" else job.title), hue = 140f, icon = icons[kpuiId(job)])
+        }
+
+    override fun appsFor(job: AppJob): List<LauncherApp> {
+        if (!suite) return emptyList()
+        // The phone's own launcher and keyboard have no icon among the apps.
+        val phones = apps().firstOrNull { it.id == phoneId(job) } ?: LauncherApp(phoneId(job), phoneLabels[job] ?: job.title, hue = job.ordinal * 47f % 360f, icon = icons[phoneId(job)])
+        return listOf(phones) + kpuiApps.filter { it.id == kpuiId(job) }
+    }
+
+    override fun isKpui(app: LauncherApp): Boolean = app.id.startsWith("kpui.")
+
+    override fun systemChoice(job: AppJob): String? = systemChoices[job]
+
+    override fun canAskFor(job: AppJob, app: LauncherApp): Boolean = isKpui(app)
+
+    override fun openSystemChoice(job: AppJob) {
+        launched.add("choose:${job.name}")
+    }
+
+    /** What [chose] was told last. */
+    var told: Map<String, String> = emptyMap()
+
+    override fun chose(apps: Map<String, String>) {
+        told = apps
+    }
+
+    override fun canGet(job: AppJob): Boolean = suite
+
+    override fun get(job: AppJob) {
+        launched.add("get:${job.name}")
     }
 
     private fun idOf(label: String) = "sample.${label.lowercase().replace(' ', '.')}"
@@ -2359,8 +2649,8 @@ class SampleCatalog : AppCatalog {
         launched.add("settings:${page.id}")
     }
 
-    override fun searchWeb(query: String) {
-        launched.add("web:$query")
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        launched.add("web:${engine.address(query) ?: query}")
     }
 
     override fun showContact(contact: Contact) {
@@ -2419,12 +2709,12 @@ class SampleCatalog : AppCatalog {
         uninstalled.add(app.id)
     }
 
-    override fun showClock() {
-        launched.add("clock")
+    override fun showClock(app: LauncherApp?) {
+        launched.add(if (app == null) "clock" else "clock:${app.id}")
     }
 
-    override fun showCalendar() {
-        launched.add("calendar")
+    override fun showCalendar(app: LauncherApp?) {
+        launched.add(if (app == null) "calendar" else "calendar:${app.id}")
     }
 
     override fun pickWallpaper() {
@@ -2470,6 +2760,8 @@ class SampleCatalog : AppCatalog {
             "Contacts", "Files", "Gallery", "Maps", "Music", "Notes", "Podcasts", "Recorder",
             "Settings", "Store", "Weather", "Wallet", "Translate", "Fitness", "News", "Terminal",
         )
+        /** What the made-up phone calls its app for a job, where that is not the job's name. */
+        val phoneLabels = mapOf(AppJob.Home to "Old home screen", AppJob.Keyboard to "Old keyboard", AppJob.Photos to "Gallery")
         val systemLabels = setOf("Phone", "Messages", "Camera", "Settings", "Contacts", "Clock", "Files")
         val sampleShortcuts = mapOf(
             "Messages" to listOf("New message", "Mia", "Family"),

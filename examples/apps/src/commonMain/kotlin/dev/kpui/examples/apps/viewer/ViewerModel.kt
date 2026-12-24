@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.viewer
 
 import dev.kpui.*
 import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class ViewerItem internal constructor(internal val file: ViewerFile, val sample:
             "json", "lottie" -> "Lottie"
             "gif" -> "GIF"
             "webp" -> "WebP"
+            "apng" -> "APNG"
             "zip" -> "ZIP"
             in PICTURES -> "Picture"
             else -> "File"
@@ -39,8 +41,8 @@ class ViewerItem internal constructor(internal val file: ViewerFile, val sample:
 }
 
 /**
- * The animation viewer: 3D models as Blender exports them (glTF), Lottie animations, GIFs and
- * animated WebPs, opened with the system's picker, dropped onto the window or taken from the
+ * The animation viewer: 3D models as Blender exports them (glTF), Lottie animations, GIFs,
+ * animated WebPs and PNGs, opened with the system's picker, dropped onto the window or taken from the
  * [samples] its host brings; the roadmap's K17 to try with files of one's own. It plays what
  * moves at a [speed] of choice, stops it and looks at any moment of it ([seek]), and turns and
  * zooms what it shows.
@@ -116,6 +118,28 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
         }
         return held.toFloat().coerceIn(0f, length)
     }
+
+    /**
+     * How long after [seconds] to draw [animation] again: as often as its file has frames in a
+     * second, on a screen of any rate, and at every [speed]. Slowed down it stays as smooth, with
+     * moments between the file's frames; sped up it leaves some out. The stage and the timeline
+     * both ask, so that one frame of the window serves both.
+     */
+    internal fun millisToNextFrame(animation: Lottie, seconds: Float): Long {
+        val step = 1000f / animation.frameRate
+        val left = step - (seconds * 1000f / speed) % step
+        // A frame comes a few milliseconds before the time asked for (PaintScope.nextFrame).
+        // One that near counts as the one meant, or there would be two for each.
+        return (if (left < NEAR_MILLIS) left + step else left).coerceAtLeast(NEAR_MILLIS).toLong()
+    }
+
+    /**
+     * How long after [seconds] the next picture of [animation] is due: when the time of the one
+     * shown is up, not at the screen's next refresh, and not a little before it either, or the
+     * one shown would be drawn once more.
+     */
+    internal fun millisToNextFrame(animation: AnimatedImage, seconds: Float): Long =
+        (animation.millisLeft((seconds * 1000f).toLong()) / speed + NEAR_MILLIS).toLong()
 
     /** Where it was in the last frame drawn, in seconds from its start. */
     val position: Float get() = held.toFloat()
@@ -220,7 +244,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
     /** Adds [files] to the list and shows the first of them. */
     fun open(files: List<ViewerFile>) {
         if (files.isEmpty()) {
-            failure = "There is nothing here that the viewer shows: glTF, Lottie, GIF or WebP"
+            failure = "There is nothing here that the viewer shows: glTF, Lottie, GIF, WebP or APNG"
             return
         }
         val items = files.map { ViewerItem(it, sample = false) }
@@ -231,15 +255,20 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
     }
 
     /** Asks for files with [window]'s picker and opens them. */
-    fun pick(window: Window) {
+    fun pick(window: Window) = opening { window.pickFiles(multiple = true) }
+
+    /** Opens [files] another app handed over: a `.gltf` finds its buffer and pictures among them. */
+    fun openPicked(files: List<PickedFile>) = opening { files }
+
+    private fun opening(files: suspend () -> List<PickedFile>) {
         launch {
             try {
-                val picked = window.pickFiles(multiple = true)
+                val picked = files()
                 if (picked.isNotEmpty()) open(viewerFilesOf(picked))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = "The files could not be read: ${e.message ?: e}"
+                failure = "The files could not be read. ${reasonOf(e)}"
             }
         }
     }
@@ -264,7 +293,10 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
             } catch (e: ViewerException) {
                 failure = e.message
             } catch (e: Exception) {
-                failure = "${item.name} could not be read: ${e.message ?: e}"
+                failure = "${item.name} could not be read. ${reasonOf(e)}"
+            } catch (e: OutOfMemoryError) {
+                // Of the file's bytes alone, which a phone gives an app far less room for than a desktop.
+                failure = "${item.name} is too large to be shown"
             }
         }
     }
@@ -326,6 +358,9 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
 
         /** A turn in a quarter of a minute. */
         const val TURN_PER_SECOND = 24f
+
+        /** How much sooner than asked for a frame of the window may come, in milliseconds. */
+        const val NEAR_MILLIS = 7f
 
         /** The longest step between two frames that counts as playing, in nanoseconds: a quarter of a second. */
         const val LONGEST_STEP = 250_000_000L

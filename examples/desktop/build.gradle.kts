@@ -193,8 +193,8 @@ fun menuEntry(
 
 menuEntry("Toolbox", "toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "Utility;")
 menuEntry(
-    "Calendar", "calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "Office;Calendar;",
-    program = "toolbox", icon = "kpui-calendar.svg", folder = "calendar",
+    "Calendar", "calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "Office;Calendar;", arguments = " %u",
+    more = listOf("MimeType=text/calendar;x-scheme-handler/webcal;"), program = "toolbox", icon = "kpui-calendar.svg", folder = "calendar",
 )
 menuEntry(
     "Contacts", "contacts", "kpui Contacts", "Your contacts, the same on every device with your kpui server", "Office;ContactManagement;",
@@ -206,6 +206,23 @@ menuEntry(
 )
 tasks.named("installToolbox") { dependsOn("installCalendar", "installContacts", "installNotes") }
 tasks.named("uninstallToolbox") { dependsOn("uninstallCalendar", "uninstallContacts", "uninstallNotes") }
+// The timers that remind of events while the calendar is closed (DesktopReminders.kt) go with it.
+tasks.named("uninstallCalendar") {
+    val timers = providers.environmentVariable("XDG_CONFIG_HOME")
+        .orElse(providers.environmentVariable("HOME").map { "$it/.config" }).map { "$it/systemd/user" }
+    doFirst {
+        val units = File(timers.get()).listFiles { file -> file.name.startsWith("kpui-calendar-") }.orEmpty().sortedBy { it.name }
+        if (units.isEmpty()) return@doFirst
+        fun systemctl(vararg arguments: String) = ProcessBuilder("systemctl", "--user", "--quiet", *arguments).inheritIO().start().waitFor()
+        systemctl("disable", "--now", *units.filter { it.extension == "timer" }.map { it.name }.toTypedArray())
+        for (unit in units) {
+            unit.delete()
+            // The link that "enable" made, should systemd not have answered.
+            File(unit.parentFile, "timers.target.wants/${unit.name}").delete()
+        }
+        systemctl("daemon-reload")
+    }
+}
 // Models only: on a desktop without a program chosen for a type, an entry that names it becomes its
 // default, and GIF, WebP and JSON files belong to other programs.
 menuEntry(

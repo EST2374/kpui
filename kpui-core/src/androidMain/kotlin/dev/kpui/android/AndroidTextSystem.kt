@@ -48,6 +48,8 @@ class AndroidTextSystem : TextSystem {
             typeface = typeface(style)
             isUnderlineText = style.underline
             isStrikeThruText = style.strikethrough
+            // Where the font has them; ShapedTextSystem makes them for every font.
+            if (style.tabularNums) fontFeatureSettings = "'tnum'"
         }
         val bounded = maxWidth.isFinite()
         val desired = Layout.getDesiredWidth(text, paint)

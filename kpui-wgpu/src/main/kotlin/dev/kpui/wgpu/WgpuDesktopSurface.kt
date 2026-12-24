@@ -84,6 +84,7 @@ class WgpuDesktopSurface internal constructor(
         override fun getAccessibleContext(): AccessibleContext = this@WgpuDesktopSurface.accessibleContext ?: super.getAccessibleContext()
     }
     override val component: Component get() = canvas
+    override val hasDepthBuffer: Boolean get() = true
 
     private val pending = AtomicBoolean(false)
     private val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())

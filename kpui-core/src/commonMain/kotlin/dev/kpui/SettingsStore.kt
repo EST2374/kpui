@@ -47,16 +47,44 @@ class SettingsStore(val name: String, private val host: SettingsHost) {
 
     /** Saves [value] under [key]; `null` removes the key. */
     operator fun set(key: String, value: String?) {
-        // Written while the lock is held, so two threads' writes reach the host in the order
-        // the values were set. Hosts write fast (Android's apply goes on in the background).
-        val changed = withValues {
-            val old = if (value == null) it.remove(key) else it.put(key, value)
+        if (put(key, value)) tell(key)
+    }
+
+    /**
+     * Saves [value] without telling the observers; whether that changed anything. Written while
+     * the lock is held, so two threads' writes reach the host in the order the values were set.
+     * Hosts write fast (Android's apply goes on in the background).
+     */
+    internal fun put(key: String, value: String?): Boolean = withValues {
+        val old = if (value == null) it.remove(key) else it.put(key, value)
+        @OptIn(ExperimentalKpuiApi::class)
+        if (old != value) host.write(name, key, value)
+        old != value
+    }
+
+    /** Runs [key]'s observers with its value of now. Outside the lock: one may read the store, or write it. */
+    internal fun tell(key: String) {
+        val followers = observers[key] ?: return
+        val value = get(key)
+        followers.forEach { it(value) }
+    }
+
+    /**
+     * Takes over what the host has now, where somebody else wrote there (another process of the
+     * app), and tells the observers of each key that changed. A store nobody read yet has nothing
+     * to correct and stays unread.
+     */
+    internal fun refresh() {
+        val changed = lock.locked {
+            val known = values ?: return@locked emptyList()
             @OptIn(ExperimentalKpuiApi::class)
-            if (old != value) host.write(name, key, value)
-            old != value
+            val now = host.read(name)
+            val keys = (known.keys + now.keys).filter { known[it] != now[it] }
+            known.clear()
+            known.putAll(now)
+            keys
         }
-        // Outside the lock: an observer may read the store, or write it.
-        if (changed) observers[key]?.forEach { it(value) }
+        for (key in changed) tell(key)
     }
 
     /**

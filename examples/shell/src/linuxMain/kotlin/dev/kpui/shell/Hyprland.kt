@@ -44,6 +44,13 @@ internal class Hyprland private constructor(private val directory: String) {
 
     fun focusWorkspace(id: Int) = dispatch("hl.dsp.focus({ workspace = $id })", "workspace $id")
 
+    fun focusWindow(address: String) = dispatch("hl.dsp.focus({ window = 'address:$address' })", "focuswindow address:$address")
+
+    fun closeWindow(address: String) = dispatch("hl.dsp.window.close({ window = 'address:$address' })", "closewindow address:$address")
+
+    /** Switches all the screens on or off. */
+    fun light(on: Boolean) = (if (on) "on" else "off").let { dispatch("hl.dsp.dpms({ action = '$it' })", "dpms $it") }
+
     /** Ends the session. */
     fun exit() = dispatch("hl.dsp.exit()", "exit")
 

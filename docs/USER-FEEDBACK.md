@@ -16,7 +16,7 @@ form itself says which one it will be:
 | Way | When | What the sender does | Account |
 | --- | --- | --- | --- |
 | The project's feedback service | the build names one (`Feedback.server`) | presses "Send"; the form says "Thank you. Your report has arrived." | none |
-| E-mail | no service is named, or it did not answer | presses "Send by e-mail"; the mail app opens with the report filled in, to look over and send | none (their own mailbox) |
+| E-mail | no service is named, or it did not answer | presses "Send by e-mail"; the mail app opens with the report filled in, to look over and send; the form stays and says "Now press send in your mail app." | none (their own mailbox) |
 | An issue on GitHub | always, as a line under the form | follows "On GitHub? Open it as an issue instead"; the browser opens a new issue, filled in | GitHub |
 
 Rules that hold for all three:
@@ -27,6 +27,14 @@ Rules that hold for all three:
 - **A report is never lost on the way.** When the service does not answer or says no, the form
   stays as written, says why in one line, and its button becomes "Send by e-mail". When no mail
   app takes the mail, the form shows the address to write to and a button that copies the text.
+- **The form says who learns the sender's address.** By mail the project sees it, as with any mail,
+  and the form says so before. Anonymous is only the service: it gets the report without a name or an
+  address, unless the sender leaves one for an answer.
+- **No insults.** A report with an insult, a slur, a swear word or a threat in it (German and English,
+  also disguised, as "k1ll yours3lf") stays in the form, whichever of the three ways it would go: the form names the word and sends nothing
+  until it is gone. "Dumm", "blöd" or "terrible" are opinions and pass. The list is `Insults.kt`,
+  what it must let through is in `InsultsTest`. It is a reminder on the sender's device: somebody
+  who writes the mail by hand or calls the service without the app is not held up by it.
 - **No token in the app.** The app cannot create issues itself; the service does that with its
   own key (see below), and a mail needs none.
 - With the service, a sender who wants an answer can leave an e-mail address in a field of its
@@ -53,6 +61,7 @@ Nothing, for mail and GitHub. For the service, its address:
   reads).
 - Desktop: `-Dkpui.feedbackServer=https://.../api/v1/feedback` or the environment variable
   `KPUI_FEEDBACK_SERVER`.
+- The web page (`examples/isle-web`): opens the mail and GitHub beside itself; no service.
 - Any other host: `Feedback.server = "https://.../api/v1/feedback"` at its start, beside
   `Feedback.open`, `Feedback.openMail`, `Feedback.platform` and `Feedback.version`.
 

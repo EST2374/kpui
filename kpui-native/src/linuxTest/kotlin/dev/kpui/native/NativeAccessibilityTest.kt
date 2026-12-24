@@ -181,9 +181,9 @@ class NativeAccessibilityTest {
         val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
         val run = accessKitRunId(name, 0)
         val tree = printed(changed = null)
-        // The field holds one run; the caret stayed where it was when the field was empty.
+        // The field holds one run; the caret was at the end of the empty field and is at the end of this text.
         assertContains(tree, "(#$name, Node { role: TextInput, actions: [Focus, ScrollIntoView, SetTextSelection, SetValue], children: [#$run]")
-        assertContains(tree, "text_selection: TextSelection { anchor: TextPosition { node: #$run, character_index: 0 }, focus: TextPosition { node: #$run, character_index: 0 } }")
+        assertContains(tree, "text_selection: TextSelection { anchor: TextPosition { node: #$run, character_index: 12 }, focus: TextPosition { node: #$run, character_index: 12 } }")
         assertContains(tree, "(#$run, Node { role: TextRun, value: \"Ada Lovelace\"")
         assertContains(tree, "character_lengths: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]")
         assertContains(tree, "word_starts: [0, 4]")

@@ -1,0 +1,577 @@
+{
+ "itineraries": [
+  {
+   "duration": 1200,
+   "startTime": "2026-12-23T14:19:00Z",
+   "endTime": "2026-12-23T14:39:00Z",
+   "transfers": 1,
+   "id": "Cn0hBFYOLbJtSEApSOF6FK5HA0AyQ2ZyLXJlc2VhdS11cmJhaW4tZXQtaW50ZXJ1cmJhaW4tZGlsZS1kZS1mcmFuY2UtbW9iaWxpdGVzX0lERk06MjE5MTM5TwEwnkFtSEBBAsV+BR9JA0BI1LCv2QZQvLOv2QZaBFdBTEtgAQq3AgoBORJtMjAyNjEyMjNfMTU6MjFfZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTTpzdGlmOmxvY2FsLTI3NjcwOC1DMDEzNzktNzYwMTA4NhpDZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTToyMTkxMyFPATCeQW1IQCkCxX4FH0kDQDJEZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTTo0NjI5NDI5bTmX4qpsSEBB3609/bEqA0BI+LOv2QZQrLWv2QZaBlNVQldBWWABCs0BGkRmci1yZXNlYXUtdXJiYWluLWV0LWludGVydXJiYWluLWRpbGUtZGUtZnJhbmNlLW1vYmlsaXRlc19JREZNOjQ2Mjk0MiFtOZfiqmxIQCnfrT39sSoDQDJEZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTTo0NzM5MTk5dSSX/5BsSEBBMth5wOEqA0BIrLWv2QZQpLav2QZaBFdBTEtgAXEAAAAAAAAcwArdAgoBQRJ5MjAyNjEyMjNfMTU6MTBfZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTTpUTjpTTkNGOjZjMDNhYmU4LTllNWEtNGE4Zi1iYWQ2LWVkNmNlMzJmMTQ5NRpEZnItcmVzZWF1LXVyYmFpbi1ldC1pbnRlcnVyYmFpbi1kaWxlLWRlLWZyYW5jZS1tb2JpbGl0ZXNfSURGTTo0NzM5MTkhdSSX/5BsSEApMth5wOEqA0AyRGZyLXJlc2VhdS11cmJhaW4tZXQtaW50ZXJ1cmJhaW4tZGlsZS1kZS1mcmFuY2UtbW9iaWxpdGVzX0lERk06NDc0MDY1OZJc/kP6a0hAQXtLOV/s/QJASNi3r9kGUNC4r9kGWg1SRUdJT05BTF9SQUlMYAFpAAAAAAAAHMBxAAAAAAAAEMAKhwEaRGZyLXJlc2VhdS11cmJhaW4tZXQtaW50ZXJ1cmJhaW4tZGlsZS1kZS1mcmFuY2UtbW9iaWxpdGVzX0lERk06NDc0MDY1IZJc/kP6a0hAKXtLOV/s/QJAOaMBvAUSbEhAQa36XG3F/gJASNC4r9kGUIS6r9kGWgRXQUxLYAFpAAAAAAAAEMA=",
+   "legs": [
+    {
+     "mode": "WALK",
+     "from": {
+      "name": "START",
+      "lat": 48.857,
+      "lon": 2.41,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "departure": "2026-12-23T14:19:00Z",
+      "scheduledDeparture": "2026-12-23T14:19:00Z",
+      "vertexType": "NORMAL"
+     },
+     "to": {
+      "name": "Porte de Montreuil",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:21913",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71710",
+      "importance": 0.004407799802720547,
+      "lat": 48.853564999999996,
+      "lon": 2.4107037,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:25:00Z",
+      "scheduledArrival": "2026-12-23T14:25:00Z",
+      "vertexType": "TRANSIT",
+      "modes": [
+       "SUBWAY",
+       "TRAM",
+       "BUS"
+      ]
+     },
+     "duration": 360,
+     "startTime": "2026-12-23T14:19:00Z",
+     "endTime": "2026-12-23T14:25:00Z",
+     "scheduledStartTime": "2026-12-23T14:19:00Z",
+     "scheduledEndTime": "2026-12-23T14:25:00Z",
+     "realTime": false,
+     "scheduled": false,
+     "distance": 420.0,
+     "legGeometry": {
+      "points": "",
+      "precision": 6,
+      "length": 0
+     }
+    },
+    {
+     "mode": "SUBWAY",
+     "from": {
+      "name": "Porte de Montreuil",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:21913",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71710",
+      "importance": 0.004407799802720547,
+      "lat": 48.853564999999996,
+      "lon": 2.4107037,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "departure": "2026-12-23T14:25:00Z",
+      "scheduledDeparture": "2026-12-23T14:26:00Z",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "SUBWAY",
+       "TRAM",
+       "BUS"
+      ]
+     },
+     "to": {
+      "name": "Nation",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:462942",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71673",
+      "importance": 0.02262691967189312,
+      "lat": 48.848965,
+      "lon": 2.3958472999999993,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:29:00Z",
+      "scheduledArrival": "2026-12-23T14:29:00Z",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "duration": 240,
+     "startTime": "2026-12-23T14:25:00Z",
+     "endTime": "2026-12-23T14:29:00Z",
+     "scheduledStartTime": "2026-12-23T14:26:00Z",
+     "scheduledEndTime": "2026-12-23T14:29:00Z",
+     "realTime": true,
+     "scheduled": true,
+     "interlineWithPreviousLeg": false,
+     "headsign": "Pont de Sèvres",
+     "tripFrom": {
+      "name": "Mairie de Montreuil",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:463221",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71785",
+      "importance": 0.004427955020219088,
+      "lat": 48.86229,
+      "lon": 2.4414919999999998,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "departure": "2026-12-23T14:20:00Z",
+      "scheduledDeparture": "2026-12-23T14:21:00Z",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NOT_ALLOWED",
+      "cancelled": false,
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "tripTo": {
+      "name": "Pont de Sèvres",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:463233",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:70698",
+      "importance": 0.0042731850408017635,
+      "lat": 48.82967,
+      "lon": 2.2305052,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T15:09:00Z",
+      "scheduledArrival": "2026-12-23T15:10:00Z",
+      "vertexType": "TRANSIT",
+      "pickupType": "NOT_ALLOWED",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "modes": [
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "routeId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:C01379",
+     "routeUrl": "",
+     "directionId": "0",
+     "routeColor": "d2d200",
+     "routeTextColor": "000000",
+     "routeType": 1,
+     "agencyName": "RATP",
+     "agencyUrl": "https://www.iledefrance-mobilites.fr",
+     "agencyFareUrl": "https://app.idf-mobilites.fr/gtfs",
+     "agencyId": "IDFM:Operator_100",
+     "tripId": "20261223_15:21_fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:stif:local-276708-C01379-7601086",
+     "routeShortName": "9",
+     "routeLongName": "",
+     "tripShortName": "RATP",
+     "displayName": "9",
+     "cancelled": false,
+     "source": "fr_reseau-urbain-et-interurbain-dile-de-france-mobilites.gtfs.zip/stop_times.txt:1610645:1610681",
+     "intermediateStops": [
+      {
+       "name": "Maraîchers",
+       "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:21936",
+       "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71703",
+       "importance": 0.004283412825316191,
+       "lat": 48.85273,
+       "lon": 2.4060384999999997,
+       "level": 0.0,
+       "tz": "Europe/Paris",
+       "arrival": "2026-12-23T14:26:00Z",
+       "departure": "2026-12-23T14:26:00Z",
+       "scheduledArrival": "2026-12-23T14:27:00Z",
+       "scheduledDeparture": "2026-12-23T14:27:00Z",
+       "vertexType": "TRANSIT",
+       "pickupType": "NORMAL",
+       "dropoffType": "NORMAL",
+       "cancelled": false,
+       "arrivalTimestampReason": "PREDICTED",
+       "departureTimestampReason": "PREDICTED",
+       "modes": [
+        "SUBWAY",
+        "BUS"
+       ]
+      },
+      {
+       "name": "Buzenval",
+       "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:25084",
+       "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:479928",
+       "importance": 0.004221524577587843,
+       "lat": 48.85175999999999,
+       "lon": 2.4011707,
+       "level": 0.0,
+       "tz": "Europe/Paris",
+       "arrival": "2026-12-23T14:27:00Z",
+       "departure": "2026-12-23T14:28:00Z",
+       "scheduledArrival": "2026-12-23T14:28:00Z",
+       "scheduledDeparture": "2026-12-23T14:28:00Z",
+       "vertexType": "TRANSIT",
+       "pickupType": "NORMAL",
+       "dropoffType": "NORMAL",
+       "cancelled": false,
+       "arrivalTimestampReason": "PREDICTED",
+       "departureTimestampReason": "PREDICTED",
+       "modes": [
+        "SUBWAY",
+        "BUS"
+       ]
+      }
+     ],
+     "legGeometry": {
+      "points": "",
+      "precision": 6,
+      "length": 0
+     },
+     "bikesAllowed": false,
+     "wheelchairAccessible": "NOT_ACCESSIBLE",
+     "reservation": "NONE"
+    },
+    {
+     "mode": "WALK",
+     "from": {
+      "name": "Nation",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:462942",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71673",
+      "importance": 0.02262691967189312,
+      "lat": 48.848965,
+      "lon": 2.3958472999999993,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:29:00Z",
+      "departure": "2026-12-23T14:29:00Z",
+      "scheduledArrival": "2026-12-23T14:29:00Z",
+      "scheduledDeparture": "2026-12-23T14:29:00Z",
+      "vertexType": "TRANSIT",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "to": {
+      "name": "Nation",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:473919",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71673",
+      "importance": 0.02262691967189312,
+      "lat": 48.848175000000005,
+      "lon": 2.3959383999999995,
+      "level": -7.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:31:00Z",
+      "scheduledArrival": "2026-12-23T14:31:00Z",
+      "vertexType": "TRANSIT",
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "duration": 120,
+     "startTime": "2026-12-23T14:29:00Z",
+     "endTime": "2026-12-23T14:31:00Z",
+     "scheduledStartTime": "2026-12-23T14:29:00Z",
+     "scheduledEndTime": "2026-12-23T14:31:00Z",
+     "realTime": false,
+     "scheduled": false,
+     "distance": 245.0,
+     "legGeometry": {
+      "points": "",
+      "precision": 6,
+      "length": 0
+     }
+    },
+    {
+     "mode": "REGIONAL_RAIL",
+     "from": {
+      "name": "Nation",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:473919",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71673",
+      "importance": 0.02262691967189312,
+      "lat": 48.848175000000005,
+      "lon": 2.3959383999999995,
+      "level": -7.0,
+      "tz": "Europe/Paris",
+      "departure": "2026-12-23T14:34:00Z",
+      "scheduledDeparture": "2026-12-23T14:34:00Z",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "to": {
+      "name": "Gare de Lyon",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:474065",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:73626",
+      "importance": 0.018113987520337105,
+      "lat": 48.843575,
+      "lon": 2.373986,
+      "level": -4.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:36:00Z",
+      "scheduledArrival": "2026-12-23T14:36:00Z",
+      "track": "2",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "alerts": [
+       {
+        "communicationPeriod": [
+         {
+          "start": "2026-12-23T14:08:00Z",
+          "end": "1970-01-01T00:00:00Z"
+         }
+        ],
+        "impactPeriod": [
+         {
+          "start": "2026-12-23T14:08:00Z",
+          "end": "1970-01-01T00:00:00Z"
+         }
+        ],
+        "cause": "TECHNICAL_PROBLEM",
+        "effect": "ACCESSIBILITY_ISSUE",
+        "headerText": "1 ascenseur hors service — Gare de Lyon",
+        "descriptionText": "1 ascenseur sur 18 est actuellement hors service dans cette station."
+       }
+      ],
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "duration": 120,
+     "startTime": "2026-12-23T14:34:00Z",
+     "endTime": "2026-12-23T14:36:00Z",
+     "scheduledStartTime": "2026-12-23T14:34:00Z",
+     "scheduledEndTime": "2026-12-23T14:36:00Z",
+     "realTime": true,
+     "scheduled": true,
+     "interlineWithPreviousLeg": false,
+     "headsign": "BERO",
+     "tripFrom": {
+      "name": "Boissy-Saint-Léger",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:473987",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:72881",
+      "importance": 0.002064564498141408,
+      "lat": 48.752086999999996,
+      "lon": 2.5043826,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "departure": "2026-12-23T14:10:00Z",
+      "scheduledDeparture": "2026-12-23T14:10:00Z",
+      "track": "4",
+      "vertexType": "TRANSIT",
+      "pickupType": "NORMAL",
+      "dropoffType": "NOT_ALLOWED",
+      "cancelled": false,
+      "departureTimestampReason": "PREDICTED",
+      "modes": [
+       "REGIONAL_RAIL",
+       "BUS"
+      ]
+     },
+     "tripTo": {
+      "name": "La Défense",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:473937",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:71517",
+      "importance": 0.016318177804350853,
+      "lat": 48.891693,
+      "lon": 2.2383718000000004,
+      "level": -4.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:49:00Z",
+      "scheduledArrival": "2026-12-23T14:49:00Z",
+      "track": "B",
+      "vertexType": "TRANSIT",
+      "pickupType": "NOT_ALLOWED",
+      "dropoffType": "NORMAL",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "TRAM",
+       "BUS"
+      ]
+     },
+     "routeId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:C01742",
+     "routeUrl": "",
+     "directionId": "0",
+     "routeColor": "ff1400",
+     "routeTextColor": "ffffff",
+     "routeType": 2,
+     "agencyName": "RER",
+     "agencyUrl": "https://www.iledefrance-mobilites.fr",
+     "agencyFareUrl": "https://app.idf-mobilites.fr/gtfs",
+     "agencyId": "IDFM:71",
+     "tripId": "20261223_15:10_fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:TN:SNCF:6c03abe8-9e5a-4a8f-bad6-ed6ce32f1495",
+     "routeShortName": "A",
+     "routeLongName": "",
+     "tripShortName": "BERO51",
+     "displayName": "A",
+     "cancelled": false,
+     "source": "fr_reseau-urbain-et-interurbain-dile-de-france-mobilites.gtfs.zip/stop_times.txt:1912469:1912484",
+     "intermediateStops": [],
+     "legGeometry": {
+      "points": "",
+      "precision": 6,
+      "length": 0
+     },
+     "alerts": [
+      {
+       "communicationPeriod": [
+        {
+         "start": "2026-12-23T13:32:00Z",
+         "end": "2026-12-23T13:43:00Z"
+        },
+        {
+         "start": "2026-12-23T13:32:00Z",
+         "end": "2026-12-23T15:00:00Z"
+        }
+       ],
+       "impactPeriod": [
+        {
+         "start": "2026-12-23T13:32:00Z",
+         "end": "2026-12-23T13:43:00Z"
+        },
+        {
+         "start": "2026-12-23T13:32:00Z",
+         "end": "2026-12-23T15:00:00Z"
+        }
+       ],
+       "cause": "TECHNICAL_PROBLEM",
+       "effect": "MODIFIED_SERVICE",
+       "headerText": "RER A : trafic perturbé sur toute la ligne",
+       "descriptionText": "<p>Le trafic est perturb&#233; sur l'ensemble de la ligne.<br><br>Pour plus d'informations sur cette perturbation, consultez le <a href=\"https://twitter.com/RER_A\">fil X du RER A</a>.<br><br>Motif : affaires oubli&#233;es (en gare de Charles de Gaulle Etoile).</p>"
+      },
+      {
+       "communicationPeriod": [
+        {
+         "start": "2026-12-17T23:01:00Z",
+         "end": "2027-01-02T02:00:00Z"
+        }
+       ],
+       "impactPeriod": [
+        {
+         "start": "2026-12-17T23:01:00Z",
+         "end": "2027-01-02T02:00:00Z"
+        }
+       ],
+       "cause": "TECHNICAL_PROBLEM",
+       "effect": "REDUCED_SERVICE",
+       "headerText": "RER A- Adaptation de l'offre de transport du 25/12/26 au 01/01/27",
+       "descriptionText": "<p>RER A: Adaptation de l&#8217;offre de transport<br><br>Pendant les vacances scolaires du 25/12/26 au 01/01/27, l&#8217;offre de transport est adapt&#233;e sur votre RER A. Certains trains ne circulent pas. <br><br>Pour pr&#233;parer votre trajet et avant de vous rendre en gare, v&#233;rifiez les horaires des trains sur la rubrique Recherche itin&#233;raires.</p>"
+      },
+      {
+       "communicationPeriod": [
+        {
+         "start": "2026-12-23T00:12:00Z",
+         "end": "2026-12-24T02:20:00Z"
+        }
+       ],
+       "impactPeriod": [
+        {
+         "start": "2026-12-23T00:12:00Z",
+         "end": "2026-12-24T02:20:00Z"
+        }
+       ],
+       "cause": "TECHNICAL_PROBLEM",
+       "effect": "REDUCED_SERVICE",
+       "headerText": "Mouvement social local du mercredi 23 décembre",
+       "descriptionText": "<p>Le trafic sera tr&#232;s perturb&#233; entre Nanterre&#8211;Pr&#233;fecture et Cergy&#8211;Le Haut/Poissy du mercredi 23 au jeudi 24, <br><br>Pr&#233;voir 3 trains sur 4 entre Nanterre Pr&#233;fecture et Cergy le Haut/Poissy, toute la journ&#233;e.<br><br>Le trafic sera normal sur le reste de la ligne et aucun changement de train ne sera n&#233;cessaire &#224; Nanterre&#8211;Pr&#233;fecture. <br><br>Pour pr&#233;parer vos trajets, retrouvez chaque jour &#224; 17h les horaires des trains qui devraient circuler le lendemain sur l&#8217;application Ile-de-France Mobilit&#233;s, sur le site Transilien.com ou sur le site malignea.fr.<br><br>Nous vous recommandons de v&#233;rifier l&#8217;&#233;tat du trafic et les horaires avant de vous rendre en gare, selon les al&#233;as rencontr&#233;s en temps r&#233;el, d&#8217;autres suppressions pourraient intervenir.<br><br>Motif : Mouvement social local</p>"
+      }
+     ],
+     "bikesAllowed": false,
+     "wheelchairAccessible": "ACCESSIBLE",
+     "reservation": "NONE"
+    },
+    {
+     "mode": "WALK",
+     "from": {
+      "name": "Gare de Lyon",
+      "stopId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:474065",
+      "parentId": "fr-reseau-urbain-et-interurbain-dile-de-france-mobilites_IDFM:73626",
+      "importance": 0.018113987520337105,
+      "lat": 48.843575,
+      "lon": 2.373986,
+      "level": -4.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:36:00Z",
+      "departure": "2026-12-23T14:36:00Z",
+      "scheduledArrival": "2026-12-23T14:36:00Z",
+      "scheduledDeparture": "2026-12-23T14:36:00Z",
+      "track": "2",
+      "vertexType": "TRANSIT",
+      "cancelled": false,
+      "arrivalTimestampReason": "PREDICTED",
+      "departureTimestampReason": "PREDICTED",
+      "alerts": [
+       {
+        "communicationPeriod": [
+         {
+          "start": "2026-12-23T14:08:00Z",
+          "end": "1970-01-01T00:00:00Z"
+         }
+        ],
+        "impactPeriod": [
+         {
+          "start": "2026-12-23T14:08:00Z",
+          "end": "1970-01-01T00:00:00Z"
+         }
+        ],
+        "cause": "TECHNICAL_PROBLEM",
+        "effect": "ACCESSIBILITY_ISSUE",
+        "headerText": "1 ascenseur hors service — Gare de Lyon",
+        "descriptionText": "1 ascenseur sur 18 est actuellement hors service dans cette station."
+       }
+      ],
+      "modes": [
+       "REGIONAL_RAIL",
+       "SUBWAY",
+       "BUS"
+      ]
+     },
+     "to": {
+      "name": "END",
+      "lat": 48.8443,
+      "lon": 2.3744,
+      "level": 0.0,
+      "tz": "Europe/Paris",
+      "arrival": "2026-12-23T14:39:00Z",
+      "scheduledArrival": "2026-12-23T14:39:00Z",
+      "vertexType": "NORMAL"
+     },
+     "duration": 180,
+     "startTime": "2026-12-23T14:36:00Z",
+     "endTime": "2026-12-23T14:39:00Z",
+     "scheduledStartTime": "2026-12-23T14:36:00Z",
+     "scheduledEndTime": "2026-12-23T14:39:00Z",
+     "realTime": false,
+     "scheduled": false,
+     "distance": 115.0,
+     "legGeometry": {
+      "points": "",
+      "precision": 6,
+      "length": 0
+     }
+    }
+   ]
+  }
+ ],
+ "direct": [],
+ "previousPageCursor": "",
+ "nextPageCursor": ""
+}

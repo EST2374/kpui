@@ -31,10 +31,10 @@ class ModelFormatException(message: String, cause: Throwable? = null) : IllegalA
  * }
  * ```
  *
- * kpui draws triangles in the colours of their corners, lit per vertex ([Lighting]). So a
- * model looks as its materials' base colours and its vertex colours say; pictures laid on it
- * (textures), gloss and metal are left out. Low-poly models in plain colours come out as they
- * were made.
+ * kpui draws a model in its materials' base colours, with their pictures, times its vertices'
+ * own, and lights it per vertex ([Lighting]). A material that is not matt, or that has relief or
+ * glowing parts, gives its mesh a [Finish] and is lit at each pixel. Low-poly models in plain
+ * colours come out as they were made.
  */
 class Model3D internal constructor(
     /** The name the file gives its scene, or an empty string. */
@@ -82,6 +82,50 @@ class Model3D internal constructor(
      */
     fun pose(): ModelPose = ModelPose(this)
 
+    /**
+     * This model with other colours: [paint] says for each vertex what its [Color] becomes, given
+     * where it is in the model and which way it faces, both as the file has the model at rest.
+     * One file is then the red car and the blue one, or the tree in summer and the tree with
+     * snow on it:
+     *
+     * ```
+     * val snowy = tree.recolored { _, normal, color -> color.mix(Color.White, normal.y.coerceIn(0f, 1f)) }
+     * ```
+     *
+     * The colours are those a vertex has before the light, its material's among them. A part that
+     * carries a picture is drawn with that and stays as it is. The new model shares its nodes'
+     * names and movements with this one but has poses and [animations] of its own; make it
+     * once and keep it.
+     */
+    fun recolored(paint: (place: Point3D, normal: Point3D, color: Color) -> Color): Model3D {
+        val spot = Transform3D()
+        val turn = FloatArray(9)
+        val painted = Array(nodes.size) { n ->
+            val node = nodes[n]
+            node.with(Array(node.parts.size) { p ->
+                val part = node.parts[p]
+                if (part.mesh.painted) part else {
+                    val mesh = Mesh().add(part.mesh)
+                    val shown = still.placed(n, p, spot)
+                    Mesh.normalMatrix(spot.m, turn)
+                    for (v in 0 until mesh.vertexCount) {
+                        val at = v * 3
+                        val x = shown.normals[at]; val y = shown.normals[at + 1]; val z = shown.normals[at + 2]
+                        val nx = turn[0] * x + turn[3] * y + turn[6] * z
+                        val ny = turn[1] * x + turn[4] * y + turn[7] * z
+                        val nz = turn[2] * x + turn[5] * y + turn[8] * z
+                        val length = sqrt(nx * nx + ny * ny + nz * nz)
+                        val k = if (length > 0f) 1f / length else 0f
+                        val place = spot.apply(Point3D(shown.positions[at], shown.positions[at + 1], shown.positions[at + 2]))
+                        mesh.colors[v] = paint(place, Point3D(nx * k, ny * k, nz * k), Color(mesh.colors[v])).argb
+                    }
+                    part.with(mesh)
+                }
+            })
+        }
+        return Model3D(name, painted, skins, animations.map { ModelAnimation(it.name, it.duration, it.channels) })
+    }
+
     override fun toString(): String = "Model3D($name, ${nodes.size} nodes, $triangleCount triangles, ${animations.size} animations)"
 
     companion object {
@@ -99,10 +143,9 @@ class Model3D internal constructor(
          * Draco or meshopt, which are refused.
          *
          * A material's picture (its base colour texture) gives each vertex the colour at the
-         * place the vertex points to, since kpui's triangles carry a colour per corner and no
-         * picture: a sheet of colour fields comes out exactly, a painted skin as finely as the
-         * mesh is cut. The picture is in the file, or beside it and asked from [resource] like
-         * a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
+         * place it points to; one that shows more between them, a painted skin, is drawn on
+         * the triangles as well. The picture is in the file, or beside it and asked from
+         * [resource] like a buffer. PNG, JPEG and WebP are read on every platform; a
          * picture that is missing or cannot be read is left out and the material keeps its colour.
          *
          * @throws ModelFormatException when the file is not glTF 2.0 or is broken
@@ -240,6 +283,14 @@ class ModelPose internal constructor(
     internal fun mesh(node: Int, part: Int): Mesh {
         update()
         return shaped[node][part] ?: nodes[node].parts[part].mesh
+    }
+
+    /** The mesh of part [part] of node [node] as this pose has it, and in [spot] where that is in the model. */
+    internal fun placed(node: Int, part: Int, spot: Transform3D): Mesh {
+        val mesh = mesh(node, part)
+        // Bones put it where it is; anything else hangs on its node.
+        if (nodes[node].parts[part].joints != null && nodes[node].skin >= 0) spot.reset() else world.copyInto(spot.m, 0, node * 16, node * 16 + 16)
+        return mesh
     }
 
     /** Works out the nodes' places and the shaped meshes, if anything moved since the last time. */
@@ -450,7 +501,9 @@ internal class ModelNode(
     val weights: FloatArray,
     /** Whether it belongs to the scene the file shows. */
     val drawn: Boolean,
-)
+) {
+    fun with(parts: Array<ModelPart>) = ModelNode(name, parent, rest, parts, skin, weights, drawn)
+}
 
 /** One mesh of a node, in one material. */
 internal class ModelPart(
@@ -462,7 +515,9 @@ internal class ModelPart(
     /** Per morph target what it adds to each vertex's position, and to its normal if it says. */
     val targets: Array<FloatArray>?,
     val targetNormals: Array<FloatArray?>?,
-)
+) {
+    fun with(mesh: Mesh) = ModelPart(mesh, lit, joints, weights, targets, targetNormals)
+}
 
 internal class ModelSkin(
     /** The nodes that are its bones. */

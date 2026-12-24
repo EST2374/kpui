@@ -84,6 +84,39 @@ class GalleryWalkerTest {
         }
     }
 
+    /** The house's door and roof lie on a layer above its walls, and the figure in front of both. */
+    @Test
+    fun itPassesInFrontOfTheHouse() {
+        val host = HeadlessWindow(390, 3600) { GalleryView() }
+        try {
+            host.renderPng()
+            val slider = host.boundsOf("walk")
+            for (way in listOf(0.3f, 0.5f, 0.9f)) {
+                host.click(slider.x + slider.width * way, slider.y + slider.height / 2)
+                host.renderFrame()
+                val scene = host.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last()
+                // What is drawn last is all as small as a figure's parts; a door, a window or a
+                // roof is of a few large triangles.
+                val large = (0 until scene.count).last { t ->
+                    val (ax, ay, bx, by, cx, cy) = Corners(scene.xy, t * 6)
+                    kotlin.math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2 > 40f
+                }
+                assertTrue(scene.count - large > 300, "${scene.count - large} triangles after the house's last one")
+            }
+        } finally {
+            host.dispose()
+        }
+    }
+
+    private class Corners(private val xy: FloatArray, private val at: Int) {
+        operator fun component1() = xy[at]
+        operator fun component2() = xy[at + 1]
+        operator fun component3() = xy[at + 2]
+        operator fun component4() = xy[at + 3]
+        operator fun component5() = xy[at + 4]
+        operator fun component6() = xy[at + 5]
+    }
+
     /** Only the figure, in a new pose every frame. */
     private class Walk : View() {
         val pose = WalkerModel.model.pose()

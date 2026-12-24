@@ -1,9 +1,9 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
-import dev.kpui.examples.apps.Confirmation
+import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
@@ -16,6 +16,15 @@ fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, s
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
+
+/** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
+private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
+
+/** And the insert button its place on the page, with a line to write above it: header, bar, button, line. */
+private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
+
+/** The height between the system's bars, or the keyboard: little on a phone on its side that is typed on. */
+private fun freeHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
 
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
@@ -49,7 +58,7 @@ class NotesView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The open note's editor is a view of its own: typing renders it and not the list.
@@ -75,7 +84,7 @@ class NotesView(
                 NotesScreen.Account -> account?.let { child(it) }
             }
         }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -116,6 +125,7 @@ class NotesView(
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }
+        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         val columns = if (windowSize().width >= 640f) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes
@@ -152,7 +162,9 @@ class NotesView(
                 }
             }
         }
-        // A new note, at the bottom on the right where the thumb is.
+        // A new note, at the bottom on the right where the thumb is. It makes way where it would
+        // lie on the search field that is being typed in.
+        val fits = freeHeight() >= LIST_ROOM
         div {
             id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
             // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
@@ -160,6 +172,11 @@ class NotesView(
             drop(22f); bg(palette.accent)
             if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
             active { opacity(0.8f) }
+            animate(if (fits) 1f else 0f, if (fits) 150 else 100) { t ->
+                // At rest the pressed look above stays.
+                if (t < 1f) opacity(t)
+                if (t == 0f) hidden()
+            }
             label("New note")
             onClick { model.create() }
             icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
@@ -210,7 +227,6 @@ class NotesView(
     // The trash
     // -----------------------------------------------------------------------------------------
 
-    private var confirmingEmpty by state(false)
 
     private fun Div.trashScreen() {
         val palette = theme.palette
@@ -222,7 +238,11 @@ class NotesView(
                 div {
                     id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
                     active { bg(palette.surfacePressed) }
-                    onClick { confirmingEmpty = true }
+                    onClick {
+                        asking = Confirmation(
+                            "Empty the trash?", "${model.trash.size} ${if (model.trash.size == 1) "note is" else "notes are"} deleted for good.", "Delete",
+                        ) { model.emptyTrash() }
+                    }
                     text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
                 }
             }
@@ -249,17 +269,9 @@ class NotesView(
                     text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
                     smallButton("restore-${note.name}", "Restore", palette.accent) { model.restore(note) }
                     smallButton("delete-${note.name}", "Delete", palette.danger) {
-                        asking = Confirmation("Delete this note for good?", "${title.ifEmpty { "The note" }} cannot be brought back.") { model.deleteForever(note) }
+                        asking = Confirmation("Delete this note for good?", "${title.ifEmpty { "The note" }} cannot be brought back.", "Delete") { model.deleteForever(note) }
                     }
                 }
-            }
-        }
-        dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
-            text("${trash.size} ${if (trash.size == 1) "note is" else "notes are"} deleted for good.") { color(palette.textMuted) }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { onClick { confirmingEmpty = false } }
-                button("Delete", ButtonVariant.Danger) { id("confirm-empty"); onClick { model.emptyTrash(); confirmingEmpty = false } }
             }
         }
     }
@@ -287,7 +299,7 @@ class NotesView(
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // Which toggle lists the reading view has folded; a change renders the note again.
@@ -299,7 +311,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
@@ -356,11 +368,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             model.exported?.let { exportBar(it, above = 52f) }
             return@div
         }
+        val fabInBar = freeHeight() < PAGE_ROOM
         div {
             id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
             // The insert button floats over the page's lower right corner: the line being
             // written in stays above it, and the last one can scroll there.
-            scrollPadding(bottom = FAB_CLEARANCE.px)
+            scrollPadding(bottom = (if (fabInBar) 8f else FAB_CLEARANCE).px)
             // The title breaks into lines as the body does, so a long one shows from its start:
             // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
             // goes on to the text below instead of breaking the title, which is one line.
@@ -383,9 +396,13 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             div { flex1(); minH(80.px) }
         }
         bottomBar()
-        insertFab()
+        insertFab(fabInBar)
         // Above the bar with "Checklist" and the time of the last edit.
-        model.exported?.let { exportBar(it, above = 64f) }
+        val removed = draft.removed
+        val exported = model.exported
+        if (removed != null) {
+            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(64.px) })
+        } else if (exported != null) exportBar(exported, above = 64f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -554,11 +571,13 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
      * What can be inserted, behind a round button over the page's bottom right, where the thumb
      * is (the maintainer's idea, instead of three buttons side by side in the bar): it unfolds
      * into *Markdown* (text as Markdown writes it) and *Components* (blocks the note draws),
-     * and each of the two opens its menu.
+     * and each of the two opens its menu. With hardly a line's room above the keyboard it lies
+     * in the bar ([inBar]), which keeps its right end free for it, and not on the header.
      */
-    private fun ParentElement.insertFab() = div {
+    private fun ParentElement.insertFab(inBar: Boolean) = div {
         val palette = theme.palette
-        id("insert"); absolute(); right(16.px); bottom(64.px); size(52.px); row(); center(); cursorPointer()
+        id("insert"); absolute(); right(16.px); row(); center(); cursorPointer()
+        if (inBar) { bottom(4.px); size(44.px) } else { bottom(FAB_CLEARANCE.px); size(52.px) }
         drop(18f); bg(palette.accent)
         if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
         label("Insert")
@@ -634,9 +653,7 @@ private fun TextInput.bareField(palette: Palette, placeholder: String) {
 /** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
 private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     val palette = theme.palette
-    // The drop at a small size: its square corner shrinks with the box below 20 px.
-    val r = (side * 0.3f).px
-    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
+    size(side.px); flexNone(); row(); center(); tickCorners(side)
     if (checked) {
         bg(palette.accent)
         icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }
@@ -662,7 +679,7 @@ private fun Div.exportBar(result: ExportResult, above: Float = 28f) {
         else -> "${result.written} $notes exported"
     }
     snackbar(message, style = { id("export-bar"); right(96.px); bottom(above.px) }) {
-        // Why, as the platform said it: a full disk, a folder that is gone.
-        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
+        // Why, and what to do about it: a full disk, a folder that is gone.
+        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(4) }
     }
 }

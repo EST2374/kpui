@@ -1,18 +1,35 @@
 package dev.kpui.editor.model.remote
 
+import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.FsEntry
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.MemoryTransport
+import dev.kpui.editor.model.lsp.ServerState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The protocol of remote projects (EM4) between a host and a client over pipes in memory. */
@@ -85,6 +102,28 @@ class RemoteTest {
     }
 
     @Test
+    fun aHostWaitsForAProofNeitherForEverNorForAnyNumber() = runTest {
+        val said = ArrayList<String>()
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting) { said += it }
+        host.strangerMillis = 300
+        val silent = List(RemoteProtocol.STRANGERS) { Pipe() }
+        val waiting = silent.map { pipe -> backgroundScope.launch { host.serve(pipe.host) } }
+        for (pipe in silent) assertNotNull(pipe.client.receive(), "each is greeted")
+        // One more is sent away at once, without a word.
+        val late = Pipe()
+        host.serve(late.host)
+        assertNull(late.client.receive())
+        assertEquals(1, said.size, "$said")
+        // The silent ones are let go, and then there is room again.
+        waiting.forEach { it.join() }
+        for (pipe in silent) assertNull(pipe.client.receive())
+        host.strangerMillis = RemoteProtocol.STRANGER_MILLIS
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        assertEquals("/work/app", project.root)
+        project.close()
+    }
+
+    @Test
     fun theHostsLanguageServerAnswersThroughItsOwnConnection() = runTest {
         val echo = LanguageServerSpec("Echo", mapOf(".kt" to "kotlin")) { root -> EchoServer(root) }
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(echo), ::counting)
@@ -100,6 +139,78 @@ class RemoteTest {
     }
 
     @Test
+    fun whyTheHostsServerStoppedComesToThePhone() = runTest {
+        // One that stops at its first message and leaves lines behind, and one that is not there.
+        val expired = LanguageServerSpec("Old", mapOf(".kt" to "kotlin")) {
+            object : LspTransport {
+                private val ended = CompletableDeferred<String?>()
+                override suspend fun send(message: String) {
+                    ended.complete(null)
+                    throw IllegalStateException("Broken pipe")
+                }
+                override suspend fun receive(): String? = ended.await()
+                override suspend fun lastWords() = "This build has expired."
+                override fun close() {
+                    ended.complete(null)
+                }
+            }
+        }
+        val missing = LanguageServerSpec("None", mapOf(".cs" to "csharp")) { null }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(expired, missing), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        val service = LanguageService(project.root, project.servers) { backgroundScope }
+        suspend fun why(path: String): ServerState.Failed {
+            service.attach(path, Document("x"))
+            // The handshake runs on the wall clock.
+            return withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    while ((service.stateFor(path) as? ServerState.Failed)?.details == null) delay(5)
+                    service.stateFor(path) as ServerState.Failed
+                }
+            }
+        }
+        assertEquals("Old stopped" to "This build has expired.", why("/work/app/A.kt").let { it.reason to it.details })
+        assertEquals("None stopped" to "None is not installed here", why("/work/app/A.cs").let { it.reason to it.details })
+        project.close()
+    }
+
+    @Test
+    fun aLanguageServersConnectionComesBackAfterItWasLost() = runTest {
+        val servers = ArrayList<MemoryTransport>()
+        val fake = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) {
+            val (client, end) = MemoryTransport.pair()
+            FakeLanguageServer(end).start(backgroundScope)
+            client.also { servers += it }
+        }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(fake), ::counting)
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(host, opened = opened), TOKEN, backgroundScope, ::counting)
+        val service = LanguageService(project.root, project.servers) { backgroundScope }
+        val path = "/work/app/A.kt"
+        service.attach(path, Document("x"))
+        // The handshake runs on the wall clock.
+        suspend fun until(what: String, done: () -> Boolean) = withContext(Dispatchers.Default) {
+            assertNotNull(withTimeoutOrNull(10_000) { while (!done()) delay(5); true }, "$what: ${service.stateFor(path)}")
+        }
+        until("the server") { service.stateFor(path) is ServerState.Running }
+        // What Android does to the connections of an app in the background.
+        opened.last().client.close()
+        until("the end") { service.stateFor(path) is ServerState.Failed }
+        assertEquals("Fake: connection lost", (service.stateFor(path) as ServerState.Failed).reason)
+        service.comeBack()
+        until("the second") { service.stateFor(path) is ServerState.Running }
+        assertEquals(2, servers.size)
+        assertTrue(servers[0].closed, "the first server went with its connection")
+        // One that stops on the host is not started again.
+        servers[1].close()
+        until("the end") { service.stateFor(path) is ServerState.Failed }
+        assertEquals("Fake stopped", (service.stateFor(path) as ServerState.Failed).reason)
+        service.comeBack()
+        assertEquals(2, servers.size)
+        project.close()
+    }
+
+    @Test
     fun theFilesConnectionComesBackAfterItWasLost() = runTest {
         val files = MemoryFs(mapOf("/work/app/A.kt" to "a"))
         val host = RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting)
@@ -111,6 +222,97 @@ class RemoteTest {
         yield()
         assertEquals("a", project.fs.read("/work/app/A.kt"))
         assertEquals(2, opened.size)
+        project.close()
+    }
+
+    @Test
+    fun aPhoneMakesRenamesAndDeletesTheHostsFiles() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "a", "/work/secret.txt" to "no")
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", disk, TOKEN, emptyList(), ::counting), opened = opened), TOKEN, backgroundScope, ::counting)
+        val fs = project.fs
+        assertTrue(fs.managesFiles)
+        assertEquals(disk.deletesToTrash, fs.deletesToTrash)
+        fs.createFile("/work/app/ui/Button.kt")
+        fs.createFolder("/work/app/docs")
+        fs.rename("/work/app/App.kt", "/work/app/Main.kt")
+        assertEquals(setOf("/work/secret.txt", "/work/app/ui/Button.kt", "/work/app/Main.kt"), disk.contents.keys.toSet())
+        // What the host's disk says is what the phone shows.
+        val refused = assertFailsWith<LspException> { fs.createFile("/work/app/Main.kt") }
+        assertTrue("already there" in refused.message.orEmpty(), refused.message)
+        // Lost in the background: found out before anything is asked for.
+        opened.single().client.close()
+        yield()
+        fs.delete("/work/app/Main.kt")
+        assertEquals(listOf("/work/app/Main.kt"), disk.deleted)
+        assertEquals(2, opened.size)
+        // Nothing outside the project, and not the project itself.
+        assertFailsWith<LspException> { fs.delete("/work/secret.txt") }
+        assertFailsWith<LspException> { fs.rename("/work/app/docs", "/work/docs") }
+        assertFailsWith<LspException> { fs.rename("/work/app/docs", "/work/app/../docs") }
+        assertFailsWith<LspException> { fs.createFile("/work/new.txt") }
+        assertFailsWith<LspException> { fs.delete("/work/app") }
+        assertFailsWith<LspException> { fs.delete("/work/app/") }
+        assertFailsWith<LspException> { fs.rename("/work/app", "/work/app/x") }
+        assertEquals(listOf("/work/app/Main.kt"), disk.deleted)
+        project.close()
+    }
+
+    @Test
+    fun theHostsGitAnswersThePhone() = runTest {
+        val app = "/work/app/src/App.kt"
+        // The project is a folder of a repository, whose own folder is outside it.
+        val said = GitStatus(
+            "main", "c1", "/work/.git",
+            mapOf(app to GitChange.Modified, "/work/app/new" to GitChange.Untracked), mapOf(app to "lib/Old.kt"),
+        )
+        val disk = TestDisk(app to "two\n", "/work/.git/HEAD" to "x", "/work/secret.txt" to "no")
+        var asked: GitStatus? = null
+        val git = object : Git {
+            override suspend fun status(root: String): GitStatus? = said.takeIf { root == "/work/app" }
+
+            override suspend fun committed(path: String, status: GitStatus): String? {
+                asked = status
+                return if (path == app) "one\n" else null
+            }
+        }
+        val files = object : ProjectFs by disk {
+            override val git: Git get() = git
+        }
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting), opened = opened), TOKEN, backgroundScope, ::counting)
+        val far = assertNotNull(project.fs.git)
+        assertEquals(said, far.status("/work/app"))
+        // The host takes its own word for the name a file had, not the phone's.
+        assertEquals("one\n", far.committed(app, said.copy(renamedFrom = mapOf(app to "secret.txt"))))
+        assertEquals(said, asked)
+        assertNull(far.committed("/work/app/new/A.kt", said))
+        assertFailsWith<LspException> { far.committed("/work/secret.txt", said) }
+        assertFailsWith<LspException> { far.status("/work") }
+
+        // Git's folder may be watched, the others outside the project not; also after the
+        // connection was lost.
+        val changed = ArrayList<String>()
+        project.fs.watch("/work/.git") { changed += it }
+        project.fs.watch("/work") { changed += it }
+        far.status("/work/app")
+        assertEquals(setOf("/work/.git"), disk.watched)
+        disk.writeElsewhere("/work/.git/HEAD", "y")
+        far.status("/work/app")
+        assertEquals(listOf("/work/.git/HEAD"), changed)
+        opened.last().client.close()
+        yield()
+        far.status("/work/app")
+        far.status("/work/app")
+        assertEquals(setOf("/work/.git"), disk.watched)
+        project.close()
+    }
+
+    @Test
+    fun aHostThatOnlyShowsAndWritesFilesOffersNoMore() = runTest {
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting)), TOKEN, backgroundScope, ::counting)
+        assertEquals(false, project.fs.managesFiles)
+        assertNull(project.fs.git)
         project.close()
     }
 

@@ -30,7 +30,7 @@ class SymbolMatch(val symbol: ProjectSymbol, val score: Int, val positions: IntA
  * The declarations of a whole project, for IntelliJ's Go to Class (Ctrl+N) and Go to Symbol
  * (Ctrl+Alt+Shift+N): every file the editor reads an [Outline] of, without a language server,
  * so it is there at once and for a project no server was started for. It knows what
- * [Outline] knows: classes, functions and properties of Kotlin and C#, not what a function
+ * [Outline] knows: classes, functions and properties of Kotlin, C#, C and C++, not what a function
  * declares inside its body.
  */
 object ProjectSymbols {
@@ -40,7 +40,7 @@ object ProjectSymbols {
     /** Whether files named [name] have declarations to list. */
     fun reads(name: String): Boolean {
         val tokenizer = Tokenizer.forFile(name)
-        return tokenizer === KotlinTokenizer || tokenizer === CSharpTokenizer
+        return tokenizer === KotlinTokenizer || tokenizer === CSharpTokenizer || tokenizer === CTokenizer
     }
 
     /** The declarations of [rope], the text of [file]. */
@@ -54,7 +54,7 @@ object ProjectSymbols {
             while (around.size > symbol.depth) around.removeAt(around.lastIndex)
             // A namespace is where a file's classes are, not what one looks for.
             if (symbol.kind != SymbolKind.Namespace) {
-                out.add(ProjectSymbol(file, symbol.name, symbol.kind, symbol.offset, around.lastOrNull()?.takeIf { it.isNotEmpty() }))
+                out.add(ProjectSymbol(file, symbol.name, symbol.kind, symbol.offset, symbol.owner ?: around.lastOrNull()?.takeIf { it.isNotEmpty() }))
             }
             while (around.size < symbol.depth) around.add("")
             around.add(symbol.name)

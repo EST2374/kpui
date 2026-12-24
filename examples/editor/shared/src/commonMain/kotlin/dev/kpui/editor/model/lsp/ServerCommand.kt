@@ -4,7 +4,8 @@ package dev.kpui.editor.model.lsp
  * A language server that runs as a program on this machine: a [name] to show, the file
  * extensions it handles mapped to the protocol's language ids ([languages], as in
  * [LanguageServerSpec]), and the [command] that starts it, its first word looked up on the
- * `PATH`, with [environment] added to the editor's own. The desktop's and the native program's
+ * `PATH`, with [environment] added to the editor's own. [help] says how to install it, for
+ * where it is missing. The desktop's and the native program's
  * transports turn it into a [LanguageServerSpec].
  */
 class ServerCommand(
@@ -12,6 +13,7 @@ class ServerCommand(
     val languages: Map<String, String>,
     val command: List<String>,
     val environment: Map<String, String> = emptyMap(),
+    val help: String? = null,
 ) {
     companion object {
         /**
@@ -20,11 +22,14 @@ class ServerCommand(
          * --global csharp-ls`), clangd for C and C++. Each is used only when installed.
          */
         val defaults: List<ServerCommand> = listOf(
-            ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio")),
+            ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"),
+                help = "Unpack the newest build from https://github.com/Kotlin/kotlin-lsp/releases and link its bin/intellij-server as ~/.local/bin/kotlin-lsp."),
             // csharp-ls is built for one .NET version; rolling forward lets it run on a newer one,
             // which is often the only one installed.
-            ServerCommand("csharp-ls", mapOf(".cs" to "csharp", ".csx" to "csharp"), listOf("csharp-ls"), mapOf("DOTNET_ROLL_FORWARD" to "Major")),
-            ServerCommand("clangd", mapOf(".c" to "c", ".h" to "c", ".cpp" to "cpp", ".cc" to "cpp", ".hpp" to "cpp"), listOf("clangd")),
+            ServerCommand("csharp-ls", mapOf(".cs" to "csharp", ".csx" to "csharp"), listOf("csharp-ls"), mapOf("DOTNET_ROLL_FORWARD" to "Major"),
+                help = "Install it with: dotnet tool install --global csharp-ls"),
+            ServerCommand("clangd", mapOf(".c" to "c", ".h" to "c", ".cpp" to "cpp", ".cc" to "cpp", ".hpp" to "cpp"), listOf("clangd"),
+                help = "Install clangd from your system's packages, where it is often a part of clang."),
         )
 
         /**

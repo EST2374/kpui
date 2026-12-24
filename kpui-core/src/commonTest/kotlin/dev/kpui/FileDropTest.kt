@@ -99,4 +99,74 @@ class FileDropTest {
         window.dropFiles("target", "/a")
         assertTrue(view.over)
     }
+
+    private class Panes : View() {
+        val log = ArrayList<String>()
+        var covered by state(false)
+        var renders = 0
+
+        override fun render(): Element = div {
+            renders++
+            id("desk"); size(200.px, 100.px); bg(rgb(0xffffff))
+            onFileDrop { log.add("desk drop") }
+            onFilesOver { log.add("desk $it") }
+            filesOver { bg(rgb(0x0000ff)) }
+            div {
+                id("pane"); size(80.px, 40.px); bg(rgb(0xeeeeee))
+                onFileDrop { log.add("pane drop") }
+                onFilesOver { log.add("pane $it") }
+                filesOver { bg(rgb(0x00ff00)) }
+            }
+            if (covered) div { id("cover"); absolute(); left(0.px); top(0.px); size(80.px, 40.px); occlude(); onFileDrop { } }
+        }
+
+        // The colours of the two, from what was painted last.
+        fun shown(window: Window): List<Any?> = listOf("desk", "pane").map { key ->
+            val bounds = window.boundsOf(key)
+            window.scene.ops.filterIsInstance<DrawOp.Quad>().last { it.bounds == bounds }.fill
+        }
+    }
+
+    @Test
+    fun onlyTheElementThatWouldTakeTheFilesShowsIt() {
+        val view = Panes()
+        val window = Window(FakeHost(), view)
+        fun draw() = window.draw(200f, 100f)
+        draw()
+        val plain = view.shown(window)
+        assertTrue(window.dragFiles("pane"))
+        draw()
+        assertEquals(listOf(plain[0], rgb(0x00ff00)), view.shown(window))
+        assertTrue(window.dragFiles(150f, 80f))
+        draw()
+        assertEquals(listOf(rgb(0x0000ff), plain[1]), view.shown(window))
+        window.dragFilesExit()
+        draw()
+        assertEquals(plain, view.shown(window))
+        assertEquals(listOf("pane true", "pane false", "desk true", "desk false"), view.log)
+        assertEquals(1, view.renders, "the look alone changed")
+    }
+
+    @Test
+    fun lettingGoEndsItBeforeTheDropIsHeard() {
+        val view = Panes()
+        val window = Window(FakeHost(), view)
+        window.draw(200f, 100f)
+        window.dragFiles("pane")
+        window.dragFiles("pane")
+        window.dropFiles("pane", "/a")
+        assertEquals(listOf("pane true", "pane false", "pane drop"), view.log)
+        assertFalse(window.dragFiles(500f, 500f), "outside of everything")
+    }
+
+    @Test
+    fun whatComesUnderRestingFilesCounts() {
+        val view = Panes()
+        val window = Window(FakeHost(), view)
+        window.draw(200f, 100f)
+        window.dragFiles("pane")
+        view.covered = true
+        window.draw(200f, 100f)
+        assertEquals(listOf("pane true", "pane false"), view.log)
+    }
 }

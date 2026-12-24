@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
 import dev.kpui.examples.apps.contacts.ContactLabels
@@ -18,6 +19,7 @@ import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
 import dev.kpui.examples.apps.phone.SampleLine
+import dev.kpui.examples.apps.phone.dialSuggestions
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -264,10 +266,10 @@ class ContactsTest {
         val editor = model.editor!!
         assertFalse(editor.canSave)
 
-        // The name has the focus; a name alone is not saved, since people are listed by number.
+        // The name has the focus; a name alone is enough.
         window.window.textInput("Nora Lang")
         assertEquals("Nora Lang", editor.name)
-        assertFalse(editor.canSave)
+        assertTrue(editor.canSave)
         window.click("editor-number-0")
         window.window.textInput("0660 1234567")
         window.click("editor-label-0-Work")
@@ -345,11 +347,35 @@ class ContactsTest {
         assertTrue(model.editor != null)
         window.click("editor-close")
         window.advance(0)
-        window.click("editor-discard")
+        window.click("confirm-action")
         window.advance(0)
         assertNull(model.editor)
         assertTrue(source.saved.isEmpty())
         assertEquals("Anna Berg", model.openContact?.name)
+    }
+
+    @Test
+    fun goingOnInThePhonesEditorAsksBeforeItDropsWhatWasTyped() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        window.click("editor-name")
+        window.window.textInput("!")
+        window.click("editor-elsewhere")
+        window.advance(0)
+        assertTrue(source.edits.isEmpty())
+        window.clickText("Keep editing")
+        window.advance(300)
+        assertTrue(model.editor?.changed == true)
+        window.click("editor-elsewhere")
+        window.advance(0)
+        window.click("confirm-action")
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(listOf<Pair<Long?, String>>(1L to ""), source.edits)
     }
 
     @Test
@@ -469,7 +495,7 @@ class ContactsTest {
                 window.click("editor-close")
                 window.advance(0)
                 look()
-                window.click("editor-discard")
+                window.click("confirm-action")
                 window.advance(0)
                 // An existing contact, its delete question, and a refused save.
                 model.open(model.contacts.contacts.first { it.id == 2L })
@@ -523,7 +549,7 @@ class ContactsTest {
 
         window.click("editor-delete")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(listOf(2L), source.deleted)
         assertNull(model.editor)
@@ -556,7 +582,7 @@ class ContactsTest {
         window.advance(0)
         window.click("editor-delete")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(EditorProblem.NotAllowed, model.editor?.problem)
         assertTrue(source.deleted.isEmpty())
@@ -566,10 +592,100 @@ class ContactsTest {
         source.saves = false
         window.click("editor-delete")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(EditorProblem.NotDeleted, model.editor?.problem)
         assertEquals(1L, model.openContact?.id)
+    }
+
+    @Test
+    fun aContactWithoutANumberIsSavedListedAndFound() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-new")
+        window.advance(0)
+        val editor = model.editor!!
+        window.click("editor-add-email")
+        window.advance(0)
+        window.window.textInput("aaron@example.org")
+        assertTrue(editor.canSave, "an address is enough")
+        window.click("editor-name")
+        window.window.textInput("Aaron Abel")
+        window.click("editor-save")
+        window.advance(0)
+
+        // Their page has the address, and nothing to call.
+        val saved = model.openContact!!
+        assertEquals("Aaron Abel" to emptyList<PhoneNumber>(), saved.name to saved.numbers)
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "contact-call" })
+
+        // In the list, first by name, the address stands where a number would.
+        model.closeContact()
+        window.advance(0)
+        assertTrue(window.shows("Aaron Abel"))
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "call-${saved.id}" })
+        model.contacts.query = "aaron@"
+        assertEquals(listOf(saved.id), model.contacts.shown.map { it.id })
+        // The keypad suggests numbers: 22766 spells "Aaron", and there is none to dial.
+        assertEquals(emptyList(), dialSuggestions(model.contacts.contacts, "22766"))
+    }
+
+    @Test
+    fun birthdaysAreDaysWithOrWithoutAYear() {
+        assertEquals("1990-05-01", Birthdays.of("1", "5", "1990"))
+        assertEquals("--02-29", Birthdays.of("29", "02", ""))
+        for ((day, month, year) in listOf(Triple("29", "2", "1990"), Triple("31", "4", ""), Triple("1", "13", ""), Triple("0", "1", ""), Triple("1", "5", "90"), Triple("", "5", "1990"))) {
+            assertNull(Birthdays.of(day, month, year), "$day.$month.$year")
+        }
+        assertEquals("1 May 1990", Birthdays.words("1990-05-01"))
+        assertEquals("29 February", Birthdays.words("--02-29"))
+        assertEquals(Triple("1", "5", ""), Birthdays.parts("--05-01"))
+    }
+
+    @Test
+    fun aBirthdayIsTypedShownAndTakenAway() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        window.swipe("editor-page", 0f, -500f)
+        window.advance(1000)
+        window.click("editor-add-birthday")
+        window.advance(0)
+        assertFalse(editor.canSave, "nothing typed yet")
+        // The first field has the caret.
+        window.window.textInput("31")
+        window.click("editor-birthday-month"); window.window.textInput("4")
+        window.renderFrame()
+        assertTrue(window.shows("There is no such day."))
+        assertTrue(editor.changed, "leaving asks first")
+        assertFalse(editor.canSave)
+        window.click("editor-birthday-month"); window.window.textInput("2")
+        window.renderFrame()
+        editor.setBirthday("3", "12", "1990")
+        window.renderFrame()
+        assertTrue(window.shows("3 December 1990"))
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals("1990-12-03", source.saved.single().birthday)
+        assertTrue(window.shows("3 December 1990"), "it is on the contact's page")
+
+        window.click("contact-edit")
+        window.advance(0)
+        val again = model.editor!!
+        assertEquals(Triple("3", "12", "1990"), again.typedBirthday)
+        assertFalse(again.changed)
+        again.removeBirthday()
+        assertTrue(again.canSave)
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals("", source.saved.last().birthday)
+        assertFalse(window.shows("Birthday"))
     }
 
     @Test
