@@ -114,14 +114,14 @@ class PdfTest {
         assertEquals(site.address, model.leaving)
         assertTrue(window.shows("Open this link?") && window.shows(site.address))
         assertEquals(emptyList(), left)
-        window.click("link-stay")
+        window.click("confirm-cancel")
         window.settle()
         assertNull(model.leaving)
         assertEquals(emptyList(), left)
         tap(site)
         window.advance(400)
         window.renderFrame()
-        window.click("link-open")
+        window.click("confirm-action")
         window.settle()
         assertEquals(listOf(site.address), left)
         assertNull(model.leaving)
@@ -370,10 +370,9 @@ class PdfTest {
 
     // Lets the pictures asked for load: the loader works off the UI thread.
     private fun HeadlessWindow.loaded() {
-        for (attempt in 0 until 200) {
+        awaitUntil {
             renderFrame()
-            if (Kpui.images.pendingCount == 0) break
-            Thread.sleep(5)
+            Kpui.images.pendingCount == 0
         }
         renderFrame()
     }

@@ -348,6 +348,52 @@ class DragTest {
         assertEquals(null, window.focused)
     }
 
+    // A text field that has focus above a stage of 100 by 100 pixels, which is at (0, 30).
+    private fun focusedFieldAbove(stage: ParentElement.() -> Unit): Window {
+        val window = window {
+            div { textInput("", {}) { id("field"); h(30.px) }; div { id("stage"); size(100.px); stage() } }
+        }
+        window.click(10f, 10f)
+        assertTrue(window.focused != null)
+        return window
+    }
+
+    @Test
+    fun aSwipeOverFreeSpaceLeavesFocusWhereItWas() {
+        // Nothing here knows of drags: the finger just does not tap.
+        val window = focusedFieldAbove { div { id("box"); size(80.px); onClick { log += "click" } } }
+        val field = window.focused
+        window.swipe(20f, 60f, 60f, 10f)
+        assertEquals(field, window.focused)
+        window.touchDown(0, 20f, 60f, 2000)
+        window.touchUp(0, 20f, 60f, 2020)
+        assertEquals(null, window.focused, "a tap there still takes it away")
+    }
+
+    @Test
+    fun aSwipeOffAFocusableElementLeavesFocusWhereItWas() {
+        val window = focusedFieldAbove {
+            div { id("one"); size(40.px); focusable() }
+            div { id("two"); size(40.px); focusable() }
+        }
+        val field = window.focused
+        window.swipe(20f, 40f, 0f, 45f)
+        assertEquals(field, window.focused)
+        // A finger that slips a little on what it pressed means it.
+        window.swipe(20f, 40f, 0f, 20f)
+        assertEquals("one", window.focused?.key)
+    }
+
+    @Test
+    fun aClaimedPressLeavesFocusWhereItWas() {
+        val window = focusedFieldAbove {
+            div { size(100.px); focusable(); onMouseMove { if (it.isDragging) it.window.claimPress() } }
+        }
+        val field = window.focused
+        window.swipe(20f, 60f, 30f, 0f)
+        assertEquals(field, window.focused)
+    }
+
     private fun Window.pageX(): Float =
         draw(200f, 400f).ops.filterIsInstance<DrawOp.Text>().first { it.layout.text == "Page 0" }.x
 

@@ -322,6 +322,7 @@ class SettingsModel(
             is SettingsScreen.Schedule -> if (draft == null) launch {
                 schedules = platform.schedules()
                 draft = schedules?.firstOrNull { it.id == top.id } ?: QuietSchedule()
+                draftBefore = draft
             }
             else -> {}
         }
@@ -375,6 +376,7 @@ class SettingsModel(
     fun openSchedule(schedule: QuietSchedule?) {
         val shown = schedule ?: QuietSchedule()
         draft = shown
+        draftBefore = shown
         draftEnd = false
         draftPart = TimePart.Hours
         scheduleRefused = false
@@ -392,6 +394,12 @@ class SettingsModel(
         scheduleRefused = false
         nav.reset(listOf(SettingsScreen.List, SettingsScreen.Page(PhoneSetting.DoNotDisturb), SettingsScreen.Schedule(id)))
     }
+
+    // The schedule as its screen opened on it.
+    private var draftBefore: QuietSchedule? = null
+
+    /** Whether something was changed on the schedule screen: leaving it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
 
     /** Leaves the schedule screen without keeping what was changed there. */
     fun closeSchedule() {

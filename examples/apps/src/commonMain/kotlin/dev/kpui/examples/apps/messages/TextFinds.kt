@@ -43,8 +43,9 @@ data class TextFind(val start: Int, val end: Int, val target: TextTarget)
  */
 fun findsIn(text: String, today: Long): List<TextFind> {
     val finds = ArrayList<TextFind>()
+    val taken = Taken(text.length)
     fun add(find: TextFind) {
-        if (finds.none { it.start < find.end && find.start < it.end }) finds += find
+        if (taken.take(find.start, find.end)) finds += find
     }
     for (link in linksIn(text)) add(TextFind(link.start, link.end, TextTarget.Web(link.address)))
     if ('@' in text) for (match in email.findAll(text)) add(TextFind(match.range.first, match.range.last + 1, TextTarget.Email(match.value)))
@@ -53,11 +54,59 @@ fun findsIn(text: String, today: Long): List<TextFind> {
     for (find in phonesIn(text)) add(find)
     val dates = datesIn(text, today)
     // A place gives way to a date ("Hauptplatz 6. Dezember"), a date says where from the place.
-    val places = placesIn(text).filter { place -> dates.none { it.start < place.end && place.start < it.end } }
+    val dated = Taken(text.length)
+    for (date in dates) dated.mark(date.start, date.end)
+    val places = placesIn(text).filter { !dated.overlaps(it.start, it.end) }
     for (place in places) add(place)
     val location = finds.firstNotNullOfOrNull { (it.target as? TextTarget.Place)?.words }
-    for (date in dates) add(TextFind(date.start, date.end, date.event(text, location)))
+    val titles = Titles(text)
+    for (date in dates) add(TextFind(date.start, date.end, date.event(text, location, titles.of(date.start, date.end))))
     return finds.sortedBy { it.start }
+}
+
+/**
+ * Which characters of a text belong to a find already. Whether a new find overlaps one is asked
+ * of its own characters and not of every find before it: a message can hold ten thousand.
+ */
+private class Taken(length: Int) {
+    private val taken = BooleanArray(length)
+
+    fun overlaps(start: Int, end: Int): Boolean {
+        for (i in start until end) if (taken[i]) return true
+        return false
+    }
+
+    fun mark(start: Int, end: Int) = taken.fill(true, start, end)
+
+    /** Marks the characters from [start] to [end], unless one of them is taken: `false` then. */
+    fun take(start: Int, end: Int): Boolean {
+        if (overlaps(start, end)) return false
+        mark(start, end)
+        return true
+    }
+}
+
+/** The titles of the appointments in [text], each its line: cut out once for all the dates of a line. */
+private class Titles(private val text: String) {
+    private var from = 0
+    private var to = -1
+    private var title = ""
+
+    /** The title of what stands from [start] to [end]. */
+    fun of(start: Int, end: Int): String {
+        if (start >= from && end <= to) return title
+        val lineFrom = text.lastIndexOf('\n', start).coerceAtLeast(0)
+        val lineTo = text.indexOf('\n', end).let { if (it < 0) text.length else it }
+        val line = text.substring(lineFrom, lineTo).trim()
+        val cut = if (line.length <= TITLE) line else line.take(TITLE).trimEnd() + "…"
+        // Kept for the next date when it is one line: a date over two lines is named after both.
+        if (text.indexOf('\n', lineFrom + 1).let { it < 0 || it >= lineTo }) {
+            from = lineFrom
+            to = lineTo
+            title = cut
+        }
+        return cut
+    }
 }
 
 private const val EDGE = "(?<![\\p{L}\\p{N}])"
@@ -78,6 +127,9 @@ private val word = Regex("\\p{L}+")
 
 private fun phonesIn(text: String): List<TextFind> {
     val finds = ArrayList<TextFind>()
+    // Read out of the whole message, so once for all its numbers: for each of them it took
+    // seconds in a message of a few thousand numbers.
+    val code by lazy(LazyThreadSafetyMode.NONE) { oneTimeCode(text) }
     for (run in digitRun.findAll(text)) {
         var from = run.range.first
         val end = run.range.last + 1
@@ -85,15 +137,15 @@ private fun phonesIn(text: String): List<TextFind> {
         for (cut in secondNumber.findAll(run.value)) {
             val at = run.range.first + cut.range.first
             if (text.substring(from, at).count { it.isDigit() } < 8) continue
-            phoneAt(text, from, at)?.let { finds += it }
+            phoneAt(text, from, at) { code }?.let { finds += it }
             from = run.range.first + cut.range.last + 1
         }
-        phoneAt(text, from, end)?.let { finds += it }
+        phoneAt(text, from, end) { code }?.let { finds += it }
     }
     return finds
 }
 
-private fun phoneAt(text: String, runStart: Int, runEnd: Int): TextFind? {
+private inline fun phoneAt(text: String, runStart: Int, runEnd: Int, code: () -> String?): TextFind? {
     // "(0664 1234567)": a bracket around the number is the sentence's.
     val start = if (text[runStart] == '(' && ')' !in text.substring(runStart, runEnd)) runStart + 1 else runStart
     val before = text.getOrNull(start - 1)
@@ -117,7 +169,7 @@ private fun phoneAt(text: String, runStart: Int, runEnd: Int): TextFind? {
     val named = namedAsPhone(text, start)
     val groups = shown.split(Regex("\\D+")).filter { it.isNotEmpty() }
     val looksIt = when {
-        named == false || named == null && digits == oneTimeCode(text) -> false
+        named == false || named == null && digits == code() -> false
         international -> digits.length in 8..15
         american.matches(shown) -> true
         // Groups of two alone are opening hours or dates, except for the five of a French number.
@@ -314,16 +366,15 @@ private class Clock(val end: Int, val minute: Int, val dotted: Boolean, val colo
 internal class Hours(val start: Int, val end: Int, val from: Int, val to: Int?)
 
 internal class DateFind(val start: Int, val end: Int, val day: Long, val hours: Hours?) {
-    /** The appointment: the line of [text] it stands in is the title, the whole message its note. */
-    fun event(text: String, location: String?): TextTarget.Event {
-        val line = text.substring(text.lastIndexOf('\n', start).coerceAtLeast(0), text.indexOf('\n', end).let { if (it < 0) text.length else it }).trim()
+    /** The appointment: [title] is the line of [text] it stands in, the whole message its note. */
+    fun event(text: String, location: String?, title: String): TextTarget.Event {
         val to = hours?.to
         return TextTarget.Event(
             day, hours?.from,
             // Until after midnight: "22-2 Uhr".
             endDay = to?.let { if (it >= DAY_MINUTES || it <= hours.from) day + 1 else day },
             endMinute = to?.let { it % DAY_MINUTES },
-            title = if (line.length <= TITLE) line else line.take(TITLE).trimEnd() + "…",
+            title = title,
             note = text, location = location,
         )
     }
@@ -339,6 +390,11 @@ private const val DAY_MINUTES = 24 * 60
  */
 internal fun datesIn(text: String, today: Long, meant: Boolean = false): List<DateFind> {
     val finds = ArrayList<DateFind>()
+    val taken = Taken(text.length)
+    fun add(find: DateFind) {
+        finds += find
+        taken.mark(find.start, find.end)
+    }
     for (match in writtenDate.findAll(text)) {
         val g = match.groupValues
         val end = match.range.last + 1
@@ -351,13 +407,13 @@ internal fun datesIn(text: String, today: Long, meant: Boolean = false): List<Da
         val hours = hoursAt(text, match.range.first, end, evening = false, meant)
         // "Chapter 1.5." has the shape of a date: a short one needs a sign that it is one.
         val short = g[1].length == 1 && g[2].length == 1 && g[3].isEmpty() && g[4].isEmpty()
-        if (!meant && short && hours == null && match.value[0].isDigit() && !dateWordBefore.containsMatchIn(text.substring(0, match.range.first))) continue
-        finds += found(match.range.first, end, day, hours)
+        if (!meant && short && hours == null && match.value[0].isDigit() && !dateWordBefore.containsMatchIn(before(text, match.range.first))) continue
+        add(found(match.range.first, end, day, hours))
     }
     for (match in relativeDay.findAll(text)) {
         val start = match.range.first
         val end = match.range.last + 1
-        if (finds.any { it.start < end && start < it.end }) continue
+        if (taken.overlaps(start, end)) continue
         val word = match.groupValues[1].lowercase()
         val before = lastWord(text, start)
         if (before in NOT_THAT_DAY || word == "morgen" && before == "am") continue
@@ -379,10 +435,14 @@ internal fun datesIn(text: String, today: Long, meant: Boolean = false): List<Da
                 today + ((weekday - weekdayOf(today) + 6) % 7 + 1)
             }
         }
-        finds += found(start, end, day, hours)
+        add(found(start, end, day, hours))
     }
     return finds
 }
+
+// The end of what stands before [at]: enough for the longest of the words looked for there. All
+// of it, for every date, is a minute in a message of a hundred thousand characters of "1.2. ".
+private fun before(text: String, at: Int): String = text.substring((at - 24).coerceAtLeast(0), at)
 
 private val dateWordBefore = Regex("$EDGE(?i:am|vom|zum|bis|ab|den|dem|on|by|until|datum|date|termin)[ :]{1,2}$")
 private val EVENINGS = setOf("nachmittag", "abend", "nacht", "afternoon", "evening", "night")
@@ -427,8 +487,9 @@ private fun hoursAt(text: String, start: Int, end: Int, evening: Boolean, meant:
     val until = if (german) start - (germanAm.find(text.substring(from, start))?.value?.length ?: 0) else start
     val first = clockFirst.find(text.substring(from, until)) ?: return null
     val led = first.groupValues[1]
-    val at = from + first.range.first + if (led.isEmpty()) 0 else led.length + 1
-    return clocksAt(text.substring(0, until), at, led.isNotEmpty(), evening, meant)?.let { Hours(from + first.range.first, start, it.from, it.to) }
+    val at = first.range.first + if (led.isEmpty()) 0 else led.length + 1
+    // Read in the forty characters before the day, where it was found: nothing looks further back.
+    return clocksAt(text.substring(from, until), at, led.isNotEmpty(), evening, meant)?.let { Hours(from + first.range.first, start, it.from, it.to) }
 }
 
 /**
