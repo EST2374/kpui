@@ -23,6 +23,11 @@ class Future internal constructor() {
     fun get(timeout: Long, unit: TimeUnit) {}
 }
 
+/** Java's map for several threads; a page has one. */
+object ConcurrentHashMap {
+    fun <T> newKeySet(): MutableSet<T> = HashSet()
+}
+
 enum class TimeUnit { SECONDS }
 
 /** The thread an executor would run; none is started. */

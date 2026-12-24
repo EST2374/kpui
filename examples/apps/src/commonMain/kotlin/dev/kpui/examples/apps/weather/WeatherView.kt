@@ -3,9 +3,7 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
@@ -152,7 +150,7 @@ class WeatherView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The units the user picked; render reads them, so a change draws the page again.
@@ -160,6 +158,9 @@ class WeatherView(
 
     // The warnings shown in full, by warningKey; a tap opens and closes one.
     private var openWarnings: Set<String> by state(emptySet())
+
+    // The page of a place, which the line about a warning scrolls to the warnings.
+    private val page = ScrollHandle()
 
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
@@ -186,7 +187,7 @@ class WeatherView(
                 WeatherScreen.Places -> placesScreen()
             }
         }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     private fun Div.home() {
@@ -215,7 +216,7 @@ class WeatherView(
                     button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
                 }
                 div {
-                    id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+                    id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(page); pb(24.px)
                     now(place, forecast, at)
                     warningsCard(model.warningsFor(place), forecast, model.now, model.warningService.credit, openWarnings) { key ->
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
@@ -316,7 +317,10 @@ class WeatherView(
             }
             text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px); textShadow(shade) }
             // The most severe warning up here, where it is seen; the card below has them all.
-            warningLine(model.warningsFor(place))
+            warningLine(model.warningsFor(place)) {
+                openWarnings = openWarnings + warningKey(it)
+                page.reveal("warnings")
+            }
             if (shown.size > 1) {
                 div {
                     row(); gap(6.px); mt(12.px); selfCenter()
@@ -576,17 +580,28 @@ class WeatherView(
         div {
             id("scene-effect"); col(); gap(14.px); mx(12.px); mt(12.px); p(16.px); drop(palette.surface, 18f)
             text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            choices("Weather", SceneEffect.entries, model.sceneEffect, "effect", { it.label }) { model.sceneEffect = it }
+            choices("Person", listOf(null) + ScenePerson.entries, model.scenePerson, "person", { it?.label ?: "By place" }) { model.usePerson(it) }
+        }
+    }
+
+    /** What is chosen of [options] in the scene, as buttons under a [title] that go on in the next line where there is no more room. */
+    private fun <T> Div.choices(title: String, options: List<T>, chosen: T, key: String, label: (T) -> String, pick: (T) -> Unit) {
+        val palette = theme.palette
+        div {
+            col(); gap(8.px)
+            text(title) { size(15.px) }
             div {
                 row(); wrap(); gap(8.px)
-                for (effect in SceneEffect.entries) {
-                    val on = effect == model.sceneEffect
+                for (option in options) {
+                    val on = option == chosen
                     div {
-                        id("effect-${effect.name}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                        role(Role.Button); label("Scene: ${effect.label}")
+                        id("$key-${option ?: "none"}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        role(Role.Button); label("$title in the scene: ${label(option)}")
                         bg(if (on) palette.accent else palette.surfacePressed)
                         active { opacity(0.85f) }
-                        onClick { model.sceneEffect = effect }
-                        text(effect.label) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                        onClick { pick(option) }
+                        text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
                     }
                 }
             }

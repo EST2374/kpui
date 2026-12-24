@@ -2,6 +2,8 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.Brackets
+import dev.kpui.editor.model.Conflict
+import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Fold
@@ -16,6 +18,8 @@ import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.Generate
 import dev.kpui.editor.model.Generated
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.LineChange
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
@@ -31,8 +35,13 @@ import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.RunKind
+import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.TestResult
+import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
@@ -120,6 +129,7 @@ class CodeColors(
         GitChange.Added -> addedName
         GitChange.Untracked -> untrackedName
         GitChange.Conflicted -> error
+        GitChange.Deleted -> removed
     }
 
     /** The colour of a problem of [severity]. */
@@ -286,6 +296,91 @@ class CodeView : View() {
         return changes
     }
 
+    /**
+     * Whether Git has the file as one that a merge changed on both sides: the lines of each lie
+     * on a colour of their own then, and [resolveConflict] keeps one of them, or both. Elsewhere
+     * such marks are only text, as in a test's or a guide's sample.
+     */
+    var inConflict: Boolean by state(false)
+
+    // The conflicts, found once per text.
+    private var conflicts: List<Conflict> = emptyList()
+    private var conflictsFor: Rope? = null
+
+    /** The conflicts that are left in the text, from the top; none unless [inConflict]. */
+    fun conflicts(): List<Conflict> {
+        track()
+        val text = document.rope
+        if (!inConflict || text.length > MAX_COMPARED) return emptyList()
+        if (conflictsFor !== text) {
+            conflicts = Conflict.allIn(text.toString())
+            conflictsFor = text
+        }
+        return conflicts
+    }
+
+    /** The conflict that the caret is in, or `null`. */
+    fun conflictAtCaret(): Conflict? {
+        val all = conflicts()
+        if (all.isEmpty()) return null
+        val line = document.rope.lineOf(document.primary.head)
+        return all.firstOrNull { line >= it.fromLine && line < it.toLine }
+    }
+
+    /** Puts the caret into the next conflict, or into the one before, going round at the ends. */
+    fun goToConflict(forward: Boolean = true) {
+        val all = conflicts()
+        if (all.isEmpty()) return
+        val line = document.rope.lineOf(document.primary.head)
+        val target = if (forward) all.firstOrNull { it.fromLine > line } ?: all.first()
+        else all.lastOrNull { it.toLine <= line } ?: all.last()
+        showConflict(target)
+    }
+
+    private fun showConflict(conflict: Conflict) {
+        document.setCaret(document.rope.lineStart(conflict.fromLine))
+        refresh(reveal = true)
+    }
+
+    /** Leaves of the conflict at the caret what [side] says, as one step to undo, and goes to the next one. */
+    fun resolveConflict(side: ConflictSide) {
+        val conflict = conflictAtCaret() ?: return
+        if (readOnly) return
+        document.replaceRanges(listOf(conflict.start until conflict.end), listOf(conflict.keep(side)))
+        val rest = conflicts()
+        val next = rest.firstOrNull { it.start >= conflict.start } ?: rest.firstOrNull()
+        if (next != null) return showConflict(next)
+        document.setCaret(conflict.start)
+        refresh(reveal = true)
+    }
+
+    /**
+     * Who wrote the lines, in a column before their numbers: the day and the author of the commit
+     * that has the line as it is, and more of it under the pointer. `null` shows no column.
+     */
+    var authors: LineAuthors? by state(null)
+
+    /** Called with a click on the author of a line. */
+    var onAuthor: ((GitCommit) -> Unit)? = null
+
+    // The commit of each line, found once per text.
+    private var authorsNow: List<GitCommit?> = emptyList()
+    private var authorsFor: Pair<Rope, LineAuthors>? = null
+
+    /** The commit that wrote each line, `null` for one that changed since; empty without [authors]. */
+    fun lineAuthors(): List<GitCommit?> {
+        val all = authors
+        val text = document.rope
+        if (all == null || max(text.length, all.base.length) > MAX_COMPARED) return emptyList()
+        val known = authorsFor
+        if (known == null || known.first !== text || known.second !== all) {
+            val changes = if (all.base == committed) lineChanges() else lineChanges(all.base, text.toString())
+            authorsNow = all.of(changes, text.lineCount)
+            authorsFor = text to all
+        }
+        return authorsNow
+    }
+
     // The card that shows what stood where the lines changed: on the row it hangs from.
     private class ChangeCard(val at: Spot, val change: LineChange)
 
@@ -299,6 +394,47 @@ class CodeView : View() {
      * usages in this file are selected, each with a caret of its own.
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
+
+    /**
+     * Starts what a line has to run ([RunPlaces]): with a handler, an arrow takes the place of
+     * the line's number at a `main` function, a test and a class of tests.
+     */
+    var onRun: ((RunPlace) -> Unit)? by state(null)
+
+    /** What the file is called: the language of what [onRun] starts comes from it. */
+    var fileName: String by state("")
+
+    /** How the tests of the file ended the last time they ran, by [testKey]; the arrows beside them say it. */
+    var testStates: Map<String, TestState> by state(emptyMap())
+
+    // A class is as good as the worst of its tests, those of the classes in it as well.
+    private fun stateOf(place: RunPlace): TestState? {
+        val key = testKey(place)
+        if (place.kind != RunKind.TestClass) return testStates[key]
+        val inside = testStates.filterKeys { it.startsWith("$key.") || it.startsWith("$key$") }.values
+        return if (TestState.Failed in inside) TestState.Failed else if (TestState.Passed in inside) TestState.Passed else null
+    }
+
+    // What each line drawn so far has to run, as long as the text stays the same.
+    private val runPlaces = HashMap<Int, RunPlace?>()
+    private var runPlacesFor: Rope? = null
+
+    private fun runPlaceAt(line: Int, lines: Highlighter): RunPlace? {
+        val rope = document.rope
+        if (runPlacesFor !== rope) {
+            runPlaces.clear()
+            runPlacesFor = rope
+        }
+        if (line !in runPlaces) runPlaces[line] = RunPlaces.at(fileName, rope, lines, line)
+        return runPlaces[line]
+    }
+
+    /** What to run with the caret where it is: the test or the class of tests around it, else the file's program. */
+    fun runPlaceAtCaret(): RunPlace? =
+        RunPlaces.around(fileName, document.rope, currentHighlighter(), document.rope.lineOf(document.primary.head))
+
+    /** Says [text] in a card at the caret, until typing goes on. */
+    fun say(text: String) = note(text, document.primary.head)
 
     /** Called after each change of the text, typed or not: a file that saves itself waits from here. */
     var onTextChanged: (() -> Unit)? = null
@@ -792,8 +928,10 @@ class CodeView : View() {
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
-        val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP + FOLD_WIDTH
-        gutterWidth = gutter
+        val numbers = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP
+        val authors = lineAuthors()
+        val authorsWidth = if (authors.isEmpty()) 0f else ceil(authorsLength(authors) * size * AUTHOR_SIZE * DIGIT_WIDTH) + GUTTER_PADDING
+        gutterWidth = authorsWidth + numbers + FOLD_WIDTH
         val tokens = Tokens()
         val pieces = StringBuilder()
         val key = documentKey
@@ -804,6 +942,7 @@ class CodeView : View() {
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
         val primaryRow = doc.rowOf(primary.head)
+        val primaryAuthor = authors.getOrNull(primaryLine)?.id
         val folded = doc.folds.isNotEmpty()
         val columns: ((Int) -> Int)? = if (folded) doc::rowColumn else null
         val more = Tokens()
@@ -821,6 +960,9 @@ class CodeView : View() {
         val semantic = semanticTokens
         val overlaid = Tokens()
         val changed = lineChanges()
+        val open = conflicts()
+        val here = conflictAtCaret()
+        val runs = onRun
         val shownChange = changeCard
 
         val box = Div()
@@ -855,11 +997,16 @@ class CodeView : View() {
                     uses = uses, guides = guideColumns(indent, indentStep),
                     columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
                 )
-                if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                // The caret's line stays in its side's colour: whose it is matters more there.
+                val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
+                if (fight != null) bg(conflictColor(fight, line, fight === here, colors))
+                else if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
-                text("${line + 1}") {
-                    w((gutter - FOLD_WIDTH).px); shrink0(); pr(NUMBER_GAP.px); textEnd()
+                val place = if (runs == null) null else runPlaceAt(line, lines)
+                if (place != null) runMarker(this, place, numbers, colors) else text("${line + 1}") {
+                    w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
                             worst >= 0 -> colors.of(SEVERITIES[worst])
@@ -1631,6 +1778,14 @@ class CodeView : View() {
     }
 
     // Alt+Enter's imports for the name at [offset]: one for each thing that brings it.
+    // As the bar over the text has them, for the keys.
+    private fun conflictActions(): List<Pair<CodeAction, () -> Unit>> {
+        if (conflictAtCaret() == null) return emptyList()
+        return listOf("Keep my lines" to ConflictSide.Mine, "Keep their lines" to ConflictSide.Theirs, "Keep both" to ConflictSide.Both).map { (title, side) ->
+            CodeAction(title, "quickfix.conflict", false, null, null, null) to { resolveConflict(side) }
+        }
+    }
+
     private suspend fun importActions(offset: Int): List<Pair<CodeAction, () -> Unit>> {
         val lang = importLanguage ?: return emptyList()
         val (start, end) = document.wordAt(offset)
@@ -2392,7 +2547,7 @@ class CodeView : View() {
         val before = document.version
         actionsJob = launch {
             // The editor's own first: the imports the name at the caret is missing.
-            val local = importActions(sel.head)
+            val local = conflictActions() + importActions(sel.head)
             val found = if (lsp == null) emptyList() else try {
                 lsp.codeActions(sel.start, sel.end)
             } catch (cancelled: CancellationException) {
@@ -3387,6 +3542,70 @@ class CodeView : View() {
         return out
     }
 
+    // How many characters the column of the authors needs: a day, a gap and the longest name.
+    private fun authorsLength(authors: List<GitCommit?>): Int {
+        var longest = 0
+        // The commits stand for many lines each, but looking at all of them costs next to nothing.
+        for (commit in authors) if (commit != null) longest = max(longest, commit.author.length)
+        return DAY_LENGTH + 1 + min(longest, MOST_OF_AUTHOR)
+    }
+
+    // Who wrote the line; those of the commit that wrote the caret's line stand out.
+    private fun authorOf(row: Div, commit: GitCommit?, line: Int, atCaret: String?, width: Float, colors: CodeColors) {
+        row.div {
+            id("author-$line")
+            row(); itemsCenter(); w(width.px); hFull(); shrink0(); pl((GUTTER_PADDING / 2).px); keepFocus()
+            // The list would move the caret to the press.
+            onMouseDown { }
+            if (commit == null) return@div
+            cursorPointer()
+            hover { bg(colors.currentLine) }
+            onClick { onAuthor?.invoke(commit) }
+            text("${commit.date} ${commit.author}") {
+                maxLines(1); ellipsis(); textSize((fontSize * AUTHOR_SIZE).px)
+                color(if (commit.id == atCaret) theme.palette.textMuted else colors.gutter)
+            }
+            popoverOnHover(HOVER_AUTHOR_MILLIS, Placement.BelowStart) {
+                col(); gap(2.px); maxW(420.px); px(10.px); py(8.px); textSize(12.px); fontFamily("sans-serif")
+                bg(theme.palette.surface); border(1.px); borderColor(theme.palette.border); rounded(6.px); shadowMd()
+                text(commit.subject) { medium() }
+                text("${commit.author}, ${commit.date}, ${commit.shortId}") { textColor(theme.palette.textMuted) }
+            }.motion(theme.motion.tooltip)
+        }
+    }
+
+    // The green arrow that starts what is on the line, two of them for all tests of a class.
+    private fun runMarker(row: Div, place: RunPlace, width: Float, colors: CodeColors) {
+        val state = if (testStates.isEmpty()) null else stateOf(place)
+        val failed = theme.palette.danger
+        row.div {
+            id("run-${place.line}")
+            w(width.px); hFull(); shrink0(); cursorPointer(); keepFocus()
+            role(Role.Button); label("Run ${place.name}" + if (state == null) "" else ", ${state.name.lowercase()} last time")
+            hover { bg(colors.currentLine) }
+            // The list would move the caret to the press.
+            onMouseDown { }
+            onClick { onRun?.invoke(place) }
+            val arrow = Canvas {
+                val a = 4.5f
+                val right = this.width - NUMBER_GAP
+                val cy = height / 2f
+                val ink = if (state == TestState.Failed) failed else colors.addedName
+                fun triangle(x: Float) = path(Path().moveTo(x, cy - a).lineTo(x + a * 1.6f, cy).lineTo(x, cy + a).close(), fill = ink)
+                triangle(right - a * 1.6f)
+                // A tick or a cross beside the arrow: red and green alone do not tell everyone.
+                val x = right - a * 3.6f
+                when (state) {
+                    TestState.Passed -> path(Path().moveTo(x, cy).lineTo(x + a * 0.55f, cy + a * 0.6f).lineTo(x + a * 1.5f, cy - a * 0.7f), stroke = ink, strokeWidth = 1.6f)
+                    TestState.Failed -> path(Path().moveTo(x, cy - a * 0.65f).lineTo(x + a * 1.3f, cy + a * 0.65f).moveTo(x + a * 1.3f, cy - a * 0.65f).lineTo(x, cy + a * 0.65f), stroke = ink, strokeWidth = 1.6f)
+                    else -> if (place.kind == RunKind.TestClass) triangle(right - a * 2.9f)
+                }
+            }
+            arrow.absolute(); arrow.inset(0.px)
+            add(arrow)
+        }
+    }
+
     // The gutter's column of arrows: down where a block can fold, right where a row has folds.
     private fun foldMarker(row: Div, line: Int, foldable: Boolean, folded: Boolean, colors: CodeColors): Div {
         val marker = Div()
@@ -3453,6 +3672,17 @@ class CodeView : View() {
                 lastWindow = it.window
                 showChange(change, line)
             }
+        }
+    }
+
+    // Whose the line is; the marks and what both had before are grey. The one that the bar's
+    // buttons mean, which the caret is in, stands out from the others.
+    private fun conflictColor(conflict: Conflict, line: Int, isHere: Boolean, colors: CodeColors): Color {
+        val alpha = if (isHere) 0.3f else 0.13f
+        return when (conflict.sideOf(line)) {
+            ConflictSide.Mine -> colors.changed.withAlpha(alpha)
+            ConflictSide.Theirs -> colors.added.withAlpha(alpha)
+            else -> colors.removed.withAlpha(alpha)
         }
     }
 
@@ -3554,53 +3784,6 @@ class CodeView : View() {
         }
     }
 
-    /**
-     * Adds the tokens of a line as texts, a space after a token in the same text as the token,
-     * so a line of code is a handful of elements and not one per space. With [from] and [to],
-     * only that part of the line, starting at [startColumn]; returns the column after it.
-     */
-    private fun addPieces(
-        row: Div,
-        line: String,
-        tokens: Tokens,
-        colors: CodeColors,
-        tab: Int,
-        scratch: StringBuilder,
-        from: Int = 0,
-        to: Int = line.length,
-        startColumn: Int = 0,
-    ): Int {
-        var column = startColumn
-        var index = 0
-        while (index < tokens.count) {
-            val start = max(tokens.start(index), from)
-            val end = min(tokens.end(index), to)
-            if (start >= end) {
-                index++
-                continue
-            }
-            scratch.setLength(0)
-            val kind = tokens.kind(index)
-            column = expand(line, start, end, column, tab, scratch)
-            index++
-            // Spaces before the first token are a piece of their own; after a token they join it.
-            if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
-                val spaceEnd = min(tokens.end(index), to)
-                if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
-                index++
-            }
-            val piece = Text(scratch.toString())
-            // Exactly as wide as its characters: rounded up, every piece would push the rest of
-            // the line a little to the right of where the caret and the selection are drawn.
-            piece.singleLine()
-            piece.shrink0()
-            if (kind == TokenKind.Comment) piece.italic()
-            piece.color(colors.of(kind))
-            row.add(piece)
-        }
-        return column
-    }
-
     private companion object {
         const val MONOSPACE = "monospace"
         const val LINE_SPACING = 1.5f
@@ -3609,6 +3792,12 @@ class CodeView : View() {
         // Between a line's number and the column of fold arrows, and that column's width.
         const val NUMBER_GAP = 4f
         const val FOLD_WIDTH = 14f
+
+        // The authors of the lines are smaller than the text, and long names cut off.
+        const val AUTHOR_SIZE = 0.85f
+        const val DAY_LENGTH = 10
+        const val MOST_OF_AUTHOR = 16
+        const val HOVER_AUTHOR_MILLIS = 400L
 
         // The strip beside changed lines: its colour, the wedge where lines are gone, and what
         // takes a click.
@@ -3936,6 +4125,53 @@ internal fun expandLine(line: String, tab: Int): String {
     return out.toString()
 }
 
+/**
+ * Adds the tokens of a line as texts, a space after a token in the same text as the token,
+ * so a line of code is a handful of elements and not one per space. With [from] and [to],
+ * only that part of the line, starting at [startColumn]; returns the column after it.
+ */
+internal fun addPieces(
+    row: Div,
+    line: String,
+    tokens: Tokens,
+    colors: CodeColors,
+    tab: Int,
+    scratch: StringBuilder,
+    from: Int = 0,
+    to: Int = line.length,
+    startColumn: Int = 0,
+): Int {
+    var column = startColumn
+    var index = 0
+    while (index < tokens.count) {
+        val start = max(tokens.start(index), from)
+        val end = min(tokens.end(index), to)
+        if (start >= end) {
+            index++
+            continue
+        }
+        scratch.setLength(0)
+        val kind = tokens.kind(index)
+        column = expand(line, start, end, column, tab, scratch)
+        index++
+        // Spaces before the first token are a piece of their own; after a token they join it.
+        if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
+            val spaceEnd = min(tokens.end(index), to)
+            if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
+            index++
+        }
+        val piece = Text(scratch.toString())
+        // Exactly as wide as its characters: rounded up, every piece would push the rest of
+        // the line a little to the right of where the caret and the selection are drawn.
+        piece.singleLine()
+        piece.shrink0()
+        if (kind == TokenKind.Comment) piece.italic()
+        piece.color(colors.of(kind))
+        row.add(piece)
+    }
+    return column
+}
+
 /** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */
 private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, out: StringBuilder): Int {
     var col = column
@@ -3952,3 +4188,10 @@ private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, ou
     }
     return col
 }
+
+/** A test's name in its file: the classes around it, a `$` between them, then the test; for a class of tests the class alone. */
+internal fun testKey(place: RunPlace): String =
+    (place.classes.joinToString("$") + if (place.kind == RunKind.TestClass) "$" else ".").trimStart('$', '.') + place.name
+
+/** The same of a [result]. */
+internal fun testKey(result: TestResult): String = "${result.simpleClass}.${result.method}"

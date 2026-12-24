@@ -2,9 +2,7 @@ package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
@@ -39,7 +37,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Photos")
 
-    // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
+    // What a delete asks before it happens: the phone's gallery asks too.
     private var asking: Confirmation? by state(null)
 
     // The album whose menu is open and where. The album stays while the menu fades out.
@@ -93,7 +91,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         chooseAlbumDialog()
         nameDialog()
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
@@ -634,15 +632,33 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             block = { id("places"); flex1() }) { index ->
             if (index == 0) {
                 col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
-                text("Search by album, month, year, place or file name.") { size(13.px); color(palette.textMuted) }
+                text(if (model.townNames) "Search by album, month, year, place or file name." else "Search by album, month, year or file name.") {
+                    size(13.px); color(palette.textMuted)
+                }
                 if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.Medium) }
                 if (status != null) text(status) { size(13.px); color(palette.textMuted) }
+                // Once there is something to name, and always while it is on, to turn it off.
+                if (model.canNameTowns && (places.isNotEmpty() || model.townNames)) townNamesSwitch()
                 return@list
             }
             row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
             val r = index - 1
             for (i in r * columns until minOf(places.size, (r + 1) * columns)) albumCard(places[i], side)
         }
+    }
+
+    // The names come from Android, which on most phones asks Google: the switch says so before
+    // anything is asked, and it is off until the user turns it on.
+    private fun ParentElement.townNamesSwitch() = div {
+        row(); itemsCenter(); gap(16.px); pt(8.px)
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text("Show town names") { size(16.px) }
+            text("Android looks them up, on most phones at Google. It is told where your photos were taken, but gets no photos.") {
+                size(13.px); color(theme.palette.textMuted)
+            }
+        }
+        switch(model.townNames, style = { id("town-names"); label("Show town names") }) { model.showTownNames(it) }
     }
 
     private fun Div.grid() {
@@ -966,6 +982,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         var zoomOf: Pair<Int, Long>? = null
         var swipe by state(0f)
         var swiping by state(false)
+
+        // How fast the finger let go of the strip, or of the photo it pulled, in pixels a second.
+        var swipeSpeed by state(0f)
+        var pullSpeed by state(0f)
         var pull by state(0f)
         var pulling by state(false)
         var closing by state(false)
@@ -1087,6 +1107,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 swipe > turn || (velocity > FLING && swipe > 0f) -> -1
                 else -> 0
             }
+            // Past the first or the last photo the strip moved a third as fast as the finger.
+            val end = (swipe < 0f && model.neighbour(1) == null) || (swipe > 0f && model.neighbour(-1) == null)
+            swipeSpeed = if (end) velocity / 3f else velocity
             if (by == 1 && model.neighbour(1) != null) model.next()
             if (by == -1 && model.neighbour(-1) != null) model.previous()
             swipe = 0f
@@ -1095,6 +1118,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
         fun endPull(velocity: Float, height: Float) {
             pulling = false
+            pullSpeed = velocity
             when {
                 pull > height * CLOSE_PULL || (velocity > FLING && pull > 0f) -> close()
                 pull < -height * DETAILS_PULL || (velocity < -FLING && pull < 0f) -> {
@@ -1157,7 +1181,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
 
         fun Div.viewerParts(item: MediaItem) {
-            id("viewer")
+            // The grid lies behind it, for a screen reader and for Tab too.
+            id("viewer"); modal()
             absolute(); inset(0.px)
             focusable()
             // Opened by another app, back belongs to the system (it returns to that app) unless
@@ -1206,7 +1231,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 div {
                     id("strip-${model.opened}")
                     absolute(); top(0.px); w(width.px); h(height.px)
-                    animate(-(index - baseIndex) * step + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
+                    animate(-(index - baseIndex) * step + swipe, SETTLE, held = swiping, velocity = swipeSpeed) { left(it.px) }
                     for (k in -1..1) {
                         val page = if (k == 0) item else model.neighbour(k) ?: continue
                         div {
@@ -1231,7 +1256,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 id("frame")
                 absolute()
-                animate(held, if (pulling || closing) 0 else SETTLE_MILLIS) { p ->
+                animate(held, SETTLE, held = pulling || closing, velocity = pullSpeed) { p ->
                     val s = shrink(p, height)
                     left((width * (1 - s) / 2).px); top((lift(p) + height * (1 - s) / 2).px)
                     w((width * s).px); h((height * s).px)
@@ -1508,7 +1533,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             if (info.exposure.isNotEmpty()) line("Exposure", info.exposure)
             if (info.latitude != null && info.longitude != null) {
                 val exact = PlaceIndex.exact(info.latitude, info.longitude)
-                line("Place", model.placeOf(item)?.let { "$it ($exact)" } ?: exact)
+                line("Place", model.townOf(item)?.let { "$it ($exact)" } ?: exact)
             }
         }
     }
@@ -1567,7 +1592,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         id("editor")
         col(); sizeFull(); bg(Black)
         onBack { leaveEditor(editor) }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         val edit = editor.edit
         div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(12.px); flexNone()
@@ -1749,8 +1774,8 @@ private const val PAGE_TURN = 0.15f
 /** How fast a finger lifts, in logical pixels a second, for a short flick to count. */
 private const val FLING = 500f
 
-/** How long the pages take to settle, and a photo pulled less far to come back. */
-private const val SETTLE_MILLIS = 260
+/** Takes the pages to where a finger let them go, and back a photo that was pulled less far. */
+private val SETTLE = Spring(350)
 
 /** How long a photo takes to grow from its cell, and to go back into it. */
 private const val GROW_MILLIS = 240

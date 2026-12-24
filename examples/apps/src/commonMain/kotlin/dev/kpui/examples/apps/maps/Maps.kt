@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -289,7 +290,9 @@ enum class PlaceKind {
 /**
  * A place the map can show and name: one the search found, the target of a `geo:` link, or a
  * pin dropped with a long press. [detail] is what tells it from others of its name ("Graz,
- * Styria, Austria"), and [box] what it covers, when the search said so.
+ * Styria, Austria"), and [box] what it covers, when the search said so. Of a stop [lines] names the
+ * kinds of lines that stop there, as far as they are known: the one it is known for first, and
+ * trains of every kind as [LegMode.RegionalRail], as the map's marks do.
  */
 data class MapPlace(
     val name: String,
@@ -297,17 +300,45 @@ data class MapPlace(
     val point: GeoPoint,
     val box: GeoBox? = null,
     val kind: PlaceKind = PlaceKind.Found,
+    val lines: List<LegMode> = emptyList(),
 ) {
-    /** One line for the settings; the box is not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
+    /** What tells this place from any other in a list. */
+    internal val key: String get() = "$name@${point.plain()}"
+
+    /** Whether [other] is this place found by another search, which has its point elsewhere in it. */
+    internal fun same(other: MapPlace): Boolean =
+        name == other.name && abs(point.latitude - other.point.latitude) < SAME && abs(point.longitude - other.point.longitude) < SAME
+
+    /** One line for the settings; the box and the lines are not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
     internal fun line(): String =
         (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
             .joinToString("\t")
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
+    /**
+     * Whether [typed] may become this place: each of its words begins one of the name or of
+     * where it is, accents and capitals aside. True for no words at all.
+     */
+    fun matches(typed: String): Boolean {
+        val own = words("$name $detail")
+        return words(typed).all { word -> own.any { it.startsWith(word) } }
+    }
+
     companion object {
         // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
         private const val STOP = "stop"
+
+        // Some 200 metres, in degrees.
+        private const val SAME = 0.002
+
+        private val MARKS = Regex("\\p{Mn}+")
+        private val BETWEEN = Regex("[^\\p{L}\\p{N}]+")
+
+        // The words of [text] as they are compared: "Schloßstraße 1" is "schlossstrasse", "1".
+        private fun words(text: String): List<String> =
+            Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("ß", "ss")
+                .split(BETWEEN).filter { it.isNotEmpty() }
 
         internal fun ofLine(line: String): MapPlace? {
             val parts = line.split('\t')

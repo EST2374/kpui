@@ -118,4 +118,19 @@ class MissedSpaceTest {
         model.wordLists = mapOf(KeyboardLanguage.German to list)
         assertEquals("derhund ", typed("derhund ").value, "not another word (it was Seehund)")
     }
+
+    @Test
+    fun aBeginningGoesOnToAWordOfAMessageBeforeItIsTwo() {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val keyboard = KeyboardModel()
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German)))
+        for ((typed, meant) in listOf("zusa" to "zusammen", "wirk" to "wirklich", "eigent" to "eigentlich", "vielle" to "vielleicht", "hoff" to "hoffentlich")) {
+            keyboard.start(KeyboardField(capitals = Capitals.None), FakeField())
+            for (c in typed) keyboard.tap(keyboard.rows.flatten().first { it.id == "key-$c" }, 0)
+            val words = keyboard.suggestions.filter { !it.typed }.map { it.word }
+            assertTrue(meant in words, "$typed: $words")
+            assertTrue(words.first().none { it == ' ' }, "$typed: $words")
+        }
+    }
 }
