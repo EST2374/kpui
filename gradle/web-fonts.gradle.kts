@@ -25,15 +25,20 @@ val webFonts = providers.gradleProperty("kpui.webFonts").orElse("machine")
 // build file that applies this script names them in `extra["kpuiShownSources"]` before it does.
 val shownSources = extra["kpuiShownSources"] as FileCollection
 
+// Whether the page shows text of fixed width (`fontFamily("monospace")`), which takes a font of its own.
+val monospace = extra.has("kpuiMonospace") && extra["kpuiMonospace"] == true
+
 val collectFonts = tasks.register("collectFonts") {
     description = "Copies the fonts the page shows into its resources."
     val out = layout.buildDirectory.dir("generated/fonts")
     val set = webFonts
     inputs.property("set", set)
+    inputs.property("monospace", monospace)
     inputs.files(shownSources)
     outputs.dir(out)
     val sources = shownSources
     val work = temporaryDir
+    val fixedWidth = monospace
     doLast {
         fun fontconfig(vararg args: String): List<Pair<String, Int>> = try {
             val process = ProcessBuilder(*args).redirectErrorStream(true).start()
@@ -74,7 +79,8 @@ val collectFonts = tasks.register("collectFonts") {
             for (source in sources) {
                 val text = source.readText()
                 text.codePoints().forEach { if (it >= 0x80) shown += it }
-                escape.findAll(text).forEach { shown += it.groupValues[1].toInt(16) }
+                // Not what only code meets: control characters, and U+FFFF, which is no character.
+                escape.findAll(text).map { it.groupValues[1].toInt(16) }.filterTo(shown) { it >= 0x80 && Character.isDefined(it) }
             }
             val covered = faces.flatMap { (file, index) -> coverage(file, index) }
             val missing = shown.filter { c -> covered.none { c in it } }
@@ -119,6 +125,11 @@ val collectFonts = tasks.register("collectFonts") {
                     if (fonts.isNotEmpty()) break
                 }
                 all += fonts
+                if (fixedWidth) {
+                    for (pattern in listOf("monospace:weight=80", "monospace:weight=200")) {
+                        for (font in fontconfig("fc-match", "-f", "%{file}|%{index}\n", pattern)) if (font !in all) all.add(font)
+                    }
+                }
                 // Hebrew, Arabic, Han, Hiragana, Hangul, and colour emoji, as the tests ask.
                 val fallbacks = listOf("5e9", "645", "65e5", "3067", "d55c").map { ":charset=$it" } + ":charset=1f600:color=true:lang=und-zsye"
                 for (pattern in fallbacks) {
@@ -129,7 +140,7 @@ val collectFonts = tasks.register("collectFonts") {
                 // fontconfig's weights: 80 regular, 100 medium, 180 semi-bold, 200 bold. A weight
                 // the machine lacks is made from the closest one, as on the desktop, so only
                 // regular, italic and bold are required.
-                val faces = listOf(
+                val faces = listOfNotNull(
                     "Noto Sans:weight=80:slant=0" to true,
                     "Noto Sans:weight=80:slant=100" to true,
                     "Noto Sans:weight=100:slant=0" to false,
@@ -137,6 +148,8 @@ val collectFonts = tasks.register("collectFonts") {
                     "Noto Sans:weight=200:slant=0" to true,
                     "Noto Sans Hebrew:weight=80" to true,
                     "Noto Sans Arabic:weight=80" to true,
+                    ("Noto Sans Mono:weight=80" to true).takeIf { fixedWidth },
+                    ("Noto Sans Mono:weight=200" to true).takeIf { fixedWidth },
                 )
                 for ((pattern, required) in faces) {
                     // fc-list matches exactly; a variable font would answer for every weight,
@@ -144,7 +157,7 @@ val collectFonts = tasks.register("collectFonts") {
                     val font = fontconfig("fc-list", "-f", "%{file}|%{index}\n", "$pattern:scalable=true:variable=false")
                         .filter { !it.first.endsWith(".pcf.gz") }.minByOrNull { it.first }
                     if (font != null) all += font
-                    else if (required) throw GradleException("The site's fonts need $pattern (Debian and Ubuntu: fonts-noto-core)")
+                    else if (required) throw GradleException("The site's fonts need $pattern (Debian and Ubuntu: fonts-noto-core, fonts-noto-mono)")
                 }
                 all += fallbackSubsets(all, sources.files, work)
             }

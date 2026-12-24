@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.HolidayCalendar
+import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.camera.CameraModel
@@ -25,9 +27,12 @@ import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.health.HealthView
+import dev.kpui.examples.apps.health.SampleUse
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
 import dev.kpui.examples.apps.logs.SampleLogs
+import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.music.MusicView
@@ -70,7 +75,8 @@ import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 internal class WebHost(
     /** The folder the page's files are in, ending in a slash. */
     val files: String,
-    val sampleWeather: Boolean,
+    /** Whether the weather and the map are made up too, instead of asked of their servers. */
+    val sample: Boolean,
     /** The window the apps are in, which is there once the first of them is made. */
     private val window: () -> Window,
 ) {
@@ -111,18 +117,18 @@ internal class WebApp(
  * The example apps that run in a browser. What a phone or a computer does for an app is made up
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
  * and gone when the page is loaded again. The calculator counts, the clock and the calendar go
- * by the browser's time, and the weather is the real one unless the page is opened with `?sample`.
+ * by the browser's time, and the weather and the map are the real ones unless the page is opened
+ * with `?sample`.
  *
- * Not here: Maps, whose tiles and searches go through Java's network classes, the code editor,
- * and what needs a phone (the status bar, the keyboard).
+ * Not here: the code editor, and what needs a phone (the status bar, the keyboard).
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
         RunningApp(CalculatorView(CalculatorModel(Kpui.settings("calculator"))))
     },
     WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
-        val service = if (host.sampleWeather) SampleWeather(::now) else OpenMeteo(::fetchText)
-        val warnings = if (host.sampleWeather) SampleWarnings(::now) else GeoSphereWarnings(::fetchText)
+        val service = if (host.sample) SampleWeather(::now) else OpenMeteo(::fetchText)
+        val warnings = if (host.sample) SampleWarnings(::now) else GeoSphereWarnings(::fetchText)
         val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings)
         RunningApp(WeatherView(model), resume = model::resume)
     },
@@ -135,8 +141,18 @@ internal val webApps: List<WebApp> = listOf(
     },
     WebApp(entry("calendar", "Calendar", "Month, week, day and list, with made-up events", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
         val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
-        val model = CalendarModel(MemoryCalendars.sample(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
+        val settings = Kpui.settings("calendar")
+        val holidays = HolidayCalendar(settings)
+        val model = CalendarModel(JoinedCalendars.withHolidays(MemoryCalendars.sample(today), holidays), host.asker, BrowserTime, settings, CalendarLink, holidays = holidays)
         RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("maps", "Maps", "OpenStreetMap with search and public transport", ToolboxIcons.Maps, "osm", "route", "navigation"), "Tools", 155f, wide = true) { host ->
+        val model = mapsModel(Kpui.settings("maps"), host.sample, host.asker)
+        RunningApp(MapsView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("health", "Health", "Steps, screen time and water of a made-up day", ToolboxIcons.Health, "steps", "pedometer", "screen time"), "Tools", 120f) {
+        val model = SampleUse.model(BrowserTime)
+        RunningApp(HealthView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("notes", "Notes", "Notes in Markdown, with made-up ones", ToolboxIcons.Notes, "markdown", "tasks"), "Tools", 45f) {
         // As old as the samples say, counted from today.

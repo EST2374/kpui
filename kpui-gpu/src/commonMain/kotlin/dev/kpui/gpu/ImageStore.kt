@@ -10,39 +10,122 @@ import kotlin.math.min
  * through [pixels], once. A renderer uploads an image when it first draws one with a number it
  * has not seen.
  *
- * Images are kept by identity and for as long as the store lives. One wider or taller than
- * [maxSize] gets no number: WebGPU guarantees textures of 8192 pixels a side, not more.
+ * Images are kept by identity: all that the last frame drew, and of the others those drawn last,
+ * up to [maxUnusedBytes] together. What is over that is forgotten when the frame ends
+ * ([endFrame]); its number may go to another image, which [version] tells a renderer. An image
+ * that is drawn again later is read and uploaded again.
+ *
+ * One wider or taller than [maxSize] gets no number: WebGPU guarantees textures of 8192 pixels a
+ * side, not more.
  */
-class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) -> ByteArray?) {
-    private val ids = HashMap<Image, Int>()
+class ImageStore(
+    private val maxSize: Int = 8192,
+    private val maxUnusedBytes: Long = 32L * 1024 * 1024,
+    private val pixels: (Image) -> ByteArray?,
+) {
+    /**
+     * An image and the numbers it has: its own and that of its [sizes], each once it was asked
+     * for. Or the images of a [sheet], a list, and its number; what they have on their own is in
+     * entries of theirs.
+     */
+    private class Entry(val key: Any) {
+        var asked = false
+        var id = -1
+        var sized = false
+        var sizes: Sizes? = null
+        var sheet: Sheet? = null
+        var used = 0L
+        var bytes = LEAST_BYTES
+    }
+
+    private val entries = HashMap<Any, Entry>()
+    private val listed = ArrayList<Entry>()
+    private var bytes = 0L
+    private var frame = 0L
+
+    // By number; one that is free has no pixels.
     private val widths = ArrayList<Int>()
     private val heights = ArrayList<Int>()
-    private val data = ArrayList<ByteArray>()
-    private val sized = HashMap<Image, Sizes?>()
-    private val sheets = HashMap<List<Image?>, Sheet?>()
+    private val data = ArrayList<ByteArray?>()
+    private val versions = ArrayList<Int>()
+    private val free = ArrayList<Int>()
 
-    /** How many images the store holds, [sizes] and [sheet]s included; their numbers run from 0 to one less. */
+    /** How many numbers there are, from 0 to one less, [sizes] and [sheet]s included and those that are free. */
     val count: Int get() = data.size
+
+    /** How often numbers were taken from images; while it stays the same, so does every [version]. */
+    var changes: Int = 0
+        private set
+
+    /**
+     * Which image has number [id]: it changes when the image is forgotten. A renderer keeps it with
+     * its texture, and when [changes] did gives up the textures whose version is another now.
+     */
+    fun version(id: Int): Int = versions[id]
 
     /** The number of [image], or -1 if its pixels cannot be had. */
     fun id(image: Image): Int {
-        ids[image]?.let { return it }
+        val entry = entry(image)
+        if (entry.asked) return entry.id
+        entry.asked = true
         val fits = image.width in 1..maxSize && image.height in 1..maxSize
-        val bytes = if (fits) pixels(image) else null
-        val id = if (bytes == null || bytes.size < image.width * image.height * 4) {
-            -1
-        } else {
-            add(image.width, image.height, bytes)
+        val read = (if (fits) pixels(image) else null) ?: return -1
+        if (read.size >= image.width * image.height * 4) entry.id = add(entry, image.width, image.height, read)
+        return entry.id
+    }
+
+    private fun entry(key: Any): Entry {
+        val entry = entries[key] ?: Entry(key).also { entries[key] = it; listed.add(it); bytes += it.bytes }
+        entry.used = frame
+        return entry
+    }
+
+    private fun add(entry: Entry, width: Int, height: Int, pixels: ByteArray): Int {
+        entry.bytes += pixels.size
+        bytes += pixels.size
+        if (free.isEmpty()) {
+            widths.add(width); heights.add(height); data.add(pixels); versions.add(0)
+            return data.size - 1
         }
-        ids[image] = id
+        val id = free.removeAt(free.size - 1)
+        widths[id] = width; heights[id] = height; data[id] = pixels
         return id
     }
 
-    private fun add(width: Int, height: Int, bytes: ByteArray): Int {
-        widths.add(width)
-        heights.add(height)
-        data.add(bytes)
-        return data.size - 1
+    /**
+     * Ends a frame, whose images were asked for since the last call: forgets those that it did not
+     * draw and there is no room for, the longest unused first. The [SceneBatcher] calls it.
+     */
+    fun endFrame() {
+        // Most windows never hold as much, and are done here.
+        if (bytes > maxUnusedBytes) {
+            var unused = 0L
+            for (i in listed.indices) if (listed[i].used != frame) unused += listed[i].bytes
+            if (unused > maxUnusedBytes) forget(unused)
+        }
+        frame++
+    }
+
+    private fun forget(unusedBytes: Long) {
+        var unused = unusedBytes
+        for (entry in listed.sortedBy { it.used }) {
+            if (unused <= maxUnusedBytes) break
+            unused -= entry.bytes
+            bytes -= entry.bytes
+            entries.remove(entry.key)
+            release(entry.id)
+            release(entry.sizes?.id ?: -1)
+            entry.used = GONE
+        }
+        listed.removeAll { it.used == GONE }
+    }
+
+    private fun release(id: Int) {
+        if (id < 0) return
+        data[id] = null
+        versions[id]++
+        free.add(id)
+        changes++
     }
 
     /**
@@ -68,10 +151,11 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
 
     /** The [Sizes] of [image], made the first time they are asked for; `null` if its pixels cannot be had. */
     internal fun sizes(image: Image): Sizes? {
-        if (image in sized) return sized[image]
-        val made = arranged(image, most)?.let { Sizes(add(it.width, it.height, it.bytes), it.parts, it.opaque) }
-        sized[image] = made
-        return made
+        val entry = entry(image)
+        if (entry.sized) return entry.sizes
+        entry.sized = true
+        entry.sizes = arranged(image, most)?.let { Sizes(add(entry, it.width, it.height, it.bytes), it.parts, it.opaque) }
+        return entry.sizes
     }
 
     /**
@@ -80,22 +164,25 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
      * anyway. `null` if the pixels of one cannot be had.
      */
     internal fun sheet(images: List<Image?>): Sheet? {
-        if (images in sheets) return sheets[images]
+        val entry = entry(images)
+        if (entry.asked) return entry.sheet
+        entry.asked = true
         var side = most
         var made: Sheet? = null
         while (side > 0) {
             val all = images.map { image -> if (image == null) null else arranged(image, side) ?: break }
-            made = packed(all)
+            made = packed(entry, all)
             if (made != null) break
             // Together they do not fit in a texture: each half as large as it may be now.
             side /= 2
         }
-        sheets[images] = made
+        entry.sheet = made
+        entry.id = made?.id ?: -1
         return made
     }
 
     /** Puts [all] into one texture, the highest first, row after row; `null` if they do not fit. */
-    private fun packed(all: List<Arranged?>): Sheet? {
+    private fun packed(entry: Entry, all: List<Arranged?>): Sheet? {
         val lefts = IntArray(all.size)
         val tops = IntArray(all.size)
         var width = 1
@@ -120,17 +207,19 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
         if (width > most || height > most) return null
         val sheet = ByteArray(width * height * 4)
         if (all.all { it == null }) sheet.fill(-1)
-        val pictures = arrayOfNulls<Sizes>(all.size)
-        val id = data.size
         for ((i, one) in all.withIndex()) {
             if (one == null) continue
             for (line in 0 until one.height) {
                 one.bytes.copyInto(sheet, 4 * ((tops[i] + line) * width + lefts[i]), 4 * line * one.width, 4 * (line + 1) * one.width)
             }
+        }
+        val id = add(entry, width, height, sheet)
+        val pictures = arrayOfNulls<Sizes>(all.size)
+        for ((i, one) in all.withIndex()) {
+            if (one == null) continue
             val parts = IntArray(one.parts.size) { one.parts[it] + when (it % 4) { 0 -> lefts[i]; 1 -> tops[i]; else -> 0 } }
             pictures[i] = Sizes(id, parts, one.opaque)
         }
-        add(width, height, sheet)
         return Sheet(id, pictures)
     }
 
@@ -219,5 +308,11 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
     fun height(id: Int): Int = heights[id]
 
     /** The pixels of image [id]: RGBA, premultiplied, `width * height * 4` bytes. */
-    fun pixels(id: Int): ByteArray = data[id]
+    fun pixels(id: Int): ByteArray = data[id] ?: error("Image $id was forgotten")
+
+    private companion object {
+        /** What an image counts at least: a texture takes about this much, however small, and so do the lists it is in. */
+        const val LEAST_BYTES = 64L * 1024
+        const val GONE = -1L
+    }
 }
