@@ -2835,6 +2835,14 @@ among what replaces Samsung's apps; this builds it.
   word meant is among three offered after two letters in 73 of 100 cases instead of 68 in German, 62 instead of 52
   in English. Strokes and corrections gain a word in a hundred or nothing: there the fingers decide.
   `OwnFrequenciesTest`.
+- **The word you are on your way to** (2026-12-24, sprint 7). While what was typed was no word yet ("tra"),
+  words near it filled the strip ("tea", "tar") and those it goes on to ("training") came after them, so
+  hardly ever. Both now stand in one order, the likelier first, and a beginning with a slip in it is
+  found too ("trsi", `WordList.goingOn`). Simulated typing, 6,000 words a language: in the middle of a word the one
+  meant is in the strip in 56 of 100 cases instead of 37 in German, 58 instead of 35 in English, and picking it as soon as
+  it shows saves 36 letters of 100 instead of 28 and 26; with hasty fingers 34 instead of 19. The price: of the
+  few finished words with a slip that a space does not put right, 1 to 3 in 100 fewer find theirs in the
+  strip. What a space puts in is as before.
 
 ### W11 · Log viewer and database client
 

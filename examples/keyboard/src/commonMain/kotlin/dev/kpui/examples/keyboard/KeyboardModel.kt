@@ -1605,6 +1605,8 @@ class KeyboardModel(
             val shown = if (isTyped) word else casedLike(typed, word)
             if (offered.size < 3 && offered.none { it.word == shown }) offered.add(Suggestion(shown, corrects, isTyped))
         }
+        // Words that may be meant, each with how unlikely it is.
+        val likely = ArrayList<Pair<String, Float>>()
         // A quote's end ('so') or a word not yet finished ("don'"): offered for, never changed.
         val open = typed.last().toString().isApostrophe()
         if (!learned.knows(typed)) {
@@ -1628,7 +1630,7 @@ class KeyboardModel(
             if (best != null) offer(best)
             if (own != null) offer(own.meant)
             if (split != null && best == null) offer(split.words)
-            if (!known) corrections.forEach { offer(it.word) }
+            if (!known) corrections.mapTo(likely) { it.word to it.score }
             // A word that is one, but may be another's slip, is offered that one.
             if (known && best == null && !open) list.nearest(typed, corrections)?.let {
                 offer(typed, isTyped = true)
@@ -1646,8 +1648,11 @@ class KeyboardModel(
         // asked not to learn, where it would show their history.
         val previous = if (field.learns) target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) } else null
         if (previous != null) for (word in nextWords.completions(previous, typed, 2)) offer(word)
-        for (word in learned.completions(typed, 2)) offer(word)
-        for (word in list.completions(typed, 3)) offer(word)
+        // The word that is meant, whether it was typed with a slip or is not all typed yet: what
+        // is likelier first.
+        for (words in listOf(learned.list(), list)) words.goingOn(typed, neighbours, 3, landings).mapTo(likely) { it.word to it.score + WordList.BEGUN }
+        likely.sortBy { it.second }
+        for ((word) in likely) offer(word)
         suggestionsShown = offered
     }
 

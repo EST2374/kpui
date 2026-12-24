@@ -3,6 +3,7 @@ package dev.kpui.examples.keyboard
 import dev.kpui.SettingsStore
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -241,28 +242,6 @@ class WordList private constructor(
         return if (at < size && isWord(at, word)) at else -1
     }
 
-    /** The [limit] most frequent words longer than [prefix] that start with it, in any case. */
-    fun completions(prefix: String, limit: Int): List<String> {
-        val start = prefix.lowercase()
-        // The best so far, best first: a letter or two begin tens of thousands of words.
-        val best = IntArray(limit)
-        var found = 0
-        var i = firstAt(start)
-        while (i < size && startsWith(i, start)) {
-            val index = i++
-            val frequency = frequencyAt(index)
-            if (frequency == 0 || lengthAt(index) == start.length) continue
-            if (found == limit && frequency <= frequencyAt(best[limit - 1])) continue
-            var at = if (found < limit) found++ else limit - 1
-            while (at > 0 && frequencyAt(best[at - 1]) < frequency) {
-                best[at] = best[at - 1]
-                at--
-            }
-            best[at] = index
-        }
-        return List(found) { wordAt(best[it]) }
-    }
-
     /**
      * Words that [typed] may have been meant as, best first, by how far apart they are on
      * [keys] and how often they are used: a neighbour's letter, a missing or extra letter, two
@@ -272,9 +251,59 @@ class WordList private constructor(
      */
     fun corrections(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
         val word = typed.lowercase()
-        if (word.isEmpty()) return emptyList()
-        val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
         val found = ArrayList<Correction>()
+        eachNear(word, keys, landings, begins = false) { index, slips ->
+            val length = lengthAt(index)
+            if (length in word.length - 1..word.length + 1) {
+                val cost = slips.cost(length)
+                if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
+            }
+        }
+        return found.sortedBy { it.score }.take(limit)
+    }
+
+    /**
+     * Words that [typed] may be the beginning of, best first: those it begins as it stands, and
+     * those it begins but for a slip on [keys] ("tre" for "travel"), as [corrections] judges
+     * them. What it costs to get from [typed] to the word's beginning is the [Correction.cost].
+     */
+    fun goingOn(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
+        val word = typed.lowercase()
+        // The best so far, best first: a letter or two begin tens of thousands of words.
+        val best = IntArray(limit)
+        val costs = FloatArray(limit)
+        val scores = FloatArray(limit)
+        var found = 0
+        eachNear(word, keys, landings, begins = true) { index, slips ->
+            val length = lengthAt(index)
+            val frequency = frequencyAt(index)
+            if (length <= word.length || frequency == 0) return@eachNear
+            val cost = slips.begun(min(word.length + 1, length - 1))
+            if (cost > MAX_BEGUN) return@eachNear
+            val score = cost * COST - frequency
+            if (found == limit && score >= scores[limit - 1]) return@eachNear
+            var at = if (found < limit) found++ else limit - 1
+            while (at > 0 && scores[at - 1] > score) {
+                best[at] = best[at - 1]
+                costs[at] = costs[at - 1]
+                scores[at] = scores[at - 1]
+                at--
+            }
+            best[at] = index
+            costs[at] = cost
+            scores[at] = score
+        }
+        return List(found) { Correction(wordAt(best[it]), costs[it], frequencyAt(best[it])) }
+    }
+
+    /**
+     * Runs [action] for each word that may cost [MAX_COST] or less against [word], or, where
+     * [begins], whose beginning costs [MAX_BEGUN] or less, with what its letters cost: all of
+     * them, or one more than [word] has.
+     */
+    private inline fun eachNear(word: String, keys: KeyNeighbours, landings: List<Landing?>, begins: Boolean, action: (index: Int, slips: Slips) -> Unit) {
+        if (word.isEmpty()) return
+        val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
         for (first in (keys.near(word[0]) + word[0]).distinct()) {
             // The words stand in alphabetical order, so each shares its first letters, and what
             // they cost, with the one before it; where those cost too much, all that begin with
@@ -287,20 +316,18 @@ class WordList private constructor(
                 var at = 0
                 while (at < known && at < length && slips.letter(at) == letters[start + at]) at++
                 var near = true
-                while (near && at < length && at <= word.length) near = slips.put(at, letters[start + at++], MAX_COST)
+                while (near && at < length && at <= word.length) {
+                    near = slips.put(at, letters[start + at++], MAX_COST) || begins && slips.begun(at) <= MAX_BEGUN
+                }
                 known = at
                 if (!near) {
                     index = afterPrefix(index, at)
                     continue
                 }
-                if (at == length && length >= word.length - 1) {
-                    val cost = slips.cost(length)
-                    if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
-                }
+                action(index, slips)
                 index++
             }
         }
-        return found.sortedBy { it.score }.take(limit)
     }
 
     /**
@@ -586,6 +613,16 @@ class WordList private constructor(
     companion object {
         /** How unlike a correction may be: one letter wrong, missing, extra, or two swapped. */
         const val MAX_COST = 1f
+
+        // The same for a word's beginning, which fits far more words: one slip, or a letter left out.
+        private const val MAX_BEGUN = 0.85f
+
+        /**
+         * How much more usual a word must be to be offered for its beginning ([goingOn]) before
+         * one that what was typed is all of: a word finished with a slip in it needs the strip
+         * more than one the user is still writing.
+         */
+        internal const val BEGUN = 50f
 
         // How much more usual the word with an apostrophe must be to replace a known word
         // without one: "can't" (160) for "cant" (70), not "I'll" (164) for "ill" (112).
@@ -999,6 +1036,16 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
     fun cost(length: Int): Float = rows[length][typed.length]
 
     /**
+     * What the word's beginning costs that is nearest to what was typed, of its first [length]
+     * letters: a letter more or less in it is one that was left out or hit besides.
+     */
+    fun begun(length: Int): Float {
+        var cost = Float.MAX_VALUE
+        for (letters in max(typed.length - 1, 1)..length) cost = min(cost, this.cost(letters))
+        return cost
+    }
+
+    /**
      * The word's letter at [index] is [char], after those before it. Answers whether a word
      * that begins so may still cost [limit] or less.
      */
@@ -1056,22 +1103,20 @@ class LearnedWords(private val settings: SettingsStore) {
     /** Whether [word] was typed often enough to be offered. */
     fun knows(word: String): Boolean = (counts[word] ?: 0) >= OFFERED
 
-    /** The words offered as a list of their own, for those drawn in one stroke. */
-    internal fun list(): WordList = drawn ?: WordList(counts.filter { it.value >= OFFERED }.map { it.key to DRAWN }).also { drawn = it }
+    /** The words offered as a list of their own, the more usual the more often they were typed. */
+    internal fun list(): WordList = offered ?: WordList(counts.filter { it.value >= OFFERED }.map { (word, count) -> word to usual(count) }).also { offered = it }
 
-    private var drawn: WordList? = null
+    private var offered: WordList? = null
 
-    /** Learned words that start with [prefix], most used first. */
-    fun completions(prefix: String, limit: Int): List<String> =
-        counts.filter { (word, count) -> count >= OFFERED && word.length > prefix.length && word.startsWith(prefix, ignoreCase = true) }
-            .entries.sortedByDescending { it.value }.take(limit).map { it.key }
+    // Twice as often typed is twice as usual, up to the words of every other sentence.
+    private fun usual(count: Int): Int = min(DRAWN + (ln(count.toFloat() / OFFERED) * PER_TIMES).toInt(), MOST)
 
     /** [word] was typed (or kept against a correction, [times] 2). */
     fun record(word: String, times: Int = 1) {
         if (word.length < 2 || word.length > 40) return
         // At the end, so that of the words typed least the one not typed for longest goes first; and
         // not the new one, or a full list would never learn another.
-        drawn = null
+        offered = null
         counts[word] = (counts.remove(word) ?: 0) + times
         if (counts.size > LIMIT) counts.entries.filter { it.key != word }.minByOrNull { it.value }?.let { counts.remove(it.key) }
         // Written whole each time, which a word typed is no reason for.
@@ -1086,7 +1131,7 @@ class LearnedWords(private val settings: SettingsStore) {
     /** [word] was a slip: what typing or keeping it once told is taken back. */
     fun doubt(word: String) {
         val count = counts[word] ?: return
-        drawn = null
+        offered = null
         if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
         save()
     }
@@ -1096,14 +1141,14 @@ class LearnedWords(private val settings: SettingsStore) {
 
     /** Forgets [word]. */
     fun forget(word: String) {
-        drawn = null
+        offered = null
         if (counts.remove(word) != null) save()
     }
 
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()
-        drawn = null
+        offered = null
         unsaved = 0
         settings.remove(KEY)
     }
@@ -1119,6 +1164,8 @@ class LearnedWords(private val settings: SettingsStore) {
 
         // As usual as a word of every other message: whoever typed it twice will again.
         const val DRAWN = 130
+        const val PER_TIMES = 13.3f
+        const val MOST = 180
         const val LIMIT = 500
         const val UNSAVED = 50
     }

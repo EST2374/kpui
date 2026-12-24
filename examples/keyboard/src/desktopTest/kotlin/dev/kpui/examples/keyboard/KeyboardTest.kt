@@ -663,9 +663,9 @@ class KeyboardTest {
 
     @Test
     fun theWordListFindsCompletionsAndNearWords() {
-        assertEquals(listOf("schon", "schule", "schön"), words.completions("sch", 3))
-        assertEquals(137, words.frequency("HAUS"))
         val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        assertEquals(listOf("schon", "schule", "schön"), words.goingOn("sch", keys, 3).map { it.word })
+        assertEquals(137, words.frequency("HAUS"))
         assertEquals(0.45f, keys.distance("hsus", "haus", 1f), 0.001f, "s is next to a")
         assertEquals(0.6f, keys.distance("hasu", "haus", 1f), 0.001f, "two letters swapped")
         assertEquals(0.2f, keys.distance("mussen", "müssen", 1f), 0.001f, "an umlaut without its dots")
@@ -702,6 +702,22 @@ class KeyboardTest {
         assertEquals("schon ", field.value)
         type("mussen ")
         assertEquals("schon müssen ", field.value, "the dots added")
+    }
+
+    @Test
+    fun theStripHasTheWordsThatGoOnBeforeTheNearOnes() {
+        val field = FakeField()
+        val list = WordList(listOf("tea" to 70, "tar" to 70, "travel" to 130, "training" to 148, "train" to 141))
+        model.wordLists = mapOf(KeyboardLanguage.German to list)
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("tra")
+        assertEquals(listOf("tra", "training", "train"), model.suggestions.map { it.word }, "nobody who writes on wants 'tea'")
+        type("vwl")
+        assertEquals("travel", model.suggestions.first().word)
+        assertTrue(model.suggestions.first().corrects, "a finished word is still put right")
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        type("trsi")
+        assertTrue(model.suggestions.any { it.word == "training" }, "found though a slip is in it: ${model.suggestions}")
     }
 
     @Test
@@ -1128,7 +1144,7 @@ class KeyboardTest {
         assertEquals("hsu ", field.value, "two slips in three letters are not corrected (it was 'neu')")
         assertEquals("nicht", best("nivht"))
         assertEquals("heute", best("hrute"))
-        assertEquals(listOf("Deutschland"), list.completions("deutschl", 1))
+        assertEquals(listOf("Deutschland"), list.goingOn("deutschl", keys, 1).map { it.word })
     }
 
     @Test
