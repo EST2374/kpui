@@ -1340,7 +1340,9 @@ class MapsModel(
                         names++
                         tileCredit = made?.credit
                     },
+                    known = TileNames.of(tileServer, language),
                 )
+                tileCredit = made.credit
                 made
             }
             "{z}" in tileServer -> WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles)
