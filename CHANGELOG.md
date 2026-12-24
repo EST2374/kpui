@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a space typed into an element that takes text and clicks alike
+  (`textInputHandler` and `onClick`, as a code view has) is text and no longer clicks it. In the
+  browser the space was lost.
 - `kpui-core`: links in a terminal's output: `TerminalGrid.links { line -> listOf(TerminalLink(...)) }`
   says what in a line opens something. The one under the pointer is underlined, over the
   rows its line was wrapped into, and a click opens it.

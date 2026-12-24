@@ -4874,7 +4874,9 @@ class Window(private val host: WindowHost, private val root: View) {
             !modifiers.primary && !modifiers.alt
         ) {
             val click = target.element.clickHandler
-            if (click != null) {
+            // Where text is typed, as in an editor that also takes clicks, a space is text.
+            val types = key == Keys.Space && target.element.textInputHandler != null
+            if (click != null && !types) {
                 val clickEvent = MouseEvent(target.bounds.center, MouseButton.Left, modifiers)
                 clickEvent.bounds = target.bounds
                 clickEvent.window = this
