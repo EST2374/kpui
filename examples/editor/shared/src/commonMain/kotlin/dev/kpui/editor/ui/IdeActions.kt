@@ -167,6 +167,11 @@ object RunAtCaret : Action {
     override val label: String get() = "Run what is at the caret"
 }
 
+/** Shows the command that would run, to add arguments or change it, and runs that (IntelliJ's Alt+Shift+F10). */
+object EditRun : Action {
+    override val label: String get() = "Edit command and run…"
+}
+
 /** Ends the program that runs (IntelliJ's Ctrl+F2). */
 object StopRun : Action {
     override val label: String get() = "Stop"
@@ -306,6 +311,7 @@ object IdeKeys {
             bind("alt-f12", ToggleTerminal)
             bind("shift-f10", RunAgain)
             bind("ctrl-shift-f10", RunAtCaret)
+            bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)

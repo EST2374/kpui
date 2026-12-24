@@ -531,7 +531,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val line = rope.lineOf(head)
             carets[path] = IdeSession.Caret(line, head - rope.lineStart(line))
         }
-        return IdeSession(root, paths, files.activePath, carets)
+        return IdeSession(root, paths, files.activePath, carets, runs)
     }
 
     /** The undo histories of the open files that have one, by path, to [restore] after a restart. */
@@ -554,6 +554,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             editors[path]?.reveal(LspRange(at, at))
         }
         session.front?.let { open(it) }
+        if (shells != null) runs = session.runs
     }
 
     // Where path is in the project, as "src/main/App.kt", or null for a file from elsewhere.
@@ -1572,6 +1573,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             goToLine(this)
             namePrompt(this)
             deleteDialog(this)
+            if (shells != null) runDialog(this)
             settingsDialog(this)
         }
         return root
@@ -1636,6 +1638,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     if (path != null) onAction<OpenInTerminal> { openTerminal(folderOf(path)) }
                     onAction<RunAgain> { runAgain() }
                     onAction<RunAtCaret> { runAtCaret() }
+                    onAction<EditRun> { editRun() }
                     // Without it the key is the terminal's, and the menu's entry is grey.
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
                 }
@@ -2055,6 +2058,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (hasShells) menu("Run", mnemonic = 'r') {
                 action(RunAgain, label = if (last == null) "Run" else "Run ${last.name}", mnemonic = 'r')
                 action(RunAtCaret, mnemonic = 'c')
+                action(EditRun, mnemonic = 'e')
                 action(StopRun, mnemonic = 's')
                 if (started.size > 1) {
                     separator()
@@ -2398,7 +2402,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Starts [target] in the terminal's tool window, after the open files are saved. */
     fun run(target: RunTarget) {
         val tool = terminalTool() ?: return
-        runs = (listOf(target) + runs.filter { it.name != target.name || it.folder != target.folder }).take(RUNS_KEPT)
+        runs = (listOf(target) + runs.filterNot { it.isSame(target) }).take(RUNS_KEPT)
         saveAllUnasked()
         launch {
             settled(editors.keys.toList())
@@ -2407,12 +2411,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** Starts [place] of the file at [path]. */
+    /** Starts [place] of the file at [path], with the command that the user gave it if they changed it. */
     fun run(path: String, place: RunPlace) {
-        launch {
-            val target = RunCommands(fs).of(path, place)
-            if (target != null) run(target) else editors[path]?.code?.say("${place.name} belongs to no Gradle, Maven or .NET project that could run it")
-        }
+        launch { targetOf(path, place)?.let { run(it) } }
+    }
+
+    private suspend fun targetOf(path: String, place: RunPlace): RunTarget? {
+        val target = RunCommands(fs).of(path, place)
+        if (target == null) editors[path]?.code?.say("${place.name} belongs to no Gradle, Maven or .NET project that could run it")
+        return target?.let { new -> runs.firstOrNull { it.isSame(new) && it.command != it.made }?.copy(tests = new.tests, made = new.made) ?: new }
     }
 
     /** Starts what the caret is in: a test, a class of tests, or the file's program. */
@@ -2421,6 +2428,53 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val path = files.activePath ?: return
         val place = editor.code.runPlaceAtCaret()
         if (place != null) run(path, place) else editor.code.say("Nothing to run here: no main function and no test")
+    }
+
+    // The target whose command the dialog shows, and the command as it is typed.
+    private var editedRun: RunTarget? by state(null)
+    private var editedCommand: String by state("")
+
+    /** Shows the command of what the caret is in, else of what ran last, to be changed and run. */
+    fun editRun() {
+        val path = files.activePath
+        val place = activeEditor?.code?.runPlaceAtCaret()
+        launch {
+            val target = (if (path != null && place != null) targetOf(path, place) else runs.firstOrNull())
+            if (target == null) {
+                if (place == null) activeEditor?.code?.say("Nothing to run here: no main function and no test")
+                return@launch
+            }
+            editedCommand = target.command
+            editedRun = target
+        }
+    }
+
+    private fun runEdited() {
+        val target = editedRun ?: return
+        val command = editedCommand.trim()
+        if (command.isEmpty()) return
+        editedRun = null
+        run(target.copy(command = command))
+    }
+
+    private fun runDialog(box: Div) {
+        val target = editedRun
+        box.dialog(target != null, onClose = { editedRun = null }, title = "Run ${target?.name.orEmpty()}") {
+            if (target == null) return@dialog
+            val palette = theme.palette
+            val folder = if (target.folder == root) "the project's folder" else relativeOf(target.folder) ?: target.folder
+            id("editRun"); w(640.px); maxW(90.percent)
+            textField(editedCommand, "Command", style = {
+                id("runCommand"); includeComposition(); autoFocus(); wFull(); fontFamily("monospace"); onSubmit { runEdited() }
+            }) { editedCommand = it }
+            text("Runs in $folder. The arrow beside the code starts it like this from now on.") { textColor(palette.textMuted); textSize(12.px) }
+            div {
+                row(); gap(8.px); justifyEnd(); wrap()
+                button("Reset", ButtonVariant.Ghost) { id("runReset"); enabled(editedCommand != target.made); onClick { editedCommand = target.made } }
+                button("Cancel") { id("runCancel"); onClick { editedRun = null } }
+                button("Run", ButtonVariant.Primary) { id("runEdited"); enabled(editedCommand.isNotBlank()); onClick { runEdited() } }
+            }
+        }
     }
 
     /** Starts again what was started last, or what the caret is in. */

@@ -521,6 +521,56 @@ class TerminalToolTest {
     }
 
     @Test
+    fun theCommandCanBeChangedAndIsRemembered() {
+        val script = "/work/kpui/greet.sh"
+        files.contents[script] = "#!/bin/sh\necho $1\n"
+        val (ide, window) = open()
+        ide.open(script)
+        pass(window)
+        ide.activeEditor!!.code.focus.focus()
+        pass(window)
+        window.key("f10", "alt", "shift")
+        until(window) { window.shows("Run greet.sh") }
+        window.key(Keys.End)
+        window.window.textInput(" kpui")
+        window.key(Keys.Enter)
+        until(window) { shells.started.size == 1 }
+        assertEquals("/bin/sh greet.sh kpui", shells.started[0].command)
+        assertFalse(window.shows("Run greet.sh"))
+        shells.started[0].end(0)
+        // The arrow takes it from now on, and so does the editor when it is opened again.
+        window.click("run-0")
+        until(window) { shells.started.size == 2 }
+        assertEquals("/bin/sh greet.sh kpui", shells.started[1].command)
+        shells.started[1].end(0)
+        val session = dev.kpui.editor.model.IdeSession.decode(ide.session().encode())!!
+        ide.release()
+        window.dispose()
+
+        val again = IdeView(files, "/work/kpui")
+        again.mainMenu = true
+        again.shells = shells
+        val second = HeadlessWindow(1000, 700, clock = clock) { again }
+        host = second
+        again.restore(session)
+        pass(second)
+        again.activeEditor!!.code.focus.focus()
+        pass(second)
+        second.key("f10", "shift")
+        until(second) { shells.started.size == 3 }
+        assertEquals("/bin/sh greet.sh kpui", shells.started[2].command)
+        // Reset takes the editor's own again.
+        second.key("f10", "alt", "shift")
+        until(second) { second.shows("Reset") }
+        second.click("runReset")
+        pass(second)
+        second.click("runEdited")
+        until(second) { shells.started.size == 4 }
+        assertEquals("/bin/sh greet.sh", shells.started[3].command)
+        assertEquals(1, again.runs.size)
+    }
+
+    @Test
     fun aBuildThatFailsHasNoResults() {
         val disk = shop()
         disk.contents[reportPath] = report(failed = true)
@@ -605,6 +655,10 @@ class TerminalToolTest {
             window.click(ide.terminals!!.tabs.first())
             pass(window, 400)
             window.screenshot(File(out, "run-$name.png"))
+            ide.editRun()
+            until(window) { window.shows("Reset") }
+            pass(window, 400)
+            window.screenshot(File(out, "run-command-$name.png"))
         }
     }
 }

@@ -3183,8 +3183,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     where the tools are. Beside the output of tests stands a tree of how each ended (`TestPane`),
     read from the files that Gradle, Maven and `dotnet test` write (`TestReports`): a failed
     one shows its message and the calls in the project's files, Enter goes to the line, "Rerun
-    failed" runs only those, and the arrows in the code get a tick or a cross. Not done: tests
-    shown while they run, arguments and settings of a run, a debugger. Pictures `run-*`.
+    failed" runs only those, and the arrows in the code get a tick or a cross. Alt+Shift+F10
+    shows the command to change it, for arguments or variables; the arrow uses the changed one
+    from then on. What ran last is kept with the project's open files. Not done: tests shown
+    while they run, a debugger. Pictures `run-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

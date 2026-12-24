@@ -3,13 +3,25 @@ package dev.kpui.editor.model
 /**
  * A program or tests to start: what the tab is called ([name]), and the [command] for `sh` in
  * [folder]. It was started from [file]; [tests] says how to read what became of the tests.
+ * [made] is the command as the editor put it together, where the user has changed it since.
  */
-data class RunTarget(val name: String, val command: String, val folder: String, val file: String = "", val tests: TestTask? = null) {
+data class RunTarget(
+    val name: String,
+    val command: String,
+    val folder: String,
+    val file: String = "",
+    val tests: TestTask? = null,
+    val made: String = command,
+) {
+    /** Whether [other] is the same thing to run, by whichever command. */
+    fun isSame(other: RunTarget): Boolean = name == other.name && folder == other.folder && file == other.file
+
     /** The same with nothing but the tests in [results]: those that failed, once more. */
     fun only(results: List<TestResult>): RunTarget {
         val task = tests ?: return this
         val again = " (failed)"
-        return copy(name = name.removeSuffix(again) + again, command = task.command(results.map { TestName(it.className, it.method.ifEmpty { null }) }.distinct()))
+        val command = task.command(results.map { TestName(it.className, it.method.ifEmpty { null }) }.distinct())
+        return copy(name = name.removeSuffix(again) + again, command = command, made = command)
     }
 }
 
