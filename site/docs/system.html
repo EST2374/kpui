@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings, files and the system · kpui</title>
+  <meta name="description" content="Settings, files and the system: keeping settings and secrets, picking and sharing files, permissions, notifications and screen readers in kpui.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html" aria-current="page">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Settings, files and the system</h1>
+<p class="lead">What an app needs besides its views: keeping a choice, opening and sharing a file,
+asking for a permission, telling the user something while the window is closed, and being
+readable for someone who does not see it. The same calls work on every platform, and where one
+has no such thing, each section says what happens instead.</p>
+
+<h2 id="settings">Settings</h2>
+<p><code>var size by saved("reader.size", 16)</code> is a <code>state</code> property that is still there after the app was
+closed. It is read from the app's settings when it is first used and written there when it is
+assigned. Two screens that keep the same key follow each other:</p>
+<pre class="code"><code class="language-kotlin">class ReaderSettings : View() {
+    private var size by saved(&quot;reader.size&quot;, 16)
+    private var night by saved(&quot;reader.night&quot;, false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(14, 16, 20), size, label = { &quot;$it px&quot; }) { size = it }
+        checkbox(night, &quot;Dark pages at night&quot;) { night = it }
+        text(&quot;The quick brown fox&quot;) { textSize(size.px) }
+    }
+}</code></pre>
+<p>Text, numbers and switches work as they are; any other type takes an <code>encode</code> and a <code>decode</code>.
+Outside an entity the same values are at <code>Kpui.settings["reader.size"]</code> and
+<code>Kpui.settings.int("reader.size")</code>, and <code>Kpui.settings("history")</code> is a store of its own.</p>
+<p>Android keeps the settings without any setup. A desktop program and a web page have no name the
+system would give them, so each says one at the start. Without it, and in a native program, the
+settings last until the program ends.</p>
+<pre class="code"><code class="language-kotlin">// A desktop program: ~/.config/my-app/settings.properties on Linux.
+fun main() {
+    DesktopStorage.install(&quot;my-app&quot;)
+    application { window(title = &quot;My app&quot;) { ReaderSettings() } }
+}
+
+// A web page: the browser&#x27;s localStorage. Before the window is made.
+BrowserStorage.install(&quot;my-app&quot;)</code></pre>
+
+<h2 id="secrets">Secrets</h2>
+<p>An access token or a password does not belong in the settings. <code>Kpui.secrets</code> keeps it encrypted:
+on Android with a key that never leaves the phone's Keystore, on a Linux desktop in the user's
+keyring. A native program, a web page, Windows and macOS have no place for one yet: <code>read</code> finds
+nothing and <code>write</code> throws a <code>SecretsUnavailableException</code>. Tell the user what that means for
+them:</p>
+<pre class="code"><code class="language-kotlin">class SignIn(private val connect: suspend (token: String) -&gt; Unit) : View() {
+    private var token by state(&quot;&quot;)
+    private var status by state(&quot;&quot;)
+
+    init {
+        launch { Kpui.secrets.read(&quot;token&quot;)?.let { connect(it); status = &quot;Signed in&quot; } }
+    }
+
+    private fun signIn() = launch {
+        connect(token)
+        status = try {
+            Kpui.secrets.write(&quot;token&quot;, token)
+            &quot;Signed in&quot;
+        } catch (e: SecretsUnavailableException) {
+            &quot;Signed in until you close the app&quot;
+        }
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(token, placeholder = &quot;Access token&quot;) { token = it }
+        button(&quot;Sign in&quot;, ButtonVariant.Primary) { onClick { signIn() } }
+        caption(status)
+    }
+}</code></pre>
+
+<h2 id="files">Files</h2>
+<p><code>window.pickFiles(…)</code> opens the system's file dialog and waits for it; every event has its
+<code>window</code>. The answer is empty when the user closed the dialog. <code>file.read()</code> reads the whole file
+away from the UI thread. <code>window.shareFiles(…)</code> offers files to other apps:</p>
+<pre class="code"><code class="language-kotlin">class NoteFile : View() {
+    private var name by state(&quot;Nothing open&quot;)
+    private var content by state(&quot;&quot;)
+
+    private fun open(window: Window) = launch {
+        val file = window.pickFiles(types = listOf(&quot;text/plain&quot;)).firstOrNull() ?: return@launch
+        content = file.read().decodeToString()
+        name = file.name
+    }
+
+    private fun share(window: Window) = launch {
+        window.shareFiles(listOf(SharedFile(name, &quot;text/plain&quot;, content.encodeToByteArray())))
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        heading(name, level = 2)
+        text(content)
+        div {
+            row(); gap(2)
+            button(&quot;Open…&quot;) { onClick { open(it.window) } }
+            button(&quot;Share&quot;, enabled = content.isNotEmpty()) { onClick { share(it.window) } }
+        }
+    }
+}</code></pre>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Platform</th><th>Picking</th><th>Sharing</th></tr></thead>
+  <tbody>
+    <tr><td>Android</td><td>the system's document picker, without any permission</td><td>the share sheet</td></tr>
+    <tr><td>Desktop, JVM and native</td><td>a file dialog</td><td>nothing happens</td></tr>
+    <tr><td>Browser</td><td>nothing is picked yet</td><td>nothing happens</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Files that are dragged into a desktop window come through
+<a href="input.html#pointer"><code>onFileDrop</code></a>.</p>
+
+<h2 id="permissions">Permissions</h2>
+<p>Ask when the user does something that needs the permission, not at the start, and go on
+without it when they say no. <code>window.ask(PermissionRequest(…))</code> shows Android's question and waits
+for the answer. A platform without such permissions answers that all are granted.</p>
+<pre class="code"><code class="language-kotlin">class BirthdayList(private val loadNames: suspend () -&gt; List&lt;String&gt;) : View() {
+    private var names by state(listOf&lt;String&gt;())
+    private var refused by state(false)
+
+    private fun ask(window: Window) = launch {
+        val answer = window.ask(PermissionRequest(listOf(&quot;android.permission.READ_CONTACTS&quot;)))
+        refused = !answer.allGranted
+        if (answer.allGranted) names = loadNames()
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (name in names) text(name)
+        if (names.isEmpty()) button(&quot;Show birthdays from my contacts&quot;) { onClick { ask(it.window) } }
+        if (refused) caption(&quot;Without your contacts there are no birthdays to show. You can allow them in the phone&#x27;s settings.&quot;)
+    }
+}</code></pre>
+<p><code>answer.anyDeniedForGood</code> says that Android will not show the question again; only the phone's
+settings help then. <code>PermissionRequest(…, ask = false)</code> looks without asking, for when the user
+comes back from there. The permission has to be in the app's manifest as well.</p>
+
+<h2 id="notifications">Notifications</h2>
+<p>A notification belongs to a channel, a kind of message the user can turn off on its own.
+Posting one with the same <code>id</code> replaces it. What the user does with it comes back to the channel's
+handler:</p>
+<pre class="code"><code class="language-kotlin">val teaChannel = NotificationChannel(&quot;tea&quot;, &quot;Tea timer&quot;, NotificationImportance.High)
+
+fun teaIsReady() = Kpui.notifications.post(
+    Notification(
+        id = &quot;tea&quot;, channel = teaChannel, title = &quot;Your tea is ready&quot;, text = &quot;Steeped for four minutes&quot;,
+        actions = listOf(NotificationAction(&quot;again&quot;, &quot;Another cup&quot;)),
+    ),
+)
+
+fun listenForTea(brewAgain: () -&gt; Unit) = Kpui.notifications.onResponse(teaChannel.id) { response -&gt;
+    if (response.action == &quot;again&quot;) brewAgain()
+}</code></pre>
+<p>Register the handler where the process starts (an <code>Application</code>'s <code>onCreate</code>): Android may start
+the app only to hand over a pressed button. From Android 13 on the user has to agree first, so ask
+for <code>Kpui.notifications.permissions</code> as above, unless that list is empty, and put
+<code>POST_NOTIFICATIONS</code> into the manifest. Android is the only platform that shows them so far; elsewhere
+<code>post</code> does nothing, so show what matters in the window too.</p>
+
+<h2 id="screen-readers">Screen readers</h2>
+<p>The components say what they are, and a button reads the texts inside it. What is left to you:
+a <code>label("Close")</code> where a button shows only an icon, the role and the value of a control of your
+own, and <code>liveRegion()</code> around a line that changes by itself, so that it is read out when it
+does:</p>
+<pre class="code"><code class="language-kotlin">class Rating : View() {
+    private var stars by state(3)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        div {
+            row(); gap(1); focusable()
+            role(Role.Slider); label(&quot;Rating&quot;); valueText(&quot;$stars of 5 stars&quot;)
+            onAccessibilityAction(AccessibilityAction.Increment) { stars = minOf(5, stars + 1) }
+            onAccessibilityAction(AccessibilityAction.Decrement) { stars = maxOf(1, stars - 1) }
+            for (star in 1..5) div {
+                size(32.px); roundedFull(); cursorPointer()
+                bg(if (star &lt;= stars) theme.palette.accent else theme.palette.track)
+                onMouseDown { stars = star }
+            }
+        }
+        div { liveRegion(); caption(if (stars == 5) &quot;Thank you!&quot; else &quot;Tell us what is missing&quot;) }
+    }
+}</code></pre>
+<p>Which screen readers work where, and how to try them, is in
+<a href="https://github.com/EST2374/kpui/blob/main/docs/ACCESSIBILITY.md">ACCESSIBILITY.md</a>.</p>
+
+<h2 id="tests">In tests</h2>
+<p>A <a href="testing.html"><code>HeadlessWindow</code></a> answers each question as a platform without it
+would; <code>answerRequests</code> plays the user who says no, or picks a file. <code>RecordedNotifications</code> keeps
+what was posted, <code>MemorySettingsHost</code> and <code>MemorySecrets</code> hold values for one test, and
+<code>window.window.semantics().dump()</code> is what a screen reader is told, as text.</p>
+<pre class="code"><code class="language-kotlin">window.answerRequests = {
+    if (it is PermissionRequest) PermissionAnswer(it.permissions.associateWith { PermissionState.Denied }) else it.fallback
+}</code></pre>
+<p class="next">Next: <a href="testing.html">Testing</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>
