@@ -49,7 +49,7 @@ object CopyPath : Action {
 }
 
 /** The keys the IDE's keymap has for [action], as the command palette writes them ("Ctrl+Shift+O"); empty without any. */
-internal fun keysOf(action: Action): String = Kpui.keymap.bindings.firstOrNull { it.action == action }?.keys?.label().orEmpty()
+internal fun keysOf(action: Action): String = Kpui.keymap.bindingsFor(action).firstOrNull()?.keys?.label().orEmpty()
 
 /** Closes the tab in front, saving it first when it has changes. */
 object CloseTab : Action

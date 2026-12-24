@@ -48,6 +48,7 @@ new contributors.
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
+| Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
@@ -118,7 +119,7 @@ examples/isle-web/ the example apps that run in a browser, each on its own page,
                    launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
                    sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
-                   native/ (Kotlin/Native program);
+                   native/ (Kotlin/Native program), web/ (a web page, Kotlin/Wasm);
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, DESIGN-ROADMAP.md (visual fixes, rules in DESIGN-STANDARDS.md),
@@ -127,7 +128,8 @@ docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-R
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images,
-                   examples/web as /gallery/ and examples/isle-web as /try/
+                   examples/web as /gallery/, examples/isle-web as /try/ and
+                   examples/editor/web as /editor/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger

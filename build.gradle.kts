@@ -221,6 +221,8 @@ tasks.register("verify") {
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, and its stand-in for Java's decimals against what the JVM gives.
     dependsOn(":examples:isle-web:wasmJsBrowserTest")
+    // The editor as a page (track E): its model's and views' tests, and the page's own way to files.
+    dependsOn(":examples:editor:shared:wasmJsBrowserTest", ":examples:editor:web:wasmJsBrowserTest")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         dependsOn("$module:compileKotlinLinuxX64", "$module:compileKotlinLinuxArm64")
         if (allNativeTargets) {
