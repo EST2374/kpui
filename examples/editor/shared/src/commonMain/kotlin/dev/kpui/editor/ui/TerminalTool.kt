@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.OutputPlace
 import dev.kpui.editor.model.OutputPlaces
+import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RunTarget
@@ -70,6 +71,9 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     /** Called with a click on a file that the output names: the files it may be, and the place in it. */
     var onOpenPlace: (files: List<String>, place: OutputPlace) -> Unit = { _, _ -> }
 
+    /** Opens a web address in the browser; `null` where there is none, and addresses are no links. */
+    var onOpenUrl: ((url: String) -> Unit)? = null
+
     /** Called with the tests of [RunTarget] when they are done. */
     var onTestsDone: (target: RunTarget, results: List<TestResult>) -> Unit = { _, _ -> }
 
@@ -89,22 +93,26 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     private var lookedAt = ""
     private var found: Map<String, List<String>> by state(emptyMap())
 
-    // The files [line] names, as links once it is known that they are there.
+    // The web addresses in [line], and the files it names once it is known that they are there.
     private fun linksIn(line: String, folder: String): List<TerminalLink> {
-        val places = OutputPlaces.find(line)
+        val addresses = WebAddresses.find(line)
+        val browse = onOpenUrl
+        val web = if (browse == null) emptyList() else addresses.map { TerminalLink(it.start, it.end) { browse(it.url) } }
+        // The end of an address can look like a file's path.
+        val places = OutputPlaces.find(line).filter { place -> addresses.none { place.start < it.end && it.start < place.end } }
         val key = "$folder\n$line"
         if (lookedAt != key) {
             lookedAt = key
-            if (places.isEmpty()) return emptyList()
+            if (places.isEmpty()) return web
             launch {
                 val files = HashMap<String, List<String>>()
                 for (place in places) if (place.path !in files) files[place.path] = filesFor(place.path, folder)
                 // Rendering again has the grid ask again.
                 if (lookedAt == key) found = files
             }
-            return emptyList()
+            return web
         }
-        return places.mapNotNull { place ->
+        return web + places.mapNotNull { place ->
             val files = found[place.path]
             if (files.isNullOrEmpty()) null else TerminalLink(place.start, place.end) { onOpenPlace(files, place) }
         }

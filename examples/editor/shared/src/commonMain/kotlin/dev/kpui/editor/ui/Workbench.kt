@@ -56,6 +56,9 @@ class Workbench(
     /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
     var shells: Shells? = null
 
+    /** Opens a web address in the browser; `null` where there is none. Set before a project opens. */
+    var onOpenUrl: ((url: String) -> Unit)? = null
+
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
         if (picker == null && asking == null) ide?.openSearchEverywhere()
@@ -351,6 +354,7 @@ class Workbench(
         view.mainMenu = true
         view.doubleShift = doubleShift
         view.shells = shells
+        view.onOpenUrl = onOpenUrl
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->

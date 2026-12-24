@@ -298,6 +298,37 @@ class TerminalToolTest {
     }
 
     @Test
+    fun aClickOnAWebAddressOpensTheBrowser() {
+        val asked = ArrayList<String>()
+        val ide = IdeView(files, "/work/kpui")
+        ide.shells = shells
+        ide.onOpenUrl = { asked += it }
+        val window = HeadlessWindow(1000, 700, clock = clock) { ide }
+        host = window
+        pass(window)
+        printAndClick(ide, window, "Local: http://localhost:5173/", 12)
+        assertEquals(listOf("http://localhost:5173/"), asked)
+        // Beside it is nothing to open.
+        printAndClick(ide, window, "Local: http://localhost:5173/", 3)
+        assertEquals(1, asked.size)
+        // An address that ends like a file of the project is an address, and the file in the line a file.
+        printAndClick(ide, window, "http://localhost/src/Util.kt from src/Util.kt", 24)
+        assertEquals("http://localhost/src/Util.kt", asked.last())
+        assertNull(ide.files.activePath)
+        printAndClick(ide, window, "http://localhost/src/Util.kt from src/Util.kt", 38)
+        assertEquals("/work/kpui/src/Util.kt", ide.files.activePath)
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun withoutABrowserAWebAddressIsText() {
+        val (ide, window) = open()
+        printAndClick(ide, window, "http://localhost/src/Util.kt", 24)
+        assertEquals("/work/kpui/App.kt", ide.files.activePath)
+        assertTrue(ide.terminals!!.isFocused)
+    }
+
+    @Test
     fun whatIsNoFileOpensNothing() {
         val (ide, window) = open()
         printAndClick(ide, window, "e: /work/kpui/src/Gone.kt:1:5 Unresolved reference", 12)

@@ -44,6 +44,7 @@ import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
@@ -346,6 +347,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * [Workbench] do; `null` hides the drawer's button and leaves [OpenFolder] out of the commands.
      */
     var onOpenFolder: (() -> Unit)? by state(null)
+
+    /** Opens a web address in the browser, from the terminal's output or a dialog; `null` where there is none. */
+    var onOpenUrl: ((url: String) -> Unit)? by state(null)
 
     /** Asks for a file from anywhere, to [open] it in a tab ([OpenFile]); `null` leaves the command out. */
     var onOpenFile: (() -> Unit)? by state(null)
@@ -2534,6 +2538,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onEmpty = { hideTerminal() }
             it.filesFor = { path, folder -> filesNamed(path, folder) }
             it.onOpenPlace = { files, place -> openPlace(files, place) }
+            it.onOpenUrl = onOpenUrl
             it.onOpenTest = { target, test -> openTest(target, test) }
             it.onRunFailed = { target, failed -> run(target.only(failed)) }
             it.onTestsDone = { target, results -> noteTests(target, results) }
@@ -3619,6 +3624,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             div {
                 row(); gap(8.px); justifyEnd()
+                val page = details?.let { WebAddresses.find(it).lastOrNull()?.url }
+                val browse = onOpenUrl
+                if (page != null && browse != null) button("Open the page", ButtonVariant.Ghost) { id("serverPage"); tooltip(page); onClick { browse(page) } }
                 button("Close") { onClick { serverOpen = false } }
                 button(if (server is ServerState.Failed) "Start again" else "Restart", ButtonVariant.Primary) {
                     id("restartServer")

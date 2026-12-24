@@ -3169,8 +3169,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
     A file that the output names (`File.kt:12:5`, `Cart.cs(12,5)`, a stack trace, `git status`)
     is underlined under the pointer once it is known to be there, and a click opens it at its
-    line (`OutputPlaces`, `TerminalGrid.links`). Not done: web addresses in the output (kpui
-    has no call yet that opens a browser), a phone's shell on the computer.
+    line (`OutputPlaces`, `TerminalGrid.links`). A web address opens in the browser
+    (`WebAddresses`), also the one that a stopped language server's last words name. Not done:
+    a phone's shell on the computer.
   - [x] Running from the code, where there is a terminal: a green arrow takes the place of the
     line number at a `main`, a test and a class of tests (Kotlin, Java, C#; programs also in
     C, C++, Python and shell scripts; `RunPlaces`), and starts it in a tab of the terminal, so

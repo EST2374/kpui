@@ -701,6 +701,8 @@ class LanguageTest {
             val transports = ArrayList<MemoryTransport>()
             fs = project()
             val ide = IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Kotlin LSP", mapOf(".kt" to "kotlin")) { newServer().also { transports += it } }))
+            val asked = ArrayList<String>()
+            ide.onOpenUrl = { asked += it }
             val window = open(ide, theme, scale = 2f)
             transports.last().words = "This build of kotlin-server has expired.\nThe IDE will now close.\n" +
                 "Please download a new build from https://github.com/kotlin/kotlin-lsp"
@@ -712,6 +714,9 @@ class LanguageTest {
             assertTrue(window.shows("Kotlin LSP stopped"))
             assertTrue(window.find { it.text?.contains("kotlin-server has expired") == true }.isNotEmpty())
             window.screenshot(File(out, "$name.png"))
+            // The page its last words name is a click away.
+            window.click("serverPage")
+            assertEquals(listOf("https://github.com/kotlin/kotlin-lsp"), asked)
             window.click("restartServer")
             settle(window)
             assertFalse(ide.serverOpen)
