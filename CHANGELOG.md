@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
+  sorted, and what moves is put between what stands still in longer runs. The picture is the same;
+  the 3D of the weather's train takes 1.6 ms a frame instead of 2.5 on a desktop JVM.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
