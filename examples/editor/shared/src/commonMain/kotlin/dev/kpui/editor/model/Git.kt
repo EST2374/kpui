@@ -558,9 +558,11 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         while (parts.hasNext()) {
             // R094 old new; the others have one name.
             val kind = parts.next().ifEmpty { return out }
+            // An answer that was cut off has a change without its name.
+            if (!parts.hasNext()) return out
             val first = PathText.child(root, parts.next())
             out += when (kind[0]) {
-                'R', 'C' -> GitCommitFile(PathText.child(root, parts.next()), GitChange.Modified, first)
+                'R', 'C' -> GitCommitFile(PathText.child(root, if (parts.hasNext()) parts.next() else return out), GitChange.Modified, first)
                 'A' -> GitCommitFile(first, GitChange.Added)
                 'D' -> GitCommitFile(first, GitChange.Deleted)
                 else -> GitCommitFile(first, GitChange.Modified)
