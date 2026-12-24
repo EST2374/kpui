@@ -71,25 +71,53 @@ def fir(name, height, seed, tiers=6, boughs=11):
     """Skirts of drooping boughs, each with a wavy hem, one over the other."""
     pick = random.Random(seed)
     model = Model(name)
-    model.add(tube([(0, -0.02, 0), (0, 0.15, 0), (0, height * 0.3, 0)], [0.17, 0.11, 0.09], segments=8), bark)
+
+    def tier(t):
+        f = t / (tiers - 1)
+        return height * (0.15 + 0.66 * f), (1 - f) ** 0.85 * height * 0.27 + 0.2, height * (0.3 - 0.1 * f)
+
+    def meets(t):
+        """
+        Where skirt t runs into the underside of the one above: its radius and height. Both end
+        there, in one ring. Whole cones one inside the other would have faces nobody sees, which
+        kpui sorts with those that are seen and draws through them.
+        """
+        base, radius, rise = tier(t)
+        over, wide, tall = tier(t + 1)
+        fall = 0.95 * radius / (0.96 * rise)
+        under = 0.68 * wide / (0.3 * tall)
+        y = (radius + fall * (base + 0.04 * rise) - 0.8 * wide - under * over) / (fall - under)
+        y = min(max(y, over + 0.02 * tall), over + 0.3 * tall)
+        return 0.8 * wide - under * (y - over), y
+
+    foot, _, first = tier(0)
+    model.add(tube([(0, -0.02, 0), (0, 0.15, 0), (0, foot + 0.3 * first, 0)], [0.17, 0.11, 0.09], segments=8, capped=False), bark)
     for t in range(tiers):
         f = t / (tiers - 1)
-        base = height * (0.15 + 0.66 * f)
-        radius = (1 - f) ** 0.85 * height * 0.27 + 0.2
-        rise = height * (0.3 - 0.1 * f)
+        base, radius, rise = tier(t)
         n = (boughs - t) * 2
         phase = pick.uniform(0, 6)
+        top = (0.05 * radius, base + rise) if t == tiers - 1 else meets(t)
+        inside = (0.12 * radius, base + 0.3 * rise) if t == 0 else meets(t - 1)
+        # The slope in two pieces, the upper one behind the hem of the skirt above: one long
+        # piece would be sorted by its middle, which is before that hem.
+        split = base + rise * 0.5 if t == tiers - 1 else min(tier(t + 1)[0] - 0.08 * tier(t + 1)[1], top[1] - 0.02)
+        part = (split - (base + 0.04 * rise)) / (top[1] - (base + 0.04 * rise))
+        middle = (radius + (top[0] - radius) * part, split)
         rows = []
-        for ring, (r, y) in enumerate(((0.05, 0.62), (1.0, 0.04), (0.8, 0.0), (0.12, 0.3))):
+        for ring in range(5):
             row = []
             for s in range(n + 1):
                 k = s % n
-                tip = 1.0 if k % 2 == 0 else 0.0
-                wave = (0.8 + 0.2 * tip + 0.05 * math.sin(k * 2.1 + phase)) if ring in (1, 2) else 1.0
                 a = 2 * math.pi * k / n + phase
-                hang = -0.08 * tip * radius if ring in (1, 2) else 0.0
-                rr = radius * r * wave
-                row.append((math.cos(a) * rr, base + rise * (1.0 if ring == 0 else y) + hang, -math.sin(a) * rr))
+                if ring in (2, 3):
+                    tip = 1.0 if k % 2 == 0 else 0.0
+                    wave = 0.8 + 0.2 * tip + 0.05 * math.sin(k * 2.1 + phase)
+                    rr = radius * (1.0 if ring == 2 else 0.8) * wave
+                    y = base + (rise * 0.04 if ring == 2 else 0.0) - 0.08 * tip * radius
+                else:
+                    rr, y = (top, middle, None, None, inside)[ring]
+                row.append((math.cos(a) * rr, y, -math.sin(a) * rr))
             rows.append(row)
         skirt = sheet(list(reversed(rows)))
         bmesh.ops.remove_doubles(skirt, verts=skirt.verts[:], dist=1e-4)

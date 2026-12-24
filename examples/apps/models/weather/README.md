@@ -43,6 +43,9 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
   shard. Large flat things (a ceiling, the roof's underside, a wall of the train) are sheets cut
   into pieces about as large as what stands near them, with nothing behind them that the camera
   cannot see (`facing`, `sliced`, `without`).
+- A shape ends where the next one begins: a fir's skirt stops at the underside of the skirt
+  above it, both in one ring, instead of running on inside it as a whole cone. What is inside
+  another shape is never seen, but it is sorted with what is, and comes out through it.
 - A line between two colours is cut into the shape (`cuts` of `Model.add`), not left to the
   triangles' corners, which would draw it as teeth. Where one colour runs into the next, the
   paint changes slowly instead: no noise finer than the triangles.

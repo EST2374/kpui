@@ -47,8 +47,7 @@ def shell(name):
     across = (-HALF, -HALF + 0.4, -2.0, -0.7, 0.7, 2.0, HALF - 0.4, HALF)
     model.add(facing(sheet([[(x, ROOF, z) for x in across] for z in (BACK, BACK + 0.4, 0.2, FRONT)]), (0, -1, 0)), rgb(0xE6EBF6))
     model.add(facing(sheet([[(-wide + 2 * wide * k / 6, ROOF, z) for k in range(7)] for z in (FRONT, front)]), (0, -1, 0)), FRAME)
-    for s in (-1, 1):
-        model.add(facing(sheet([[(x, ROOF, z) for x in ((-wide, -HALF) if s < 0 else (HALF, wide))] for z in (BACK, -0.5, 0.6, FRONT)]), (0, -1, 0)), FRAME)
+    # Beyond the side walls nothing of it is in sight, and what is not seen is sorted with what is.
     model.add(box((0, ROOF + 0.27, 0.08), (2 * HALF + 0.72, 0.07, FRONT - BACK + 0.46), 0.02, 1), TRIM)
     top = ROOF + 0.3
     for k in range(3):
