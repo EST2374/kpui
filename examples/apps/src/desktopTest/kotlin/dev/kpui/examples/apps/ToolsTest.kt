@@ -695,7 +695,7 @@ class ToolsTest {
         window.advance(0)
         window.renderFrame()
         assertEquals("trips.db", model.database.name)
-        assertEquals("broken.db could not be opened: file is not a database", model.error)
+        assertEquals("broken.db could not be opened. It is not a database, or it is locked with a password.", model.error)
         assertFalse(model.opening)
     }
 
@@ -834,8 +834,8 @@ class ToolsTest {
         window.advance(0)
         window.renderFrame()
         assertEquals(0, model.total)
-        assertEquals("gone.log could not be read: no such file", model.notice)
-        assertTrue(window.window.shows("gone.log could not be read: no such file"))
+        assertEquals("gone.log could not be read. It is no longer there. It may have been moved or deleted.", model.notice)
+        assertTrue(window.window.shows("gone.log could not be read. It is no longer there. It may have been moved or deleted."))
     }
 
     @Test
