@@ -536,6 +536,10 @@ fun ParentElement.switch(
  *
  * The thumb is a disc [thumbSize] across. Without one ([showThumb] is `false`) the slider is
  * its bar alone, as the position of a song or a video often is; it works the same.
+ *
+ * The bar's colours are the theme's, which the rules `slider.track` and `slider.fill` change for
+ * every slider; [track] and [fill] are those of this one alone, on a coloured card for instance,
+ * where the accent colour would not show.
  */
 fun slider(
     value: Float,
@@ -544,6 +548,8 @@ fun slider(
     enabled: Boolean = true,
     thumbSize: Px = 16.px,
     showThumb: Boolean = true,
+    track: Color? = null,
+    fill: Color? = null,
     style: Div.() -> Unit = {},
     onChange: (Float) -> Unit,
 ): Div {
@@ -607,10 +613,12 @@ fun slider(
             overflowHidden()
             bg(palette.track)
             current.styles.apply(this, "slider.track")
+            if (track != null) bg(track)
             div {
                 hFull(); w(Fraction(fraction))
                 bg(palette.accent)
                 current.styles.apply(this, "slider.fill")
+                if (fill != null) bg(fill)
             }
         }
         if (showThumb) div {
@@ -650,9 +658,11 @@ fun ParentElement.slider(
     enabled: Boolean = true,
     thumbSize: Px = 16.px,
     showThumb: Boolean = true,
+    track: Color? = null,
+    fill: Color? = null,
     style: Div.() -> Unit = {},
     onChange: (Float) -> Unit,
-): Div = add(dev.kpui.slider(value, range, step, enabled, thumbSize, showThumb, style, onChange))
+): Div = add(dev.kpui.slider(value, range, step, enabled, thumbSize, showThumb, track, fill, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Text field

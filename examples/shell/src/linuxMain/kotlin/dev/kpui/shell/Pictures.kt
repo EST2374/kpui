@@ -101,6 +101,15 @@ internal class Pictures {
         return decode(made)
     }
 
+    /** The [mainColor] of the picture at [path], null where it cannot be read. */
+    fun color(path: String): Color? {
+        val image = read(path, 96, 54) ?: return null
+        val bytes = image.platformImage as? ByteArray ?: return null
+        return mainColor(IntArray(bytes.size / 4) { at ->
+            (bytes[at * 4].toInt() and 0xFF shl 16) or (bytes[at * 4 + 1].toInt() and 0xFF shl 8) or (bytes[at * 4 + 2].toInt() and 0xFF)
+        })
+    }
+
     private fun decode(path: String): Image? = try { readBytes(path)?.let(::decodeImage) } catch (_: Exception) { null }
 
     private fun head(path: String): ByteArray? {

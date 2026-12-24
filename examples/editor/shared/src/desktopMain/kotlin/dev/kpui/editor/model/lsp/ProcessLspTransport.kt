@@ -22,6 +22,7 @@ class ProcessLspTransport(
     private val input = process.inputStream
     private val output = process.outputStream
     private val messages = Channel<String>(Channel.UNLIMITED)
+    private val words = LastWords()
     private val writeLock = Any()
     private val stopOnExit = Thread { process.destroy() }
 
@@ -40,15 +41,23 @@ class ProcessLspTransport(
                 }
             } catch (closed: IOException) {
                 // The process ended.
+            } catch (malformed: IllegalArgumentException) {
+                // It writes something else here than messages.
             } finally {
+                words.stray = decoder.rest()
                 messages.close()
             }
         }, "lsp-out ${command.first()}").apply { isDaemon = true }.start()
         Thread({
             try {
-                process.errorStream.bufferedReader().forEachLine(log)
+                process.errorStream.bufferedReader().forEachLine {
+                    words.add(it)
+                    log(it)
+                }
             } catch (closed: IOException) {
                 // The process ended.
+            } finally {
+                words.end()
             }
         }, "lsp-err ${command.first()}").apply { isDaemon = true }.start()
     }
@@ -64,6 +73,8 @@ class ProcessLspTransport(
     }
 
     override suspend fun receive(): String? = messages.receiveCatching().getOrNull()
+
+    override suspend fun lastWords(): String? = words.text()
 
     override fun close() {
         messages.close()
@@ -103,15 +114,16 @@ class ProcessLspTransport(
             command: List<String>,
             log: (String) -> Unit = {},
             environment: Map<String, String> = emptyMap(),
+            help: String? = null,
         ): LanguageServerSpec =
-            LanguageServerSpec(name, languages) { root ->
+            LanguageServerSpec(name, languages, help) { root ->
                 val program = find(command.first()) ?: File(command.first()).takeIf { it.isFile && it.canExecute() }
                 program?.let { ProcessLspTransport(listOf(it.path) + command.drop(1), File(root), environment, log) }
             }
 
         /** [server] as a [LanguageServerSpec] that starts it as a process, when it is installed. */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            spec(server.name, server.languages, server.command, log, server.environment)
+            spec(server.name, server.languages, server.command, log, server.environment, server.help)
 
         /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */
         fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = ServerCommand.defaults.map { spec(it, log) }
