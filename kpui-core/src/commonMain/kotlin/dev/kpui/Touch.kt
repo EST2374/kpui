@@ -284,6 +284,7 @@ internal class TouchRecognizer(private val window: Window) {
                     window.touchBecameScroll()
                     Mode.Scroll
                 } else {
+                    window.touchBecameDrag()
                     Mode.Drag
                 }
             }
@@ -372,7 +373,9 @@ internal class TouchRecognizer(private val window: Window) {
             val left = longPressDeadline - window.nowNanos()
             if (left <= 0) {
                 longPressDeadline = -1L
-                if (window.dispatchLongPress(downX, downY)) {
+                var taken = false
+                window.asTouch { taken = window.dispatchLongPress(downX, downY) }
+                if (taken) {
                     // Felt as on the rest of the phone: the press was taken.
                     window.performHaptic(Haptic.LongPress)
                     mode = Mode.LongPressed
