@@ -163,10 +163,10 @@ public final class dev/kpui/DateNames$Companion {
 }
 
 public final class dev/kpui/DatePickerKt {
-	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/Icons {

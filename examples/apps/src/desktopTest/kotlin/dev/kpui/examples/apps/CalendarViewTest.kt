@@ -104,6 +104,21 @@ class CalendarViewTest {
     }
 
     @Test
+    fun aDayIsChosenKnowingWhatIsOnIt() {
+        val window = window()
+        window.click("new-event")
+        window.slide()
+        window.tap("edit-start-day")
+        window.screenshot(java.io.File("build/calendar/day-picker.png"))
+        // Months ahead of what the pages have read, the picker still knows.
+        val far = CalendarDate(2027, 10, 1)
+        assertEquals(emptyList(), titles(far.epochDay))
+        repeat(10) { window.tap("next-month") }
+        assertTrue(window.shows("October 2027"))
+        assertTrue((0 until far.lengthOfMonth).any { titles(far.epochDay + it).isNotEmpty() })
+    }
+
+    @Test
     fun anEventIsWrittenAndRingsInTheClock() {
         val window = window()
         window.click("new-event")

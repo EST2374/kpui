@@ -1874,7 +1874,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     grid, the week's first day, the keyboard's arrows and the spoken dates, but nothing may stand
     in a day: the calendar's month, with dots and titles, wrote all of it once more, and went
     without the arrows. *Would help:* a `day: Div.(CalendarDate) -> Unit` slot that draws below
-    the number, and the picker as wide as its box.
+    the number, and the picker as wide as its box. *Done:* `datePicker(below = { date -> })`,
+    with which the day of an event is chosen knowing what else is on it, and
+    `style = { wFull() }`. The month's own page stays the calendar's: it is a `pager`, with
+    the numbers of the weeks and the days of the months beside it.
 229. **`select` takes a chosen `null` for nothing chosen (calendar).** "Never", "Off" and "No
     notification" are natural as `null` in a model, and the select shows its placeholder for
     them. Workaround: the options by their index. *Would help:* `selected in options` deciding
