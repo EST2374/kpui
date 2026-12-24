@@ -24,13 +24,14 @@ import kotlin.js.Promise
  * `?app=isle` Isle and `?app=launcher` the kpui launcher, each with all the apps, and without
  * `?app` the list of them all. The list opens an app by its address, so each can be linked to.
  *
- * The page keeps its settings in the browser ([BrowserStorage]), and the browser's back button
- * goes back in it ([BrowserWindow.backButton]). Ctrl+Shift+I shows the inspector, as in the
- * other examples.
+ * The page keeps its settings and what is written in some apps in the browser ([BrowserStorage],
+ * [KeptFiles]), and the browser's back button goes back in it ([BrowserWindow.backButton]). It can
+ * be installed (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
+ * Ctrl+Shift+I shows the inspector, as in the other examples.
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
- * on the CPU. `?sample` makes up the weather instead of asking Open-Meteo.
+ * on the CPU. `?sample` makes up the weather and the map instead of asking their servers.
  */
 fun main() {
     val base = scriptBase()
@@ -45,6 +46,8 @@ fun main() {
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
             BrowserStorage.install("kpui-isle")
             AppLook.keepIn(Kpui.settings(AppLook.STORE))
+            KeptFiles.onProblem = { reason -> showNotice("What you write here is gone when the page is closed. $reason") }
+            KeptFiles.load()
             lateinit var page: RunningApp
             // Behind the launcher's sky and sea while a frame is late, not a white flash.
             window = BrowserWindow.open("kpui-isle", fonts, background = rgb(0x0B1220)) { shown.start().also { page = it }.view }
@@ -53,6 +56,7 @@ fun main() {
             takeKeyboard()
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
+            keepForOffline(base, viewerSamples)
         } catch (e: Throwable) {
             showMessage("${shown.name} could not start: ${e.message}")
             throw e
@@ -121,6 +125,11 @@ private fun describePage(name: String, shape: String) {
 /** Shows [text] over the canvas, or hides the message when null or empty. */
 private fun showMessage(text: String?) {
     js("{ const m = document.getElementById('message'); if (m) { if (!text) m.remove(); else m.textContent = text; } }")
+}
+
+/** Says [text] in a line above the canvas until it is closed. */
+private fun showNotice(text: String) {
+    js("{ const n = document.getElementById('notice'); if (n) { n.querySelector('span').textContent = text; n.hidden = false; } }")
 }
 
 /** The app is all of the page, so keys go to it without a click first, unless a field of it has the keyboard already. */

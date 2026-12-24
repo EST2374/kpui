@@ -27,8 +27,8 @@ new contributors.
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
-| Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
-| Its tests in a headless Chrome (every app starts; the stand-ins for Java's classes against the JVM's answers) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
+| Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -48,6 +48,7 @@ new contributors.
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
+| Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
@@ -122,7 +123,7 @@ examples/isle-web/ the example apps that run in a browser, each on its own page,
                    launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
                    sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
-                   native/ (Kotlin/Native program);
+                   native/ (Kotlin/Native program), web/ (a web page, Kotlin/Wasm);
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md,
                    APPS-ROADMAP.md (with APPS-CHECKPOINT.md, FILES-CONCEPT.md),
@@ -135,7 +136,7 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    README images
 site/              the project site (static HTML; guide/ is for the apps' users, in plain words);
                    .github/workflows/pages.yml publishes it with docs/images, examples/web as
-                   /gallery/ and examples/isle-web as /try/
+                   /gallery/, examples/isle-web as /try/ and examples/editor/web as /editor/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
@@ -208,7 +209,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   (`renderPng()`) or uses a theme with `Motion.None`.
 - **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
   (kpui-components). An API change that breaks one fails there; fix the sample and the page
-  together.
+  together. `SitePagesTest` beside it fails when a page shows another sample (a block that cannot
+  run there is `<pre class="code" data-untested>`), when a component or a style selector is on no
+  page in `site/components`, and when a link of the site or of a document leads nowhere.
 - **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
 - **No new dependencies** without a reason stated in the PR.
 - **Public API.** The published modules keep their API in `api/`; a change to it needs

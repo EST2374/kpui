@@ -246,8 +246,17 @@ data class TotpSetup(val secret: String, val uri: String) {
     }
 }
 
-/** An invite for one new account; the server shows [token] only this once. */
-data class Invite(val token: String, val expiresAt: String) {
+/** An invite that nobody used yet, as an admin sees it later: [createdBy] made it, or `null` the server's command line. */
+data class OpenInvite(val id: String, val createdAt: String, val expiresAt: String, val createdBy: String?) {
+    internal fun json() = mapOf("id" to id, "role" to "member", "created_at" to createdAt, "expires_at" to expiresAt, "created_by" to createdBy)
+
+    internal companion object {
+        fun of(m: Map<String, Any?>) = OpenInvite(m.need("id"), m.need("created_at"), m.need("expires_at"), m.str("created_by"))
+    }
+}
+
+/** An invite for one new account; the server shows [token] only this once. [id] names it among the open ones, if the server lists them. */
+data class Invite(val token: String, val expiresAt: String, val id: String? = null) {
     /** What to send to the one invited: the address of [server], unless that leads to this device only, and the token. */
     fun message(server: String): String {
         val here = server.startsWith("http://")
@@ -258,7 +267,7 @@ data class Invite(val token: String, val expiresAt: String) {
     internal class Pasted(val server: String?, val token: String)
 
     internal companion object {
-        fun of(m: Map<String, Any?>) = Invite(m.need("token"), m.need("expires_at"))
+        fun of(m: Map<String, Any?>) = Invite(m.need("token"), m.need("expires_at"), m.str("id"))
 
         // A field of one line leaves the line breaks out, with nothing in their place.
         private val inMessage = Regex("""Invite:\s*(\S+)""")
