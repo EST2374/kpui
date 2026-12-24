@@ -157,7 +157,7 @@ class OwnSlipsTest {
         assertTrue(host.find { it.text == "gbt \u2192 gut" }.isEmpty())
         host.click("forget-all")
         host.renderFrame()
-        host.click("confirm-delete")
+        host.click("confirm-action")
         host.renderFrame()
         assertTrue(model.ownSlips.isEmpty() && settings.lines("keyboard.slips").isEmpty() && settings.lines("keyboard.thumbs").isEmpty())
         host.dispose()

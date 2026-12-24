@@ -15,3 +15,6 @@ captures/
 
 # Core dumps qemu-aarch64 writes when an emulated test program crashes (linuxArm64Test).
 qemu_*.core
+
+# What Python keeps of the scripts it has run.
+__pycache__/

@@ -25,14 +25,21 @@ enum class LauncherSettingsPage {
 
     /** The shape and the colour of all kpui apps. */
     Look,
+
+    /** Which app does what: kpui's or the phone's own. */
+    Apps,
 }
 
 /**
  * The launcher's settings, a page over the whole home screen: what the user can change stands in
  * groups, and what is more than a choice (the look, the kids mode) opens a page of its own. It
- * wears the dark look of kpui Settings, whose cards and pages it shares.
+ * wears the dark look of kpui Settings, whose cards and pages it shares. [glyph] draws an app's
+ * icon as the home screen does.
  */
-internal class LauncherSettingsView(private val model: LauncherModel) : View() {
+internal class LauncherSettingsView(
+    private val model: LauncherModel,
+    private val glyph: ParentElement.(LauncherApp, Px) -> Unit,
+) : View() {
     private val themes = settingsThemes(ThemeMode.Dark)
 
     // Wishes and bugs, as an issue of the project (Feedback.kt).
@@ -54,6 +61,11 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                     topBar("Shape and colour", onBack = { model.closeLook() })
                     div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
                 }
+                LauncherSettingsPage.Apps -> {
+                    id("launcher-apps")
+                    topBar("Your apps", onBack = { model.closeChoices() })
+                    appChoicesPage(model.choices, PAGE_WIDTH, glyph)
+                }
             }
         }
     }
@@ -72,6 +84,10 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
     }
 
     private fun ParentElement.groups() {
+        if (model.choices.jobs.isNotEmpty()) {
+            heading("Apps")
+            card { linkRow("apps-open", "Your apps", appsSummary()) { model.showChoices() } }
+        }
         heading("Clock")
         card { clockRows() }
         heading("Icons")
@@ -82,6 +98,12 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
         card { screenRows() }
         heading("More")
         card { moreRows() }
+    }
+
+    private fun appsSummary(): String {
+        val kpui = model.choices.byKpuiCount
+        val all = model.choices.jobs.size
+        return if (kpui == 0) "Clock, camera, messages and more: keep yours or use kpui's" else "kpui does $kpui of $all, the rest is yours"
     }
 
     private fun ParentElement.clockRows() {
@@ -102,6 +124,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
 
     private fun ParentElement.iconRows() {
         val settings = model.settings
+        settingRow("Apps on a page") {
+            for (grid in HomeGrid.entries) {
+                choice("grid-${grid.key}", grid.label, settings.grid == grid, "${grid.columns} columns, ${grid.rows} rows") {
+                    model.changeSettings { it.copy(grid = grid) }
+                }
+            }
+        }
         settingRow("App names") {
             choice("labels-on", "Shown", settings.homeLabels) { model.changeSettings { it.copy(homeLabels = true) } }
             choice("labels-off", "Hidden", !settings.homeLabels) { model.changeSettings { it.copy(homeLabels = false) } }
@@ -165,6 +194,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                 model.requestLockAccess()
             }
         }
+        settingRow("Status bar symbols") {
+            for (signs in StatusBarSigns.entries) {
+                choice("status-bar-signs-${signs.name.lowercase()}", signs.label, settings.statusBarSigns == signs) {
+                    model.changeSettings { it.copy(statusBarSigns = signs) }
+                }
+            }
+        }
         val statusBar = model.statusBar ?: return
         settingRow("kpui status bar") {
             choice("status-bar-on", "On", statusBar) { model.chooseStatusBar(true) }
@@ -214,11 +250,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
         }
     }
 
-    private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
+    /** One of a row's choices; [spoken] is what a screen reader says instead of [label]. */
+    private fun Div.choice(key: String, label: String, selected: Boolean, spoken: String? = null, pick: () -> Unit) {
         val palette = theme.palette
         val chip = Div()
         chip.apply {
             id(key); selected(selected)
+            if (spoken != null) this.label(spoken)
             flex1(); minW(0.px); row(); center(); minH(38.px); px(6.px); roundedFull(); cursorPointer()
             if (selected) bg(palette.accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }

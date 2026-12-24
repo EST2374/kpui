@@ -756,16 +756,18 @@ class PdfLinkReader(
             val names = resolve(catalog["Names"]) as? Map<*, *>
             val tree = names?.get("Dests")
             if (tree != null) {
-                (lookUp(tree, key.bytes, 0, true) ?: lookUp(tree, key.bytes, 0, false))?.let { return it }
+                (lookUp(tree, key.bytes, 0, true, HashSet()) ?: lookUp(tree, key.bytes, 0, false, HashSet()))?.let { return it }
             }
             val dests = resolve(catalog["Dests"]) as? Map<*, *> ?: return null
             return dests[key.latin1]
         }
 
         // A name tree, guided by each node's /Limits; [guided] off reads every node, for trees
-        // whose limits are wrong.
-        private fun lookUp(node: Any?, key: ByteArray, depth: Int, guided: Boolean): Any? {
+        // whose limits are wrong. A node is read once ([visited], by its object's number): one
+        // that names itself as its kids, twice, would be read 2^64 times before the depth ends it.
+        private fun lookUp(node: Any?, key: ByteArray, depth: Int, guided: Boolean, visited: HashSet<Int>): Any? {
             if (depth > MAX_DEPTH) return null
+            if (node is Ref && !visited.add(node.number)) return null
             val dict = resolve(node) as? Map<*, *> ?: return null
             (resolve(dict["Names"]) as? List<*>)?.let { pairs ->
                 var i = 0
@@ -783,7 +785,7 @@ class PdfLinkReader(
                     val high = limits?.getOrNull(1)?.let { resolve(it) as? Text }
                     if (low != null && high != null && (compare(key, low.bytes) < 0 || compare(key, high.bytes) > 0)) continue
                 }
-                lookUp(kid, key, depth + 1, guided)?.let { return it }
+                lookUp(kid, key, depth + 1, guided, visited)?.let { return it }
             }
             return null
         }

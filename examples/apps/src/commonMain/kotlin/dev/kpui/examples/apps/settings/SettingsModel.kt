@@ -322,6 +322,7 @@ class SettingsModel(
             is SettingsScreen.Schedule -> if (draft == null) launch {
                 schedules = platform.schedules()
                 draft = schedules?.firstOrNull { it.id == top.id } ?: QuietSchedule()
+                draftBefore = draft
             }
             else -> {}
         }
@@ -375,6 +376,7 @@ class SettingsModel(
     fun openSchedule(schedule: QuietSchedule?) {
         val shown = schedule ?: QuietSchedule()
         draft = shown
+        draftBefore = shown
         draftEnd = false
         draftPart = TimePart.Hours
         scheduleRefused = false
@@ -392,6 +394,12 @@ class SettingsModel(
         scheduleRefused = false
         nav.reset(listOf(SettingsScreen.List, SettingsScreen.Page(PhoneSetting.DoNotDisturb), SettingsScreen.Schedule(id)))
     }
+
+    // The schedule as its screen opened on it.
+    private var draftBefore: QuietSchedule? = null
+
+    /** Whether something was changed on the schedule screen: leaving it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
 
     /** Leaves the schedule screen without keeping what was changed there. */
     fun closeSchedule() {
@@ -461,6 +469,8 @@ class SettingsModel(
         refreshing?.cancel()
         refreshing = launch {
             delay(REFRESH_DELAY_MILLIS)
+            // Shizuku comes and goes while kpui shows.
+            grants = platform.grants()
             phone = platform.state()
             // The networks, devices and kinds of notification change with what changed
             // elsewhere (the Wi-Fi turned on, a device paired); the apps and the permissions
@@ -683,6 +693,19 @@ class SettingsModel(
     /** Shows the system's page that gives [grant]; for one only a computer gives, nothing. */
     fun unlock(grant: Grant) {
         platform.unlock(grant)
+    }
+
+    /** Whether the last [unlockSecureSettings] did not go through. */
+    var unlockFailed: Boolean by state(false)
+        private set
+
+    /** Gives kpui what else only a computer gives, through the shell it already has. */
+    fun unlockSecureSettings() {
+        unlockFailed = false
+        launch {
+            unlockFailed = platform.unlockSecureSettings() != Change.Done
+            grants = platform.grants()
+        }
     }
 
     /** Whether [switch] is on. */

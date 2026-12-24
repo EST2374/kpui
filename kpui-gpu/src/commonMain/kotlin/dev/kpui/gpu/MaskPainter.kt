@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * drawn as masks too and cut from it, and a gradient turns it into a picture in colour. So the
  * shaders and the draw calls know nothing of either.
  */
-internal class MaskPainter {
+internal class MaskPainter(private val blur: MaskBlur) {
     private val ramp = IntArray(RAMP)
 
     // How much of each pixel of the mask a clip does not let through, 255 for nothing.
@@ -109,6 +109,7 @@ internal class MaskPainter {
         if (found == null) {
             found = ClipMask(path, path.revision, scaleX, scaleY, x, y)
             found.covers = rasterizer.rasterize(path, scaleX, scaleY, x, y, false, 0f, found.bitmap)
+            if (found.covers) blur.soften(found.bitmap, path, scaleX, scaleY)
             if (clipMasks.size == CLIP_MASKS) clipMasks.removeAt(0)
             clipMasks.add(found)
         }
