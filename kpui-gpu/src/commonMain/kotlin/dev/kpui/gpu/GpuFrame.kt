@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -269,7 +270,8 @@ class GpuFrame {
     private var opacities = FloatArray(64)
     private var goesOn = BooleanArray(64)
     // For a layer, LAYER_DATA floats a command: how large it is drawn, around which point and
-    // turned by how much, then the clip it is drawn through (left, top, right, bottom, radii).
+    // turned by how much, then the clip it is drawn through (left, top, right, bottom, radii)
+    // and how it mixes with what is below it.
     private var growths = FloatArray(LAYER_DATA * 64)
 
     /** Number of commands. */
@@ -339,10 +341,19 @@ class GpuFrame {
     fun layerRotation(index: Int): Float = growths[LAYER_DATA * index + 3]
 
     /**
+     * For [BEGIN_LAYER]: how the layer mixes with what is below it. Anything but
+     * [BlendMode.Normal] is only ever in a layer that is itself within another. Such a layer is
+     * drawn with [Shaders.BLEND_FRAGMENT], which reads the outer layer as it is and gives all
+     * of it anew, so it is drawn into another texture that then takes the outer layer's place.
+     */
+    fun layerBlend(index: Int): BlendMode = BlendMode.entries[growths[LAYER_DATA * index + 12].toInt()]
+
+    /**
      * Writes what the layer pipeline reads for the layer that command [index] begins
      * ([Shaders.LAYER_FRAGMENT]): [LAYER_FLOATS] floats into [into] from [at] on. They are the
      * opacity, [layerScale], [layerOriginX] and [layerOriginY]; the cosine and the sine of
-     * [layerRotation] and two that are not used; and the clip the layer is drawn through, its
+     * [layerRotation], [layerBlend] as its place in [BlendMode.entries] and one that is not
+     * used; and the clip the layer is drawn through, its
      * box (left, top, right, bottom) and its corner radii. Only a turned layer has such a
      * clip: what is in any other was clipped as it was drawn.
      */
@@ -355,7 +366,7 @@ class GpuFrame {
         into[at + 3] = growths[from + 2]
         into[at + 4] = rotationCos(rotation)
         into[at + 5] = rotationSin(rotation)
-        into[at + 6] = 0f
+        into[at + 6] = growths[from + 12]
         into[at + 7] = 0f
         growths.copyInto(into, at + 8, from + 4, from + 12)
     }
@@ -412,8 +423,11 @@ class GpuFrame {
         /** How many floats a layer takes in the layer pipeline's instances, see [layerInstance]. */
         const val LAYER_FLOATS = 16
 
-        /** What a [BEGIN_LAYER] keeps besides its opacity: scale, origin, rotation and a clip of eight floats. */
-        internal const val LAYER_DATA = 12
+        /** Which float of [layerInstance] is above 0 for a layer that is drawn with [Shaders.BLEND_FRAGMENT]. */
+        const val LAYER_BLEND = 6
+
+        /** What a [BEGIN_LAYER] keeps besides its opacity: scale, origin, rotation, a clip of eight floats and the blend mode. */
+        internal const val LAYER_DATA = 13
 
         /** A clip's box so large that it clips nothing. */
         internal const val NO_CLIP = 1e9f

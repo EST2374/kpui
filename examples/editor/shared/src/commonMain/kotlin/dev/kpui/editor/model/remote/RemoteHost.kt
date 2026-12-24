@@ -11,8 +11,12 @@ import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The side of [RemoteProtocol] that has the project: it serves the folder [root] of [fs] and
@@ -34,21 +38,27 @@ class RemoteHost(
     private val randomBytes: (Int) -> ByteArray,
     private val log: (String) -> Unit = {},
 ) {
+    /** How long a client has for its proof; tests wait less. */
+    internal var strangerMillis = RemoteProtocol.STRANGER_MILLIS
+
     private val base = root.replace('\\', '/').trimEnd('/')
 
     private val git = GitHost(root, fs, ::below)
+
+    // One place for each client whose proof is still to come.
+    private val strangers = Semaphore(RemoteProtocol.STRANGERS)
 
     /** Talks to the client at the other end of [transport] until the connection ends, then closes it. */
     suspend fun serve(transport: LspTransport) {
         try {
             val nonce = RemoteProtocol.nonce(randomBytes)
-            transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
-            val answer = RemoteProtocol.receiveObject(transport) ?: return
+            val answer = answerOfStranger(transport, nonce) ?: return
             if (!RemoteProtocol.same(answer["proof"].asString(), RemoteProtocol.clientProof(token, nonce))) {
                 log("Refused a client with a wrong token")
                 refuse(transport, "Wrong token")
                 return
             }
+            transport.trust()
             val clientNonce = answer["nonce"].asString() ?: return refuse(transport, "No nonce")
             val purpose = answer["purpose"].asString()
             val server = if (purpose == RemoteProtocol.SERVER) {
@@ -80,6 +90,26 @@ class RemoteHost(
             }
         } finally {
             transport.close()
+        }
+    }
+
+    // Greets a client and waits for its proof, but neither for ever nor for any number of them:
+    // each connection keeps a thread and a socket, and whoever can reach the port can open one.
+    private suspend fun answerOfStranger(transport: LspTransport, nonce: String): Map<String, Any?>? {
+        if (!strangers.tryAcquire()) {
+            log("Refused a client: too many others have not shown the token yet")
+            return null
+        }
+        try {
+            // On the wall clock, as the client's side of the handshake.
+            return withContext(Dispatchers.Default) {
+                withTimeoutOrNull(strangerMillis) {
+                    transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
+                    RemoteProtocol.receiveObject(transport)
+                }
+            }
+        } finally {
+            strangers.release()
         }
     }
 

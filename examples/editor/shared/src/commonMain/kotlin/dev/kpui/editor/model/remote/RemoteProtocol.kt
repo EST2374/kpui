@@ -23,6 +23,9 @@ import kotlin.random.Random
  *    connection. The client checks that proof, so a machine that only pretends to be the host
  *    learns nothing that is written.
  *
+ * Until its proof is there, the other side is a stranger: it may send [STRANGER_BYTES] in all
+ * ([LspTransport.trust]), and a host waits [STRANGER_MILLIS] for it.
+ *
  * After that, a [FILES] connection is JSON-RPC: `list`, `read` and `write` requests on paths of
  * the host, where it `managesFiles` (a host from before that says nothing) also `createFile`,
  * `createFolder`, `rename` with the new path in `to`, `delete`, and `ping`, which does nothing;
@@ -53,6 +56,19 @@ object RemoteProtocol {
 
     /** The port a host listens on unless told otherwise. */
     const val DEFAULT_PORT = 7341
+
+    /**
+     * How many bytes a connection takes from the other side before that has shown that it knows
+     * the token. The greeting and the proof need a few hundred; a welcome names the language
+     * servers and what they are for, a few thousand.
+     */
+    const val STRANGER_BYTES = 64 * 1024
+
+    /** How long a host waits for a client's proof. */
+    internal const val STRANGER_MILLIS = 15_000L
+
+    /** How many clients a host waits for at a time; one more is sent away. */
+    internal const val STRANGERS = 64
 
     /** The proof that the client knows [token], for the host's [nonce]. */
     fun clientProof(token: String, nonce: String): String = proof(token, "client:$nonce")

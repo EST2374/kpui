@@ -28,6 +28,20 @@ class LspTest {
     }
 
     @Test
+    fun bracketsWithoutEndAreNoJsonInsteadOfTheEndOfTheStack() {
+        // What a connection sends before it has proved anything is read too: a hundred thousand
+        // opening brackets used up the stack, which neither the host nor a client catches.
+        assertFailsWith<IllegalArgumentException> { Json.parse("[".repeat(100_000)) }
+        assertFailsWith<IllegalArgumentException> { Json.parse("{\"a\":".repeat(100_000)) }
+        assertFailsWith<IllegalArgumentException> { Json.parse("[{\"a\":".repeat(50_000)) }
+        // As deep as code nests is read as before.
+        val deep = "[".repeat(200) + "1" + "]".repeat(200)
+        assertEquals(deep, Json.write(Json.parse(deep)))
+        // The count is of what is open, not of what was: many small arrays in a row are fine.
+        assertEquals(2_000, (Json.parse("[" + "[[]],".repeat(1_999) + "[[]]]") as List<*>).size)
+    }
+
+    @Test
     fun framingCountsBytesAndTakesMessagesInAnyPieces() {
         val messages = listOf("""{"a":"äöü"}""", """{"b":"😀"}""", "{}")
         val bytes = messages.map { ContentLengthFraming.frame(it) }.reduce { a, b -> a + b }
@@ -38,6 +52,13 @@ class LspTest {
         for (i in bytes.indices) one += decoder.feed(bytes, i, 1)
         assertEquals(messages, one)
         assertEquals(messages, ContentLengthFraming.Decoder().feed(bytes))
+    }
+
+    @Test
+    fun aMessageOfTheLargestLengthIsNotThereYet() {
+        val decoder = ContentLengthFraming.Decoder()
+        assertEquals(emptyList(), decoder.feed("Content-Length: ${Int.MAX_VALUE}\r\n\r\n{}".encodeToByteArray()))
+        assertEquals(emptyList(), decoder.feed("{}".encodeToByteArray()))
     }
 
     @Test
