@@ -600,20 +600,14 @@ fun interface LauncherClock {
 private class DrawerMotion : Entity() {
     var open by state(false)
     var moving by state(false)
-    var millis by state(LauncherModel.DRAWER_MILLIS)
+
+    /** How fast a finger left it, in ways a second, opening being positive; 0 without a finger. */
+    var speed by state(0f)
 }
 
-/** Which page shows and how long the glide there takes: [LauncherModel.page] and [LauncherModel.drawerPage]. */
+/** Which page shows: [LauncherModel.page] and [LauncherModel.drawerPage]. */
 private class ShownPage : Entity() {
     var index by state(0)
-        private set
-    var millis by state(LauncherModel.PAGE_MILLIS)
-        private set
-
-    fun show(page: Int, glide: Int = LauncherModel.PAGE_MILLIS) {
-        index = page
-        millis = glide
-    }
 }
 
 /**
@@ -813,10 +807,7 @@ class LauncherModel(
     /** The page the home screen shows, from 0. */
     var page: Int
         get() = homePage.index
-        private set(value) { homePage.show(value) }
-
-    /** How long the pages glide to [page]: [PAGE_MILLIS], or less after a flick (H12). */
-    val pageGlideMillis: Int get() = homePage.millis
+        private set(value) { homePage.index = value }
 
     /**
      * Whether the home screen is in its edit mode (a long press on an empty place): the pages
@@ -884,18 +875,12 @@ class LauncherModel(
     /** The drawer's page, from 0; the view knows how many apps fit on one. */
     var drawerPage: Int
         get() = shownDrawerPage.index
-        private set(value) { shownDrawerPage.show(value) }
-
-    /** How long the drawer's pages glide to [drawerPage]: [PAGE_MILLIS], or less after a flick. */
-    val drawerPageGlideMillis: Int get() = shownDrawerPage.millis
+        private set(value) { shownDrawerPage.index = value }
 
     private val shownDrawerPage = ShownPage()
 
-    /**
-     * How long the drawer's glide in or out takes: [DRAWER_MILLIS], or less when a finger
-     * flicked it on its way faster than that would go (H12).
-     */
-    val drawerGlideMillis: Int get() = drawerMotion.millis
+    /** The speed a finger let go of the drawer at, in ways a second, opening being positive (H12). */
+    val drawerSpeed: Float get() = drawerMotion.speed
 
     private var drawerJob: Job? = null
 
@@ -1228,43 +1213,43 @@ class LauncherModel(
     }
 
     /**
-     * Opens the drawer at the page it showed last, as Android's launchers do; it glides in, in
-     * [glideMillis].
+     * Opens the drawer at the page it showed last, as Android's launchers do; it glides in, from
+     * [speed] on if a finger let go of it (see [drawerSpeed]).
      */
-    fun openDrawer(glideMillis: Int = DRAWER_MILLIS) {
+    fun openDrawer(speed: Float = 0f) {
         // The kids mode shows only its tiles: nothing else of the launcher opens under it.
         if (kids.active) return
         menu = null
-        moveDrawer(true, glideMillis)
+        moveDrawer(true, speed)
     }
 
-    /** Closes the drawer, which glides out in [glideMillis], and forgets the search. */
-    fun closeDrawer(glideMillis: Int = DRAWER_MILLIS) {
-        if (drawerOpen) moveDrawer(false, glideMillis)
+    /** Closes the drawer, which glides out from [speed] on, and forgets the search. */
+    fun closeDrawer(speed: Float = 0f) {
+        if (drawerOpen) moveDrawer(false, speed)
         query = ""
         menu = null
     }
 
     /**
      * Lets the drawer glide to where it is, open or closed: after a finger pulled it part of
-     * the way and let go.
+     * the way and let go at [speed].
      */
-    fun settleDrawer(glideMillis: Int = DRAWER_MILLIS) = moveDrawer(drawerOpen, glideMillis)
+    fun settleDrawer(speed: Float = 0f) = moveDrawer(drawerOpen, speed)
 
-    private fun moveDrawer(open: Boolean, millis: Int) {
+    private fun moveDrawer(open: Boolean, speed: Float) {
         drawerOpen = open
-        drawerMotion.millis = millis
+        drawerMotion.speed = speed
         drawerMoving = true
         drawerJob?.cancel()
         drawerJob = launch {
-            delay(millis.toLong())
+            delay(DRAWER_REST_MILLIS)
             drawerMoving = false
         }
     }
 
-    /** Shows page [index] of the drawer, gliding there in [millis]. */
-    fun showDrawerPage(index: Int, millis: Int = PAGE_MILLIS) {
-        shownDrawerPage.show(index.coerceAtLeast(0), millis)
+    /** Shows page [index] of the drawer. */
+    fun showDrawerPage(index: Int) {
+        drawerPage = index.coerceAtLeast(0)
     }
 
     /** Searches the drawer for [text], from its first page. */
@@ -1544,9 +1529,9 @@ class LauncherModel(
     // Pages and the edit mode
     // -----------------------------------------------------------------------------------------
 
-    /** Shows page [index], when there is one, gliding there in [millis]. */
-    fun showPage(index: Int, millis: Int = PAGE_MILLIS) {
-        if (index in pages.indices) homePage.show(index, millis)
+    /** Shows page [index], when there is one. */
+    fun showPage(index: Int) {
+        if (index in pages.indices) page = index
     }
 
     /** Enters the edit mode, from a long press on an empty place. */
@@ -2406,11 +2391,17 @@ class LauncherModel(
         /** How many rows of a page the clock widget spans. */
         const val WIDGET_ROWS = 2
 
-        /** How long a page takes to glide into place. */
-        const val PAGE_MILLIS = 280
+        /** Takes a page into place, from a finger's speed or from rest (H12). */
+        val PAGE_SPRING = Spring(370)
 
         /** How long the drawer takes to glide in or out. */
-        const val DRAWER_MILLIS = 240
+        const val DRAWER_MILLIS = 320
+
+        /** Takes the drawer in or out. */
+        val DRAWER_SPRING = Spring(DRAWER_MILLIS)
+
+        // When it has arrived even if the finger let go of it on the way back.
+        private const val DRAWER_REST_MILLIS = DRAWER_MILLIS + 80L
 
         /** How long the drawer stays after an app was started from it, where nothing covers it. */
         const val LEAVE_MILLIS = 500L

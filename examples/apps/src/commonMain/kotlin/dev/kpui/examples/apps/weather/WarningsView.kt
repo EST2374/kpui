@@ -79,14 +79,18 @@ internal fun Div.warningsCard(
 
 /**
  * The most severe of [warnings] in a line under the weather now, in its level's colour:
- * "Orange wind warning", and how many more there are. Nothing without warnings.
+ * "Orange wind warning", and how many more there are. A tap calls [show] with it, to go to the
+ * card below that has it in full. Nothing without warnings.
  */
-internal fun Div.warningLine(warnings: List<WeatherWarning>) {
+internal fun Div.warningLine(warnings: List<WeatherWarning>, show: (WeatherWarning) -> Unit) {
     val first = warnings.firstOrNull() ?: return
     val color = warningColor(first.level, theme.palette)
     div {
         id("warning-line"); row(); itemsCenter(); gap(6.px); mt(10.px); px(10.px); py(5.px); selfStart()
-        rounded(12.px); bg(Color.Black.withAlpha(0.28f))
+        rounded(12.px); bg(Color.Black.withAlpha(0.28f)); cursorPointer()
+        role(Role.Button)
+        active { bg(Color.Black.withAlpha(0.45f)) }
+        onClick { show(first) }
         icon(WARNING_ICON) { size(16.px); flexNone(); stroke(2f); color(color) }
         val more = if (warnings.size > 1) " · ${warnings.size - 1} more" else ""
         text("${first.level.label} ${first.kind.label.lowercase()} warning$more") { size(14.px); weight(FontWeight.Medium); color(color) }
