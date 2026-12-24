@@ -222,6 +222,8 @@ class FreeTypePathRasterizer : PathRasterizer {
         outline.contours!![c++] = (n - 1).convert()
         outline.n_points = n.convert()
         outline.n_contours = c.convert()
+        // FreeType fills by the non-zero rule unless told otherwise.
+        if (path.isEvenOdd) outline.flags = outline.flags or FT_OUTLINE_EVEN_ODD_FILL.convert()
         return true
     }
 
