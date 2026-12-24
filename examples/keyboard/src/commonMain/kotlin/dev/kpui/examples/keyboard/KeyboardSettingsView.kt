@@ -209,10 +209,11 @@ class KeyboardSettingsView(
         val pairs = model.learnedPairs
         val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, which word you typed after which, and the emoji " +
+            "Words the keyboard did not know and you typed, how often you write the others, which word you typed after which, and the emoji " +
                 "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
-        if (words.isEmpty() && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
+        val often = model.ownFrequencies
+        if (words.isEmpty() && often == 0 && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
             text("Nothing learned yet.") { mx(24.px); size(15.px) }
             return
         }
@@ -233,7 +234,7 @@ class KeyboardSettingsView(
         div {
             row(); itemsCenter(); gap(12.px); mx(24.px); mt(12.px)
             val kept = listOfNotNull(
-                counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
+                counted(words.size, "word"), counted(often, "word you use often", "words you use often").takeIf { often > 0 }, counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
                 counted(model.ownSlips.size, "slip").takeIf { model.ownSlips.isNotEmpty() },
             )
             text(kept.joinToString(" · ")) {

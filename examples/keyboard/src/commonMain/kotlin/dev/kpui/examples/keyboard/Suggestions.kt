@@ -2,7 +2,9 @@ package dev.kpui.examples.keyboard
 
 import dev.kpui.SettingsStore
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -16,7 +18,12 @@ import kotlin.math.sqrt
  * alphabetical order, and a correction goes through them as through a tree, leaving out all
  * that begin too far from what was typed.
  */
-class WordList private constructor(words: Packed) {
+class WordList private constructor(
+    words: Packed,
+    // Of a list raised for its user ([raised]): the list as it was, and the words raised.
+    private val everyone: WordList? = null,
+    private val own: WordList? = null,
+) {
     constructor(entries: List<Pair<String, Int>>) : this(Packer().also { for ((word, frequency) in entries) it.add(word, frequency) }.packed())
 
     // The words in lowercase, one behind the other, and where each begins (and the last ends).
@@ -55,6 +62,47 @@ class WordList private constructor(words: Packed) {
         }
         while (at < size) if (at++ !in rarer) all.add(this, at - 1)
         return WordList(all.packed())
+    }
+
+    // How often all the words of the list are used, in the measure of [use].
+    private val used: Double by lazy {
+        var sum = 0.0
+        for (index in 0 until size) sum += USES[frequencyAt(index)]
+        sum
+    }
+
+    /**
+     * This list for someone who wrote its words as often as [counts] says (in lowercase): those
+     * written more often than others write them are as frequent here as that makes them. The
+     * list is an average of everyone and counts as [EVERYONE] words written, so what someone wrote
+     * counts little at first and more with every word. No word becomes rarer, and one that is
+     * known but never offered stays so.
+     */
+    internal fun raised(counts: Map<String, Int>): WordList {
+        val written = counts.values.sum()
+        val raised = frequencies.copyOf()
+        val more = ArrayList<Pair<Int, Int>>()
+        for ((word, count) in counts) {
+            if (count < OwnFrequencies.LEAST) continue
+            val first = firstAt(word)
+            var at = first
+            var most = 0
+            while (at < size && isWord(at, word)) most = maxOf(most, frequencyAt(at++))
+            if (most == 0) continue
+            val average = USES[most] / used
+            val steps = ln((count + EVERYONE * average) / ((written + EVERYONE) * average)) / ln(STEP)
+            val up = min(steps.toInt(), RAISED_MOST)
+            if (up <= 0) continue
+            // "frage" and "Frage" alike: which of them is meant is not told by how often.
+            for (index in first until at) if (frequencyAt(index) > 0) {
+                raised[index] = min(frequencyAt(index) + up, 255).toByte()
+                more += index to frequencyAt(index) + up
+            }
+        }
+        if (more.isEmpty()) return this
+        val words = Packer(wordCount = more.size + 1)
+        for ((index, frequency) in more.sortedBy { it.first }) words.add(this, index, min(frequency, 255))
+        return WordList(Packed(letters, starts, raised, spelling, odd), this, WordList(words.packed()))
     }
 
     /** The frequency of [word] in any case, or -1 when the list does not have it. */
@@ -268,9 +316,10 @@ class WordList private constructor(words: Packed) {
         }
     }
 
-    /** Makes ready what [swiped] needs, so that the first stroke does not wait for it. */
+    /** Makes ready what [swiped] and [raised] need, so that the first stroke does not wait for it. */
     internal fun prepareSwipes() {
         usual
+        used
     }
 
     /**
@@ -280,9 +329,16 @@ class WordList private constructor(words: Packed) {
      */
     internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
         val best = Best(limit)
+        // The user's own first, as they are the likeliest; they are found again among the others,
+        // as usual as those are with everyone, and count once.
+        own?.swiped(costs, best, OFTEN[0] - 1)
+        (everyone ?: this).swiped(costs, best)
+        return best.words().distinctBy { it.word }
+    }
+
+    private fun swiped(costs: SwipeCosts, best: Best) {
         usual.forEachIndexed { i, words -> words.swiped(costs, best, OFTEN[i] - 1) }
         swiped(costs, best, if (usual.isEmpty()) OFTEN[0] - 1 else OFTEN.last() - 1)
-        return best.words()
     }
 
     // The best words found for a stroke so far, best first.
@@ -469,12 +525,12 @@ class WordList private constructor(words: Packed) {
             close(to - from, frequency.toByte(), how)
         }
 
-        fun add(list: WordList, index: Int) {
+        fun add(list: WordList, index: Int, frequency: Int = list.frequencyAt(index)) {
             val length = list.lengthAt(index)
             val start = room(length)
             list.letters.copyInto(letters, start, list.starts[index], list.starts[index + 1])
             if (list.spelling[index] == ODD) odd[count] = list.odd.getValue(index)
-            close(length, list.frequencies[index], list.spelling[index])
+            close(length, frequency.toByte(), list.spelling[index])
         }
 
         private fun room(length: Int): Int {
@@ -631,6 +687,16 @@ class WordList private constructor(words: Packed) {
         // these numbers to the second, and so on; and how short a list is that goes without.
         private val OFTEN = intArrayOf(256, 120, 80)
         private const val FEW = 5000
+
+        // How much more often a word is used for each step of its frequency, and how often one of
+        // each frequency is.
+        private const val STEP = 1.078
+        private val USES = DoubleArray(256) { if (it == 0) 0.0 else STEP.pow(it) }
+
+        // How many words written the list counts as beside the user's own, and how many steps
+        // these raise a word at most ([raised]).
+        private const val EVERYONE = 2000.0
+        private const val RAISED_MOST = 60
 
         // What a cost of 1 weighs against how usual a word is.
         internal const val COST = 160f
@@ -1055,6 +1121,107 @@ class LearnedWords(private val settings: SettingsStore) {
         const val DRAWN = 130
         const val LIMIT = 500
         const val UNSAVED = 50
+    }
+}
+
+/**
+ * How often the user wrote each word the word list has, in lowercase, kept on the phone only, in
+ * the keyboard's settings, and never from a field that asked not to learn. Who writes "Training"
+ * every day means it sooner than "Trainer", whatever others write ([WordList.raised]).
+ */
+class OwnFrequencies(private val settings: SettingsStore) {
+    private val counts = LinkedHashMap<String, Int>()
+    private var written = 0
+
+    // How many words were written since the counts were written down.
+    private var unsaved = 0
+
+    /** Goes up with every change, so that a list made of the counts can tell that it is old. */
+    var changes = 0
+        private set
+
+    init {
+        for (line in settings.lines(KEY)) {
+            val tab = line.indexOf('\t')
+            if (tab > 0) counts[line.substring(0, tab)] = line.substring(tab + 1).toIntOrNull() ?: 1
+        }
+        written = counts.values.sum()
+    }
+
+    /** How many words are written often enough to count. */
+    val size: Int get() = counts.values.count { it >= LEAST }
+
+    /** The words and how often each was written, as they are now. */
+    fun all(): Map<String, Int> = HashMap(counts)
+
+    /** [word] was written, [times] times. */
+    fun record(word: String, times: Int = 1) {
+        val small = word.lowercase()
+        // At the end, so that of the words written least the one not written for longest goes first.
+        counts[small] = (counts.remove(small) ?: 0) + times
+        written += times
+        changes++
+        if (counts.size > LIMIT) counts.entries.filter { it.key != small }.minByOrNull { it.value }?.let { drop(it.key) }
+        // What someone writes about changes: what is long ago counts less and less.
+        if (written > MEMORY) {
+            for (key in counts.keys.toList()) counts[key] = counts.getValue(key) / 2
+            counts.values.removeAll { it == 0 }
+            written = counts.values.sum()
+        }
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** [word] was a slip: writing it [times] times is taken back, twice where it was let stand before. */
+    fun doubt(word: String, times: Int = 2) {
+        val small = word.lowercase()
+        val count = counts[small] ?: return
+        if (count <= times) drop(small) else {
+            counts[small] = count - times
+            written -= times
+        }
+        changes++
+        unsaved++
+    }
+
+    /** Writes down what was written since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
+    }
+
+    /** Forgets [word]. */
+    fun forget(word: String) {
+        if (word.lowercase() !in counts) return
+        drop(word.lowercase())
+        changes++
+        save()
+    }
+
+    /** Forgets every word. */
+    fun clear() {
+        counts.clear()
+        written = 0
+        unsaved = 0
+        changes++
+        settings.remove(KEY)
+    }
+
+    private fun drop(small: String) {
+        written -= counts.remove(small) ?: 0
+    }
+
+    private fun save() {
+        unsaved = 0
+        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+    }
+
+    internal companion object {
+        private const val KEY = "keyboard.frequencies"
+        private const val LIMIT = 2000
+        private const val MEMORY = 20_000
+        private const val UNSAVED = 50
+
+        /** How often a word is written before it counts: once may have been by mistake. */
+        const val LEAST = 2
     }
 }
 
