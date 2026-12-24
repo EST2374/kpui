@@ -159,16 +159,22 @@ class StepsViewTest {
         assertTrue(window.shows("Short of the goal"))
     }
 
+    /** Clicks the bar of the week that a screen reader hears [day] of. */
+    private fun HeadlessWindow.clickBar(day: String) {
+        val bar = semantics().nodes.single { it.role == Role.RadioButton && it.label.orEmpty().startsWith("$day, ") }
+        click(bar.bounds.center.x, bar.bounds.center.y)
+    }
+
     @Test
     fun aDayIsPickedFromTheWeekAndTheWeeksGoBack() {
         val sample = SampleSteps.model(time)
         val window = window(sample)
         assertTrue(window.shows("This week"))
-        window.click("bar-${today - 2}")
+        window.clickBar("Mon, 21 Dec")
         window.advance(0)
         assertEquals(today - 2, sample.day)
         assertTrue(window.shows("Mon, 21 Dec"))
-        window.click("bar-${today + 1}")
+        window.clickBar("Thu, 24 Dec")
         window.advance(0)
         assertEquals(today - 2, sample.day, "tomorrow has no steps yet")
         window.click("week-before")
@@ -232,7 +238,7 @@ class StepsViewTest {
         window.click("delete")
         window.renderFrame()
         assertEquals(2050, model.log.total(today), "asked first")
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.slide()
         assertEquals(0, model.log.total(today))
         assertTrue(platform.on, "and counting goes on")

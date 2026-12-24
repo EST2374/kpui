@@ -1,12 +1,15 @@
-package dev.kpui.backend
+package dev.kpui
 
-import dev.kpui.*
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.min
 
 /**
- * A QR code (ISO/IEC 18004) of a short text: bytes, error correction M, versions 1 to 10, which is
- * room for 213 bytes. The kpui apps have a reader of their own (the camera), and this is the other
- * half: a secret or an invite that another device takes from the screen.
+ * A QR code (ISO/IEC 18004) of a text, for [qrCode] to show: an address, an invite, a Wi-Fi
+ * password or a contact that another device takes from the screen with its camera. The text goes
+ * in as UTF-8, up to 2331 bytes of it, with error correction M, which reads with about 15 % of
+ * the code hidden. The more text, the finer the code: keep what is read from a screen under some
+ * 300 bytes.
  */
 class QrCode private constructor(
     /** How many modules a side has. */
@@ -17,32 +20,57 @@ class QrCode private constructor(
     operator fun get(x: Int, y: Int): Boolean = dark[y * size + x]
 
     companion object {
-        /** The code of [text], or `null` when it is too long for one. */
+        /**
+         * The code of [text], or `null` when it is too long for one. Working it out takes a
+         * moment (a long text's several milliseconds), so keep it instead of making it in `render`.
+         */
         fun of(text: String): QrCode? {
             val bytes = text.encodeToByteArray()
-            val layout = LAYOUTS.firstOrNull { bytes.size <= it.capacity } ?: return null
+            val layout = (1..40).firstNotNullOfOrNull { version -> Layout(version).takeIf { bytes.size <= it.capacity } } ?: return null
             val words = interleaved(layout, data(layout, bytes))
             return (0..7).map { mask -> Drawing(layout).apply { draw(words, mask) } }
                 .minBy { it.penalty() }.let { QrCode(it.size, it.dark) }
         }
 
-        // Error correction M: how the words of a version are split up, and where its alignment marks are.
-        private class Layout(val version: Int, val correction: Int, val blocks: List<Int>, val marks: List<Int>) {
+        // How the words of a version are split up, and where its alignment marks are.
+        private class Layout(val version: Int) {
+            /** How many words of error correction each block has. */
+            val correction = CORRECTION[version - 1]
+
+            /** How many words of data each block has; where they differ the longer ones come last. */
+            val blocks: List<Int>
+
+            /** The columns and rows in which the middles of the alignment marks are. */
+            val marks: List<Int>
             val lengthBits = if (version < 10) 8 else 16
-            val capacity = blocks.sum() - (4 + lengthBits + 7) / 8
+            val capacity: Int
+
+            init {
+                // What is left of the square without corners, timing lines, marks and the words
+                // that say version and format.
+                val perSide = if (version == 1) 0 else version / 7 + 2
+                var modules = (16 * version + 128) * version + 64
+                if (perSide > 0) modules -= (25 * perSide - 10) * perSide - 55
+                if (version >= 7) modules -= 36
+                val words = modules / 8
+                val count = BLOCKS[version - 1]
+                blocks = List(count) { words / count - correction + if (it >= count - words % count) 1 else 0 }
+                capacity = blocks.sum() - (4 + lengthBits + 7) / 8
+                // Even steps from the far edge; what is left over is between the first two.
+                val step = if (version == 32) 26 else (version * 4 + perSide * 2 + 1) / maxOf(perSide * 2 - 2, 1) * 2
+                marks = List(perSide) { if (it == 0) 6 else 10 + 4 * version - (perSide - 1 - it) * step }
+            }
         }
 
-        private val LAYOUTS = listOf(
-            Layout(1, 10, listOf(16), emptyList()),
-            Layout(2, 16, listOf(28), listOf(6, 18)),
-            Layout(3, 26, listOf(44), listOf(6, 22)),
-            Layout(4, 18, listOf(32, 32), listOf(6, 26)),
-            Layout(5, 24, listOf(43, 43), listOf(6, 30)),
-            Layout(6, 16, listOf(27, 27, 27, 27), listOf(6, 34)),
-            Layout(7, 18, listOf(31, 31, 31, 31), listOf(6, 22, 38)),
-            Layout(8, 22, listOf(38, 38, 39, 39), listOf(6, 24, 42)),
-            Layout(9, 22, listOf(36, 36, 36, 37, 37), listOf(6, 26, 46)),
-            Layout(10, 26, listOf(43, 43, 43, 43, 44), listOf(6, 28, 50)),
+        // The standard's table for error correction M: the words of correction in a block and the
+        // number of blocks, for the versions 1 to 40.
+        private val CORRECTION = intArrayOf(
+            10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26,
+            26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
+        )
+        private val BLOCKS = intArrayOf(
+            1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16,
+            17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
         )
 
         private fun data(layout: Layout, bytes: ByteArray): IntArray {
@@ -196,15 +224,18 @@ class QrCode private constructor(
                 for (turned in listOf(false, true)) for (a in 0 until size) {
                     fun at(b: Int) = if (turned) dark[b * size + a] else dark[a * size + b]
                     var run = 1
+                    var last = if (at(0)) 1 else 0
                     for (b in 1..size) {
                         if (b < size && at(b) == at(b - 1)) run++
                         else {
                             if (run >= 5) sum += run - 2
                             run = 1
                         }
+                        if (b == size) break
+                        // What looks like a corner's mark: 1:1:3:1:1 with room of four on a side.
+                        last = (last shl 1 or (if (at(b)) 1 else 0)) and 0x7FF
+                        if (b >= 10 && (last == 0b10111010000 || last == 0b00001011101)) sum += 40
                     }
-                    // What looks like a corner's mark: 1:1:3:1:1 with room of four on a side.
-                    for (b in 0..size - 11) if (LOOKALIKES.any { like -> like.indices.all { at(b + it) == like[it] } }) sum += 40
                 }
                 for (y in 0 until size - 1) for (x in 0 until size - 1) {
                     val one = dark[y * size + x]
@@ -213,36 +244,71 @@ class QrCode private constructor(
                 return sum + abs(dark.count { it } * 20 - size * size * 10) / (size * size) * 10
             }
         }
-
-        private val LOOKALIKES = listOf("10111010000", "00001011101").map { it.map { bit -> bit == '1' } }
     }
 }
 
 /**
- * Shows [code] at [module] pixels a module on white, whatever the theme, with the free edge that
- * a reader needs. [description] is what a screen reader says.
+ * Shows [code] in a square [size] wide: black on white in a dark theme too, with the free edge
+ * around it that a reader needs. Its modules are whole pixels of the screen, as large as fit, so
+ * that the edges are sharp. A screen reader says [label], which should say what the code holds.
+ *
+ * ```
+ * private val invite = QrCode.of("https://example.org/join/7Q4X")
+ * ...
+ * invite?.let { qrCode(it, "Invitation as a QR code") }
+ * ```
+ *
+ * A module should stay at 2 pixels or more: text of 60 bytes makes 41 of them a side with the
+ * edge, 280 bytes 73. Style rule: `qrcode`.
  */
-internal fun ParentElement.qrCode(code: QrCode, description: String, module: Int = 4) {
-    val side = ((code.size + 2 * EDGE) * module).toFloat()
-    val box = Div()
-    box.apply {
-        size(Px(side)); flexNone(); bg(Color.White); rounded(8.px); role(Role.Image); label(description)
+fun qrCode(code: QrCode, label: String = "QR code", size: Px = 200.px, style: Div.() -> Unit = {}): Div =
+    buildQrCode(code, label, size, style)
+
+/** Adds a [qrCode] to this element. */
+fun ParentElement.qrCode(code: QrCode, label: String = "QR code", size: Px = 200.px, style: Div.() -> Unit = {}): Div =
+    add(buildQrCode(code, label, size, style))
+
+/** The free edge that the standard asks for around a code, in modules. */
+private const val EDGE = 4
+
+private fun buildQrCode(code: QrCode, label: String, size: Px, style: Div.() -> Unit): Div {
+    val current = theme
+    val root = Div()
+    root.apply {
+        size(size); flexNone(); rounded(8.px)
+        // Not the theme's colours: many readers do not take a light code on a dark ground.
+        bg(Color.White)
+        role(Role.Image); label(label)
         canvas({ sizeFull() }) {
-            for (y in 0 until code.size) {
-                var x = 0
-                while (x < code.size) {
-                    val from = x
-                    while (x < code.size && code[x, y]) x++
-                    if (x > from) {
-                        quad(Rect(((from + EDGE) * module).toFloat(), ((y + EDGE) * module).toFloat(), ((x - from) * module).toFloat(), module.toFloat()), Color.Black)
-                    } else {
-                        x++
-                    }
-                }
-            }
+            val side = min(width, height)
+            val modules = code.size + 2 * EDGE
+            // Whole pixels of the screen, unless not even one is left for each.
+            val module = (floor(side * scale / modules) / scale).takeIf { it > 0f } ?: (side / modules)
+            fun middle(length: Float) = floor((length - module * code.size) / 2f * scale) / scale
+            path(outline(code, middle(width), middle(height), module), fill = Color.Black)
         }
+        current.styles.apply(this, "qrcode")
+        style()
     }
-    add(box)
+    return root
 }
 
-private const val EDGE = 4
+// One path, not a box for each module: boxes that meet between two pixels show a pale line there.
+private fun outline(code: QrCode, left: Float, top: Float, module: Float): Path {
+    val path = Path()
+    for (y in 0 until code.size) {
+        var x = 0
+        while (x < code.size) {
+            val from = x
+            while (x < code.size && code[x, y]) x++
+            if (x > from) {
+                val x0 = left + from * module
+                val x1 = left + x * module
+                val y0 = top + y * module
+                path.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, y0 + module).lineTo(x0, y0 + module).close()
+            }
+            x++
+        }
+    }
+    return path
+}

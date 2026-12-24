@@ -53,7 +53,7 @@ object Clocks {
         private set
 
     private fun make(context: Context): ClockModel {
-        val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_clock, open = { notification ->
+        val host = AndroidNotifications(context, smallIcon = R.drawable.ic_clock_notification, open = { notification ->
             if (notification.target == ClockModel.TARGET_RING) RingingActivity.intent(context) else ClockActivity.intent(context)
         })
         platform = AndroidClockPlatform(context)
@@ -203,7 +203,7 @@ class ClockRinger : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val host = AndroidNotifications(this, smallIcon = R.mipmap.ic_clock, open = { RingingActivity.intent(this) })
+        val host = AndroidNotifications(this, smallIcon = R.drawable.ic_clock_notification, open = { RingingActivity.intent(this) })
         try {
             val built = host.build(notification)
             val id = AndroidNotifications.androidId(notification.id)

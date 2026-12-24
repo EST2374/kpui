@@ -9,6 +9,7 @@ import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.SemanticsTree
 import dev.kpui.View
 import dev.kpui.VirtualClock
 import dev.kpui.Window
@@ -258,6 +259,9 @@ class HeadlessWindow(
     /** What the window shows that [predicate] accepts; see [Window.find]. */
     fun find(predicate: (Found) -> Boolean = { true }): List<Found> = current().find(predicate)
 
+    /** What [find] finds inside the element that was given `id(within)`; see [Window.find]. */
+    fun find(within: Any, predicate: (Found) -> Boolean = { true }): List<Found> = current().find(within, predicate)
+
     /** Where the element that was given `id(key)` is; see [Window.boundsOf]. */
     fun boundsOf(key: Any): Rect = current().boundsOf(key)
 
@@ -267,8 +271,8 @@ class HeadlessWindow(
     /** Clicks the middle of what [found] is. */
     fun click(found: Found) = input { current().click(found) }
 
-    /** Clicks the line of text that reads [text], and what is under it; see [Window.clickText]. */
-    fun clickText(text: String) = input { current().clickText(text) }
+    /** Clicks the text that reads [text], [within] an element if given, and what is under it; see [Window.clickText]. */
+    fun clickText(text: String, within: Any? = null) = input { current().clickText(text, within) }
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
@@ -328,7 +332,7 @@ class HeadlessWindow(
     // no double tap with an imagined one at time 0.
     private fun touchMillis(): Long = TOUCH_EPOCH_MILLIS + timeNanos / 1_000_000L
 
-    /** Whether a visible line of text contains [text]. */
+    /** Whether a visible text contains [text], across the lines it wraps into; see [Window.shows]. */
     fun shows(text: String): Boolean = current().shows(text)
 
     /**
@@ -336,6 +340,38 @@ class HeadlessWindow(
      * A headless window has no native views; what the elements paint in their place is drawn.
      */
     val platformViews: List<PlatformViewBox> get() = current().platformViews
+
+    /**
+     * What a screen reader is told about what the window shows ([Window.semantics]). Like
+     * [shows] and [find] it draws the pending frame first, so it knows of a change just made.
+     */
+    fun semantics(): SemanticsTree = current().semantics()
+
+    /**
+     * Waits until [condition] is true, for work that is really done elsewhere: a file read on
+     * `Dispatchers.IO`, a picture decoded by another thread. [advance] cannot wait for those,
+     * since they do not follow the window's clock, which stands still meanwhile.
+     *
+     * ```
+     * window.awaitUntil { model.loaded }
+     * window.awaitUntil { shows("12 files") }
+     * ```
+     *
+     * Fails after [timeoutMillis] of real time, naming the texts the window shows. Call it on the
+     * thread that made the window.
+     */
+    fun awaitUntil(timeoutMillis: Long = 10_000, condition: HeadlessWindow.() -> Boolean) {
+        val end = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (true) {
+            // What came back from the other threads runs first, so that the condition sees it.
+            clock?.runCurrent()
+            if (condition()) return
+            if (System.nanoTime() >= end) break
+            Thread.sleep(2)
+        }
+        val texts = find { it.text != null && it.isVisible }.joinToString(", ") { "\"${it.text}\"" }
+        throw AssertionError("Still waiting after $timeoutMillis ms. The window shows ${texts.ifEmpty { "no text" }.take(600)}")
+    }
 
     private fun current(): Window {
         if (frameRequested) renderFrame()

@@ -422,6 +422,45 @@ class WindowTest {
     }
 
     @Test
+    fun aLookupLooksInsideAnElement() {
+        val (window, view, _) = window {
+            div {
+                row()
+                for (side in listOf("left", "right")) div {
+                    id(side); w(60.px); h(40.px); overflowYScroll()
+                    for (i in 0 until 4) div { id("$side-$i"); h(20.px); onClick { log.add("$side $i") }; text("$i") }
+                }
+            }
+        }
+        assertFailsWith<IllegalStateException> { window.clickText("1") }
+        window.clickText("1", within = "right")
+        window.clickText("1", within = "left")
+        assertEquals(listOf("right 1", "left 1"), view.log)
+        // Elements are the ones inside, not the container; texts the ones that show in it.
+        assertEquals(listOf("right-0", "right-1", "right-2", "right-3"), window.find(within = "right") { it.text == null }.map { it.key })
+        assertEquals(listOf("0", "1"), window.find(within = "right") { it.text != null }.map { it.text })
+        val none = assertFailsWith<NoSuchElementException> { window.clickText("3", within = "right") }
+        assertTrue("in \"right\"" in none.message!! && "\"0\"" in none.message!!, none.message)
+        assertFailsWith<NoSuchElementException> { window.find(within = "middle") }
+        window.dispose()
+    }
+
+    @Test
+    fun aLookupSaysWhyAnElementThatTakesInputIsNotSeen() {
+        val (window, _, _) = window {
+            div {
+                div { id("flat"); h(0.px); onClick {} }
+                div { id("list"); h(40.px); overflowYScroll(); for (i in 0 until 4) div { id("row-$i"); h(20.px); onClick {} } }
+            }
+        }
+        val flat = assertFailsWith<NoSuchElementException> { window.click("flat") }.message!!
+        assertTrue("is laid out" in flat && "takes no input" !in flat, flat)
+        val away = assertFailsWith<NoSuchElementException> { window.click("row-3") }.message!!
+        assertTrue("outside of the element" in away && "list" in away, away)
+        window.dispose()
+    }
+
+    @Test
     fun popoversAreFoundAboveTheTree() {
         val (window, view, _) = window {
             div {
@@ -685,6 +724,19 @@ class WindowTest {
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         window.keyDown(Keys.Enter)
         assertEquals(listOf("first", "second", "first"), view.log)
+    }
+
+    @Test
+    fun aSpaceTypedIntoWhatTakesClicksTooIsText() {
+        val (window, view, _) = window {
+            div { size(20.px); onTextInput { log.add("typed '$it'") }; onClick { log.add("click") } }
+        }
+        window.click(10f, 10f)
+        // A host whose text comes on its own, as a browser's, keeps the text of a key that was used.
+        assertFalse(window.keyDown(Keys.Space))
+        window.textInput(" ")
+        assertTrue(window.keyDown(Keys.Enter))
+        assertEquals(listOf("click", "typed ' '", "click"), view.log)
     }
 
     @Test
@@ -1718,6 +1770,24 @@ class WindowTest {
     }
 
     @Test
+    fun linesThatReachASingleLineAtOnceKeepTheirWordsApart() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        host.clipboardText = "Mill Road 5\r\n1040 Vienna"
+        window.keyDown("v", Modifiers(control = true))
+        assertEquals("Mill Road 5 1040 Vienna", view.text)
+        // A soft keyboard's own clipboard commits its text like a word that was typed.
+        window.redraw()
+        window.textInput("\nMill Road 5\r\n1040\tVienna\n")
+        assertEquals("Mill Road 5 1040 ViennaMill Road 5 1040 Vienna", view.text)
+        window.redraw()
+        window.textInput("\n")
+        assertEquals("Mill Road 5 1040 ViennaMill Road 5 1040 Vienna", view.text, "a line break alone types nothing")
+    }
+
+    @Test
     fun altGrWithALetterTypesItAndIsNoShortcut() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px) } }
@@ -2079,6 +2149,49 @@ class WindowTest {
         window.commitComposition("")
         assertEquals("", view.text)
         assertEquals(0, host.inputMethodResets, "none of this is the window's doing")
+    }
+
+    @Test
+    fun aWordMarkedBesideTheCaretLeavesTheCaretWhereItIs() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        // How Gboard follows a hardware keyboard: it marks the word it saw, when the next letter is typed already.
+        window.textInput("m")
+        window.textInput("i")
+        window.setCompositionRange(0, 1)
+        assertEquals(ImeText("mi", 2, 2, 0, 1), window.imeText)
+        window.redraw()
+        assertTrue(window.finishComposition())
+        window.textInput("n")
+        assertEquals("min", view.text)
+        // The word marked whole, and a key after it.
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput(" ")
+        assertEquals("min ", view.text)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.keyDown(Keys.Backspace)
+        assertEquals("min", view.text)
+        // Within a word, too.
+        window.setImeSelection(1, 1)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput("a")
+        assertEquals("main", view.text)
+        // Marked after the caret, and deleted around the caret instead of around the word.
+        window.setImeSelection(2, 2)
+        window.setCompositionRange(3, 4)
+        assertEquals(ImeText("main", 2, 2, 3, 4), window.imeText)
+        window.deleteSurroundingText(1, 0)
+        assertEquals("min", view.text)
+        assertEquals(ImeText("min", 1, 1), window.imeText)
+        // What is composed next takes the place of the marked word, and the caret goes with it.
+        window.setCompositionRange(2, 3)
+        window.setComposition("st")
+        assertEquals(ImeText("mist", 4, 4, 2, 4), window.imeText)
     }
 
     @Test
@@ -2566,6 +2679,21 @@ class WindowTest {
         copy.close().moveTo(1f, 2f)
         assertEquals(path.outlineHash(), copy.outlineHash())
         assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
+        // The rule it is filled by is a change like any other, once.
+        val before = path.revision
+        val hash = path.outlineHash()
+        path.platformPath = "made by the non-zero rule"
+        assertTrue(path.evenOdd().isEvenOdd)
+        assertEquals(null, path.platformPath)
+        assertEquals(before + 1, path.evenOdd().revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(hash, path.evenOdd(false).outlineHash())
+        // So is a soft edge.
+        val sharp = path.revision
+        assertEquals(sharp + 1, path.blurred(3f).blurred(3f).revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(0f, path.blurred(-1f).blur)
+        assertEquals(hash, path.outlineHash())
     }
 
     @Test
@@ -2923,6 +3051,24 @@ class WindowTest {
         } finally {
             Kpui.breakpoints = Breakpoints()
         }
+        window.dispose()
+    }
+
+    @Test
+    fun theContentHasWhatTheSystemsBarsLeave() {
+        val sizes = ArrayList<Size>()
+        val reader = CountingView { div { sizes.add(contentSize()) } }
+        val (window, _) = open(reader)
+        window.draw(390f, 800f)
+        try {
+            SystemAppearance.safeArea = Edges(30f, 0f, 48f, 0f)
+            window.draw(390f, 800f)
+            SystemAppearance.safeArea = Edges(30f, 10f, 900f, 10f)
+            window.draw(390f, 800f)
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+        assertEquals(listOf(Size(390f, 800f), Size(390f, 722f), Size(370f, 0f)), sizes.takeLast(3))
         window.dispose()
     }
 
@@ -4428,6 +4574,104 @@ class WindowTest {
         view.count = 3
         window.redraw()
         assertEquals(field, window.focused, "it appears anew, and asks for the focus as the first time")
+    }
+
+    @Test
+    fun aScrollHandleGlidesToAnElement() {
+        val handle = ScrollHandle()
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle); pt(10.px)
+                    for (i in 0 until 10 + count) div {
+                        h(40.px)
+                        // Inside a row, without anything that takes input.
+                        div { id("part-$i"); mt(20.px); h(10.px) }
+                    }
+                }
+            }
+        }
+        var time = 0L
+        fun later(millis: Long) {
+            time += millis * 1_000_000L
+            window.draw(200f, 200f, 1f, time)
+        }
+        later(0)
+        // The row's 10 + 5 * 40 px, 20 more to the part and its 10, and 8 of margin below.
+        handle.reveal("part-5")
+        later(16)
+        later(100)
+        assertTrue(handle.scrollY in 1f..147f, "on its way: ${handle.scrollY}")
+        later(400)
+        assertEquals(148f, handle.scrollY)
+        // What shows already stays where it is, and what is above comes in at the top.
+        handle.reveal("part-4")
+        later(400)
+        later(400)
+        assertEquals(148f, handle.scrollY)
+        handle.reveal("part-0", glide = false)
+        later(16)
+        assertEquals(22f, handle.scrollY)
+
+        // The user's wheel ends a glide.
+        handle.reveal("part-9")
+        later(16)
+        later(100)
+        window.scroll(10f, 10f, 0f, -300f)
+        later(400)
+        later(400)
+        assertEquals(0f, handle.scrollY)
+
+        // A row that is not there yet is waited for.
+        handle.reveal("part-11", glide = false)
+        later(16)
+        assertEquals(0f, handle.scrollY)
+        view.count = 2
+        later(16)
+        assertEquals(388f, handle.scrollY)
+        // Unless something else scrolls meanwhile.
+        handle.reveal("part-13", glide = false)
+        handle.scrollToTop()
+        view.count = 4
+        later(16)
+        assertEquals(0f, handle.scrollY)
+    }
+
+    @Test
+    fun aScrollHandleShowsAnElementFromTheFirstFrame() {
+        val handle = ScrollHandle()
+        handle.reveal("row-9")
+        window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 20) div { id("row-$i"); h(40.px) }
+                }
+            }
+        }.first.redraw()
+        assertEquals(308f, handle.scrollY, "nothing to glide from")
+    }
+
+    @Test
+    fun aRowIsRevealedOnceWhenItShows() {
+        val handle = ScrollHandle()
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 20) div { id("row-$i"); h(40.px); revealOnShow(i == 9 + count) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals(308f, handle.scrollY)
+        window.scroll(10f, 10f, 0f, -300f)
+        window.redraw()
+        assertEquals(8f, handle.scrollY, "the user goes where they like")
+        assertEquals(null, window.focused)
+        view.count = 1
+        window.redraw()
+        assertEquals(348f, handle.scrollY)
     }
 
     @Test

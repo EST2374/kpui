@@ -2,7 +2,6 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
 import dev.kpui.Entity
-import dev.kpui.TimePart
 
 /** Which of the editor's dates and times is open to be picked. */
 enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
@@ -52,8 +51,8 @@ class EventEditorModel(
     /** The month the open date picker shows. */
     var month: CalendarDate by state(CalendarDate.ofEpochDay(WallTime.day(original.start)))
 
-    /** Whether the open time picker is at the hours or the minutes. */
-    var part: TimePart by state(TimePart.Hours)
+    // Start and end as they were when the end's time was opened to be picked.
+    private var spanBefore = 0L..0L
 
     /** Whether it is being written, so that a second tap on "Save" does nothing. */
     var saving: Boolean by state(false)
@@ -61,6 +60,14 @@ class EventEditorModel(
 
     /** Why it was not saved, or `null`. */
     var problem: String? by state(null)
+        private set
+
+    /** What the title says of when it is, "Dentist Friday 15:30", to be taken over with [take]; or `null`. */
+    var suggestion: QuickEntry? by state(null)
+        private set
+
+    /** The last [suggestion] there was, which is still seen while it goes. */
+    var suggested: QuickEntry? by state(null)
         private set
 
     val isNew: Boolean get() = original.id == null
@@ -76,7 +83,13 @@ class EventEditorModel(
     private var timeOfDay = if (original.allDay) 9 * 60 else WallTime.ofDay(original.start)
     private var length = if (original.allDay || original.isReminder) 60L else original.end - original.start
 
-    fun setTitle(text: String) { draft = draft.copy(title = text.replace('\n', ' ')) }
+    /** Writes the title, and reads what it says of the time ([suggestion]). */
+    fun setTitle(text: String) {
+        draft = draft.copy(title = text.replace('\n', ' '))
+        // A title that came with the event is one, whatever it says: "Flight 10:30".
+        suggestion = if (draft.title == original.title) null else QuickEntry.read(draft.title, calendar.today, places = draft.location.isBlank())
+        suggestion?.let { suggested = it }
+    }
     fun setLocation(text: String) { draft = draft.copy(location = text.replace('\n', ' ')) }
     fun setNotes(text: String) { draft = draft.copy(notes = text) }
 
@@ -111,6 +124,28 @@ class EventEditorModel(
             draft = now.copy(repeat = null, otherRule = null, notify = emptyList(), task = now.task.copy(dated = false))
             ring = null
         }
+    }
+
+    /**
+     * Takes the [suggestion] over: the day, the hours, the repeat and the place out of the title
+     * and into where they belong. What it does not say stays as it is.
+     */
+    fun take() {
+        val entry = suggestion ?: return
+        suggestion = null
+        picking = null
+        draft = draft.copy(title = entry.title, location = entry.place ?: draft.location)
+        if (!dated) setDated(true)
+        val last = entry.lastDay
+        if (last != null && !reminder) setAllDay(true)
+        if (entry.from != null) setAllDay(false)
+        entry.day?.let(::startOn)
+        entry.from?.let(::startAt)
+        val length = entry.minutes
+        if (!reminder) {
+            if (last != null) endOn(last) else if (length != null && !draft.allDay) draft = draft.copy(end = draft.start + length)
+        }
+        entry.repeat?.let { draft = draft.copy(repeat = it, otherRule = null) }
     }
 
     private fun makeMoment(on: Boolean) {
@@ -158,12 +193,12 @@ class EventEditorModel(
             picking = null
             return
         }
-        part = TimePart.Hours
         when (which) {
             Picking.StartDay -> month = CalendarDate.ofEpochDay(firstDay)
             Picking.EndDay -> month = CalendarDate.ofEpochDay(lastDay)
             Picking.Until -> month = CalendarDate.ofEpochDay(draft.repeat?.until ?: firstDay)
-            else -> {}
+            Picking.EndTime -> spanBefore = draft.start..draft.end
+            Picking.StartTime -> {}
         }
         picking = which
     }
@@ -175,20 +210,7 @@ class EventEditorModel(
     fun startAt(minute: Int) = moveStart(firstDay * WallTime.DAY + minute)
 
     private fun moveStart(start: Long) {
-        val now = draft
-        val turn = (WallTime.day(start) - WallTime.day(now.start))
-        draft = now.copy(start = start, end = start + now.end - now.start, repeat = now.repeat?.let { turned(it, turn, WallTime.day(start)) })
-    }
-
-    // The repeat of an event that moved by [by] days: Tuesdays become Wednesdays with it.
-    private fun turned(repeat: Repeat, by: Long, start: Long): Repeat {
-        if (by == 0L) return repeat
-        val turn = by.mod(7)
-        return repeat.copy(
-            days = ((repeat.days shl turn) or (repeat.days shr (7 - turn))) and 0b1111111,
-            nth = if (repeat.nth == 0) 0 else Repeat.nthOf(CalendarDate.ofEpochDay(start)),
-            until = repeat.until?.coerceAtLeast(start),
-        )
+        draft = moved(draft, start, start + draft.end - draft.start)
     }
 
     /** Ends on [day]; before the start, the start goes along. */
@@ -196,8 +218,16 @@ class EventEditorModel(
         if (draft.allDay) moveEnd((day + 1) * WallTime.DAY) else moveEnd(day * WallTime.DAY + WallTime.ofDay(draft.end))
     }
 
-    /** Ends at [minute] of its day; before the start, the start goes along. */
-    fun endAt(minute: Int) = moveEnd(lastDay * WallTime.DAY + minute)
+    /**
+     * Ends at [minute] of its day; before the start, the start goes along. It is where it was
+     * again once the end is behind it: a wheel that was turned too far is turned back.
+     */
+    fun endAt(minute: Int) {
+        val end = lastDay * WallTime.DAY + minute
+        val start = if (end > spanBefore.first) spanBefore.first else end - (spanBefore.last - spanBefore.first)
+        if (start != draft.start) moveStart(start)
+        draft = draft.copy(end = end)
+    }
 
     private fun moveEnd(end: Long) {
         val now = draft
@@ -330,6 +360,23 @@ class EventEditorModel(
     companion object {
         // 9:00 on the day, in minutes before its midnight.
         private const val MORNING = -540
+
+        /** [event] from [start] to [end], with the days of its repeat turned along. */
+        fun moved(event: EventDraft, start: Long, end: Long): EventDraft {
+            val by = WallTime.day(start) - WallTime.day(event.start)
+            return event.copy(start = start, end = end, repeat = event.repeat?.let { turned(it, by, WallTime.day(start)) })
+        }
+
+        // The repeat of an event that moved by [by] days: Tuesdays become Wednesdays with it.
+        private fun turned(repeat: Repeat, by: Long, start: Long): Repeat {
+            if (by == 0L) return repeat
+            val turn = by.mod(7)
+            return repeat.copy(
+                days = ((repeat.days shl turn) or (repeat.days shr (7 - turn))) and 0b1111111,
+                nth = if (repeat.nth == 0) 0 else Repeat.nthOf(CalendarDate.ofEpochDay(start)),
+                until = repeat.until?.coerceAtLeast(start),
+            )
+        }
 
         /** What a change of [event], opened at one of its times, can be for. */
         fun scopesOf(event: EventDraft, repeatChanged: Boolean = false): List<EditScope> = when {
