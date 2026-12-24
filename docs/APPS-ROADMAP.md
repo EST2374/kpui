@@ -2634,7 +2634,8 @@ became a page of kpui Health.
 - [x] **Android** (`StepsAndroid.kt`): the sensor counts only while an app listens. "Count all day"
   keeps a foreground service of the type `health` for that, with a silent notification that shows
   the steps; it holds no wake lock, and the sensor keeps the steps for up to five minutes while
-  the phone is awake and as long as it sleeps. Without it the app listens while it runs and looks
+  the phone is awake and as long as it sleeps. The S24's sensor cannot keep them: it counts on
+  while the phone sleeps, so it is asked anew when the screen turns on. Without the service the app listens while it runs and looks
   at the counter once an hour (`StepsJob`). It goes on after a restart and an update; the launcher
   sees to that too, since Android can lose the message about an update of the app that is the home
   screen (seen on the S24, two of four updates). Android 10 and later ask for "Physical activity"

@@ -70,7 +70,7 @@ object Steps {
         if (model.counting) model.tell()
     }
 
-    /** Asks the sensor for the steps it still holds back, which come to the model a moment later. */
+    /** Asks the sensor for the steps it has not told yet, which come to the model a moment later. */
     fun flush() {
         platform?.flush()
     }
@@ -95,6 +95,9 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
     private val sensors = context.getSystemService(SensorManager::class.java)
     // The one that does not wake the phone: a step can wait until something else does.
     private val sensor: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    // Whether the sensor can keep steps back. One that cannot loses what it says while the phone
+    // sleeps, though it counts on: its next word has those steps in it.
+    private val holdsBack = sensor != null && sensor.fifoMaxEventCount > 0
     private val main = Handler(Looper.getMainLooper())
     private val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
@@ -130,8 +133,10 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
         listening = null
         if (how == null) return
         // Asleep, the phone keeps the steps in the sensor and hands them over when it wakes; awake
-        // it does so every few minutes. With the screen on them they come one by one.
-        val latency = if (how) 0 else BATCH_MICROS
+        // it does so every few minutes. With the screen on them they come one by one. A sensor that
+        // holds nothing back is not asked to: Android should ignore it there, but Samsung's
+        // (Galaxy S24) is handed the five minutes all the same.
+        val latency = if (how || !holdsBack) 0 else BATCH_MICROS
         if (sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL, latency, main)) listening = how
         else Log.w(TAG, "The step sensor cannot be listened to")
     }
@@ -143,7 +148,15 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
     override fun changed() = StepsWidgets.update(context)
 
     fun flush() {
-        if (listening == false) sensors?.flush(listener)
+        if (listening != false) return
+        if (holdsBack) {
+            sensors?.flush(listener)
+        } else {
+            // Nothing is held back that a flush could bring, but a sensor that is listened to anew
+            // says at once where it stands.
+            listen(null)
+            listen(false)
+        }
     }
 
     private companion object {
