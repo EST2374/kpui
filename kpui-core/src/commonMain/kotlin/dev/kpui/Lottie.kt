@@ -1132,17 +1132,42 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     // row), and what is over is left out of such a picture, which would never come otherwise.
     private var work = MAX_WORK
 
-    private fun spend(): Boolean {
-        if (work <= 0) return false
-        work--
+    private fun spend(cost: Int = 1): Boolean {
+        if (work < cost) return false
+        work -= cost
         return true
     }
+
+    // How many layers of the scene are around what is drawn now.
+    private var deep = 0
+
+    /** Whether [layers] of the scene, one in the other, may still be opened here. They are paid for then. */
+    private fun opens(layers: Int): Boolean = deep + layers <= MOST_DEEP && spend(layers * LAYER_WORK)
+
+    /**
+     * Draws [block] into a layer of the scene. Each is a picture as large as the animation, with
+     * memory of its own as long as it is open, so a file gets only so many of them ([opens]).
+     */
+    private inline fun grouped(opacity: Float, blend: BlendMode = BlendMode.Normal, block: () -> Unit) {
+        if (!opens(1)) return
+        scene.pushLayer(opacity, blend)
+        deep++
+        block()
+        deep--
+        scene.popLayer()
+    }
+
+    /** How many of [paths] have a soft edge, for which a renderer blurs a picture of the path. */
+    private fun soft(paths: List<PathClip>): Int = paths.count { it.isSoft }
 
     // What [pictured] may still look at.
     private var looks = MAX_WORK
 
     fun comp(comp: LottieComp, frame: Float, matrix: Matrix2D) {
-        if (comp.blends) scene.pushLayer(1f)
+        if (comp.blends) grouped(1f) { layers(comp, frame, matrix) } else layers(comp, frame, matrix)
+    }
+
+    private fun layers(comp: LottieComp, frame: Float, matrix: Matrix2D) {
         // The first layer is on top: drawn last.
         for (i in comp.layers.indices.reversed()) {
             val layer = comp.layers[i]
@@ -1150,7 +1175,6 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             if (frame < layer.inPoint || frame >= layer.outPoint) continue
             layer(comp, i, frame, matrix)
         }
-        if (comp.blends) scene.popLayer()
     }
 
     private fun layer(comp: LottieComp, index: Int, frame: Float, base: Matrix2D) {
@@ -1167,11 +1191,15 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         }
         if (layer.masks.isNotEmpty()) opacity *= strongest(layer.masks, frame)
         if (opacity <= 0f) return
-        val layered = opacity < 1f || layer.blend != BlendMode.Normal
-        if (layered) scene.pushLayer(opacity, layer.blend)
-        cut(cut, { cut.any { it.isSoft } || pictured(layer, frame) }) { withEffects(layer, frame, base, matrix) }
-        if (layered) scene.popLayer()
+        if (opacity < 1f || layer.blend != BlendMode.Normal) {
+            grouped(opacity, layer.blend) { cutLayer(layer, frame, base, matrix, cut) }
+        } else {
+            cutLayer(layer, frame, base, matrix, cut)
+        }
     }
+
+    private fun cutLayer(layer: LottieLayer, frame: Float, base: Matrix2D, matrix: Matrix2D, by: List<PathClip>) =
+        cut(by, { by.any { it.isSoft } || pictured(layer, frame) }) { withEffects(layer, frame, base, matrix) }
 
     /**
      * Draws what [block] does cut by [by]. Each shape is cut on its own where that comes to the
@@ -1182,8 +1210,12 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     private inline fun cut(by: List<PathClip>, together: () -> Boolean, block: () -> Unit) {
         if (by.isEmpty()) return block()
         if (together()) {
+            // Both or none: what is not cut would show where the file hides it.
+            if (!opens(2) || !spend(soft(by) * LAYER_WORK)) return
             scene.pushLayer(1f)
+            deep++
             block()
+            deep--
             scene.pushLayer(1f, BlendMode.Mask)
             val page = polygon(floatArrayOf(stage.x, stage.y, stage.right, stage.y, stage.right, stage.bottom, stage.x, stage.bottom), Matrix2D.scale(1f, 1f))
             scene.path(Path().also { add(page, it) }, 0f, 0f, PathPaint(Color.Black, clips = by))
@@ -1230,11 +1262,8 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             blur = hypot(blur, now.blur * space.lengthScale)
             tones = listOf(LottieEffect.Tone(LottieEffect.Kind.Fill, now.color, 1f)) + tones
             // The shapes of a layer throw one shadow together: see-through as a whole.
-            if (now.opacity < 1f) scene.pushLayer(now.opacity)
-            val x = space.a * now.x + space.c * now.y
-            val y = space.b * now.x + space.d * now.y
-            masked(layer, frame, Matrix2D.translate(x, y).times(matrix))
-            if (now.opacity < 1f) scene.popLayer()
+            val moved = Matrix2D.translate(space.a * now.x + space.c * now.y, space.b * now.x + space.d * now.y).times(matrix)
+            if (now.opacity < 1f) grouped(now.opacity) { masked(layer, frame, moved) } else masked(layer, frame, moved)
             shade = within
             tones = colors
             blur = own
@@ -1427,6 +1456,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val matrix = base.times(letter.matrix)
         val size = document.size * matrix.lengthScale
         if (size < 0.5f) return
+        if (blur > 0f && !spend(LAYER_WORK)) return
         val sharp = style(document.font, size, toned(color))
         var layout = system.layoutAtOwnSize(letter.letter.text, sharp)
         if (blur > 0f && layout is ShapedTextLayout) {
@@ -1440,6 +1470,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     private inline fun turned(matrix: Matrix2D, block: () -> Unit) {
         val turn = atan2(matrix.b, matrix.a) * 180f / PI.toFloat()
         val turned = abs(turn) > 0.01f
+        if (turned && !opens(1)) return
         if (turned) scene.pushLayer(1f, 1f, matrix.tx, matrix.ty, turn)
         block()
         if (turned) scene.popLayer()
@@ -1782,6 +1813,8 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     }
 
     private fun draw(paint: Paint) {
+        val soft = soft(clips) + if (blur > 0f) 1 else 0
+        if (soft > 0 && !spend(soft * LAYER_WORK)) return
         val stroke = paint.stroke
         val plain = paint.gradient == null && clips.isEmpty()
         if (plain && stroke != null && stroke.end == StrokeEnd.Round && stroke.corner == StrokeCorner.Round) {
@@ -2152,6 +2185,15 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
 
         /** Layers and shapes in one picture; the fullest animations of the tests need a few thousand. */
         const val MAX_WORK = 100_000
+
+        /**
+         * What a layer of the scene, or a soft edge, counts of [MAX_WORK]: a picture has at
+         * most 500 of them. The fullest animation of the tests has 29 layers.
+         */
+        const val LAYER_WORK = 200
+
+        /** Layers of the scene in each other: each keeps a picture in memory. The tests' animations have three. */
+        const val MOST_DEEP = 16
 
         /** Precompositions in each other that a matte is looked for in. */
         const val MAX_DEPTH = 32

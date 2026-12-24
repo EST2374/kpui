@@ -260,6 +260,57 @@ class LottieTest {
         assertTrue(paths(file(doubling, """${uses("c0").dropLast(1)},"td":1},$matted""")) <= 100_000)
     }
 
+    @Test
+    fun aFileGetsOnlySoManyLayersOfTheScene() {
+        class Layers(json: String) : SceneVisitor by Nothing {
+            var opened = 0
+            var deepest = 0
+            var soft = 0
+            private var open = 0
+
+            init { Scene().also { Lottie.parse(json).paint(it, 0f, 0f, 0f, 100f, 100f) }.replay(this) }
+
+            private fun push() {
+                opened++
+                open++
+                deepest = maxOf(deepest, open)
+            }
+
+            override fun pushLayer(opacity: Float) = push()
+            override fun pushLayer(opacity: Float, blend: BlendMode) = push()
+            override fun popLayer() { open-- }
+            override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+                soft += paint.clips.count { it.isSoft } + if (path.blur > 0f) 1 else 0
+            }
+            override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) {
+                if (path.blur > 0f) soft++
+            }
+        }
+        val shapes = """"shapes":[{"ty":"rc","p":{"k":[50,50]},"s":{"k":[10,10]},"r":{"k":0}},{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}]"""
+        fun square(extra: String = "") = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{"o":{"k":50}}$extra,$shapes}"""
+        fun file(assets: String, layers: String) = """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[$assets],"layers":[$layers]}"""
+        fun uses(id: String) = """{"ty":0,"ip":0,"op":30,"st":0,"refId":"$id","ks":{"o":{"k":50}},"w":100,"h":100}"""
+
+        // Three hundred see-through layers side by side, more than any animation has, all come.
+        assertEquals(300, Layers(file("", List(300) { square() }.joinToString(","))).opened)
+        // Ten thousand do not: each is a picture as large as the animation. What is in them counts too.
+        val opened = Layers(file("", List(10_000) { square() }.joinToString(","))).opened
+        assertTrue(opened in 450..500, "$opened layers")
+        // Nor thirty in each other, which are in memory all at once.
+        val nested = (0 until 30).joinToString(",") { """{"id":"c$it","layers":[${square()},${uses("c${it + 1}")}]}""" } +
+            "," + """{"id":"c30","layers":[${square()}]}"""
+        assertEquals(16, Layers(file(nested, uses("c0"))).deepest)
+        // A soft edge is a picture too, on a shape and on what cuts one.
+        val feathered = ""","masksProperties":[{"mode":"a","o":{"k":100},"f":{"k":[9,9]},
+            "pt":{"k":{"c":true,"v":[[0,0],[99,0],[99,99]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}]"""
+        val blurred = ""","ef":[{"ty":29,"ef":[{"v":{"k":9}},{"v":{"k":1}},{"v":{"k":0}}]}]"""
+        for (extra in listOf(feathered, blurred)) {
+            val many = Layers(file("", List(10_000) { square(extra) }.joinToString(",")))
+            assertTrue(many.soft in 1..500, "${many.soft} soft edges")
+            assertTrue(many.opened + many.soft <= 500, "${many.opened} layers and ${many.soft} soft edges")
+        }
+    }
+
     /** The paths that [layers] fill, with their paints. */
     private fun painted(layers: String, frame: Float = 0f): List<Pair<Path, PathPaint>> {
         val scene = Scene()

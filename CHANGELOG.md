@@ -10,6 +10,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a Lottie file gets only so many layers of the scene, 500 in a picture and 16 in each
+  other, soft edges counted like layers. Each is a picture as large as the animation, and a file
+  could ask for enough of them to use up a graphics card's memory. The fullest animation of the
+  tests has 29, three in each other.
 - `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
   on a position that moves along a path) is drawn, the missing number read as 0. Painting it
   ended in an `IndexOutOfBoundsException`.
