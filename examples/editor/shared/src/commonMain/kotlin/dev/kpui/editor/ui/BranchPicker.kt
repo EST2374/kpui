@@ -1,0 +1,354 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.editor.model.FileIndex
+import dev.kpui.editor.model.FileSearch
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitBranch
+import kotlinx.coroutines.CancellationException
+
+/**
+ * The branches of the project at [root], to go to one by a few letters of its name or to make
+ * one with the name that was typed, as the list behind IntelliJ's branch widget does
+ * (Ctrl+Shift+B). What else can be done with a branch (merge it into the current one, rename
+ * it, delete it) stands behind the dots of its line, or the right arrow key. What Git has
+ * against it is said in the list, which stays open then.
+ */
+class BranchPicker internal constructor(private val git: Git, private val root: String) : View() {
+    /** Whether the list shows. */
+    var isOpen: Boolean by state(false)
+        private set
+
+    /** The branches, those here before those that only a remote has; empty until Git has said them. */
+    var branches: List<GitBranch> by state(emptyList())
+        private set
+
+    /** What is looked for, or the name for a new branch. */
+    var query: String by state("")
+
+    /** Why the last choice did not work, or `null`. */
+    var refused: String? by state(null)
+        private set
+
+    /** What the last command did, until the next one. */
+    var done: String? by state(null)
+        private set
+
+    /** The branch whose commands show in place of the list, or `null`. */
+    var chosen: GitBranch? by state(null)
+        private set
+
+    /** Whether Git is at work on a command from here. */
+    var busy: Boolean by state(false)
+        private set
+
+    /** Writes what is unsaved, which belongs to the branch that is left; says why it cannot, or `null`. */
+    internal var save: suspend () -> String? = { null }
+
+    /** Called when the project is on another branch, or its files are others. */
+    internal var onChanged: () -> Unit = {}
+
+    /** Called when a merge stopped at files that both branches changed. */
+    internal var onConflict: () -> Unit = {}
+
+    // The new name for [chosen] while it is typed, and how many commits would go with it once that was asked.
+    private var newBranchName: String? by state(null)
+    private var losing: Int? by state(null)
+    private val field = FocusHandle()
+
+    private class Match(val branch: GitBranch, val positions: IntArray)
+
+    /** Shows the list and reads the branches again. */
+    fun open() {
+        query = ""
+        refused = null
+        done = null
+        leave()
+        isOpen = true
+        read()
+    }
+
+    private fun read() {
+        launch {
+            try {
+                val all = git.branches(root)
+                val followed = all.mapNotNullTo(HashSet()) { it.upstream }
+                // One that a branch here follows is the same line of work a second time.
+                branches = all.filter { !it.isRemote } + all.filter { it.isRemote && it.name !in followed }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+            }
+        }
+    }
+
+    /** Hides the list. */
+    fun close() {
+        isOpen = false
+    }
+
+    // The branches that match what was typed: all of them in Git's order, or the best first.
+    private fun matches(): List<Match> {
+        val typed = query.trim()
+        if (typed.isEmpty()) return branches.map { Match(it, IntArray(0)) }
+        return branches.mapNotNull { branch -> FileSearch.match(typed, FileIndex.File(branch.name, branch.name))?.let { it to branch } }
+            .sortedByDescending { it.first.score }.map { (match, branch) -> Match(branch, match.positions) }
+    }
+
+    /** The name that what was typed would give a new branch, or `null` where there is such a branch. */
+    val newName: String?
+        get() = query.trim().replace(' ', '-').takeIf { name -> name.isNotEmpty() && branches.none { it.name == name } }
+
+    /** Goes to [branch]. */
+    fun choose(branch: GitBranch) {
+        if (branch.isCurrent) close() else work {
+            (save() ?: git.switch(root, branch)).also { if (it == null) close() }
+        }
+    }
+
+    /** Makes the branch [name] and goes to it. */
+    fun create(name: String) = work { (save() ?: git.createBranch(root, name)).also { if (it == null) close() } }
+
+    /** Shows what can be done with [branch] in place of the list. */
+    fun commands(branch: GitBranch) {
+        if (busy) return
+        leave()
+        refused = null
+        done = null
+        chosen = branch
+    }
+
+    /** Shows the list again. */
+    fun back() {
+        leave()
+        refused = null
+        field.focus()
+    }
+
+    private fun leave() {
+        chosen = null
+        newBranchName = null
+        losing = null
+    }
+
+    /** Merges [branch] into the current one; one that stops at a conflict goes on where the commit is made. */
+    fun merge(branch: GitBranch) = work {
+        val before = git.files(root)
+        // Git would say the same in more words, and the merge that waits is not this one.
+        if (before?.merging == true) return@work "A merge waits to be committed already"
+        val against = save() ?: git.merge(root, branch)
+        val now = git.files(root)
+        if (against != null && now?.merging == true) {
+            close()
+            onConflict()
+            return@work null
+        }
+        if (against != null) return@work against
+        listAgain(if (now?.commit == before?.commit) "${branch.name} has nothing new" else "Merged ${branch.name} into ${now?.branch}")
+    }
+
+    /** Gives [branch] the name [name]. */
+    fun rename(branch: GitBranch, name: String) = work {
+        val now = name.trim().replace(' ', '-')
+        if (now.isEmpty() || now == branch.name) return@work listAgain(null)
+        git.renameBranch(root, branch, now) ?: listAgain("${branch.name} is $now now")
+    }
+
+    /** Deletes [branch]; asks first where commits would be lost with it, and does it then when [sure]. */
+    fun delete(branch: GitBranch, sure: Boolean = false) = work {
+        val lost = if (sure) 0 else git.onlyOn(root, branch)
+        if (lost > 0) {
+            losing = lost
+            return@work null
+        }
+        git.deleteBranch(root, branch) ?: listAgain("Deleted ${branch.name}")
+    }
+
+    // Back to the list, which Git reads once more; says nothing against it.
+    private fun listAgain(said: String?): String? {
+        back()
+        done = said
+        read()
+        return null
+    }
+
+    private fun work(command: suspend () -> String?) {
+        if (busy) return
+        refused = null
+        done = null
+        busy = true
+        launch {
+            try {
+                refused = command()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+            } finally {
+                busy = false
+            }
+            onChanged()
+        }
+    }
+
+    override fun render(): Element {
+        val shown = isOpen
+        val typed = query
+        val phone = windowSizeClass() == SizeClass.Compact
+        val against = refused
+        val working = busy
+        val result = done
+        return div {
+            popover(shown, onClose = { close() }, Placement.Top) {
+                val palette = theme.palette
+                val found = if (shown) matches() else emptyList()
+                val name = newName
+                id("branches")
+                val size = windowSize()
+                col(); gap(4.px); p(6.px); w(minOf(560f, size.width - 16f).coerceAtLeast(0f).px)
+                bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+                role(Role.Dialog); label("Git branches")
+                val branch = chosen
+                onKeyDown { event ->
+                    when (event.key) {
+                        Keys.Down -> event.window.focusNext()
+                        Keys.Up -> event.window.focusPrevious()
+                        Keys.Escape -> if (chosen != null) back() else event.propagate()
+                        else -> event.propagate()
+                    }
+                }
+                if (branch == null) {
+                    text(if (working) "Working…" else "Git branches") { px(6.px); pt(2.px); textSize(12.px); medium(); textColor(palette.textMuted) }
+                    textField(typed, "Branch to go to, or a name for a new one", style = {
+                        id("branchQuery"); trackFocus(field)
+                        onSubmit {
+                            // Read here and not above: Enter can come before the next frame.
+                            val first = matches().firstOrNull()?.branch
+                            val new = newName
+                            if (first != null) choose(first) else if (new != null) create(new)
+                        }
+                    }) {
+                        query = it
+                        refused = null
+                        done = null
+                    }
+                } else div {
+                    row(); itemsCenter(); gap(4.px)
+                    button("‹", ButtonVariant.Ghost) {
+                        id("branchBack"); label("All branches"); size(if (phone) 44.px else 26.px); textSize(18.px); shrink0(); onClick { back() }
+                    }
+                    text(branch.name) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px) }
+                    if (working) text("Working…") { px(6.px); textSize(12.px); textColor(palette.textMuted); shrink0() }
+                }
+                if (against != null) div {
+                    id("branchProblem"); px(6.px); py(4.px); maxH(160.px); overflowYScroll()
+                    selectableText(against) { textColor(palette.danger); textSize(12.px); wFull() }
+                }
+                if (against == null && result != null) text(result) { px(6.px); py(4.px); textSize(12.px); textColor(palette.textMuted) }
+                if (branch == null) list(this, found, name, phone) else commandsOf(this, branch, phone)
+            }.motion(theme.motion.dialog)
+        }
+    }
+
+    private fun list(box: Div, found: List<Match>, name: String?, phone: Boolean) {
+        val palette = theme.palette
+        val working = busy
+        box.div {
+            id("branchList"); col(); overflowYScroll(); maxH(400.px)
+            for ((i, match) in found.take(MOST).withIndex()) {
+                val branch = match.branch
+                line(this, "branch:" + branch.name, "Go to ${branch.name}", first = i == 0, phone, enabled = !working, press = { choose(branch) }, more = { commands(branch) }) {
+                    div {
+                        size(14.px); shrink0()
+                        if (branch.isCurrent) icon(Icons.Check) { size(14.px); stroke(2.5f); color(palette.accent) }
+                    }
+                    div {
+                        row(); minW(0.px); overflowHidden()
+                        if (branch.isCurrent) medium()
+                        marked(this, branch.name, match.positions, 0, palette)
+                    }
+                    spacer()
+                    text(branch.age) { textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0() }
+                }
+            }
+            if (name != null) line(this, "newBranch", "New branch $name", first = found.isEmpty(), phone, enabled = !working, press = { create(name) }) {
+                div { size(14.px); shrink0(); center(); text("+") { textColor(palette.textMuted) } }
+                text("New branch") { shrink0() }
+                text(name) { medium(); maxLines(1); ellipsis(); minW(0.px) }
+            }
+        }
+    }
+
+    // What can be done with one branch; a new name and the question about lost commits come in its place.
+    private fun commandsOf(box: Div, branch: GitBranch, phone: Boolean) {
+        val palette = theme.palette
+        val working = busy
+        val typed = newBranchName
+        val lost = losing
+        val high = if (phone) 44.px else 30.px
+        if (typed != null) {
+            box.textField(typed, "New name", style = { id("branchName"); autoFocus(); onSubmit { rename(branch, newBranchName.orEmpty()) } }) { newBranchName = it }
+            if (branch.upstream != null) box.text("${branch.upstream} keeps its name.") { px(6.px); textSize(12.px); textColor(palette.textMuted) }
+            box.div {
+                row(); gap(8.px); justifyEnd(); p(4.px)
+                button("Cancel") { id("renameCancel"); h(high); onClick { newBranchName = null } }
+                button("Rename", ButtonVariant.Primary) { id("renameYes"); h(high); enabled(!working); onClick { rename(branch, newBranchName.orEmpty()) } }
+            }
+            return
+        }
+        if (lost != null) {
+            // Enter on "Delete" that is held a little long must not answer this too.
+            box.text("${if (lost == 1) "1 commit is" else "$lost commits are"} on no other branch, and lost with this one.") { px(6.px); py(4.px) }
+            box.div {
+                row(); gap(8.px); justifyEnd(); p(4.px)
+                button("Cancel") { id("deleteCancel"); h(high); autoFocus(); onClick { losing = null } }
+                button("Delete anyway", ButtonVariant.Danger) { id("deleteYes"); h(high); enabled(!working); onClick { delete(branch, sure = true) } }
+            }
+            return
+        }
+        val current = branches.firstOrNull { it.isCurrent }?.name
+        fun command(key: String, name: String, first: Boolean = false, press: () -> Unit) =
+            line(box, key, name, first, phone, enabled = !working, press = press, focused = first) { text(name) { maxLines(1); ellipsis(); minW(0.px) } }
+        if (!branch.isCurrent) {
+            command("goTo", "Go to this branch", first = true) { choose(branch) }
+            // A commit without a branch can take one in as well, and has no name.
+            command("merge", "Merge into ${current ?: "the current commit"}") { merge(branch) }
+        }
+        // One that a remote has is not this computer's to change.
+        if (!branch.isRemote) command("rename", "Rename…", first = branch.isCurrent) { newBranchName = branch.name }
+        if (!branch.isRemote && !branch.isCurrent) command("delete", "Delete") { delete(branch) }
+    }
+
+    private fun line(list: Div, key: String, name: String, first: Boolean, phone: Boolean, enabled: Boolean, press: () -> Unit, more: (() -> Unit)? = null, focused: Boolean = false, cells: Div.() -> Unit) {
+        val palette = theme.palette
+        list.div {
+            id(key)
+            row(); itemsCenter(); gap(10.px); h(if (phone) 44.px else 30.px); shrink0(); px(10.px); rounded(4.px); minW(0.px)
+            cursorPointer(); focusable(); enabled(enabled); role(Role.MenuItem); label(name)
+            // What Enter in the field takes.
+            if (first) bg(palette.surfaceHover)
+            hover { bg(palette.surfaceHover) }
+            focusVisible { bg(palette.surfaceHover) }
+            if (focused) autoFocus()
+            cells()
+            onClick { press() }
+            if (more != null) {
+                pr(if (phone) 0.px else 4.px)
+                onKeyDown { event -> if (event.key == Keys.Right) more() else event.propagate() }
+                button("⋯", ButtonVariant.Ghost) {
+                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rename, delete")
+                    if (phone) size(44.px) else { w(28.px); h(24.px) }
+                    shrink0(); enabled(enabled); onClick { more() }
+                    // The arrow keys go from branch to branch; the one to the right does the same as this.
+                    focusable(false)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        // Not every branch of a large project becomes elements: whoever has more types a letter.
+        const val MOST = 200
+    }
+}

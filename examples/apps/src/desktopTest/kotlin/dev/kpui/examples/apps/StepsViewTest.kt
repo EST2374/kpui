@@ -238,7 +238,7 @@ class StepsViewTest {
         window.click("delete")
         window.renderFrame()
         assertEquals(2050, model.log.total(today), "asked first")
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.slide()
         assertEquals(0, model.log.total(today))
         assertTrue(platform.on, "and counting goes on")

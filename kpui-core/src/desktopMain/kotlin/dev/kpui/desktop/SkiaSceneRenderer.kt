@@ -1,5 +1,6 @@
 package dev.kpui.desktop
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
@@ -34,6 +35,7 @@ import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PaintStrokeCap
 import org.jetbrains.skia.PaintStrokeJoin
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathFillMode
 import org.jetbrains.skia.PathOp
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
@@ -73,6 +75,12 @@ class SkiaSceneRenderer internal constructor(
         paint.shader = null
         paint.maskFilter = null
         paint.mode = PaintMode.FILL
+    }
+
+    // An animation whose blur moves asks for another one in every frame, hence the bound.
+    private fun blur(sigma: Float): MaskFilter {
+        if (blurs.size > KEPT_BLURS) blurs.clear()
+        return blurs.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
     }
 
     private fun applyFill(fill: Fill, x: Float, y: Float, width: Float, height: Float) {
@@ -154,7 +162,7 @@ class SkiaSceneRenderer internal constructor(
         paint.color = shadow.color.argb
         if (shadow.blur > 0f) {
             val sigma = shadow.blur / 2f
-            paint.maskFilter = blurs.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
+            paint.maskFilter = blur(sigma)
         }
         canvas.drawRRect(
             rrect(
@@ -189,7 +197,7 @@ class SkiaSceneRenderer internal constructor(
         if (blur > 0f) {
             // As for a box: CSS takes a blur as twice the sigma.
             val sigma = blur / 2f
-            paint.maskFilter = blurs.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
+            paint.maskFilter = blur(sigma)
         }
         canvas.drawTextBlob(blob, x + offsetX, y + offsetY, paint)
     }
@@ -252,6 +260,7 @@ class SkiaSceneRenderer internal constructor(
         if (!fill.isTransparent) {
             resetPaint()
             paint.color = fill.argb
+            paint.maskFilter = softEdge(path)
             canvas.drawPath(native, paint)
         }
         if (!stroke.isTransparent) {
@@ -261,6 +270,7 @@ class SkiaSceneRenderer internal constructor(
             paint.strokeWidth = strokeWidth
             paint.strokeCap = PaintStrokeCap.ROUND
             paint.strokeJoin = PaintStrokeJoin.ROUND
+            paint.maskFilter = softEdge(path)
             canvas.drawPath(native, paint)
         }
         canvas.restore()
@@ -271,10 +281,19 @@ class SkiaSceneRenderer internal constructor(
         if (gradient == null && paint.color.isTransparent) return
         canvas.save()
         canvas.translate(x, y)
+        var soft = false
         for (clip in paint.clips) {
+            if (clip.isSoft) {
+                soft = true
+                continue
+            }
             val native = clip.platformClip as? NativeClip ?: nativeClip(clip).also { clip.platformClip = it }
             canvas.clipPath(native.path, if (native.outside) ClipMode.DIFFERENCE else ClipMode.INTERSECT, true)
         }
+        val native = native(path)
+        // What soft clips leave is worked out in a layer of its own, no larger than the path.
+        val bounds = if (soft) native.bounds.inflate(1.5f * path.blur + 2f) else null
+        if (soft) canvas.saveLayer(bounds, null)
         resetPaint()
         if (gradient == null || !gradient.hasExtent) {
             this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
@@ -282,8 +301,38 @@ class SkiaSceneRenderer internal constructor(
             this.paint.color = 0xFF000000.toInt()
             this.paint.shader = shader(gradient)
         }
-        canvas.drawPath(native(path), this.paint)
+        this.paint.maskFilter = softEdge(path)
+        canvas.drawPath(native, this.paint)
+        if (soft) {
+            for (clip in paint.clips) if (clip.isSoft) softClip(clip, bounds!!)
+            canvas.restore()
+        }
         canvas.restore()
+    }
+
+    private fun softEdge(path: Path): MaskFilter? = if (path.blur > 0f) blur(path.blur / 2f) else null
+
+    /** Leaves of what is drawn within [bounds] so far what [clip] lets through: a clip of Skia's is never soft. */
+    private fun softClip(clip: PathClip, bounds: SkiaRect) {
+        if (clip.shapes.isEmpty() && clip.holes.size == 1) return cover(clip.holes[0], SkiaBlendMode.DST_OUT)
+        canvas.saveLayer(bounds, Paint().apply { blendMode = SkiaBlendMode.DST_IN })
+        for (shape in clip.shapes) cover(shape, SkiaBlendMode.SRC_OVER)
+        for (hole in clip.holes) {
+            canvas.saveLayer(bounds, null)
+            canvas.drawPaint(Paint())
+            cover(hole, SkiaBlendMode.DST_OUT)
+            canvas.restore()
+        }
+        canvas.restore()
+    }
+
+    private fun cover(path: Path, blend: SkiaBlendMode) {
+        resetPaint()
+        paint.color = 0xFF000000.toInt()
+        paint.blendMode = blend
+        paint.maskFilter = softEdge(path)
+        canvas.drawPath(native(path), paint)
+        paint.blendMode = SkiaBlendMode.SRC_OVER
     }
 
     private fun shader(gradient: PathGradient): Shader {
@@ -375,6 +424,33 @@ class SkiaSceneRenderer internal constructor(
         canvas.translate(-originX, -originY)
     }
 
+    override fun pushLayer(opacity: Float, blend: BlendMode) {
+        val layerPaint = Paint().apply {
+            alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+            blendMode = when (blend) {
+                BlendMode.Normal -> SkiaBlendMode.SRC_OVER
+                BlendMode.Multiply -> SkiaBlendMode.MULTIPLY
+                BlendMode.Screen -> SkiaBlendMode.SCREEN
+                BlendMode.Overlay -> SkiaBlendMode.OVERLAY
+                BlendMode.Darken -> SkiaBlendMode.DARKEN
+                BlendMode.Lighten -> SkiaBlendMode.LIGHTEN
+                BlendMode.ColorDodge -> SkiaBlendMode.COLOR_DODGE
+                BlendMode.ColorBurn -> SkiaBlendMode.COLOR_BURN
+                BlendMode.HardLight -> SkiaBlendMode.HARD_LIGHT
+                BlendMode.SoftLight -> SkiaBlendMode.SOFT_LIGHT
+                BlendMode.Difference -> SkiaBlendMode.DIFFERENCE
+                BlendMode.Exclusion -> SkiaBlendMode.EXCLUSION
+                BlendMode.Hue -> SkiaBlendMode.HUE
+                BlendMode.Saturation -> SkiaBlendMode.SATURATION
+                BlendMode.Color -> SkiaBlendMode.COLOR
+                BlendMode.Luminosity -> SkiaBlendMode.LUMINOSITY
+                BlendMode.Add -> SkiaBlendMode.PLUS
+                BlendMode.Mask -> SkiaBlendMode.DST_IN
+            }
+        }
+        canvas.saveLayer(EVERYTHING, layerPaint)
+    }
+
     override fun popLayer() { canvas.restore() }
 
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
@@ -384,7 +460,7 @@ class SkiaSceneRenderer internal constructor(
         triangles.draw(canvas, xy, colors, count, x, y, pictures)
 
     private fun buildPath(source: Path): SkiaPath {
-        val builder = PathBuilder()
+        val builder = PathBuilder(if (source.isEvenOdd) PathFillMode.EVEN_ODD else PathFillMode.WINDING)
         val p = source.coordinates
         var i = 0
         for (k in 0 until source.verbCount) {
@@ -401,5 +477,6 @@ class SkiaSceneRenderer internal constructor(
 
     private companion object {
         val EVERYTHING = SkiaRect(-1e6f, -1e6f, 1e6f, 1e6f)
+        const val KEPT_BLURS = 64
     }
 }

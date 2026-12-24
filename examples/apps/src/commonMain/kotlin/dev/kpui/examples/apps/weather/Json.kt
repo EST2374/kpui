@@ -76,22 +76,40 @@ internal object Json {
     private class Reader(val s: String) {
         var i = 0
 
+        // How deep arrays and objects are nested where the reader is.
+        private var depth = 0
+
         fun space() {
             while (i < s.length && s[i].isWhitespace()) i++
         }
 
+        // The character the reader is at. Text that was cut short ends in the middle of a value:
+        // that is text that is not JSON, as any other, and not an index past its end.
+        private fun peek(): Char {
+            require(i < s.length) { "Unexpected end" }
+            return s[i]
+        }
+
+        private fun next(): Char = peek().also { i++ }
+
         fun value(): Any? {
             space()
-            require(i < s.length) { "Unexpected end" }
-            return when (val c = s[i]) {
-                '{' -> obj()
-                '[' -> array()
+            return when (val c = peek()) {
+                '{' -> nested { obj() }
+                '[' -> nested { array() }
                 '"' -> string()
                 't' -> word("true", true)
                 'f' -> word("false", false)
                 'n' -> word("null", null)
                 else -> if (c == '-' || c.isDigit()) number() else throw IllegalArgumentException("Unexpected '$c' at $i")
             }
+        }
+
+        // Each level is a call inside a call: text of nothing but brackets would use up the stack.
+        private inline fun <T> nested(read: () -> T): T {
+            require(depth < MAX_DEPTH) { "Nested deeper than $MAX_DEPTH at $i" }
+            depth++
+            return read().also { depth-- }
         }
 
         private fun word(w: String, v: Any?): Any? {
@@ -115,13 +133,17 @@ internal object Json {
                 when (c) {
                     '"' -> return out.toString()
                     '\\' -> {
-                        when (val e = s[i++]) {
+                        when (val e = next()) {
                             'n' -> out.append('\n')
                             't' -> out.append('\t')
                             'r' -> out.append('\r')
                             'b' -> out.append('\b')
                             'f' -> out.append('\u000C')
-                            'u' -> { out.append(s.substring(i, i + 4).toInt(16).toChar()); i += 4 }
+                            'u' -> {
+                                require(i + 4 <= s.length) { "Unterminated string" }
+                                out.append(s.substring(i, i + 4).toInt(16).toChar())
+                                i += 4
+                            }
                             else -> out.append(e)
                         }
                     }
@@ -134,11 +156,11 @@ internal object Json {
             i++
             val out = ArrayList<Any?>()
             space()
-            if (s[i] == ']') { i++; return out }
+            if (peek() == ']') { i++; return out }
             while (true) {
                 out.add(value())
                 space()
-                when (s[i++]) {
+                when (next()) {
                     ',' -> continue
                     ']' -> return out
                     else -> throw IllegalArgumentException("Expected , or ] at ${i - 1}")
@@ -150,16 +172,16 @@ internal object Json {
             i++
             val out = LinkedHashMap<String, Any?>()
             space()
-            if (s[i] == '}') { i++; return out }
+            if (peek() == '}') { i++; return out }
             while (true) {
                 space()
-                require(s[i] == '"') { "Expected a key at $i" }
+                require(peek() == '"') { "Expected a key at $i" }
                 val key = string()
                 space()
-                require(s[i++] == ':') { "Expected : at ${i - 1}" }
+                require(next() == ':') { "Expected : at ${i - 1}" }
                 out[key] = value()
                 space()
-                when (s[i++]) {
+                when (next()) {
                     ',' -> continue
                     '}' -> return out
                     else -> throw IllegalArgumentException("Expected , or } at ${i - 1}")
@@ -167,4 +189,7 @@ internal object Json {
             }
         }
     }
+
+    // More levels than any answer the apps read has, and few enough for the smallest stack.
+    private const val MAX_DEPTH = 200
 }

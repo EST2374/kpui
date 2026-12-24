@@ -5,6 +5,15 @@ Planned 2026-12-19; what is built is marked in each item.
 
 ## Where things stand
 
+As of 2026-12-24, nothing for Android has been released yet, but what a first release needs is
+built (R1 to R3, R5, R6). It waits for the maintainer: the release key as a secret of the
+environment `apps-release`, the key of the project's repository, the domain the ids stem from
+(R10), and the first tag ([RELEASING.md](RELEASING.md)). The launcher, the calculator, the clock and the photos go first,
+each with an id of its own (`dev.kpui.launcher`, ...) and at version 0.1.0; the keyboard has one
+too. In the meantime the development APK is what runs on the maintainer's phone.
+
+How it stood when this was planned (2026-12-19), which says why each item is there:
+
 - Every app is an activity of one APK, `examples/android`, with the id
   `dev.kpui.examples.gallery` ([APPS-ROADMAP.md](APPS-ROADMAP.md), "Where the code goes").
 - `versionCode` is `1` and `versionName` `0.1.0`, and neither ever changes.
@@ -54,16 +63,16 @@ once people other than the maintainer depend on the apps.
 ## Status
 
 - [x] R0 A project debug key, so that builds from every machine install over each other
-- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: —
-- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
-- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2
-- [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11
-- [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1
-- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5
+- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps
+- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built, waits for the first tag
+- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · built, waits for the first release
+- [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11 · built for the first four apps, to be done on the maintainer's phone
+- [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1 · begun
+- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · built, first real run with an app's second release
 - [ ] R7 A beta channel · Depends on: R3
 - [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
-- [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4
-- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4
+- [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4 · built, a look at it on a phone is left
+- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for the first release and for F-Droid's six months in public
 - [ ] R11 Google's developer verification: the apps registered before it reaches Europe · Depends on: R1, R2
 
 Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
@@ -405,6 +414,10 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     library's manifest brings it in. Two things open a page in the browser, on a tap: "Send
     feedback" (the project's issues on GitHub) and the launcher's web search, which goes to the
     search engine chosen in its settings, Startpage unless someone changes it.
+  - One thing leaves the phone without that permission: the photos give the places of the
+    pictures to Android's own `Geocoder` when the search opens, to name the towns
+    (`AndroidMedia.townAt`). On most phones that is Google's and asks its server. No picture goes
+    there, but the store text does not say so yet; it should, or the names should be a choice.
 - What F-Droid asks for beyond the build
   ([inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/), read on 2026-12-23):
   - **Six months of development in public**, unless the app is known to have users. The repository

@@ -679,7 +679,7 @@ void main() {
 }
 """
 
-    const val LAYER_FRAGMENT = FRAGMENT + """
+    private const val LAYER_COLOR = FRAGMENT + """
 // The layer's pixel in column p.x and row p.y from the top, nothing beyond its edges. The
 // texture's rows count from the bottom, as it was drawn.
 vec4 layer_texel(ivec2 p, ivec2 size) {
@@ -689,15 +689,14 @@ vec4 layer_texel(ivec2 p, ivec2 size) {
     return texelFetch(u_page, ivec2(p.x, size.y - 1 - p.y), 0);
 }
 
-void main() {
+vec4 layer_color() {
     int first = 4 * v_instance;
     vec4 layer = at(first);
     vec4 turn = at(first + 1);
     float scale = layer.y <= 0.0 ? 1.0 : layer.y;
     if (scale == 1.0 && turn.x == 1.0 && turn.y == 0.0) {
         // Row for row as the layer was drawn: both count from the bottom.
-        frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * layer.x;
-        return;
+        return texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * layer.x;
     }
     vec2 origin = layer.zw;
     // Back by the angle, then by the size: where this pixel came from.
@@ -711,7 +710,106 @@ void main() {
     vec4 top = mix(layer_texel(p, size), layer_texel(p + ivec2(1, 0), size), f.x);
     vec4 bottom = mix(layer_texel(p + ivec2(0, 1), size), layer_texel(p + ivec2(1, 1), size), f.x);
     float clip = clip_coverage(pixel(), at(first + 2), at(first + 3));
-    frag_color = mix(top, bottom, f.y) * (layer.x * clip);
+    return mix(top, bottom, f.y) * (layer.x * clip);
+}
+"""
+
+    const val LAYER_FRAGMENT = LAYER_COLOR + """
+void main() {
+    frag_color = layer_color();
+}
+"""
+
+    /** [Shaders.BLEND_FRAGMENT]: the outer layer's texture comes as `u_backdrop`. */
+    const val BLEND_FRAGMENT = LAYER_COLOR + """
+uniform sampler2D u_backdrop;
+
+vec3 hard_light(vec3 b, vec3 s) {
+    vec3 bright = 2.0 * s - 1.0;
+    return mix(b + bright - b * bright, 2.0 * b * s, lessThanEqual(s, vec3(0.5)));
+}
+
+vec3 soft_light(vec3 b, vec3 s) {
+    vec3 lifted = mix(sqrt(b), ((16.0 * b - 12.0) * b + 4.0) * b, lessThanEqual(b, vec3(0.25)));
+    return mix(b + (2.0 * s - 1.0) * (lifted - b), b - (1.0 - 2.0 * s) * b * (1.0 - b), lessThanEqual(s, vec3(0.5)));
+}
+
+vec3 color_dodge(vec3 b, vec3 s) {
+    return mix(min(vec3(1.0), b / max(1.0 - s, vec3(1e-6))), vec3(0.0), lessThanEqual(b, vec3(0.0)));
+}
+
+vec3 color_burn(vec3 b, vec3 s) {
+    return mix(1.0 - min(vec3(1.0), (1.0 - b) / max(s, vec3(1e-6))), vec3(1.0), greaterThanEqual(b, vec3(1.0)));
+}
+
+float luminosity(vec3 c) {
+    return dot(c, vec3(0.3, 0.59, 0.11));
+}
+
+float saturation(vec3 c) {
+    return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z));
+}
+
+vec3 saturated(vec3 c, float s) {
+    float range = saturation(c);
+    return range <= 0.0 ? vec3(0.0) : (c - min(c.x, min(c.y, c.z))) * s / range;
+}
+
+vec3 lit(vec3 color, float l) {
+    vec3 c = color + (l - luminosity(color));
+    float least = min(c.x, min(c.y, c.z));
+    float most = max(c.x, max(c.y, c.z));
+    if (least < 0.0) {
+        c = l + (c - l) * l / (l - least);
+    }
+    if (most > 1.0) {
+        c = l + (c - l) * (1.0 - l) / (most - l);
+    }
+    return c;
+}
+
+vec3 mixed(int mode, vec3 b, vec3 s) {
+    switch (mode) {
+        case 1: return b * s;
+        case 2: return b + s - b * s;
+        case 3: return hard_light(s, b);
+        case 4: return min(b, s);
+        case 5: return max(b, s);
+        case 6: return color_dodge(b, s);
+        case 7: return color_burn(b, s);
+        case 8: return hard_light(b, s);
+        case 9: return soft_light(b, s);
+        case 10: return abs(b - s);
+        case 11: return b + s - 2.0 * b * s;
+        case 12: return lit(saturated(s, saturation(b)), luminosity(b));
+        case 13: return lit(saturated(b, saturation(s)), luminosity(b));
+        case 14: return lit(s, luminosity(b));
+        case 15: return lit(b, luminosity(s));
+    }
+    return s;
+}
+
+void main() {
+    vec4 over = layer_color();
+    // Row for row, as both layers were drawn.
+    vec4 under = texelFetch(u_backdrop, ivec2(gl_FragCoord.xy), 0);
+    int mode = int(at(4 * v_instance + 1).z);
+    if (mode == 16) {
+        frag_color = min(vec4(1.0), over + under);
+        return;
+    }
+    if (mode == 17) {
+        frag_color = under * over.w;
+        return;
+    }
+    vec4 color = over * (1.0 - under.w) + under * (1.0 - over.w);
+    color.w = over.w + under.w * (1.0 - over.w);
+    if (over.w > 0.0 && under.w > 0.0) {
+        vec3 b = min(vec3(1.0), under.xyz / under.w);
+        vec3 s = min(vec3(1.0), over.xyz / over.w);
+        color.xyz += over.w * under.w * mixed(mode, b, s);
+    }
+    frag_color = color;
 }
 """
 }

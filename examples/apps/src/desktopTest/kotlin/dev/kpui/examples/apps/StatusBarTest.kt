@@ -308,6 +308,19 @@ class StatusBarTest {
     }
 
     @Test
+    fun thePanelKeepsTheFingersSpeedAndForgetsItWhenAButtonOpensIt() {
+        val (model, window) = open()
+        window.drag(100f, 10f, 100f, 90f, millis = 80)
+        // 1000 px a second on a screen of 844.
+        assertTrue(model.speed in 0.8f..1.6f, "speed ${model.speed}")
+        window.settle()
+        model.close()
+        assertEquals(0f, model.speed)
+        window.settle()
+        assertFalse(model.showing)
+    }
+
+    @Test
     fun aFingerUpTheHandleAndBackCloseIt() {
         val (model, window) = open()
         model.openPanel(); window.settle()
