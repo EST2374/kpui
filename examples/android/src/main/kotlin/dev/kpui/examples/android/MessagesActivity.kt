@@ -14,6 +14,7 @@ import dev.kpui.Image
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.links.WebLinks
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
@@ -66,10 +67,16 @@ class MessagesActivity : Activity() {
                     if (end != null) putExtra(CalendarContract.EXTRA_EVENT_END_TIME, millisOf(target.endDay ?: target.day, end))
                 }
         }
+        // The maps and the calendar of the launcher's "Your apps", instead of Android's question.
+        val job = when (target) {
+            is TextTarget.Place -> AppJob.Maps
+            is TextTarget.Event -> AppJob.Calendar
+            else -> null
+        }
         try {
-            startActivity(intent)
+            startActivity(job?.let { ChosenApps.made(intent, it, this) } ?: intent)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, if (target is TextTarget.Web) "No browser to open the link in" else "No app opens this", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (target is TextTarget.Web) "This device has no browser to open the link in" else NO_APP, Toast.LENGTH_LONG).show()
         }
     }
 

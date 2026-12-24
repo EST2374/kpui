@@ -72,6 +72,36 @@ class WordAgainTest {
     }
 
     @Test
+    fun aBackspaceDeletesAfterTheInputBeganAnewWithinAWord() {
+        val field = started()
+        type("haus tis")
+        // Android begins anew on the same field, which still holds the word as being typed.
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        clock.advance(100)
+        assertEquals(-1, field.composingStart, "the field's word has ended too")
+        assertEquals("haus tis", field.value)
+        tap("key-backspace")
+        clock.advance(100)
+        assertEquals("haus ti", field.value)
+        repeat(2) { tap("key-backspace"); clock.advance(100) }
+        assertEquals("haus ", field.value)
+    }
+
+    @Test
+    fun aWordGoesOnAfterTheInputBeganAnew() {
+        val field = started()
+        type("tischle")
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        clock.advance(100)
+        assertEquals("", model.composing, "taken up with the next key only")
+        type("rei")
+        clock.advance(100)
+        assertEquals("tischlerei", model.composing)
+        type(" ")
+        assertEquals("tischlerei ", field.value)
+    }
+
+    @Test
     fun aWordTappedOffersOthersAndIsNotChangedByItself() {
         val field = started("das huas ist", 0)
         field.tapAt(8)

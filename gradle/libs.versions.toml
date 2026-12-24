@@ -14,6 +14,7 @@ compose = "1.12.2"
 dokka = "2.3.0"
 # The camera example's QR codes (APPS-ROADMAP W6): a decoder in plain Java, no Google services.
 zxing = "3.5.3"
+shizuku = "13.1.5"
 android-compileSdk = "37"
 android-minSdk = "24"
 
@@ -25,6 +26,8 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
+shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 

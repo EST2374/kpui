@@ -2,7 +2,7 @@
 
 The chat in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/chat)
 is a messenger's look with nothing behind it. `ChatModel` holds made-up chats and answers with
-canned replies. This roadmap turns it into a real messenger that depends on no single company.
+canned replies ("The look" below says which screens there are). This roadmap turns it into a real messenger that depends on no single company.
 It speaks [Matrix](https://spec.matrix.org/), an open and federated protocol with end-to-end
 encryption, so it works with any homeserver: one the user runs, one run by an organisation, or
 a public one in the EU.
@@ -34,35 +34,66 @@ in the example.
 - [ ] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
 - [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
+- [ ] C13 Voice messages and polls · Depends on: C4, C7
+- [ ] C14 The messenger as a web page · Depends on: C1, C2, C4, C5
 
 Work order: C1 needs nothing new and comes first. C2 and C3 make the app real. C4 comes before
 anyone uses it with real people, because a Matrix client without encryption is not something
 to use for private messages. The others can follow in any order once their framework items exist. C12 comes last: a server
 for other people only once encryption, push and the privacy page are in.
 
+## The look
+
+Drawn first and chosen by the maintainer on 2026-12-23, then built in `examples/apps` on sample
+data. Every screen the items below need is there, so an item puts something behind a screen
+instead of inventing one. The app is not to be given to anyone before C4: its pages already say
+that only the people in a chat can read it, which is only true from then on.
+
+- **Messages** are drops, the suite's shape: the square corner is at the top, on the writer's
+  side. The user's own are light green (dark green in the dark), everybody else's have the
+  colour of a surface, on a plain page without wallpaper. In a group the first of a run carries
+  the name and the last the avatar. The time stands beside the last line where there is room.
+- **The user's own shape and colour** ("Shape and colour" in the settings app, docs/LOOK.md) reach
+  every button, field, menu and bubble: pills, leaves, squares or Material 3, and the user's own
+  bubbles are always a light or dark shade of the picked colour. `bubbleCorners` and `control` in
+  `ChatLook.kt` are the two places that cut them.
+- **Three tabs**: Chats, People, You. Wide windows show the list and the chat side by side, and
+  a page opens in the chat's place.
+- **On a message**: a long press or a right click lifts the bubble out of the darkened page,
+  with six emoji above it and reply, copy, forward, edit and delete below (C6).
+- **Invites** stand above the list with "Accept" and a cross, never among the chats (C9).
+- **"Private" with a lock** stands under a person's name, not "online": the project's server
+  runs with presence off. The seven emoji of C4 are "Is this really Jonas?".
+- **First start**: sign in, then the recovery key, which has to be kept before the app goes on
+  (C2, C4). "Bring old chats along" is ROADMAP's X3.
+- **The words are plain**: no "homeserver", "room", "verify" or "encryption" on a screen.
+
+`ChatTest` drives all of it. What is made up is in `Chats.kt`, and `ChatModel`'s functions are the
+places where C1's `ChatBackend` goes.
+
 ## Decisions that hold for every item
 
 - **SDK: [Trixnity](https://gitlab.com/trixnity/trixnity).** It is a Kotlin Multiplatform Matrix
-  SDK for JVM, Android, Native and JS, so the same code runs on the desktop and on the phone. It
+  SDK, so the same code runs on the desktop, on the phone and in the browser. It
   handles sync, encryption, verification, key backup and media. Pin the version in
   `gradle/libs.versions.toml` at C2 and record the reason in the PR, as AGENTS.md asks for a new
-  dependency. Before pinning, check that its crypto is vodozemac and not the deprecated libolm.
+  dependency. Take its vodozemac driver, not the one for the deprecated libolm.
+  Looked up on 2026-12-23: 5.13.0 under the new group `de.connect2x.trixnity` (Apache 2.0) has the
+  client, the vodozemac driver and an IndexedDB store for `wasmJs`, kpui's browser target. For
+  native desktops it has `linuxX64`, but no `linuxArm64`. Nothing has been built against it yet.
+- **It runs in the browser too** (asked for by the maintainer on 2026-12-23), from the same code.
+  What goes into `chat/` and into the Matrix module's common code uses nothing of `java.*`, and
+  each item is tried in a browser as well before it is done (C14 has what only the web needs).
 - **The dependency stays out of `examples/apps`.** `examples/apps` keeps the model, the view and
   the fake backend, and its tests keep running without a network. A new module,
-  `examples/messenger-matrix` (desktop and Android, like `examples/apps`), implements
-  `ChatBackend` with Trixnity. The desktop and Android examples choose it at start-up. No
+  `examples/messenger-matrix` (desktop, Android and `wasmJs`), implements
+  `ChatBackend` with Trixnity. The desktop, Android and web examples choose it at start-up. No
   library module depends on it.
 - **The tests never need a server.** Everything about the model and the view is tested against
   the fake backend in `AppsTest`. The Matrix module has its own tests against a local homeserver
   (C11) in a separate Gradle task, which `verify` does not run.
 - **Nothing leaves the device except to the user's homeserver.** No analytics, no crash
   reporting to third parties, no Firebase. C8 and C10 hold to this.
-- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
-  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
-  first, so every message, member list and file stays on that server and erasure (GDPR
-  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
-  provider, so one account serves notes, files and chat. The app still works with any other
-  homeserver, federated or not (C2); only the project's own server starts without federation.
 - **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
   (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
   first, so every message, member list and file stays on that server and erasure (GDPR
@@ -287,10 +318,42 @@ away.
   check that it reaches no other server, get a push on the locked phone, report a message and deactivate a
   test account.
 
+### C13 · Voice messages and polls
+
+- Both are in the look and work on sample data; the recording is only counted, not heard.
+- A voice message is recorded on the device (Android's `MediaRecorder`, Opus), sent as
+  encrypted media with its length and waveform (`org.matrix.msc3245.voice`), and played in the
+  bubble. The framework has no microphone yet: that is an item of its own, for Android and the
+  desktop.
+- Polls are Matrix's `m.poll.start`, `m.poll.response` and `m.poll.end` events. The user can
+  change a vote, and who started a poll can end it, which the look does not have yet.
+- Check: record on the phone, listen on the desktop. Vote from two accounts.
+
+### C14 · The messenger as a web page
+
+The look already runs in a browser on sample data (`examples/isle-web`). For the real thing the
+web needs what the other platforms do not:
+
+- **Sign-in** goes to the server's page and comes back to the messenger's own `https` address.
+  The project's server knows only the app's redirect (`dev.kpui.chat:/signed-in`) so far, and has
+  to allow the page's address, for the redirect and for requests from another origin (CORS).
+- **Keys and messages** are kept in IndexedDB. A browser has no keystore; the store's key is a
+  WebCrypto key that cannot be read out. Private windows and "clear site data" lose all of it, so
+  the page says that the recovery key is the only way back (C4).
+- **Trust.** Whoever serves the page could serve another one that reads the messages. So it comes
+  from the user's own server or from the project's site, with a content security policy that
+  allows no foreign scripts, and the page about privacy (C10) says so. The apps stay the choice
+  for whoever wants to rule that out.
+- **Notifications** only while a tab is open at first. Push to a closed page goes through the
+  browser maker's servers, so it is left out until somebody asks for it, and off by default then.
+- **Files, pictures and the clipboard** through the browser's own dialogs.
+- Check: sign in on the page, in Chromium and in Firefox, compare the emoji with the phone, read
+  the old messages with the recovery key, reload, still signed in.
+
 ## Not planned
 
 Voice and video calls (MatrixRTC needs WebRTC, which kpui cannot host yet), stories, bots and
-bridges to other messengers. A web version waits on M10. Moving over from WhatsApp, with all
+bridges to other messengers. Moving over from WhatsApp, with all
 contacts and the exported history but without a bridge, is item X3 in
 [ROADMAP.md](ROADMAP.md).
 

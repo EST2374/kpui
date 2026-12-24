@@ -1,0 +1,548 @@
+package dev.kpui.examples.apps.chat
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.drop
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+
+/** One conversation: who it is with, what was written, and where the user writes. */
+internal class ConversationView(private val model: ChatModel) : View() {
+    private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
+
+    /** The open conversation's messages, so that sending can scroll to the new message. */
+    private val messages = ScrollHandle()
+    private val composer = FocusHandle()
+
+    private var moreOpen by state(false)
+    private var emojiOpen by state(false)
+    private var attachOpen by state(false)
+    private var pollFor by state<Int?>(null)
+
+    // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
+    private var menuOn by state<Pair<Int, Rect>?>(null)
+    private var allEmoji by state(false)
+
+    // The picture shown large.
+    private var viewing by state<Message?>(null)
+
+    // The search in this conversation: the chat it is in, its words, and the hit it stands on.
+    private var searching by state<Int?>(null)
+    private var words by state("")
+    private var hit by state(0)
+
+    // The message a jump led to, ringed for a moment.
+    private var found by state<Int?>(null)
+    private var finding: Job? = null
+
+    override fun render(): Element {
+        val chat = (if (compact) model.selected else model.shown) ?: return div {}
+        return div {
+            col(); flex1(); minW(0.px); minH(0.px)
+            if (searching == chat.id) searchBar(chat) else header(chat)
+            timeline(chat)
+            composerBar(chat)
+            messageMenu(chat)
+            pictureViewer()
+            pollDialog(chat)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The header
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.header(chat: Chat) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); gap(4.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px)
+        if (compact) tool(AppIcons.Back, "Back", "back") { model.closeChat() }
+        div {
+            id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()
+            onClick { model.open(ChatPage.Info) }
+            avatar(chat.name, chat.hue, 40.px)
+            div {
+                col(); flex1(); minW(0.px); gap(1.px)
+                text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
+                div {
+                    row(); itemsCenter(); gap(4.px)
+                    when {
+                        chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
+                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); flex1() }
+                        // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
+                        else -> {
+                            icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                            text("Private") { size(13.px); color(palette.textMuted) }
+                        }
+                    }
+                }
+            }
+        }
+        tool(AppIcons.Search, "Search in this chat", "search-chat") {
+            words = ""
+            hit = 0
+            searching = chat.id
+        }
+        val more = tool(AppIcons.MoreVertical, "More", "conversation-menu", filled = true) { moreOpen = !moreOpen }
+        more.menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
+            item(if (chat.group) "About this group" else "About ${chat.firstName}") { model.open(ChatPage.Info) }
+            item(if (chat.muted) "Unmute" else "Mute") { model.setMuted(chat.id, !chat.muted) }
+        }
+    }
+
+    private fun Div.searchBar(chat: Chat) = div {
+        // Render's window: a field's change comes without one.
+        val window = Kpui.currentWindow()
+        val hits = hits(chat, words)
+        row(); itemsCenter(); gap(2.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px)
+        onBack { searching = null }
+        tool(AppIcons.Back, "Close the search", "close-search") { searching = null }
+        textField(words, placeholder = "Search this chat", style = {
+            id("search-words"); autoFocus(); includeComposition(); flex1(); minW(0.px); h(44.px); px(16.px)
+            onKeyDown { if (it.key == Keys.Escape) searching = null else it.propagate() }
+            onSubmit { window?.let { step(chat, 1, it) } }
+        }) {
+            words = it
+            hit = 0
+            val first = hits(chat, it).firstOrNull()
+            if (first != null && window != null) jump(first.id, window)
+        }
+        if (words.isNotBlank()) {
+            text(if (hits.isEmpty()) "None" else "${hit + 1} of ${hits.size}") { size(13.px); color(theme.palette.textMuted); flexNone(); px(6.px) }
+        }
+        tool(ChatIcons.Up, "Older", "older") { step(chat, 1, it.window) }
+        tool(ChatIcons.Down, "Newer", "newer") { step(chat, -1, it.window) }
+    }
+
+    /** What the search found, newest first. */
+    private fun hits(chat: Chat, words: String): List<Message> {
+        val query = words.trim()
+        return if (query.isEmpty()) emptyList() else chat.messages.filter { it.matches(query) }.asReversed()
+    }
+
+    private fun step(chat: Chat, by: Int, window: Window) {
+        val hits = hits(chat, words)
+        if (hits.isEmpty()) return
+        hit = (hit + by).mod(hits.size)
+        jump(hits[hit].id, window)
+    }
+
+    /** Scrolls to a message and rings it for a moment. */
+    private fun jump(id: Int, window: Window) {
+        val list = window.find { (it.key as? String)?.startsWith("messages-") == true }.firstOrNull() ?: return
+        val bubble = window.find { it.key == id }.firstOrNull() ?: return
+        messages.scrollToY(messages.scrollY + bubble.bounds.y - list.bounds.y - list.bounds.height / 3f)
+        found = id
+        finding?.cancel()
+        finding = launch {
+            delay(FOUND_MILLIS)
+            found = null
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The messages
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.timeline(chat: Chat) = div {
+        flex1(); relative(); minH(0.px); minW(0.px)
+        val actions = BubbleActions(
+            menu = { message, bounds ->
+                allEmoji = false
+                menuOn = message.id to bounds
+            },
+            jump = ::jump, view = { viewing = it },
+            marks = if (searching == chat.id) words.trim() else "", found = found,
+        )
+        div {
+            // Its own scroll position per chat; a new one starts at the newest message, and
+            // the list stays there as messages arrive or the soft keyboard opens.
+            id("messages-${chat.id}")
+            absolute(); inset(0.px); overflowYScroll(); stickToBottom(); trackScroll(messages)
+            div {
+                // As tall as the room at least, so that a short conversation sits above the composer.
+                col(); justifyEnd(); minH(Fraction(1f)); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 12.px else 24.px); pt(12.px); pb(6.px)
+                div {
+                    row(); center(); gap(6.px); py(8.px); flexNone()
+                    icon(AppIcons.Lock) { size(14.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
+                    text(chat.readers) { size(13.px); color(theme.palette.textMuted); textCenter() }
+                }
+                val new = model.newSince
+                for ((index, message) in chat.messages.withIndex()) {
+                    val before = chat.messages.getOrNull(index - 1)
+                    val after = chat.messages.getOrNull(index + 1)
+                    val newDay = before?.day != message.day
+                    val marked = new?.first == message.id
+                    if (newDay) dayLabel(message.day)
+                    if (marked) newMessages(new.second)
+                    val first = newDay || marked || !before.sameSideAs(message)
+                    val last = after == null || after.day != message.day || after.id == new?.first || !message.sameSideAs(after)
+                    messageRow(chat, message, first, last, actions)
+                }
+            }
+        }
+    }
+
+    /** Whether this message and [other] come from the same person. */
+    private fun Message.sameSideAs(other: Message): Boolean = mine == other.mine && sender == other.sender
+
+    private fun ParentElement.dayLabel(day: String) = div {
+        row(); center(); py(8.px); flexNone()
+        text(day) { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+    }
+
+    private fun ParentElement.newMessages(count: Int) = div {
+        row(); center(); pt(10.px); pb(4.px); flexNone()
+        div {
+            px(14.px); py(5.px); control(12f); bg(ChatColors.of(theme).quiet)
+            text(if (count == 1) "1 new message" else "$count new messages") { size(13.px); weight(FontWeight.Medium) }
+        }
+    }
+
+    private fun ParentElement.messageRow(chat: Chat, message: Message, first: Boolean, last: Boolean, actions: BubbleActions) = div {
+        id("row-${message.id}")
+        row(); itemsEnd(); gap(8.px); flexNone(); mt(if (first) 8.px else 3.px)
+        if (message.mine) justifyEnd()
+        if (chat.group && !message.mine) {
+            // Beside the last of a run stands whose it is; the others keep the room.
+            val sender = message.sender
+            div { w(28.px); h(28.px); flexNone(); if (last && sender != null) avatar(sender.name, sender.hue, 28.px) }
+        }
+        div {
+            col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
+            bubble(model, chat, message, first, actions).maxW(Fraction(1f))
+            if (message.reactions.isNotEmpty()) reactions(model, chat, message)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Writing
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.composerBar(chat: Chat) = div {
+        val palette = theme.palette
+        id("composer-bar")
+        col(); flexNone(); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 10.px else 22.px); pt(4.px); pb(10.px); gap(6.px)
+        onKeyDown { event ->
+            when {
+                event.key != Keys.Escape -> event.propagate()
+                model.editing != null -> model.cancelEditing()
+                model.replyingTo != null -> model.cancelReply()
+                else -> event.propagate()
+            }
+        }
+        if (model.recording) {
+            recordingBar(chat)
+            return@div
+        }
+        val editing = model.editing?.let { model.message(chat.id, it) }
+        val answered = model.replyingTo?.let { model.message(chat.id, it) }
+        if (editing != null) aboutBar("Edit message", editing.text, "Stop editing") { model.cancelEditing() }
+        else if (answered != null) aboutBar(if (answered.mine) "Reply to yourself" else "Reply to ${chat.author(answered)}", answered.summary, "Stop replying") { model.cancelReply() }
+        val draft = model.draft(chat.id)
+        val empty = draft.isBlank()
+        val atDesk = !compact
+        div {
+            row(); itemsEnd(); gap(8.px)
+            div {
+                id("composer-field")
+                row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
+                if (editing == null) {
+                    val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
+                    attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
+                }
+                textArea(draft, placeholder = "Message", minLines = 1, style = {
+                    id("composer-${chat.id}")
+                    trackFocus(composer); includeComposition()
+                    flex1(); minW(0.px); maxH(140.px); px(if (editing == null) 6.px else 14.px); py(15.px); textSize(15.px)
+                    // The field around it is the look: the text area itself shows nothing.
+                    bg(Color.Transparent); border(0.px, Color.Transparent)
+                    hover { borderColor(Color.Transparent) }
+                    focus { borderColor(Color.Transparent); shadowNone() }
+                    onSubmit { send(chat.id) }
+                    // At a keyboard Enter sends and Shift+Enter breaks the line; on a phone the
+                    // key breaks the line, as sending has its button.
+                    onKeyDown { event ->
+                        if (event.key == Keys.Enter && !event.modifiers.shift && atDesk) send(chat.id) else event.propagate()
+                    }
+                }) { model.setDraft(chat.id, it) }
+                val smile = tool(AppIcons.Smile, "Emoji", "emoji") { emojiOpen = !emojiOpen }.my(3.px)
+                smile.popover(emojiOpen, onClose = { emojiOpen = false }, placement = Placement.AboveEnd, gap = 10f) {
+                    drop(18f); p(8.px); bg(palette.surface); raisedEdge()
+                    emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
+                }
+            }
+            val records = empty && editing == null
+            div {
+                id(if (records) "record" else "send")
+                role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
+                size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
+                // The field keeps the focus, and with it the keyboard and the word being typed.
+                keepFocus()
+                hover { bg(palette.accent.mix(palette.text, 0.08f)) }
+                active { bg(palette.accent.mix(palette.text, 0.18f)) }
+                onClick { if (records) model.startRecording() else send(chat.id) }
+                when {
+                    records -> icon(AppIcons.Mic) { size(22.px); stroke(1.8f); color(palette.onAccent) }
+                    editing != null -> icon(AppIcons.Check) { size(22.px); stroke(2f); color(palette.onAccent) }
+                    else -> icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
+                }
+            }
+        }
+    }
+
+    /** What the next message is about: the one it answers or changes, with a cross to stop that. */
+    private fun Div.aboutBar(title: String, line: String, stop: String, onStop: () -> Unit) = div {
+        id("about-bar"); row(); itemsCenter(); gap(8.px); pl(16.px); pr(4.px); py(6.px); drop(16f); bg(ChatColors.of(theme).quiet)
+        div {
+            col(); flex1(); minW(0.px); gap(1.px)
+            text(title) { size(13.px); weight(FontWeight.Medium) }
+            text(line.replace('\n', ' ')) { size(13.px); color(theme.palette.textMuted); ellipsis() }
+        }
+        tool(AppIcons.Close, stop, "about-stop") { onStop() }
+    }
+
+    private fun Div.recordingBar(chat: Chat) = div {
+        val palette = theme.palette
+        id("recording"); row(); itemsCenter(); gap(8.px)
+        div {
+            row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
+            tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
+            div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
+            text(clock(model.recordedSeconds)) { size(15.px); weight(FontWeight.Medium); flexNone() }
+            text("Recording") { size(14.px); color(palette.textMuted); flex1(); ellipsis() }
+        }
+        div {
+            id("send-recording"); role(Role.Button); label("Send the recording")
+            size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
+            active { bg(palette.accent.mix(palette.text, 0.18f)) }
+            onClick {
+                model.sendRecording(chat.id)
+                messages.scrollToBottom()
+            }
+            icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
+        }
+    }
+
+    /** Pictures to pick from, and a poll: what goes into a chat besides words. */
+    private fun Div.attachments(chat: Chat) {
+        id("attachments"); col(); gap(4.px); w(300.px); p(10.px); drop(18f); bg(theme.palette.surface); raisedEdge()
+        text("Pictures") { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+        div {
+            row(); wrap(); gap(6.px); py(4.px)
+            for (picture in SamplePicture.entries) {
+                div {
+                    id("picture-${picture.name}"); w(88.px); h(60.px); relative(); overflowHidden(); drop(12f); cursorPointer(); focusable()
+                    role(Role.Button); label("Send ${picture.label}")
+                    active { opacity(0.7f) }
+                    onClick {
+                        attachOpen = false
+                        model.sendPicture(chat.id, picture)
+                        messages.scrollToBottom()
+                    }
+                    canvas({ absolute(); inset(0.px) }) { paint(picture) }
+                }
+            }
+        }
+        div {
+            id("new-poll"); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); inside(12f); cursorPointer(); focusable(); role(Role.Button)
+            hover { bg(theme.palette.text.withAlpha(0.05f)) }
+            active { bg(theme.palette.text.withAlpha(0.10f)) }
+            onClick {
+                attachOpen = false
+                question = ""
+                answers = listOf("", "")
+                pollFor = chat.id
+            }
+            icon(ChatIcons.Poll) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+            text("Ask a question") { size(15.px); color(theme.palette.text) }
+        }
+    }
+
+    private var question by state("")
+    private var answers by state(listOf("", ""))
+
+    private fun Div.pollDialog(chat: Chat) = dialog(pollFor == chat.id, onClose = { pollFor = null }, title = "Ask ${if (chat.group) "the group" else chat.firstName}", style = { w(360.px) }) {
+        id("poll-form")
+        val page = theme.palette.window
+        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); h(CONTROL.px); px(16.px); bg(page) }) { question = it }
+        for ((index, answer) in answers.withIndex()) {
+            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); h(CONTROL.px); px(16.px); bg(page) }) { text ->
+                answers = answers.mapIndexed { i, old -> if (i == index) text else old }
+            }
+        }
+        if (answers.size < MOST_ANSWERS) {
+            button("Another answer", ButtonVariant.Ghost) { id("more-answers"); selfStart(); onClick { answers = answers + "" } }
+        }
+        div {
+            row(); justifyEnd(); gap(8.px); pt(4.px)
+            button("Cancel") { id("poll-cancel"); onClick { pollFor = null } }
+            val ready = question.isNotBlank() && answers.count { it.isNotBlank() } >= 2
+            button("Ask", ButtonVariant.Primary, enabled = ready) {
+                id("poll-send")
+                onClick {
+                    if (model.sendPoll(chat.id, question, answers)) {
+                        pollFor = null
+                        messages.scrollToBottom()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Sends the draft and shows it, even when the conversation was scrolled up. */
+    private fun send(chatId: Int) {
+        val changes = model.editing != null
+        model.send(chatId)
+        if (!changes) messages.scrollToBottom()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The menu on a message
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * What can be done with a message: the page dims, the bubble stays where it was, with the
+     * emoji above it and the menu below it. All three move together where that would leave the
+     * window.
+     */
+    private fun Div.messageMenu(chat: Chat) {
+        val (id, bounds) = menuOn ?: (null to Rect.Zero)
+        val message = id?.let { model.message(chat.id, it) }
+        val size = windowSize()
+        val safe = SystemAppearance.safeArea
+        val scrim = Color.Black.withAlpha(if (theme.isDark) 0.62f else 0.42f)
+        popover(message != null, onClose = { menuOn = null }, placement = Placement.Center, modal = true, scrimColor = scrim) {
+            if (message == null) return@popover
+            val palette = theme.palette
+            // The popover keeps this far from the window's edges, so its corner is here.
+            val left = safe.left + EDGE
+            val top = safe.top + EDGE
+            val height = size.height - safe.vertical - 2 * EDGE
+            val width = size.width - safe.horizontal - 2 * EDGE
+            val entries = entries(chat, message)
+            val below = if (allEmoji) EMOJI_HEIGHT else entries.size * CONTROL + 16f
+            val room = height - EMOJI_BAR - below - 2 * GAP
+            val shown = minOf(bounds.height, room)
+            val y = (bounds.y - top - EMOJI_BAR - GAP).coerceIn(0f, maxOf(0f, height - EMOJI_BAR - shown - below - 2 * GAP))
+            id("message-menu"); relative(); w(width.px); h(height.px)
+            onClick { menuOn = null }
+            div {
+                absolute(); top(y.px); col(); gap(GAP.px)
+                if (message.mine) { right((left + width - bounds.right).px); itemsEnd() } else { left((bounds.x - left).px); itemsStart() }
+                div {
+                    row(); itemsCenter(); h(EMOJI_BAR.px); px(6.px); flexNone(); control(18f); bg(palette.surface)
+                    onClick { }
+                    val mine = message.reactions.firstOrNull { it.mine }?.emoji
+                    for (emoji in QUICK_EMOJI) emojiButton(emoji, chosen = emoji == mine) { react(chat, message, emoji) }
+                    tool(AppIcons.Plus, "More emoji", "all-emoji") { allEmoji = !allEmoji }
+                }
+                div {
+                    w(bounds.width.px); h(shown.px); flexNone(); overflowHidden(); bubbleCorners(message.mine, first = true, BUBBLE_ROUND.toFloat())
+                    bubble(model, chat, message, first = true, actions = null).minH(bounds.height.px)
+                }
+                div {
+                    flexNone(); drop(18f); bg(palette.surface); p(8.px)
+                    onClick { }
+                    if (allEmoji) emojiGrid { react(chat, message, it) }
+                    else for (entry in entries) menuEntry(entry)
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    private class Entry(val key: String, val label: String, val icon: String, val danger: Boolean = false, val run: (Window) -> Unit)
+
+    private fun entries(chat: Chat, message: Message): List<Entry> = buildList {
+        add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
+        if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
+        add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
+        if (message.mine) {
+            if (message.text.isNotEmpty() && message.picture == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
+            add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        }
+    }
+
+    private fun Div.menuEntry(entry: Entry) = div {
+        val palette = theme.palette
+        val color = if (entry.danger) palette.danger else palette.text
+        id(entry.key); row(); itemsCenter(); gap(14.px); h(CONTROL.px); minW(200.px); px(12.px); inside(12f)
+        role(Role.MenuItem); cursorPointer(); focusable()
+        hover { bg(palette.text.withAlpha(0.05f)) }
+        focusVisible { bg(palette.text.withAlpha(0.05f)) }
+        active { bg(palette.text.withAlpha(0.10f)) }
+        onClick {
+            menuOn = null
+            entry.run(it.window)
+        }
+        icon(entry.icon) { size(20.px); stroke(1.8f); flexNone(); color(color) }
+        text(entry.label) { size(15.px); color(color); pr(8.px) }
+    }
+
+    private fun react(chat: Chat, message: Message, emoji: String) {
+        menuOn = null
+        model.react(chat.id, message.id, emoji)
+    }
+
+    private fun Div.emojiButton(emoji: String, chosen: Boolean = false, pick: () -> Unit) = div {
+        id("emoji-$emoji"); size(44.px); row(); center(); flexNone(); inside(14f); role(Role.Button); label(emoji); cursorPointer(); focusable(); keepFocus()
+        if (chosen) bg(ChatColors.of(theme).mine)
+        hover { bg(theme.palette.text.withAlpha(0.06f)) }
+        active { bg(theme.palette.text.withAlpha(0.12f)) }
+        onClick { pick() }
+        text(emoji) { size(24.px) }
+    }
+
+    private fun Div.emojiGrid(pick: (String) -> Unit) {
+        for (line in ALL_EMOJI.chunked(7)) div { row(); flexNone(); for (emoji in line) emojiButton(emoji) { pick(emoji) } }
+    }
+
+    /** What lies above bubbles of the same colour needs an edge: a hairline, as the look has no soft shadows. */
+    private fun Div.raisedEdge() = border(1.px, theme.palette.text.withAlpha(0.12f))
+
+    // -----------------------------------------------------------------------------------------
+
+    /** A picture as large as the window has room for. */
+    private fun Div.pictureViewer() {
+        val message = viewing
+        val size = windowSize()
+        popover(message != null, onClose = { viewing = null }, placement = Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(0.94f)) {
+            val picture = message?.picture ?: return@popover
+            id("viewer"); col(); gap(12.px); itemsCenter()
+            val width = minOf(size.width - 24f, 960f, (size.height - 160f) / 0.6f)
+            div {
+                id("large"); relative(); w(width.px); h((width * 0.6f).px); overflowHidden(); drop(18f); role(Role.Image); label(picture.label)
+                canvas({ absolute(); inset(0.px) }) { paint(picture) }
+            }
+            if (message.text.isNotEmpty()) text(message.text) { size(15.px); color(Color.White); textCenter() }
+            button("Close") { id("close-viewer"); bg(Color.White.withAlpha(0.16f)); textColor(Color.White); hover { bg(Color.White.withAlpha(0.24f)) }; onClick { viewing = null } }
+        }.motion(theme.motion.dialog)
+    }
+
+    private companion object {
+        const val HEADER_HEIGHT = 64
+
+        /** The composer's field and the button beside it. */
+        const val CONTROL_HEIGHT = 50
+
+        /** As wide as a conversation gets: lines across a whole monitor are hard to follow. */
+        const val COLUMN = 860
+
+        /** How long the message a jump led to stays ringed. */
+        const val FOUND_MILLIS = 1_600L
+        const val MOST_ANSWERS = 6
+
+        /** How far a popover stays from the window's edges. */
+        const val EDGE = 8f
+        const val GAP = 8f
+        const val EMOJI_BAR = 56f
+        const val EMOJI_HEIGHT = 5 * 44f + 16f
+
+        val QUICK_EMOJI = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+        val ALL_EMOJI = listOf(
+            "😀", "😂", "🙂", "😉", "😊", "😍", "😘", "🤗", "🤔", "😅", "😎", "🥳", "😴", "😮",
+            "😢", "😭", "😡", "🙈", "👍", "👎", "👏", "🙏", "💪", "👋", "❤️", "💚", "🔥", "✨",
+            "🎉", "🎶", "☀️", "🌙", "🌧️", "☕", "🍕",
+        )
+    }
+}

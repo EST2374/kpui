@@ -7,7 +7,9 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Left:** the applications (recent ones first, categories, icons, arrows and Enter, and sums
   such as `12*7`), the wallpapers, the monitors, Hyprland's workspaces (click or turn the wheel)
   and the active window's title.
-- **Middle:** the clock with the weather; a click opens a calendar with week numbers.
+- **Middle:** the clock with the weather; a click opens a calendar with week numbers and, where
+  the kpui Calendar app is used, with what is in it: a dot in its calendar's colour below each day,
+  and a list of the day chosen and the ones after it.
 - **Right:** what plays, the tray with its menus, notifications, the clipboard's history, network,
   Bluetooth, volume and brightness (turn the wheel), the battery, the control center, and locking,
   logging out, suspending, restarting and shutting down (keys 1 to 5; what ends the session asks
@@ -15,7 +17,7 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Control center:** Home, Media, Audio, Display, System, Power, Network, Bluetooth, Weather,
   Calendar and Notifications, with night light, caffeine, do not disturb and power profiles.
 - **Settings** (the gear in the control center): light, dark or as the system, a colour scheme and
-  any accent colour, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
+  any accent colour, or the colours of the wallpaper, which change with it, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
   or the controls of Material 3), when the night light comes on (at sunset or at set times) and how warm it is,
   after how many minutes without a key or the pointer to lock and to switch the screens off, the
   dock and the desktop's widgets. A right click on the bar opens them too.
@@ -130,13 +132,28 @@ screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen
 It is the driver's own, runs while nothing is drawn, and neither another present mode nor giving
 the swapchain back stops it.
 
+## The calendar's events
+
+They are read from the folder the installed kpui Calendar keeps them in
+(`~/.local/share/kpui/calendar`: a folder for each calendar, a file for each event), and the page
+is as it was where there is none. Nothing is written there and nothing fetched: events are added,
+changed, synced and reminded of in the app, which a click on one opens at it. Calendars switched
+off in the app do not show; the birthdays it takes from the contacts are not shown yet.
+
+`CalendarFolder` reads them with the app's own code for calendar files, series, exceptions and
+time zones, compiled into the shell from `examples/apps`. That code asks Java's library for time zones,
+so `java.util.TimeZone` is here once more, reading the system's `/usr/share/zoneinfo`. The files are looked at only while the
+page is open, every five seconds, and parsed again only once they changed: 3000 events take a third of
+a second the first time and 6 ms after that, on a thread that draws nothing.
+
 ## Several monitors
 
 Every monitor has a bar and a wallpaper, also one that is plugged in later. A bar shows the
 workspaces and the window's title of its own monitor, and a panel hangs from the bar it was
 opened at. What comes up by itself, a panel opened with a key, a notification or a level, is on
-the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one.
+the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one,
+and after how many minutes another one of the folder fades in by itself (`wallpaper-next` does so at once).
 
 ## What is missing
 
-An audio visualizer, calendar events, and Bluetooth devices that want a code typed.
+An audio visualizer, and Bluetooth devices that want a code typed.
