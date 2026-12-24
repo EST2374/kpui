@@ -76,6 +76,9 @@ a touch that turns into a scroll is not a click.</p>
 dragged out of a file manager and let go over the element. It bubbles like a click, so a
 handler on a window's root takes whatever no pane inside it asks for. While they hover, the
 element that would take them has its <code>filesOver { }</code> style.</p>
+<p>A finger needs more room than an icon has. <code>touchOutset(12.px)</code> lets an element take
+input that far around its box, without moving or drawing anything larger. A gap between two such
+elements goes to the nearer one, and a neighbour's own box stays the neighbour's.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show

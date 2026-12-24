@@ -1244,7 +1244,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
-    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
+    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has. *Done*
+    without either: a box without a height just before the bar, `div { relative(); snackbar(...) }`,
+    has its bottom where the bar begins. The notes do that, and `snackbar` says it.
 147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
     lies below the day's scene, out of sight on a phone, so the most severe warning is also a
     line under the temperature. That line would best scroll the page to the card, but an app
@@ -1842,7 +1844,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
-    child handed in.
+    child handed in. *Done:* `touchOutset`, where a gap goes to the nearest; small buttons in the
+    launcher, the photos, the messages and the notes have one. The keyboard keeps its cells, which
+    its swipes and its numbers of where fingers land count on.
 222. **The shadow of a small thing costs more than the thing, and moved with it (isle).** Of a
     frame of the island, a quarter went into the soft shadows of eleven plants that sway by a
     degree and another into those of the ring's tiles, with their eighty corners each: shadow
@@ -2035,7 +2039,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     own: a modal popover but for its place. `Placement.Bottom` stops 8 px below the window's top,
     and `Placement.Start`, the only one from edge to edge, is meant for a drawer, so it needs the
     window's width given and a motion of its own. *Would help:* a `Placement.Fill`, and a `page`
-    beside `sheet` and `drawer` that takes it.
+    beside `sheet` and `drawer` that takes it. *Done,* both; the launcher's settings are one.
 244. **`HeadlessWindow.window.semantics()` is a frame behind (steps).** `shows`, `find` and `click`
     paint what is due before they look; the tree of a screen reader is asked from the `Window`
     itself and is the one of the frame before, so a test found "0" after a hundred steps.

@@ -436,6 +436,13 @@ open class Div : Element(), Styled, ParentElement {
     /** Set by [inert]: the element and what is in it take no input. */
     internal var isInert = false
         private set
+
+    /** Set by [touchOutset], in logical pixels. */
+    internal var touchOutsetX = 0f
+        private set
+    internal var touchOutsetY = 0f
+        private set
+    internal val hasTouchOutset: Boolean get() = touchOutsetX > 0f || touchOutsetY > 0f
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
@@ -571,6 +578,7 @@ open class Div : Element(), Styled, ParentElement {
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
         if (isInert) into.add("inert")
+        if (hasTouchOutset) into.add("touchOutset=$touchOutsetX, $touchOutsetY")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
@@ -675,6 +683,32 @@ open class Div : Element(), Styled, ParentElement {
      * [enabled].
      */
     fun inert(value: Boolean = true): Div = apply { isInert = value }
+
+    /**
+     * Lets the element take input [around] its box as well: a small icon is easier to hit, and
+     * the gaps in a row of keys belong to the nearest key. Nothing moves and nothing is drawn
+     * larger, and [MouseEvent.bounds] stays the box.
+     *
+     * ```
+     * div {
+     *     touchOutset(14.px)          // 20 pixels to see, 48 to hit
+     *     onClick { close() }
+     *     icon(CLOSE) { size(20.px) }
+     * }
+     * ```
+     *
+     * A point in the outsets of several elements goes to the one whose box is nearest. A box
+     * beside the element keeps its own points; one behind it, such as the photo under a button,
+     * gives them up. What clips the element (a scroll container) clips its outset. A mouse
+     * finds the outset as a finger does, so `hover` styles show there too.
+     */
+    fun touchOutset(around: Px): Div = touchOutset(around, around)
+
+    /** [touchOutset] with [horizontal] to the left and right, and [vertical] above and below. */
+    fun touchOutset(horizontal: Px, vertical: Px): Div = apply {
+        touchOutsetX = max(0f, horizontal.value)
+        touchOutsetY = max(0f, vertical.value)
+    }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 

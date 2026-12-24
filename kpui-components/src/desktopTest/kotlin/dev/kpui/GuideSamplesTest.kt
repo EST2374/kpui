@@ -658,6 +658,26 @@ class DialogSample : View() {
     }
 }
 
+class PageSample : View() {
+    private var settingsOpen by state(false)
+    private var sounds by state(true)
+
+    override fun render() = surface {
+        p(4)
+        button("Settings") {
+            onClick { settingsOpen = true }
+            page(settingsOpen, onClose = { settingsOpen = false }) {
+                topBar("Settings", onBack = { settingsOpen = false })
+                div {
+                    row(); itemsCenter(); justifyBetween(); px(5)
+                    text("Sounds")
+                    switch(sounds, style = { label("Sounds") }) { sounds = it }
+                }
+            }
+        }
+    }
+}
+
 class SnackbarSample : View() {
     private var trashed by state<String?>(null)
 
@@ -792,6 +812,7 @@ val componentSamples: List<() -> View> = listOf(
     { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
+    { PageSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },

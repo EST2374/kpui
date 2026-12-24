@@ -543,6 +543,51 @@ fun ParentElement.drawer(
 ): Popover = add(dev.kpui.drawer(open, onClose, dismissible, style, content))
 
 /**
+ * A page of its own over the whole window, from edge to edge: settings over whatever is open, a
+ * form that is not to be left by a tap beside it. For what an app only visits; screens that
+ * follow each other belong in a [navHost]. It behaves like a [dialog]: nothing under it can be
+ * used, focus moves into it and back, Tab stays in it, and Escape or the system's back action
+ * asks to close it when [dismissible]. Menus and dialogs opened from it lie above it.
+ *
+ * It is a column in the window's colour and keeps clear of the system's bars
+ * ([SystemAppearance.safeArea]); a page that draws under them says `p(0.px)` in [style].
+ *
+ * Style rule: `page` for the box.
+ *
+ * ```
+ * page(settingsOpen, onClose = { settingsOpen = false }) {
+ *     topBar("Settings", onBack = { settingsOpen = false })
+ *     // ...
+ * }
+ * ```
+ */
+fun page(
+    open: Boolean,
+    onClose: () -> Unit,
+    dismissible: Boolean = true,
+    style: Div.() -> Unit = {},
+    content: Div.() -> Unit,
+): Popover = popover(open, onClose, Placement.Fill, modal = true, dismissible = dismissible) {
+    val current = theme
+    val safe = SystemAppearance.safeArea
+    col(); bg(current.palette.window)
+    pt(safe.top.px); pr(safe.right.px); pb(safe.bottom.px); pl(safe.left.px)
+    role(Role.Dialog)
+    current.styles.apply(this, "page")
+    style()
+    content()
+}.motion(theme.motion.page)
+
+/** Adds a [page] to this element. */
+fun ParentElement.page(
+    open: Boolean,
+    onClose: () -> Unit,
+    dismissible: Boolean = true,
+    style: Div.() -> Unit = {},
+    content: Div.() -> Unit,
+): Popover = add(dev.kpui.page(open, onClose, dismissible, style, content))
+
+/**
  * A strip along the left edge of the element it is added to, which should be positioned
  * (`relative()`) and as tall as the window: a finger that lands on it and moves to the right calls [onSwipe], as a
  * drawer opens from the edge of a phone app. The strip is [width] wide and invisible, lies

@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
  * axis it is shifted to stay inside the window. [Center], [Top] and [Bottom] ignore the
  * anchor: they are for dialogs, for a command palette or a search near the window's top edge
  * (centred, a little below it), and for sheets that slide up from a phone's bottom edge (full
- * width). [Start] ignores it too: a drawer along the window's left edge, the whole height.
+ * width). [Start] ignores it too: a drawer along the window's left edge, the whole height; and
+ * [Fill], a page over everything.
  */
 enum class Placement {
     BelowStart, BelowCenter, BelowEnd,
@@ -22,6 +23,9 @@ enum class Placement {
 
     /** Along the window's left edge, as tall as the window: a drawer that slides in from it. */
     Start,
+
+    /** Over the whole window, from edge to edge and under the system's bars: a page of its own. */
+    Fill,
 }
 
 /**
@@ -85,8 +89,8 @@ class PopoverMotion private constructor(
          * Fades, and travels [distance] logical pixels into its place from where it belongs: a
          * popover below its anchor moves down out of it, one above (also one that was flipped
          * there) moves up, one beside it moves away from it, and one that hangs from no anchor
-         * ([Placement.Center], [Placement.Top], [Placement.Bottom]) rises into place. Going
-         * out, it goes back the same way. A menu, a dialog.
+         * ([Placement.Center], [Placement.Top], [Placement.Bottom], [Placement.Fill]) rises
+         * into place. Going out, it goes back the same way. A menu, a dialog.
          */
         fun shift(inMillis: Int, outMillis: Int, distance: Float): PopoverMotion =
             PopoverMotion(max(0, inMillis), max(0, outMillis), max(0f, distance), SHIFT)
@@ -96,7 +100,7 @@ class PopoverMotion private constructor(
          * belongs: the side that faces its anchor stays where it is, at the point nearest the
          * anchor's middle, so a menu unfolds from its button and a context menu from the point
          * that was pressed; one that hangs from no anchor grows around its middle
-         * ([Placement.Center]) or out of the window's edge it lies along. Going out, it
+         * ([Placement.Center], [Placement.Fill]) or out of the window's edge it lies along. Going out, it
          * shrinks back the same way. Its box and what can be pressed in it are in place from
          * the first frame: only the picture grows. A dialog, a menu.
          *
@@ -107,7 +111,7 @@ class PopoverMotion private constructor(
 
         /**
          * Travels its own size without fading, from the window's edge it lies along
-         * ([Placement.Bottom] from below, [Placement.Start] from the left, [Placement.Top] from
+         * ([Placement.Bottom] and [Placement.Fill] from below, [Placement.Start] from the left, [Placement.Top] from
          * above) or else from its anchor's side; the scrim of a modal one fades with the
          * distance. A sheet, a drawer.
          */
@@ -154,6 +158,10 @@ class Popover internal constructor(
         // here, before the builder's block, which may change it.
         it.style.shrink = 1f
         it.style.minHeight = Px(0f)
+        if (placement == Placement.Fill) {
+            it.style.width = Fraction(1f)
+            it.style.height = Fraction(1f)
+        }
     }
 
     private val scrim: Div? = if (modal) {
@@ -415,10 +423,9 @@ class Popover internal constructor(
             val style = Style(display = Display.Flex, direction = FlexDirection.Column)
             // A sheet spans the window's width and a drawer its height; everything else is as
             // large as its content.
-            if (sideways) {
-                style.direction = FlexDirection.Row
-                style.height = Fraction(1f)
-            }
+            if (sideways) style.direction = FlexDirection.Row
+            if (sideways || placement == Placement.Fill) style.height = Fraction(1f)
+            if (placement == Placement.Fill) style.width = Fraction(1f)
             style.alignItems = if (placement == Placement.Bottom || sideways) Align.Stretch else Align.Start
             root = LayoutNode(style, listOf(boxNode))
             wrapper = root
@@ -763,6 +770,7 @@ internal fun placePopover(
             Rect(window.x, window.bottom - h, width, h)
         }
         Placement.Start -> Rect(window.x, window.y, min(width, window.width), window.height)
+        Placement.Fill -> window
         Placement.RightStart, Placement.LeftStart -> {
             val right = area.right - (anchor.right + gap)
             val left = (anchor.left - gap) - area.left

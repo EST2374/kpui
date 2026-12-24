@@ -1523,6 +1523,7 @@ class WindowTest {
         assertEquals(Rect(75f, 8f, 50f, 184f), place(Placement.Top, Rect.Zero, 50f, 300f))
         // A drawer along the left edge, as tall as the window.
         assertEquals(Rect(0f, 0f, 80f, 200f), place(Placement.Start, Rect.Zero, 80f, 50f))
+        assertEquals(Rect(0f, 0f, 200f, 200f), place(Placement.Fill, Rect.Zero, 80f, 50f))
     }
 
     @Test

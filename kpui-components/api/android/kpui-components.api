@@ -236,17 +236,19 @@ public final class dev/kpui/Metrics {
 public final class dev/kpui/Motion {
 	public static final field Companion Ldev/kpui/Motion$Companion;
 	public fun <init> ()V
-	public fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)V
-	public synthetic fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)V
+	public synthetic fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ldev/kpui/PopoverMotion;
 	public final fun component2 ()Ldev/kpui/PopoverMotion;
 	public final fun component3 ()Ldev/kpui/PopoverMotion;
 	public final fun component4 ()Ldev/kpui/PopoverMotion;
-	public final fun copy (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)Ldev/kpui/Motion;
-	public static synthetic fun copy$default (Ldev/kpui/Motion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILjava/lang/Object;)Ldev/kpui/Motion;
+	public final fun component5 ()Ldev/kpui/PopoverMotion;
+	public final fun copy (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)Ldev/kpui/Motion;
+	public static synthetic fun copy$default (Ldev/kpui/Motion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILjava/lang/Object;)Ldev/kpui/Motion;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDialog ()Ldev/kpui/PopoverMotion;
 	public final fun getMenu ()Ldev/kpui/PopoverMotion;
+	public final fun getPage ()Ldev/kpui/PopoverMotion;
 	public final fun getSheet ()Ldev/kpui/PopoverMotion;
 	public final fun getTooltip ()Ldev/kpui/PopoverMotion;
 	public fun hashCode ()I
@@ -379,6 +381,10 @@ public final class dev/kpui/PopoversKt {
 	public static final fun menuBar (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun menuBar$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun menuBar$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun page (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun page (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun page$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static synthetic fun page$default (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun sheet (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun sheet (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun sheet$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
@@ -520,6 +526,7 @@ public final class dev/kpui/StyleSheetBuilder {
 	public final fun drawer (Lkotlin/jvm/functions/Function1;)V
 	public final fun menu (Lkotlin/jvm/functions/Function1;)V
 	public final fun menuItem (Lkotlin/jvm/functions/Function1;)V
+	public final fun page (Lkotlin/jvm/functions/Function1;)V
 	public final fun radio (Lkotlin/jvm/functions/Function1;)V
 	public final fun rule (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun sheet (Lkotlin/jvm/functions/Function1;)V

@@ -917,7 +917,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val all = model.daySelected(row.day)
             div {
                 id("day-${row.day}")
-                size(28.px); center(); cursorPointer(); flexNone()
+                size(28.px); center(); cursorPointer(); flexNone(); touchOutset(10.px)
                 role(Role.Checkbox); label("Select ${row.label}")
                 onClick { model.toggleDay(row.day) }
                 check(all, onPicture = false)

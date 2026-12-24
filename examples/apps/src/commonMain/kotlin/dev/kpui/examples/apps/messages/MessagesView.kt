@@ -580,6 +580,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             div {
                 id("detach-$index")
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
+                touchOutset(10.px)
                 bg(Color.Black.withAlpha(0.55f))
                 keepFocus()
                 onClick { model.detach(attachment) }

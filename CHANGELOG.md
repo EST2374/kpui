@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.touchOutset(...)` lets an element take input around its box too, for a small
+  icon or the gaps in a row of keys: a gap goes to the nearest, and a box beside it keeps its own.
+- `kpui-core`: `Placement.Fill` for a popover over the whole window; `kpui-components`: `page`, a
+  page of its own over whatever is open, with `Motion.page` and the style rule `page`.
 - `kpui-core`: a view that reads `ListHandle.firstVisibleIndex`, the new `lastVisibleIndex` or
   `isAtEnd` renders again when they change, for a page number or a scroll bar beside a list; and
   `uniformList` takes a `ListHandle` too, to go to a row and to tell which are in view.

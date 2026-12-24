@@ -2911,7 +2911,7 @@ class Window(private val host: WindowHost, private val root: View) {
             try {
                 val area = when (popover.placement) {
                     Placement.Bottom -> sheet
-                    Placement.Start -> window
+                    Placement.Start, Placement.Fill -> window
                     else -> anchored
                 }
                 // A popover beside an entry of a popover that is itself beside its anchor goes on
@@ -3074,7 +3074,7 @@ class Window(private val host: WindowHost, private val root: View) {
         var y = 0f
         var size = node.height
         when (placement) {
-            Placement.Center, Placement.Bottom -> y = 1f
+            Placement.Center, Placement.Bottom, Placement.Fill -> y = 1f
             Placement.Top -> {
                 y = if (slides) -1f else 1f
                 size += placed.y
@@ -3102,7 +3102,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val middleX = placed.x + node.width / 2f
         val middleY = placed.y + node.height / 2f
         when (placement) {
-            Placement.Center -> {
+            Placement.Center, Placement.Fill -> {
                 transition.originX = middleX
                 transition.originY = middleY
             }

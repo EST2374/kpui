@@ -1357,6 +1357,53 @@ class TextAreaComponentTest {
     }
 
     @Test
+    fun aPageCoversTheWindowAndClosesWithEscape() {
+        class Screen : View() {
+            var open by state(false)
+            var menu by state(false)
+            var under = 0
+            override fun render(): Element = surface {
+                relative(); sizeFull(); p(16.px)
+                button("Under") { id("under"); sizeFull(); onClick { under++ } }
+                page(open, onClose = { open = false }) {
+                    button("More") {
+                        id("more"); onClick { menu = true }
+                        menu(menu, onClose = { menu = false }) { item("Entry") { menu = false } }
+                    }
+                }
+            }
+        }
+        val screen = Screen()
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }
+        try {
+            SystemAppearance.safeArea = Edges(30f, 0f, 20f, 0f)
+            phone.click("under")
+            screen.open = true
+            phone.renderPng()
+            assertEquals(Rect(0f, 0f, 320f, 480f), phone.boundsOf("box"))
+            assertEquals(30f, phone.boundsOf("more").y, "clear of the status bar")
+            // Nothing under it is reached, whether the page has something there or not.
+            phone.click(160f, 300f)
+            assertEquals(1, screen.under)
+            // A menu of its own lies above it and closes alone.
+            phone.click("more")
+            assertTrue(phone.shows("Entry"))
+            phone.window.keyDown("escape")
+            phone.renderPng()
+            assertFalse(screen.menu)
+            assertTrue(screen.open)
+            phone.window.keyDown("escape")
+            assertFalse(screen.open)
+            phone.renderPng()
+            phone.click("under")
+            assertEquals(2, screen.under)
+        } finally {
+            SystemAppearance.safeArea = Edges(0f, 0f, 0f, 0f)
+            phone.dispose()
+        }
+    }
+
+    @Test
     fun aSwipeFromTheLeftEdgeOpensTheDrawerAndADragClosesIt() {
         val screen = DrawerScreen()
         val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }
