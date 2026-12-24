@@ -2,9 +2,9 @@
 
 kpui is a Kotlin Multiplatform UI framework modelled on [GPUI](https://www.gpui.rs/), the
 framework behind the Zed editor, with the ergonomics of Jetpack Compose. It targets the desktop
-(JVM via Skiko, and Kotlin/Native with SDL3 and WebGPU on Linux) and Android (via
-`android.graphics`), is also usable from plain Android projects, and is on its way into the
-browser (Kotlin/Wasm, M10). This file is the shared briefing for every coding agent and for
+(JVM via Skiko, and Kotlin/Native with SDL3 and WebGPU on Linux), Android (via
+`android.graphics`, also from plain Android projects) and the browser (Kotlin/Wasm with WebGPU,
+or WebGL 2 where there is none). This file is the shared briefing for every coding agent and for
 new contributors.
 
 ## Commands
@@ -98,16 +98,20 @@ kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 bu
 benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
   compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
 examples/gallery/  shared demo view (KMP)
-examples/apps/     a chat app, a music player and a home-screen launcher (KMP; FEEDBACK.md)
+examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
+                   the tools (KMP; FEEDBACK.md)
 examples/desktop/  JVM app + the `screenshots` task
-examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
-                   and the launcher
+examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
                    for that app and for the released ones
 examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
                    flavor per app, with its manifest, version and store texts in src/<app>/
 src               a link to examples/released-apps/src: F-Droid reads the apps' store texts only there
 examples/keyboard/ the soft keyboard's model, keys, word lists and settings (KMP; W10)
+examples/keyboard-check/  an Android app that types on the installed keyboard and compares what arrives
+                   (run by examples/keyboard-android/scripts/typing_check.py)
+examples/backend-client/  sync, sign-in and account screens for the apps that talk to kpui-backend (KMP)
+examples/isle-android/  Isle as an Android app of its own (`dev.kpui.examples.isle`)
 examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui.keyboard`), apart
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
@@ -120,8 +124,11 @@ examples/isle-web/ the example apps that run in a browser, each on its own page,
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
-docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
-                   UPDATES-ROADMAP.md, DESIGN-ROADMAP.md (visual fixes, rules in DESIGN-STANDARDS.md),
+docs/              USING-THE-APPS.md (for the apps' users, in plain words), ARCHITECTURE.md,
+                   ROADMAP.md, APPS-ROADMAP.md (with APPS-CHECKPOINT.md, FILES-CONCEPT.md),
+                   LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
+                   UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
+                   finished fixes in DESIGN-ROADMAP.md),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
@@ -295,14 +302,13 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
 
 ## Known gaps (good first tasks)
 
-Each gap below has an issue; the smaller ones carry the labels `good first issue` and
+Most gaps below have an issue; the smaller ones carry the labels `good first issue` and
 `help wanted`.
 
-IME composition on
-Android (M7, part 2); touch gestures beyond tap and scroll;
-the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari, which nobody has checked
-(M10 left it out); screen readers on the desktop (M8). The larger items have
-milestones with designs and acceptance criteria in
+The GPU renderer's windows on macOS (M5b); native windows on macOS and what Windows still lacks
+(M6, part 6); iOS; Safari, which nobody has checked (M10 left it out); screen readers on Windows
+and macOS, and a real one in the browser (M8); settings that native desktop programs keep (K7).
+The larger items have milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android
 phones (track E in `docs/ROADMAP.md`).

@@ -1,8 +1,15 @@
 # Working on the example apps
 
-Chat, music player, launcher, phone, messages, contacts and gallery, written the way an app
-developer would use kpui (KMP; hosted by `examples/desktop` and `examples/android`). The root
-`AGENTS.md` applies; besides it:
+The example apps, a folder each in `src/commonMain/kotlin/dev/kpui/examples/apps`, written the
+way an app developer would use kpui (KMP; hosted by `examples/desktop` and `examples/android`):
+
+- on a phone every day: `launcher`, `phone`, `contacts`, `messages`, `gallery` (kpui Photos),
+  `camera`, `notes`, `files`, `calculator`, `clock`, `calendar`, `health` (with `steps`),
+  `weather`, `maps`, `pdf`, `settings`, and `statusbar` (part of the launcher)
+- demos: `chat`, `music`, `isle`
+- tools: `logs`, `db`, `viewer`, and `toolbox`, which opens them all
+
+The root `AGENTS.md` applies; besides it:
 
 - **Write down friction.** These apps exist to find where kpui is hard to use. When something
   needs a workaround, a guess or a look into the framework's code, add a numbered point to
@@ -12,11 +19,14 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   `examples/keyboard-android`, so that its APK carries no permission; its friction goes in this
   `FEEDBACK.md` too, its tests run with `./gradlew :examples:keyboard:desktopTest`.
 - **Roadmaps.** The launcher has `docs/LAUNCHER-ROADMAP.md`, the messenger
-  `docs/MESSENGER-ROADMAP.md`, the rest `docs/APPS-ROADMAP.md`.
+  `docs/MESSENGER-ROADMAP.md`, the settings `docs/SETTINGS-ROADMAP.md`, the rest
+  `docs/APPS-ROADMAP.md`. How releases and updates reach people is `docs/UPDATES-ROADMAP.md`.
+- **Users read about the apps** in `docs/USING-THE-APPS.md`, most of them no developers: a new
+  app, a new permission or a new server that an app asks belongs there too, in plain words.
 - **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive
   them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.
-- Run one on the desktop with `./gradlew :examples:desktop:runChat` / `runMusic` /
-  `runLauncher`, or all of them from the toolbox, `runToolbox`; on a phone,
+- Run one on the desktop with `./gradlew :examples:desktop:runNotes`, `runLauncher`, `runMaps`
+  and so on (the list is in `examples/desktop/build.gradle.kts`), or all of them from the toolbox, `runToolbox`; on a phone,
   `/android-device-check`.
 - **A new app** gets a branch in `openApp` of `examples/desktop` (`Main.kt`), which returns its
   window, and a line in `ToolboxApps` (`toolbox/Toolbox.kt`) with its icon in `ToolboxIcons`,
