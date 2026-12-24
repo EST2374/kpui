@@ -74,6 +74,9 @@ class KeyboardSettingsView(
                 toggle("point", "Point after two spaces", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
                     model.pointAfterSpaces = it
                 }
+                toggle("copied", "Offer what you copied", "Above the keys for three minutes, to paste with a tap. It is not kept.", model.offersCopied) {
+                    model.offersCopied = it
+                }
                 toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
                     model.numberRow = it
                 }

@@ -65,6 +65,9 @@ interface TextTarget {
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
 
+    /** The text copied last, in any app, where that was a moment ago; `null` where there is none. */
+    fun copied(): Copied? = null
+
     /** Opens the keyboard's settings: its height and the words it learned (the key among the last signs). */
     fun openSettings() {}
 
@@ -124,6 +127,17 @@ enum class ShiftState { Off, Once, Locked }
  * word; [typed] the typed word itself, offered to keep it.
  */
 data class Suggestion(val word: String, val corrects: Boolean = false, val typed: Boolean = false)
+
+/**
+ * What the user copied [ageMillis] ago, to be pasted. [secret] text (a password) is written, but
+ * not shown. [id] tells one copy from the next, of the same text as well.
+ */
+class Copied(val text: String, val id: Long, val ageMillis: Long, val secret: Boolean = false) {
+    companion object {
+        /** How long after it was copied it is offered: long enough to find the field it is for. */
+        const val OFFERED_MILLIS = 180_000L
+    }
+}
 
 /** The skin tones a long press on [emoji] offers: itself first, then light to dark. */
 data class EmojiTones(val emoji: Emoji, val choices: List<String>)
@@ -228,6 +242,9 @@ class KeyboardModel(
     /** Whether a finger that goes on over the letters without lifting writes a word. */
     var swipes: Boolean by saved(SWIPES, true, settings)
 
+    /** Whether what was just copied is offered above the keys, to be pasted with a tap ([copied]). */
+    var offersCopied: Boolean by saved(OFFERS_COPIED, true, settings)
+
     /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
     var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
 
@@ -285,6 +302,7 @@ class KeyboardModel(
     private val offered = Apart<Alternates?>(null)
     private val words = Apart(emptyList<Suggestion>())
     private val drawing = Apart<Int?>(null)
+    private val clip = Apart<Copied?>(null)
 
     /** The keys fingers hold now, by pointer, for their previews. */
     var held: Map<Int, Key>
@@ -292,6 +310,31 @@ class KeyboardModel(
         private set(value) {
             fingers.value = value
         }
+
+    /**
+     * What was just copied and can be pasted with a tap ([paste]), or `null`: shown where the
+     * words offered are, until something is typed, it was pasted or some minutes are over. It is kept
+     * nowhere else.
+     */
+    var copied: Copied?
+        get() = clip.value
+        private set(value) {
+            forgetCopied?.cancel()
+            forgetCopied = null
+            if (value !== clip.value) clip.value = value
+        }
+
+    private var forgetCopied: Job? = null
+
+    // The copy that was pasted last: whoever pasted it is done with it.
+    private var pasted: Long? = null
+
+    /** Whether a field that has no words offered got their row all the same, for [copied]. */
+    var pasteRow: Boolean by state(false)
+        private set
+
+    /** Whether there is a row above the keys: the words offered, the code keys, or what was copied. */
+    val hasStrip: Boolean get() = this.field.corrects || this.field.codeKeys || pasteRow
 
     /** The alternates a long press brought up, or `null`. */
     var alternates: Alternates?
@@ -552,6 +595,9 @@ class KeyboardModel(
         noSuggestions()
         if (field.corrects && language !in wordLists) load(language)
         if (field.corrects) raise(now = true)
+        copied = null
+        pasteRow = false
+        copiedChanged()
         layer = when (field.kind) {
             FieldKind.Number -> Layer.Numbers
             FieldKind.Phone -> Layer.Phone
@@ -562,8 +608,40 @@ class KeyboardModel(
         updateAutoShift()
     }
 
+    /** Something was copied while the keyboard is up, or before it came: offers it. */
+    fun copiedChanged() {
+        if (!offersCopied || field.codeKeys) return
+        val now = target?.copied()?.takeIf { it.id != pasted && it.text.isNotBlank() && it.ageMillis in 0 until Copied.OFFERED_MILLIS }
+        copied = now
+        if (now == null) return
+        // The row stays when it is empty again, so that the keys do not jump under the fingers.
+        if (!field.corrects) pasteRow = true
+        forgetCopied = launch {
+            delay(Copied.OFFERED_MILLIS - now.ageMillis)
+            copied = null
+        }
+    }
+
+    /** Writes what was [copied] at the caret. */
+    fun paste() {
+        val text = copied ?: return
+        val target = target ?: return
+        if (ticks) target.keyFeedback(keyTick)
+        pasted = text.id
+        copied = null
+        endWord()
+        own = Own.None
+        lastSpaceAt = NEVER
+        lastCorrection = null
+        takenBack = null
+        target.commit(text.text)
+        suggest()
+        updateAutoShift()
+    }
+
     /** The keyboard went away, or the field lost its focus. */
     fun finish() {
+        copied = null
         cancelAll()
         learnCorrected()
         thumbs.save()
@@ -930,6 +1008,7 @@ class KeyboardModel(
             if (query.isNotEmpty() && !query.endsWith(" ")) emojiQuery = "$query "
             return
         }
+        copied = null
         val was = own
         own = Own.None
         val before = if (composing.isEmpty()) target.textBefore(2) else ""
@@ -1207,6 +1286,7 @@ class KeyboardModel(
             if (shift == ShiftState.Once) shift = ShiftState.Off
             return key.text.lowercase()
         }
+        copied = null
         val was = own
         own = Own.None
         lastSpaceAt = NEVER
@@ -1497,6 +1577,7 @@ class KeyboardModel(
             settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
         }
         if (ticks) target.keyFeedback(keyTick)
+        copied = null
         own = Own.None
         lastSpaceAt = NEVER
         endWord()
@@ -1859,6 +1940,7 @@ class KeyboardModel(
         const val LEARN_SLIPS = "keyboard.learnSlips"
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val SWIPES = "keyboard.swipes"
+        const val OFFERS_COPIED = "keyboard.offersCopied"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
         const val KEY_TICK = "keyboard.keyTick"

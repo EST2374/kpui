@@ -2843,6 +2843,13 @@ among what replaces Samsung's apps; this builds it.
   it shows saves 36 letters of 100 instead of 28 and 26; with hasty fingers 34 instead of 19. The price: of the
   few finished words with a slip that a space does not put right, 1 to 3 in 100 fewer find theirs in the
   strip. What a space puts in is as before.
+- **Pasting with a tap** (2026-12-24, sprint 7). What was copied in the last three minutes stands above the
+  keys, on one line, until something is typed: an address, a link, a code. A tap writes it, once. Fields for
+  digits, addresses and passwords, which have no words offered, get a row for it. What an app marked as a
+  password (`ClipDescription.EXTRA_IS_SENSITIVE`), and anything in a password field, shows as dots. The text is read
+  only when it is about to be offered, stays in memory until then and is written down nowhere; there is no list of
+  older copies. A switch in the settings turns it off. Android 8 or later, which says when something was
+  copied. `PasteTest`.
 
 ### W11 · Log viewer and database client
 
