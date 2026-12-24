@@ -2805,6 +2805,10 @@ among what replaces Samsung's apps; this builds it.
     right, with their spaces, a point and a word taken back between them.
   - Left: the word shown while the finger is still on its way, and a try by a person on a phone.
     Tests in `SwipeTest`, pictures `swipe-*.png`.
+- **The action key's sign** (2026-12-24, sprint 7; seen in v13's test on the S24). The ⏎ of the font was
+  thin and small on the green key. It is drawn now, with a stroke half as thick again as the other
+  keys' signs, and so are "send", "search", "go", "next", "back" and "done", which were English words
+  on a German phone. Screen readers still say the word. Pictures `action-*.png`.
 
 ### W11 · Log viewer and database client
 

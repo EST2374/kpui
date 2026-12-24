@@ -131,15 +131,15 @@ class KeyboardSettingsView(
                 val glyph = when (key.kind) {
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
+                    KeyKind.Action -> KeyboardView.signOf(ActionKey.Enter)
                     KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }
-                if (glyph != null) icon(glyph) { size(18.px); color(ink); stroke(1.7f) }
+                if (glyph != null) icon(glyph) { size(if (key.kind == KeyKind.Action) 22.px else 18.px); color(ink); stroke(if (key.kind == KeyKind.Action) 2.6f else 1.7f) }
                 else {
                     val shown = when (key.kind) {
                         KeyKind.Char -> key.text
                         KeyKind.Space -> model.language.label
-                        KeyKind.Action -> "⏎"
                         else -> key.label
                     }
                     text(shown) { size(if (shown.length == 1) 18.px else 13.px); color(ink) }

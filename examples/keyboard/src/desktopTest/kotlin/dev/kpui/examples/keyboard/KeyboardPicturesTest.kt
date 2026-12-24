@@ -104,6 +104,10 @@ class KeyboardPicturesTest {
             model.up(0)
             picture("swiped-${mode.name.lowercase()}", 388, mode) { KeyboardView(model, it) }
         }
+        for (action in ActionKey.entries) {
+            model.start(KeyboardField(action = action, capitals = Capitals.None), FakeField())
+            picture("action-${action.name.lowercase()}", 388, if (action.ordinal % 2 == 0) ThemeMode.Light else ThemeMode.Dark) { KeyboardView(model, it) }
+        }
         picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
         picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
     }

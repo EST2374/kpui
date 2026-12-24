@@ -248,7 +248,9 @@ class KeyboardView(
             val glyph = glyphOf(key)
             if (glyph != null) {
                 // Drawn, not typed: not every font has ⌫ and ⇪.
-                icon(glyph.first) { size(22.px); color(ink); if (glyph.second) stroke(1.7f) }
+                // The action key's stands on a strong colour, where a thin line is hard to see.
+                val action = key.kind == KeyKind.Action
+                icon(glyph.first) { size(if (action) 26.px else 22.px); color(ink); if (glyph.second) stroke(if (action) 2.6f else 1.7f) }
             } else {
                 val shown = shownLabel(key)
                 text(shown) {
@@ -310,6 +312,8 @@ class KeyboardView(
         KeyKind.Backspace -> BACKSPACE to true
         KeyKind.Settings -> SLIDERS to true
         KeyKind.EmojiSearch -> SEARCH to true
+        // The plane of "send" is filled, the others are lines.
+        KeyKind.Action -> (if (model.emojiQuery != null) ActionKey.Done else model.field.action).let { signOf(it) to (it != ActionKey.Send) }
         KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
         // The four ways the caret goes while the bar moves it.
         KeyKind.Space -> if (model.caretMode) CARET to true else null
@@ -331,8 +335,7 @@ class KeyboardView(
         }
         KeyKind.Backspace -> "⌫"
         KeyKind.Space -> if (model.layer == Layer.Letters) model.language.label else ""
-        // Among the search's letters the action key ends the search.
-        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
+        KeyKind.Action -> model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Settings -> "Settings"
         KeyKind.Edit, KeyKind.Control -> key.label
@@ -345,7 +348,8 @@ class KeyboardView(
         KeyKind.Shift -> if (model.shift == ShiftState.Locked) "Caps lock" else "Shift"
         KeyKind.Backspace -> "Delete"
         KeyKind.Space -> "Space"
-        KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
+        // Among the search's letters the action key ends the search.
+        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
         KeyKind.Layer -> when (key.layer) {
             Layer.Letters -> "Letters"
             Layer.Emoji -> "Emoji"
@@ -366,6 +370,17 @@ class KeyboardView(
     }
 
     internal companion object {
+        /** The sign of [action], drawn: a word would be in one language, and few fonts have a good ⏎. */
+        fun signOf(action: ActionKey): String = when (action) {
+            ActionKey.Enter -> "M20 5V13.5H5 M10 8.5L5 13.5L10 18.5"
+            ActionKey.Send -> "M3 20L21 12L3 4V10.2L14 12L3 13.8Z"
+            ActionKey.Search -> SEARCH
+            ActionKey.Go -> "M4.5 12H19 M13 6L19 12L13 18"
+            ActionKey.Next -> "M4 12H16 M10.5 6.5L16 12L10.5 17.5 M20.5 6V18"
+            ActionKey.Previous -> "M20 12H8 M13.5 6.5L8 12L13.5 17.5 M3.5 6V18"
+            ActionKey.Done -> "M5 12.5L9.5 17L19 7.5"
+        }
+
         const val PREVIEW = 56f
         const val GAP = 6f
         // From the window's edge to the first cap.
