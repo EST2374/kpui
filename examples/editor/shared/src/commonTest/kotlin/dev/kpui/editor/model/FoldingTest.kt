@@ -63,6 +63,16 @@ class FoldingTest {
     }
 
     @Test
+    fun allFoldsAreThoseOfEachLine() {
+        val more = code + "\nval a = listOf(\n    \"(\", // [\n    f(1, [2,\n        3]), ')',\n)\nfun g() { h(\n) }\n} ] )\nval b = arrayOf(\n"
+        for (text in listOf(code, more, "", "{", "}\n{\n}", "a(\n[\n)\n]\n")) {
+            val (d, h) = doc(text)
+            val each = (0 until d.rope.lineCount).mapNotNull { Folding.regionAt(d.rope, h, it) }
+            assertEquals(each, Folding.all(d.rope, h), text)
+        }
+    }
+
+    @Test
     fun aroundTakesTheBlockOfTheLineOrTheOneTheCaretIsIn() {
         val (d, h) = doc()
         val text = d.rope.toString()
