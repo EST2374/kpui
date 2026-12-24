@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -62,7 +63,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>dialog</code>, <code>sheet</code></p>
+<p class="eyebrow">Component · <code>dialog</code>, <code>confirmDialog</code>, <code>sheet</code></p>
 <h1>Dialog and sheet</h1>
 <p class="lead">A dialog asks for a decision above the dimmed page; a sheet slides up from the bottom edge with choices, as phones do. Both are popovers: declared where they belong, shown while <code>open</code> is true, closed by Escape, a click outside or a swipe down.</p>
 <figure class="demo">
@@ -100,6 +101,24 @@
     }
 }</code></pre>
 
+<h2 id="confirm">Asking before something is done</h2>
+<p>For the most common dialog of all, <code>confirmDialog</code> takes the question as a value: what is asked, what happens, what the button is called and what it does. It shows while there is a question, so one property and one dialog serve every question of a view. Name the button after what it does (“Delete”, not “OK”).</p>
+<pre class="code"><code class="language-kotlin">class ConfirmSample : View() {
+    private var notes by state(listOf(&quot;Garden&quot;, &quot;Soup&quot;))
+    private var asking by state&lt;Confirmation?&gt;(null)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (note in notes) button(&quot;Delete $note&quot;, ButtonVariant.Danger) {
+            onClick {
+                asking = Confirmation(&quot;Delete $note?&quot;, &quot;It cannot be brought back.&quot;, &quot;Delete&quot;) { notes = notes - note }
+            }
+        }
+        confirmDialog(asking, onClose = { asking = null })
+    }
+}</code></pre>
+<p>The focus starts on “Cancel”, so a stray Enter loses nothing. <code>danger = false</code> gives the button the accent colour, for a question about something that can be undone (“Open this link?”), and <code>cancel</code> renames the other one (“Keep editing”). A test clicks <code>confirm-action</code> and <code>confirm-cancel</code>.</p>
+
 <h2 id="states">States and input</h2>
 <p>Focus moves into the popover and returns when it closes; Tab stays inside it. <code>dismissible = false</code> keeps it open until one of its buttons closes it.</p>
 
@@ -120,7 +139,7 @@
 <table>
   <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
   <tbody>
-    <tr><td><code>dialog</code></td><td>the dialog's box</td></tr>
+    <tr><td><code>dialog</code></td><td>the dialog's box, also of <code>confirmDialog</code></td></tr>
     <tr><td><code>sheet</code></td><td>the sheet</td></tr>
     <tr><td><code>sheet.handle</code></td><td>its drag handle</td></tr>
   </tbody>

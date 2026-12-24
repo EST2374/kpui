@@ -130,7 +130,10 @@ class LauncherActivity : Activity() {
         BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
-        getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
+        val main = Handler(Looper.getMainLooper())
+        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        // Not in the way of the first frame.
+        main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
     }
 
     /**
@@ -294,6 +297,9 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
+        /** How long after the start the launcher looks whether the steps are counted. */
+        private const val STEPS_AFTER_MILLIS = 1_500L
+
         /**
          * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
          * [PinShortcutActivity] and by Android's callback, read when the launcher comes back.

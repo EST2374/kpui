@@ -77,6 +77,27 @@ class ContactsSyncTest {
 
     private fun person(name: String, vararg numbers: Pair<String, String>) = ContactDraft(null, name, numbers.map { DraftNumber(it.second, it.first) })
 
+    @Test
+    fun whatAnotherProgramWroteIsThereOnceReadAgain() = runBlocking {
+        val phone = Device("phone")
+        phone.save(person("Anna", "Mobile" to "0650 1"))
+        val anna = phone.source.contacts().single().id
+        var told = 0
+        phone.source.observe { told++ }
+
+        val book = File(folder, "phone/personal")
+        File(book, "zoe.vcf").writeText(VCard.create(person("Zoe", "Home" to "01 2"), "zoe", now))
+        assertEquals(listOf("Anna Mobile:0650 1"), phone.shows())
+        phone.source.store.loadAgain()
+        assertEquals(listOf("Anna Mobile:0650 1", "Zoe Home:01 2"), phone.shows())
+        assertEquals(1, told)
+        assertEquals(anna, phone.source.contacts().first().id)
+
+        File(book, "zoe.vcf").delete()
+        phone.source.store.loadAgain()
+        assertEquals(listOf("Anna Mobile:0650 1"), phone.shows())
+    }
+
     // As an iPhone writes a card, with a picture and a label of its own.
     private val apple = """
         BEGIN:VCARD
@@ -265,7 +286,7 @@ class ContactsSyncTest {
             window.clickText("Anna Berg"); window.advance(400)
             tap("contact-edit"); tap("editor-delete")
             assertTrue(window.shows("on all your"))
-            tap("confirm-delete")
+            tap("confirm-action")
             pc.syncNow()
             assertEquals(1, server.items(account, "contacts").size)
         } finally {

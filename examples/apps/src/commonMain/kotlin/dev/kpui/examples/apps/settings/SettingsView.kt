@@ -5,8 +5,6 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
@@ -160,7 +158,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
 
-    // What is asked before a schedule is removed, or left with something changed (Confirm.kt).
+    // What is asked before a schedule is removed, or left with something changed.
     private var asking: Confirmation? by state(null)
 
     /** Leaves the schedule's page; one with something changed asks first. */
@@ -173,7 +171,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         navHost(model.nav, back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true }) { screen ->
             col(); bg(theme.palette.window)
             when (screen) {
@@ -587,8 +585,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
                         // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // which focus scrolls into view, as the system's own list does.
-                        if (set?.id == tone.id) autoFocus()
+                        // as the system's own list does.
+                        revealOnShow(set?.id == tone.id)
                         cursorPointer(); bg(palette.surface)
                         active { bg(palette.surfacePressed) }
                         onClick { model.pickTone(kind, tone) }

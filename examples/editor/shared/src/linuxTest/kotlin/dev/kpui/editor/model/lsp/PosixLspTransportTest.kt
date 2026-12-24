@@ -50,6 +50,25 @@ class PosixLspTransportTest {
     }
 
     @Test
+    fun aServerThatStopsLeavesItsLastLines() = runBlocking {
+        fun run(script: String) = PosixLspTransport(listOf("/bin/sh", "-c", script), "/tmp")
+        val expired = run("echo starting >&2; echo; echo 'This build has expired.' >&2; printf 'Get a new one' >&2; exit 7")
+        withTimeout(5000) {
+            assertNull(expired.receive())
+            assertEquals("starting\nThis build has expired.\nGet a new one", expired.lastWords())
+            // Not a language server at all: what it printed is as good a reason.
+            val other = run("printf 'Usage: tool\\r\\n\\r\\nfile\\n'")
+            assertNull(other.receive())
+            assertEquals("Usage: tool\nfile", other.lastWords())
+            // Something it started keeps the output open: that is not waited for.
+            val held = run("echo gone >&2; exec 1>&-; sleep 3")
+            assertNull(held.receive())
+            assertEquals("gone", held.lastWords())
+            for (transport in listOf(expired, other, held)) transport.close()
+        }
+    }
+
+    @Test
     fun findLooksOnThePath() {
         assertNotNull(PosixLspTransport.find("sh"))
         assertNull(PosixLspTransport.find("kpui-no-such-language-server"))

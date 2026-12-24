@@ -981,6 +981,44 @@ class Model3DTest {
         assertEquals(4, drawn.count)
     }
 
+    /** Another colour is asked for with the place and the direction a vertex has in the model. */
+    @Test
+    fun aModelInOtherColoursIsAModelOfItsOwn() {
+        val file = File()
+        val attributes = file.triangle()
+        val turned = sqrt(0.5f)
+        // Turned a quarter about x, so that it faces down, stretched, and moved up.
+        val flat = Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0,"translation":[0,5,0],"rotation":[$turned,0,0,$turned],"scale":[2,1,3]}],""" +
+                    """"meshes":[{"primitives":[{"attributes":{$attributes},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}]""",
+            ),
+        )
+        val seen = ArrayList<Point3D>()
+        val before = flat.still.mesh(0, 0).colors.copyOf(3).toList()
+        val green = flat.recolored { place, normal, color ->
+            assertPoint(0f, -1f, 0f, normal)
+            assertEquals(rgb(0xFF0000), color)
+            seen.add(place)
+            if (place.x > 1f) rgb(0x00FF00) else color
+        }
+        assertPoint(0f, 5f, 0f, seen[0])
+        assertPoint(2f, 5f, 0f, seen[1])
+        assertPoint(0f, 5f, 1f, seen[2])
+        assertEquals(listOf(rgb(0xFF0000), rgb(0x00FF00), rgb(0xFF0000)).map { it.argb }, green.still.mesh(0, 0).colors.copyOf(3).toList())
+        assertEquals(before, flat.still.mesh(0, 0).colors.copyOf(3).toList(), "the first one keeps its own")
+
+        // Bones move the new one as they do the other, each by its own animations.
+        val sheet = bending()
+        val white = sheet.recolored { place, _, _ -> assertTrue(place.x in 0f..1f, "where the bones put it, not its node"); Color.White }
+        assertEquals(sheet.nodeNames, white.nodeNames)
+        val one = sheet.pose().animate(sheet.animation("bend")!!, 0.7f).mesh(2, 0)
+        val other = white.pose().animate(white.animation("bend")!!, 0.7f).mesh(2, 0)
+        assertEquals(one.positions.toList(), other.positions.toList())
+        assertTrue(other.colors.copyOf(6).all { it == Color.White.argb })
+        assertFailsWith<IllegalArgumentException> { white.pose().animate(sheet.animation("bend")!!, 0f) }
+    }
+
     @Test
     fun aBentMeshKeepsItsEdgesForItsShadow() {
         val model = bending()

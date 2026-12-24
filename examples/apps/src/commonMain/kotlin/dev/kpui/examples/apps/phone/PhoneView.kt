@@ -3,8 +3,6 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
@@ -80,10 +78,7 @@ class PhoneView(
     // Made when it is first looked at.
     private val accountPage by lazy { account?.view(onBack = { syncing = false }) }
 
-    /** Whether "Discard your changes?" is up over the contact editor. */
-    private var discarding: Boolean by state(false)
-
-    /** "Delete this contact?" while it is asked, over the contact editor. */
+    /** "Delete this contact?" or "Discard your changes?" while it is asked, over the contact editor. */
     private var confirming: Confirmation? by state(null)
 
     /** Opens the screen of the contacts' account. */
@@ -477,7 +472,8 @@ class PhoneView(
     private fun ParentElement.contactEditor(editor: ContactEditorModel) {
         val palette = theme.palette
         fun leave() {
-            if (editor.changed) discarding = true else editor.close()
+            if (!editor.changed) editor.close()
+            else confirming = discardChanges(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.") { editor.close() }
         }
         div {
             col(); flex1(); minH(0.px)
@@ -558,7 +554,7 @@ class PhoneView(
                         onClick {
                             if (editor.canDelete) {
                                 val who = editor.name.trim().ifEmpty { "This contact" }
-                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.") { editor.delete() }
+                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
                             }
                         }
                         text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
@@ -566,21 +562,7 @@ class PhoneView(
                 }
             }
         }
-        confirmDialog(confirming) { confirming = null }
-        dialog(discarding, onClose = { discarding = false }, title = "Discard your changes?") {
-            caption(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.")
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Keep editing") { onClick { discarding = false } }
-                button("Discard", ButtonVariant.Danger) {
-                    id("editor-discard")
-                    onClick {
-                        discarding = false
-                        editor.close()
-                    }
-                }
-            }
-        }
+        confirmDialog(confirming, onClose = { confirming = null })
     }
 
     /** A row that adds an empty number or address to the editor. */

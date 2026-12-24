@@ -5,9 +5,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 
@@ -105,7 +103,7 @@ class CalculatorView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Calculator", look = { textColor(theme.palette.textMuted) })
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // Which unit menu of the converter is open; they hang from their pills.
@@ -114,7 +112,7 @@ class CalculatorView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         val size = windowSize()
         val landscape = size.width > size.height
         // A keyboard types digits, signs, Enter, Backspace and Escape. Not through onTextInput:

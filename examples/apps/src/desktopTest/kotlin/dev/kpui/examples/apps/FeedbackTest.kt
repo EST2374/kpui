@@ -63,7 +63,7 @@ class FeedbackTest {
     fun withoutAServiceAReportOpensAsAMailAndNeedsNoAccount() {
         val form = form()
         assertEquals(FeedbackWay.Mail, Feedback.way)
-        assertTrue(form.window.shows("No account needed."))
+        assertTrue(form.window.shows("your e-mail address."), "who writes a mail is not anonymous")
         assertTrue(form.window.shows("Send by e-mail"))
         form.window.click("feedback-bug")
         form.button.text = "The list jumps when I delete a note.\nIt happens every time."
@@ -76,6 +76,15 @@ class FeedbackTest {
         assertTrue(Feedback.encode("delete a note.\r\nIt happens every time.") in address, "lines end as mail wants them")
         assertTrue(Feedback.encode("kpui: 0.3.0\r\nPlatform: Android 17") in address, "the details go along")
         assertTrue(opened.isEmpty(), "the browser stays out of it")
+
+        // The mail is only written: the form says who sends it, and opens it once more on request.
+        assertTrue(form.window.shows("Now press send in your mail app."))
+        assertFalse(form.window.shows("Send by e-mail"))
+        form.window.click("feedback-again")
+        form.window.renderFrame()
+        assertEquals(listOf(address, address), mailed)
+        form.window.click("feedback-done")
+        form.window.renderFrame()
         assertFalse(form.button.open, "the form closes")
         assertEquals("", form.button.text, "emptied for the next one")
     }
@@ -92,7 +101,7 @@ class FeedbackTest {
         form.window.click("feedback-send")
         form.window.renderFrame()
         assertTrue(Feedback.encode("[Notes] Wish: Dunkelmodus") in mailed.single(), mailed.toString())
-        assertFalse(form.button.open)
+        assertTrue(form.button.mailed)
     }
 
     @Test
@@ -123,7 +132,7 @@ class FeedbackTest {
         val form = form("Maps")
         assertEquals(FeedbackWay.Server, Feedback.way)
         // A long text wraps, and `shows` reads a line: its words are looked for in two.
-        assertTrue(form.window.shows("It goes straight to the people") && form.window.shows("No account needed."))
+        assertTrue(form.window.shows("It goes straight to the people") && form.window.shows("your name or e-mail"))
         assertTrue(form.window.shows("Send") && !form.window.shows("Send by e-mail"))
         form.button.text = "  Show \"bike lanes\"\ton the map\n"
         form.button.contact = " anna@example.org "
@@ -164,7 +173,9 @@ class FeedbackTest {
         form.window.click("feedback-send")
         form.window.renderFrame()
         assertTrue(Feedback.encode("Dark mode for the list") in mailed.single())
-        assertFalse(form.button.open)
+        assertTrue(form.button.mailed)
+        form.window.click("feedback-done")
+        form.window.renderFrame()
 
         // The next report tries the service again; no answer at all and a refusal read differently.
         answer = 0
@@ -202,7 +213,8 @@ class FeedbackTest {
         form.window.click("feedback-send")
         form.window.renderFrame()
         assertTrue(opened.single().startsWith("mailto:"))
-        assertFalse(form.button.open)
+        assertTrue(form.button.mailed)
+        assertEquals(null, form.button.problem)
     }
 
     @Test
@@ -218,7 +230,7 @@ class FeedbackTest {
         form.window.renderFrame()
         form.window.click("feedback-send")
         form.window.settle()
-        assertTrue(form.window.shows("Please say it without insults: \"Idioten\"."))
+        assertTrue(form.window.shows("Please say it without insults or threats:"))
         form.window.click("feedback-github")
         form.window.settle()
         assertTrue(posted.isEmpty() && opened.isEmpty() && mailed.isEmpty(), "nothing leaves the form")

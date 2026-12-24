@@ -445,16 +445,17 @@ class Transitous(
         /**
          * [route] as MOTIS would send it, an itinerary of its `plan` answer, so that the one
          * reader ([itinerary]) takes it back: how a journey is kept while the app is closed
-         * ([SavedJourney]). Everything this app shows of a route is in it.
+         * ([SavedJourney]). Everything this app shows of a route is in it, its way to [thin]
+         * metres.
          */
-        internal fun write(route: Itinerary): Map<String, Any?> = mapOf(
+        internal fun write(route: Itinerary, thin: Double = 0.0): Map<String, Any?> = mapOf(
             "startTime" to iso(route.start),
             "endTime" to iso(route.end),
             "transfers" to route.transfers,
-            "legs" to route.legs.map(::write),
+            "legs" to route.legs.map { write(it, thin) },
         )
 
-        private fun write(leg: RouteLeg): Map<String, Any?> = entries(
+        private fun write(leg: RouteLeg, thin: Double): Map<String, Any?> = entries(
             "mode" to leg.mode.motis,
             "from" to write(leg.from),
             "to" to write(leg.to),
@@ -471,7 +472,7 @@ class Transitous(
             "agencyName" to leg.agency,
             "distance" to leg.distance,
             "intermediateStops" to leg.stops.map(::write),
-            "legGeometry" to mapOf("points" to Polyline.encode(leg.path), "precision" to 6),
+            "legGeometry" to mapOf("points" to Polyline.encode(leg.path.thinned(thin)), "precision" to 6),
             "cancelled" to leg.cancelled,
             "tripId" to leg.trip,
             "alerts" to leg.alerts.map(ServiceAlert::write).ifEmpty { null },
@@ -517,7 +518,7 @@ class Transitous(
                 val time = at.departure ?: return@mapNotNull null
                 Departure(
                     mode = LegMode.of(entry["mode"] as? String),
-                    line = text(entry["displayName"]) ?: text(entry["routeShortName"]),
+                    line = text(entry["displayName"])?.withoutRun() ?: text(entry["routeShortName"]),
                     headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
                     stop = at.name,
                     time = time,
@@ -526,12 +527,18 @@ class Transitous(
                     realTime = entry["realTime"] == true,
                     cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
                     alerts = at.alerts,
+                    trip = text(entry["tripId"]),
                     lineColor = color(entry["routeColor"]),
                     lineText = color(entry["routeTextColor"]),
                 )
             }
             return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
         }
+
+        // "RB14 (18623)", "S61 (Os 28251)": the run's number is for the railway, the stop's signs say RB14.
+        private fun String.withoutRun(): String = replace(RUN, "").ifEmpty { this }
+
+        private val RUN = Regex("\\s*\\([^()]*\\)$")
 
         // What a route does not say is left out, as MOTIS leaves it out.
         private fun entries(vararg pairs: Pair<String, Any?>): Map<String, Any?> =

@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.messages.MessagePictures
 import dev.kpui.examples.apps.messages.MessageRecorder
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesScreen
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.SampleMessages
@@ -323,6 +324,45 @@ class MessagesMmsTest {
     }
 
     @Test
+    fun aVoiceMessageIsNotLostWithoutAsking() {
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a", 30_000) }
+        val (window, model) = open(SampleMessages(), recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        window.advance(3_000)
+        // The cross and the way back both ask, and it goes on recording meanwhile.
+        window.click("cancel-recording")
+        window.renderFrame()
+        assertTrue(window.shows("Delete the voice message?"))
+        window.click("confirm-cancel")
+        window.advance(500)
+        assertTrue(model.recording)
+        window.window.back()
+        window.renderFrame()
+        assertTrue(window.shows("Delete the voice message?"))
+        assertTrue(model.recording)
+        window.click("confirm-cancel")
+        window.advance(500)
+        window.click("stop-recording")
+        window.advance(0)
+        assertEquals(1, model.attachments.size)
+        // Recorded and not sent: the cross on it and the way back ask too.
+        window.click("detach-0")
+        window.renderFrame()
+        window.click("confirm-cancel")
+        window.advance(500)
+        assertEquals(1, model.attachments.size)
+        window.window.back()
+        window.renderFrame()
+        assertTrue(model.nav.top is MessagesScreen.Thread)
+        window.click("confirm-action")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.Conversations, model.nav.top)
+    }
+
+    @Test
     fun aRecordingStopsByItselfAtTheLengthOneMessageTakes() {
         val store = SampleMessages()
         val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a") }
@@ -467,6 +507,8 @@ class MessagesMmsTest {
         recorder.next = Attachment("rec:2", "audio/mp4", "voice.m4a", 30_000)
         window.record(model)
         window.click("detach-0")
+        window.renderFrame()
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(listOf("rec:1", "rec:2"), recorder.discarded, "so does one taken out")
 
@@ -545,7 +587,9 @@ class MessagesMmsTest {
         assertFalse(model.recording, "it stops where the message is full")
         // With a large file already in the composer, a recording has less room.
         window.click("detach-0")
-        window.advance(0)
+        window.renderFrame()
+        window.click("confirm-action")
+        window.advance(500)
         pictures.nextFiles = listOf(Attachment("file:1", "application/pdf", "plan.pdf", 290_000))
         window.click("attach-file")
         window.advance(0)
