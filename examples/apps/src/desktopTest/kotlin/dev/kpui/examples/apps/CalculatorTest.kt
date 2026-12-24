@@ -413,7 +413,7 @@ class CalculatorTest {
         window.click("history")
         window.click("clear-history")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.renderFrame()
         assertTrue(window.shows("No history yet."))
     }
