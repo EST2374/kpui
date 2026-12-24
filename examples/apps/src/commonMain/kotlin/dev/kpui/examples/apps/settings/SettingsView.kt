@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.files.formatSize
@@ -157,9 +158,21 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
 
+    // What is asked before a schedule is removed, or left with something changed.
+    private var asking: Confirmation? by state(null)
+
+    /** Leaves the schedule's page; one with something changed asks first. */
+    private fun leaveSchedule() {
+        if (!model.draftChanged) model.closeSchedule()
+        else asking = discardChanges(if (model.draft?.id.isNullOrEmpty()) "The new schedule is not saved yet." else "What you changed is not saved yet.") {
+            model.closeSchedule()
+        }
+    }
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav) { screen ->
+        confirmDialog(asking, onClose = { asking = null })
+        navHost(model.nav, back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true }) { screen ->
             col(); bg(theme.palette.window)
             when (screen) {
                 SettingsScreen.List -> list()
@@ -470,7 +483,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        topBar(if (new) "New schedule" else "Schedule", onBack = { model.closeSchedule() })
+        topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() })
         if (draft == null) {
             note("schedule-reading", "Reading the schedule.")
             return
@@ -539,7 +552,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             div {
                 row(); gap(8.px); px(16.px); pt(20.px); flexNone()
                 button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
-                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick { model.removeSchedule() } }
+                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick {
+                    asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
+                } }
             }
         }
     }
@@ -571,8 +586,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
                         // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // which focus scrolls into view, as the system's own list does.
-                        if (set?.id == tone.id) autoFocus()
+                        // as the system's own list does.
+                        revealOnShow(set?.id == tone.id)
                         cursorPointer(); bg(palette.surface)
                         active { bg(palette.surfacePressed) }
                         onClick { model.pickTone(kind, tone) }
