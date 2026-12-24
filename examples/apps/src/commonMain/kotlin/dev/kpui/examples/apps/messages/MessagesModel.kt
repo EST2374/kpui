@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.reasonOf
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -427,6 +428,12 @@ class MessagesModel(
             if (run != recordingRun) return@launch
             if (answer[MessagePermissions.RecordAudio] != PermissionState.Granted) {
                 recordingFor = Long.MIN_VALUE
+                // Refused for good, Android asks no more: without a word the button looks broken.
+                notice = if (answer[MessagePermissions.RecordAudio] == PermissionState.DeniedForGood) {
+                    "A voice message needs the microphone. Allow it for this app in the phone's settings."
+                } else {
+                    "A voice message needs the microphone. Tap it again and allow it."
+                }
                 return@launch
             }
             val started = rec.start(limit, room)
@@ -437,6 +444,7 @@ class MessagesModel(
             }
             if (!started) {
                 recordingFor = Long.MIN_VALUE
+                notice = "The microphone did not start. Another app may be using it, a call for example."
                 return@launch
             }
             recordTicks = 0
@@ -456,7 +464,7 @@ class MessagesModel(
         }
     }
 
-    /** Stops the recording and puts it among the composer's attachments; nothing when it failed. */
+    /** Stops the recording and puts it among the composer's attachments; when it failed, [notice] says so. */
     fun stopRecording() {
         if (!recording) return
         val rec = recorder ?: return
@@ -467,12 +475,27 @@ class MessagesModel(
             val made = rec.stop()
             // A cancel while it stopped already let the next recording begin.
             if (run == recordingRun) recordingFor = Long.MIN_VALUE
-            if (made == null) return@launch
+            if (made == null) {
+                if (run == recordingRun && draftOf == thread) notice = "Nothing was recorded. Try again, and speak a little longer."
+                return@launch
+            }
             recorded += made.key
             // The user may have left the conversation, or thrown the recording away, meanwhile.
             if (run == recordingRun && draftOf == thread && made.type.startsWith("audio/")) add(listOf(made)) else forgetRecording(made)
         }
     }
+
+    /**
+     * Whether leaving the conversation would lose a voice message: one attached and not sent,
+     * or one being recorded for longer than a wrong tap takes ([worthAsking]).
+     */
+    val holdsVoiceMessage: Boolean get() = recording && worthAsking || attachments.any(::isRecording)
+
+    /** Whether the running recording is long enough to ask before it is thrown away. */
+    val worthAsking: Boolean get() = recordedMillis >= ASK_RECORD_MILLIS
+
+    /** Whether [attachment] was recorded here, so that taking it out deletes it. */
+    fun isRecording(attachment: Attachment): Boolean = attachment.key in recorded
 
     /** Throws the recording away and frees the microphone; one still starting does not begin. */
     fun cancelRecording() {
@@ -1040,7 +1063,7 @@ class MessagesModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                backupResult = "The file could not be made: ${reason(e)}."
+                backupResult = "The file could not be made. ${reasonOf(e)}"
                 null
             }
             if (sink == null) {
@@ -1068,7 +1091,7 @@ class MessagesModel(
                 throw e
             } catch (e: Exception) {
                 runCatching { withContext(io) { sink.close() } }
-                backupResult = "The backup stopped after ${count(backupCounted)}: ${reason(e)}."
+                backupResult = "The backup stopped after ${count(backupCounted)}. ${reasonOf(e)}"
             } finally {
                 shown.cancel()
                 backupProgress = null
@@ -1093,7 +1116,7 @@ class MessagesModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                backupResult = "The file could not be opened: ${reason(e)}."
+                backupResult = "The file could not be opened. ${reasonOf(e)}"
                 null
             }
             if (source == null) {
@@ -1122,7 +1145,7 @@ class MessagesModel(
             } catch (e: BackupFormatException) {
                 backupResult = e.message
             } catch (e: Exception) {
-                backupResult = "The restore stopped after ${count(backupCounted)}: ${reason(e)}."
+                backupResult = "The restore stopped after ${count(backupCounted)}. ${reasonOf(e)}"
             } finally {
                 shown.cancel()
                 backupProgress = null
@@ -1141,8 +1164,6 @@ class MessagesModel(
     }
 
     private fun count(n: Int): String = if (n == 1) "1 message" else "$n messages"
-
-    private fun reason(e: Exception): String = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "error"
 
     /** Opens conversation [conversation] and loads its messages. */
     fun openConversation(conversation: Conversation) {
@@ -1334,6 +1355,9 @@ class MessagesModel(
 
         // A recording shorter than this is not worth starting.
         private const val MIN_RECORD_MILLIS = 5_000L
+
+        // From this length on a recording is not thrown away without asking.
+        private const val ASK_RECORD_MILLIS = 3_000L
 
         // A recording counts its time in steps of this length.
         const val RECORD_TICK_MILLIS = 250L

@@ -6,7 +6,17 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Calendar
+import java.util.Formatter
+import java.util.Locale
+import java.util.RecentMap
 import java.util.TimeZone
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -130,5 +140,66 @@ class JavaStandInsTest {
     @Test
     fun addressesAreReadBack() {
         assertEquals("Baden bei Wien & Größe+", URLDecoder.decode(URLEncoder.encode("Baden bei Wien & Größe+", "UTF-8"), "UTF-8"))
+    }
+
+    /** What Java writes for these. */
+    @Test
+    fun patternsAreFilledIn() {
+        assertEquals("47.07080° N, 15.43950° E", Formatter.format("%.5f° %s, %.5f° %s", 47.0708, "N", 15.4395, "E"))
+        assertEquals("-0.000000,180.000000", Formatter.format("%.6f,%.6f", -0.0000004, 179.9999995))
+        assertEquals("0.3 km, 1.3 km", Formatter.format("%.1f km, %.1f km", 0.25, 1.25))
+        assertEquals("12345678.01 0.00000", Formatter.format("%.2f %.5f", 12345678.005, 1e-7))
+        assertEquals("07:05 0000e3 100% x", Formatter.format("%02d:%02d %06x 100%% %s", 7, 5, 0xE3, "x"))
+        assertEquals("  -42|-0042", Formatter.format("%5d|%05d", -42, -42))
+        assertFailsWith<IllegalStateException> { Formatter.format("%,d", 1000) }
+    }
+
+    @Test
+    fun momentsAreWrittenAndReadAsJavaDoes() {
+        val zone = ZoneId.of("Europe/Vienna")
+        val pattern = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        fun told(millis: Long) = Instant.ofEpochMilli(millis).let { "$it ${pattern.format(it.atZone(zone))} ${it.atZone(zone).toLocalDate().toEpochDay()}" }
+        assertEquals("2027-03-28T00:59:59.999Z 2027-03-28 01:59:59 20905", told(1_806_195_599_999))
+        assertEquals("2027-03-28T01:00:00Z 2027-03-28 03:00:00 20905", told(1_806_195_600_000))
+        assertEquals("1969-12-31T23:59:59.999Z 1970-01-01 00:59:59 0", told(-1))
+
+        assertEquals(1_798_128_840_000, Instant.parse("2026-12-24T17:14:00+01:00").toEpochMilli())
+        assertEquals(1_798_128_840_500, Instant.parse("2026-12-24T16:14:00.5Z").toEpochMilli())
+        for (none in listOf("2026-12-24T16:14Z", "2026-12-24", "2026-13-24T16:14:00Z", "2026-02-30T16:14:00Z")) {
+            assertFailsWith<DateTimeParseException>(none) { Instant.parse(none) }
+        }
+
+        val sunday = Instant.ofEpochMilli(1_806_195_600_000).atZone(zone).toLocalDate()
+        assertEquals(1_806_111_000_000, sunday.plusDays(-1).atTime(LocalTime.of(2, 30)).atZone(zone).toInstant().toEpochMilli())
+        // 2:30 is skipped that night; Java goes on as if the clock had not been set: 3:30.
+        assertEquals(1_806_197_400_000, sunday.atTime(LocalTime.of(2, 30)).atZone(zone).toInstant().toEpochMilli())
+        assertEquals(21_205, sunday.plusDays(300).toEpochDay())
+    }
+
+    @Test
+    fun aWebServersDateIsRead() {
+        val format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+        assertEquals(784_111_777_000, format.parse("Sun, 06 Nov 1994 08:49:37 GMT")?.time)
+        assertFailsWith<IllegalArgumentException> { format.parse("0") }
+    }
+
+    @Test
+    fun accentsAreTakenFromTheirLetters() {
+        val apart = Normalizer.normalize("Łódź Größe", Normalizer.Form.NFD)
+        assertEquals("Ło\u0301dz\u0301 Gro\u0308ße", apart)
+        assertEquals("Łódź Größe", Normalizer.normalize(apart, Normalizer.Form.NFC))
+    }
+
+    @Test
+    fun aMapKeepsTheOrderOfUse() {
+        val map = RecentMap<String, Int>()
+        map["a"] = 1
+        map["b"] = 2
+        map["c"] = 3
+        assertEquals(1, map["a"])
+        assertEquals(2, map.put("b", 4))
+        assertTrue("c" in map)
+        assertNull(map["d"])
+        assertEquals("{c=3, a=1, b=4}", map.toString())
     }
 }
