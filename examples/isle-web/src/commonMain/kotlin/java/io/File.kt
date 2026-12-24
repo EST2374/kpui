@@ -132,6 +132,7 @@ class File(path: String) {
 
     fun readText(): String = readBytes().decodeToString()
     fun readLines(): List<String> = readText().removeSuffix("\n").let { if (it.isEmpty()) emptyList() else it.lines() }
+    fun <T> useLines(read: (Sequence<String>) -> T): T = read(readLines().asSequence())
     fun forEachLine(action: (String) -> Unit) = readLines().forEach(action)
     fun writeBytes(bytes: ByteArray) = write(bytes, bytes.size.toLong())
     fun writeText(text: String) = writeBytes(text.encodeToByteArray())

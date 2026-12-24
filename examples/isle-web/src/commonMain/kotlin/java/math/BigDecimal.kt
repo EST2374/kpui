@@ -122,6 +122,10 @@ class BigDecimal private constructor(private val digits: JsAny, private val plac
         return BigDecimal(quotient, scale)
     }
 
+    /** This number with [scale] places after the point, rounded where it has more. */
+    fun setScale(scale: Int, mode: RoundingMode): BigDecimal =
+        BigDecimal(if (scale >= places) at(scale) else divideRounded(digits, jsPowerOfTen(places - scale), mode), scale)
+
     /** The quotient at this number's own scale. */
     fun divide(other: BigDecimal, mode: RoundingMode): BigDecimal {
         if (other.signum() == 0) throw ArithmeticException("Division by zero")

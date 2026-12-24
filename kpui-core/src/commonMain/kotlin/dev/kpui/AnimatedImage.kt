@@ -607,6 +607,7 @@ internal fun Element.paintAnimation(
     fit: ObjectFit,
     state: ElementState,
     cx: Window,
+    tint: Color? = null,
 ) {
     // When it began, and where it stood when it was stopped: both outlive the element.
     val clock = state.slots[ANIMATION_CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[ANIMATION_CLOCK] = it }
@@ -622,7 +623,7 @@ internal fun Element.paintAnimation(
         if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
         millis = clock[1]
     }
-    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx)
+    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx, tint)
     if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
         // Scrolled away it goes on counting its time but asks for no frame: the scroll that
         // brings it back brings frames, and in the first of them it is asked again.

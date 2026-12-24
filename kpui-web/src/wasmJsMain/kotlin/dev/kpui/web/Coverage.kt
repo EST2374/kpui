@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * and Skia's anti-aliasing rasterisers compute it (the accumulation method of font-rs). Each
  * line adds the signed area it encloses to the pixels it crosses; a running sum along the rows
  * then gives the winding of every pixel, of which the absolute value, at most 1, is the coverage:
- * the non-zero rule.
+ * the non-zero rule. [write] knows the even-odd rule too.
  *
  * Drawn in pure Kotlin rather than by the browser's canvas, whose anti-aliasing differs between
  * browsers and even between a browser's modes (headless or not, with a GPU or without), so the
@@ -91,13 +91,22 @@ internal class Coverage {
         }
     }
 
-    /** Writes the coverage, 0 to 255 a pixel, into [into]; returns whether any pixel is covered. */
-    fun write(into: ByteArray): Boolean {
+    /**
+     * Writes the coverage, 0 to 255 a pixel, into [into]; returns whether any pixel is covered.
+     * With [evenOdd], what is covered twice is a hole; otherwise it is as full as once.
+     */
+    fun write(into: ByteArray, evenOdd: Boolean = false): Boolean {
         var sum = 0f
         var any = false
         for (i in 0 until width * height) {
             sum += cells[i]
-            val a = (min(abs(sum), 1f) * 255f + 0.5f).toInt()
+            var covered = abs(sum)
+            if (evenOdd) {
+                // Folded, as FreeType does: up to one layer of ink, back to none with the second.
+                covered %= 2f
+                if (covered > 1f) covered = 2f - covered
+            }
+            val a = (min(covered, 1f) * 255f + 0.5f).toInt()
             if (a != 0) any = true
             into[i] = a.toByte()
         }
