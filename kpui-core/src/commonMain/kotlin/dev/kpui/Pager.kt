@@ -1,6 +1,5 @@
 package dev.kpui
 
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -95,6 +94,7 @@ class Pager internal constructor(
         onMouseDown(::press)
         onMouseMove(::drag)
         onMouseUp(::release)
+        onPressCancel(::letGo)
     }
 
     override val kind: String get() = "pager"
@@ -108,6 +108,9 @@ class Pager internal constructor(
         super.describe(into)
     }
 
+    // For a press taken back, which comes without an event to say where.
+    private var shownIn: Window? = null
+
     private fun memoryOf(cx: Window): PagerMemory = cx.state(elementId).slot(MEMORY) { PagerMemory() }
 
     // -----------------------------------------------------------------------------------------
@@ -115,6 +118,7 @@ class Pager internal constructor(
     // -----------------------------------------------------------------------------------------
 
     override fun prepare(cx: Window) {
+        shownIn = cx
         val mem = memoryOf(cx)
         val n = max(0, count)
         // The controlled page wins over everything: a change from outside lands here, and so
@@ -237,6 +241,18 @@ class Pager internal constructor(
         }
     }
 
+    // What the press moved before a page's list, or a drag inside the page, took it: a few
+    // points within the slop. Without this the page stayed off its place until the next touch.
+    private fun letGo() {
+        val window = shownIn ?: return
+        val mem = memoryOf(window)
+        if (!mem.dragging) return
+        mem.dragging = false
+        val width = mem.pageWidth
+        if (width.isNaN() || width <= 0f) return
+        settle(window, mem, mem.followedPage, velocityX = 0f, width)
+    }
+
     private fun release(event: MouseEvent) {
         val mem = memoryOf(event.window)
         if (!mem.dragging) return
@@ -252,12 +268,16 @@ class Pager internal constructor(
             onPageChange?.invoke(target)
             if (onPageChange != null) mem.followedPage = target
         }
-        if (target.toFloat() != mem.position) {
-            // At the finger's speed, which counts to the right where the position counts to the left.
-            mem.settle.rest(mem.position, event.window.nowNanos())
-            mem.settle.go(target.toFloat(), SETTLE, -event.velocityX / width, event.window.nowNanos())
-            event.window.invalidate(elementId)
-        }
+        settle(event.window, mem, target, event.velocityX, width)
+    }
+
+    /** Goes on to page [target], let go of at [velocityX] logical pixels a second. */
+    private fun settle(window: Window, mem: PagerMemory, target: Int, velocityX: Float, width: Float) {
+        if (target.toFloat() == mem.position) return
+        // The speed counts to the right where the position counts to the left.
+        mem.settle.rest(mem.position, window.nowNanos())
+        mem.settle.go(target.toFloat(), SETTLE, -velocityX / width, window.nowNanos())
+        window.invalidate(elementId)
     }
 
     // -----------------------------------------------------------------------------------------

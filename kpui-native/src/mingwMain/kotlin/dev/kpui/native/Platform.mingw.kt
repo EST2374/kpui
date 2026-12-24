@@ -15,6 +15,14 @@ internal actual val weightTiesGoHeavier: Boolean = true
 
 // Windows' desktop has no layers a program could put a surface in.
 internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface? = null
+internal actual fun desktopScreens(): List<DesktopScreen> = emptyList()
+internal actual fun desktopScreensChanged(): Boolean = false
+
+// Nor may a program lock the session with a screen of its own.
+internal actual fun beginSessionLock(): Boolean = false
+internal actual fun sessionLockState(): LockState = LockState.None
+internal actual fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Window>, screen: String): LayerSurface? = null
+internal actual fun endSessionLock() {}
 
 internal actual fun hasSurfaceSource(): Boolean =SDL_GetCurrentVideoDriver()?.toKString() == "windows"
 

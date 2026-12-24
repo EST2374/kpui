@@ -12,7 +12,10 @@ import kotlin.math.round
  */
 class Image(val width: Int, val height: Int, val platformImage: Any)
 
-/** Decodes PNG, JPEG, WebP, ... bytes into an [Image]. */
+/**
+ * Decodes the bytes of an image file into an [Image]: PNG, JPEG and WebP on every platform, and
+ * what else Skia or Android knows on the JVM and on Android. Throws an exception if it cannot.
+ */
 expect fun decodeImage(bytes: ByteArray): Image
 
 /**
@@ -292,11 +295,21 @@ class Scene {
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = triangles(xy, colors, count, x, y, null)
 
     /** [triangles] with a depth for each corner in [depths], or none; see there. */
-    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) {
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
+        triangles(xy, colors, count, x, y, depths, null)
+
+    /**
+     * [triangles] some of which carry a picture ([TrianglePictures]), kept as the other arrays
+     * are. [colors] then holds for those triangles too what to draw without it, the picture's
+     * own colour at each corner included: a renderer that does not draw pictures on triangles
+     * goes by them alone.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
         require(count >= 0 && xy.size >= count * 6 && colors.size >= count * 3) {
             "$count triangles need ${count * 6} coordinates and ${count * 3} colours"
         }
         require(depths == null || depths.size >= count * 3) { "$count triangles need ${count * 3} depths" }
+        require(pictures == null || pictures.room >= count) { "$count triangles, and room for the pictures of ${pictures?.room}" }
         var left = Float.POSITIVE_INFINITY
         var top = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY
@@ -313,7 +326,7 @@ class Scene {
             i += 2
         }
         if (count == 0) { left = 0f; top = 0f; right = 0f; bottom = 0f }
-        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom, depths)
+        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom, depths, pictures)
     }
 
     /**
@@ -332,6 +345,7 @@ class Scene {
         right: Float,
         bottom: Float,
         depths: FloatArray? = null,
+        pictures: TrianglePictures? = null,
     ) {
         val at = begin(TRIANGLES)
         val f = floats
@@ -345,6 +359,7 @@ class Scene {
         objects[objectCount++] = xy
         objects[objectCount++] = colors
         objects[objectCount++] = depths
+        objects[objectCount++] = pictures
     }
 
     /** Restricts drawing to [bounds] until the matching [popClip]. */
@@ -432,7 +447,7 @@ class Scene {
             is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY, op.rotation)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
-            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths)
+            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths, op.pictures)
         }
     }
 
@@ -542,7 +557,7 @@ class Scene {
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
                 TRIANGLES -> visitor.triangles(
                     objects[obj] as FloatArray, objects[obj + 1] as IntArray, ints[int], f[at], f[at + 1],
-                    objects[obj + 2] as FloatArray?,
+                    objects[obj + 2] as FloatArray?, objects[obj + 3] as TrianglePictures?,
                 )
             }
             at += FLOATS[kind]
@@ -645,12 +660,12 @@ class Scene {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
                 }
                 override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
-                    triangles(xy, colors, count, x, y, null)
+                    triangles(xy, colors, count, x, y, null, null)
 
                 override fun triangles(
-                    xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?,
+                    xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?,
                 ) {
-                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y, depths?.copyOf(count * 3)))
+                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y, depths?.copyOf(count * 3), pictures?.copy(count)))
                 }
             })
             return result
@@ -929,6 +944,85 @@ class Scene {
         objectCount += objectsAdded
     }
 
+    /**
+     * The colour this scene shows at ([x], [y]), or one that is not opaque where its boxes do not
+     * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
+     * and shadows are left out. For colours of large areas, not for reading pixels: round
+     * corners count as square, and a layer that grows into place as grown.
+     */
+    internal fun colorAt(x: Float, y: Float): Color {
+        val f = floats
+        var at = 0
+        var int = 0
+        var obj = 0
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        // How much of what is there is known; a picture makes it nothing again.
+        var known = 0f
+        var clips = 0
+        // The outermost open clip that keeps the point out, counted from 1, or 0.
+        var outside = 0
+        var layers = 0
+        var opacity = 1f
+        for (i in 0 until size) {
+            val kind = kinds[i].toInt()
+            when (kind) {
+                PUSH_CLIP -> {
+                    clips++
+                    if (outside == 0 && !within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) outside = clips
+                }
+                POP_CLIP -> {
+                    if (outside == clips) outside = 0
+                    clips--
+                }
+                PUSH_LAYER -> {
+                    var kept = opacities
+                    if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
+                    kept[layers++] = opacity
+                    // What is turned lies elsewhere than its numbers say.
+                    opacity *= if (f[at + 4] != 0f) 0f else f[at]
+                }
+                POP_LAYER -> opacity = opacities!![--layers]
+                else -> if (outside == 0 && opacity > 0f) when (kind) {
+                    QUAD -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) {
+                        val color = when (val fill = objects[obj] as Fill?) {
+                            is Color -> fill
+                            is LinearGradient -> fill.colorAt(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])
+                            null -> Color.Transparent
+                        }
+                        val alpha = color.alpha / 255f * opacity
+                        red += (color.red - red) * alpha
+                        green += (color.green - green) * alpha
+                        blue += (color.blue - blue) * alpha
+                        known += (1f - known) * alpha
+                    }
+                    PICTURE, PLATFORM_VIEW -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    TRIANGLES -> if (within(x, y, f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4] - f[at + 2], f[at + 5] - f[at + 3])) known = 0f
+                    CIRCLE -> {
+                        val dx = f[at] + f[at + 2] - x
+                        val dy = f[at + 1] + f[at + 3] - y
+                        if (dx * dx + dy * dy < f[at + 4] * f[at + 4]) known = 0f
+                    }
+                    VECTOR -> if (Color(ints[int]).alpha > 0 && (objects[obj] as Path).spans(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    PATH -> if ((objects[obj] as Path).spans(x, y, f[at], f[at + 1], 1f, 1f)) known = 0f
+                }
+            }
+            at += FLOATS[kind]
+            int += INTS[kind]
+            obj += OBJECTS[kind]
+        }
+        // An opaque colour, not one a hair less by rounding.
+        val alpha = if (known > 0.99f) 1f else known.coerceAtMost(0.98f)
+        return rgba(round(red).toInt(), round(green).toInt(), round(blue).toInt(), alpha)
+    }
+
+    // The opacities around the open layers while [colorAt] walks them.
+    private var opacities: FloatArray? = null
+
+    private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
+        x >= left && y >= top && x < left + width && y < top + height
+
     /** Appends everything in [other]. */
     internal fun append(other: Scene) {
         if (other.size == 0) return
@@ -1025,7 +1119,7 @@ class Scene {
         /** How many floats, ints and objects an operation of each kind takes. */
         val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
         val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0, 2)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
 
@@ -1170,6 +1264,142 @@ interface SceneVisitor {
      */
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
         triangles(xy, colors, count, x, y)
+
+    /**
+     * [triangles] some of which carry a picture. A renderer that can draw one overrides this;
+     * the others draw them in [colors] alone, which have the picture's colour at each corner,
+     * as this does unless overridden.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) =
+        triangles(xy, colors, count, x, y, depths)
+}
+
+/**
+ * A picture for triangles to carry ([TrianglePictures]), and how: whether it goes on beyond its
+ * edges along x and y ([repeatX], [repeatY]), and whether a place between its pixels mixes them
+ * ([smooth]) or shows the nearest, as pixel art wants it.
+ */
+class TrianglePicture(
+    val image: Image,
+    val repeatX: PictureRepeat = PictureRepeat.Repeat,
+    val repeatY: PictureRepeat = PictureRepeat.Repeat,
+    val smooth: Boolean = true,
+) {
+    override fun toString(): String = "TrianglePicture($image, $repeatX, $repeatY, smooth=$smooth)"
+}
+
+/** What a [TrianglePicture] shows beyond its edges. */
+enum class PictureRepeat {
+    /** The pixels at its edge go on. */
+    Clamp,
+
+    /** It begins again. */
+    Repeat,
+
+    /** It goes back the way it came, and begins again after that. */
+    Mirror,
+}
+
+/**
+ * The pictures on the triangles of one [Scene.triangles], for as many triangles as [room], and
+ * their finishes ([Finish]) once [finish] was called. The arrays are the caller's to fill, and
+ * belong to the scene afterwards as the others do.
+ *
+ * A renderer that lights a finish at each pixel takes for its triangles [places], [faces],
+ * [tints] and [finishLight]; one that does not draws them by their picture and [light], or
+ * their plain colours, like the others.
+ */
+class TrianglePictures(room: Int) {
+    /** For how many triangles there is room. */
+    var room: Int = room
+        private set
+
+    /** The picture on each triangle, or `null` for one that shows its plain colours. */
+    var pictures: Array<TrianglePicture?> = arrayOfNulls(room)
+        private set
+
+    /**
+     * Where in its picture each corner of a triangle lies (six floats a triangle), from (0, 0)
+     * at the picture's top left to (1, 1) at its bottom right; beyond that as its
+     * [TrianglePicture.repeatX] and [TrianglePicture.repeatY] say.
+     */
+    var places: FloatArray = FloatArray(room * 6)
+        private set
+
+    /** What the picture is multiplied by at each corner (three ARGB ints a triangle): the light on it. */
+    var light: IntArray = IntArray(room * 3)
+        private set
+
+    /** The finish of each triangle, or `null` for one without; empty until [finish]. */
+    var finishes: Array<Finish?> = arrayOfNulls(0)
+        private set
+
+    /**
+     * For a triangle with a finish, per corner (18 floats a triangle), where it is and the way
+     * its surface faces there (a length of 1), both as the camera sees them, which looks along
+     * -z from the origin; empty until [finish].
+     */
+    var faces: FloatArray = FloatArray(0)
+        private set
+
+    /** For a triangle with a finish, its own colour at each corner (three ARGB ints a triangle), without light or picture. */
+    var tints: IntArray = IntArray(0)
+        private set
+
+    /** The light on the triangles with a finish; `null` until [finish]. */
+    var finishLight: FinishLight? = null
+        private set
+
+    /**
+     * Another number whenever the arrays were written anew, for a renderer that keeps what it
+     * made of them; whoever fills them counts it up.
+     */
+    var edition: Int = 0
+
+    /** Makes the arrays for triangles with a [Finish], if they are not there. */
+    fun finish() {
+        if (finishLight == null) finishLight = FinishLight()
+        if (finishes.size >= room) return
+        finishes = finishes.copyOf(room)
+        faces = faces.copyOf(room * 18)
+        tints = tints.copyOf(room * 3)
+    }
+
+    /** Makes the arrays large enough for [count] triangles; keeps what is in them if [keep]. */
+    internal fun ensure(count: Int, keep: Boolean, finished: Boolean = false) {
+        if (count > room) grow(count, keep)
+        if (finished || finishLight != null) finish()
+    }
+
+    private fun grow(count: Int, keep: Boolean) {
+        room = maxOf(count, room * 2)
+        pictures = if (keep) pictures.copyOf(room) else arrayOfNulls(room)
+        places = if (keep) places.copyOf(room * 6) else FloatArray(room * 6)
+        light = if (keep) light.copyOf(room * 3) else IntArray(room * 3)
+    }
+
+    /** Copies [from]'s triangles [start] until [end] to [at] and after. */
+    internal fun copyFrom(from: TrianglePictures, start: Int, end: Int, at: Int) {
+        from.pictures.copyInto(pictures, at, start, end)
+        from.places.copyInto(places, at * 6, start * 6, end * 6)
+        from.light.copyInto(light, at * 3, start * 3, end * 3)
+        if (finishLight == null) return
+        if (from.finishLight == null) {
+            finishes.fill(null, at, at + end - start)
+            return
+        }
+        from.finishes.copyInto(finishes, at, start, end)
+        from.faces.copyInto(faces, at * 18, start * 18, end * 18)
+        from.tints.copyInto(tints, at * 3, start * 3, end * 3)
+    }
+
+    internal fun copy(count: Int): TrianglePictures = TrianglePictures(count).also {
+        finishLight?.let { light ->
+            it.finish()
+            it.finishLight!!.copyFrom(light)
+        }
+        it.copyFrom(this, 0, count, 0)
+    }
 }
 
 /**
@@ -1246,8 +1476,8 @@ sealed interface DrawOp {
 
     /**
      * [count] triangles with their corners at ([x], [y]) plus [xy] and a colour per corner in
-     * [colors] ([Scene.triangles]), and a depth per corner in [depths] or none. [Scene.ops]
-     * gives copies of the scene's arrays.
+     * [colors] ([Scene.triangles]), a depth per corner in [depths] or none, and [pictures] on
+     * them or none. [Scene.ops] gives copies of the scene's arrays.
      */
     class Triangles(
         val xy: FloatArray,
@@ -1256,9 +1486,13 @@ sealed interface DrawOp {
         val x: Float,
         val y: Float,
         val depths: FloatArray?,
+        val pictures: TrianglePictures?,
     ) : DrawOp {
+        /** Triangles without pictures. */
+        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) : this(xy, colors, count, x, y, depths, null)
+
         /** Triangles without depths. */
-        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) : this(xy, colors, count, x, y, null)
+        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) : this(xy, colors, count, x, y, null, null)
     }
 }
 

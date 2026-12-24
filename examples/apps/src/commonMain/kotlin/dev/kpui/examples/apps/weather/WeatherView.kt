@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -39,9 +41,9 @@ private const val HOUR_W = 60
 
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
- * whatever the window's light or dark theme.
+ * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
  */
-internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
+internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,
@@ -55,7 +57,7 @@ internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dar
             track = Color.White.withAlpha(0.18f),
         ),
     )
-}
+}, Follows.ShapeAndColour)
 
 /**
  * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
@@ -197,9 +199,10 @@ class WeatherView(
             minute
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
+            // The sky is behind the phone's bars too: white signs, as the type on it.
+            reportContentBehindBars(dark = true, color = sky.base)
             themed(sceneTheme(sky)) {
-                // The type's colour comes from the window's theme until it is set: dark in light mode.
-                col(); flex1(); minH(0.px); bg(sky.base); textColor(theme.palette.text)
+                col(); flex1(); minH(0.px); bg(sky.base)
                 div {
                     row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
                     button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
@@ -324,14 +327,13 @@ class WeatherView(
         if (next.isEmpty()) return forecast.now.kind.label + "."
         val most = next.groupingBy { it.kind }.eachCount().maxByOrNull { it.value }!!.key
         val low = next.minOf { it.temperature }
-        val wettest = next.maxByOrNull { it.rain ?: 0 }
         val lead = when (most) {
             WeatherKind.Overcast -> "Mostly cloudy"
             WeatherKind.PartlyCloudy -> "Partly cloudy"
             WeatherKind.Clear, WeatherKind.MostlyClear -> "Mostly clear"
             else -> most.label
         }
-        val rain = if (wettest != null && (wettest.rain ?: 0) >= 50) " Rain likely around ${forecast.clock(wettest.time)}." else ""
+        val rain = forecast.likelyRain(next, model.clockNow())?.let { " $it." } ?: ""
         return "$lead. Low ${units.degrees(low)}.$rain"
     }
 
@@ -442,12 +444,12 @@ class WeatherView(
                     // The day's span on the scale of all ten days, as a bar in a track.
                     div {
                         row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
-                        div { grow(((day.low - lowest) / span).toFloat()); basis(0.px) }
+                        div { flexWeight(((day.low - lowest) / span).toFloat()) }
                         div {
-                            grow(((day.high - day.low) / span).toFloat().coerceAtLeast(0.04f)); basis(0.px); hFull(); roundedFull()
+                            flexWeight(((day.high - day.low) / span).toFloat().coerceAtLeast(0.04f)); hFull(); roundedFull()
                             bg(linearGradient(0f, rgb(0x5BA4D9), sunColor))
                         }
-                        div { grow(((highest - day.high) / span).toFloat()); basis(0.px) }
+                        div { flexWeight(((highest - day.high) / span).toFloat()) }
                     }
                     text(units.degrees(day.high)) { w(38.px); flexNone() }
                 }
