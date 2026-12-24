@@ -424,9 +424,17 @@ class RoutesTest {
             assertTrue(y > -400f + 196f && y < 400f - 368f, "y $y")
         }
 
+        // A screen reader hears what is in a row, not only when it leaves and arrives.
+        val offered = directions.options[0]
+        val row = window.window.semantics().nodes.first { it.label.startsWith("${directions.clockTime(offered.start)} to ") }.label
+        for (words in listOf("Tram 1, then Bus 7", "1 change", "min walk", "from Element Avenue 1 at ", "3 min late")) assertTrue(words in row, row)
+
         window.click("route-0")
         window.settle()
         assertEquals(0, directions.chosen)
+        val read = window.window.semantics().nodes.map { it.label }
+        assertTrue("Tram 1 to Central Station" in read, "$read")
+        assertTrue("${directions.clockTime(offered.rides[0].start)}, 3 min late, Element Avenue 1, platform 1" in read, "$read")
         assertTrue(window.shows("Platform 1"))
         assertTrue(window.shows("→ Central Station") || window.shows("→ Lighthouse"))
         assertTrue(window.shows("Null Island Transport"))

@@ -646,4 +646,80 @@ class DeparturesTest {
         assertEquals(3, plain.aheadX.size)
         assertEquals(4, plain.passedX.size)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Read aloud
+    // -----------------------------------------------------------------------------------------
+
+    private fun HeadlessWindow.read(): List<String> = window.semantics().dump().lines().map { it.trim() }
+
+    private fun HeadlessWindow.press(label: String) {
+        val tree = window.semantics()
+        assertTrue(window.performAccessibilityAction(assertNotNull(tree.find(label), "no \"$label\" in\n${tree.dump()}").id, AccessibilityAction.Default))
+        settle()
+    }
+
+    @Test
+    fun aScreenReaderFindsTheStopsOnTheMap() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        assertTrue("Button \"Element Avenue 1, Tram stop\"" in window.read(), "${window.read()}")
+        // Not while the map is dragged, and then where it came to rest.
+        window.window.mouseDown(195f, 300f)
+        window.window.mouseMove(195f, 330f)
+        window.renderFrame()
+        assertTrue(window.read().none { "Tram stop" in it })
+        window.window.mouseUp(195f, 330f)
+        window.settle()
+        val button = window.window.semantics().find("Element Avenue 1, Tram stop")!!.bounds
+        val point = SampleTown.point(300.0, 0.0)
+        assertEquals(195f + model.camera.screenX(point), button.x + button.width / 2f, 1f)
+        assertEquals(400f + model.camera.screenY(point), button.y + button.height / 2f, 1f)
+        window.press("Element Avenue 1, Tram stop")
+        assertEquals("Element Avenue 1", model.place?.name)
+        assertEquals(1, opened.server.departuresAsked.size)
+        // The card says what came up, and its stop is the pin on the map now.
+        val tree = window.window.semantics()
+        val card = tree.nodes.single { it.liveRegion == LiveRegion.Polite && "Element Avenue 1" in tree.spokenText(it.id) }
+        assertEquals("Element Avenue 1 Departures, as of 21:00", tree.spokenText(card.id))
+        assertNull(tree.find("Element Avenue 1, Tram stop"))
+        assertTrue("Heading \"Element Avenue 1\"" in window.read())
+        // With the directions open a stop is only a part of the map, for a finger as well.
+        window.click("place-directions")
+        window.settle()
+        assertTrue(window.read().none { "Tram stop" in it }, "${window.read()}")
+    }
+
+    @Test
+    fun aLinesWayIsReadAStopAtATime() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        opened.tapAt(300.0, 0.0)
+        val tram = model.departures.coming.first { it.headsign == "Lighthouse" }
+        window.press("Tram 1 to Lighthouse, platform 1, ${model.departures.whenText(tram)}, 3 min late, show its stops")
+        window.answered()
+        val read = window.read()
+        assertTrue("Heading \"Tram 1 to Lighthouse\"" in read, "$read")
+        assertTrue("Text \"This stop, Element Avenue 1, ${model.departures.clockTime(tram.time)}, 3 min late, platform 1\"" in read, "$read")
+        assertTrue(read.any { it.startsWith("Button \"Render Bridge, ") && it.endsWith("3 min late, show its departures\"") }, "$read")
+        assertTrue(read.any { "the last stop" in it })
+        window.press("10 stops before, from Element Avenue -9, show")
+        assertTrue(window.has("way-stop-9"))
+        window.press("Back to the departures")
+        assertNull(model.departures.followed)
+    }
+
+    @Test
+    fun anOpenNoticeIsReadToItsEnd() {
+        val opened = open()
+        val window = opened.window
+        opened.server.notices = true
+        opened.model.choose(MapPlace("Town Hall", "Stop", SampleTown.point(0.0, 0.0), kind = PlaceKind.Stop))
+        window.answered()
+        window.press(window.window.semantics().nodes.first { it.label.startsWith("2 notices, about ") }.label)
+        assertTrue(window.window.semantics().nodes.none { "5 minutes longer" in it.label })
+        window.press("Bus 7: works on View Street")
+        assertTrue(window.window.semantics().nodes.any { it.label.startsWith("Bus 7: works on View Street. ") && "5 minutes longer" in it.label })
+        assertNotNull(window.window.semantics().find("The operator's page"))
+    }
 }

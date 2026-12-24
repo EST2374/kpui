@@ -64,7 +64,7 @@ internal fun Div.lineBadge(
     widest: Float = if (large) LARGE_BADGE else BADGE,
 ) = div {
     row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(color)
-    maxW(widest.px)
+    maxW(widest.px); readAs(spokenLine(mode, line))
     if (large) {
         px(9.px); py(5.px)
     } else {
@@ -405,7 +405,14 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
                 id("routes-sheet-top"); col(); flexNone()
-                role(Role.Button); label(if (collapsed) "Show the routes" else "Routes")
+                val words = if (chosen != null) {
+                    spoken("Route from ${directions.clockTime(chosen.start)} to ${directions.clockTime(chosen.end)}", Directions.duration(chosen.duration), if (chosen.direct) null else chosen.spokenChanges())
+                } else {
+                    listTitle
+                }
+                role(Role.Button); label(if (collapsed) spoken(words, "show") else words)
+                // How many were found is said when they are there: the search takes a while.
+                if (chosen == null) liveRegion()
                 drag.dragZone(this) { pull, velocity -> letGo(full, rest + pull, velocity) }
                 onClick { if (!drag.wasDrag && directions.collapsed) directions.expand() }
                 div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
@@ -427,12 +434,18 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
+    private val listTitle: String
+        get() = when (val count = directions.options.size) {
+            0 -> "Routes"
+            1 -> "1 route"
+            else -> "$count routes"
+        }
+
     // The list's header: what it is, and the way out of the directions.
     private fun Div.listHeader() = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(4.px); pl(16.px); pr(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
-        val count = directions.options.size
-        text(if (count == 0) "Routes" else if (count == 1) "1 route" else "$count routes") { flex1(); size(16.px); weight(FontWeight.Medium) }
+        text(listTitle) { flex1(); size(16.px); weight(FontWeight.Medium) }
         closeButton()
     }
 
@@ -453,7 +466,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
         if (note != null) {
             div {
-                id("route-note"); px(16.px); py(12.px); col(); gap(2.px)
+                id("route-note"); liveRegion(); px(16.px); py(12.px); col(); gap(2.px)
                 text(note) { size(14.px); color(if (kept != null || directions.plan == null) palette.danger else palette.textMuted) }
                 if (kept != null) text("Showing the routes found at ${directions.clockTime(kept)}.") { size(12.px); color(palette.textMuted) }
             }
@@ -488,7 +501,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.message(words: String) {
+    private fun Div.message(words: String) = div {
+        liveRegion()
         text(words) { p(16.px); size(14.px); color(theme.palette.textMuted) }
     }
 
@@ -496,7 +510,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val palette = theme.palette
         id("route-$index"); col(); gap(6.px); px(16.px); py(12.px); flexNone(); cursorPointer()
         borderB(1.px); borderColor(palette.border)
-        role(Role.Button); label("${directions.clockTime(route.start)} to ${directions.clockTime(route.end)}, ${Directions.duration(route.duration)}")
+        role(Role.Button); label(route.spoken(directions::clockTime))
         hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
         active { bg(palette.surfacePressed) }
         onClick { directions.choose(index) }
@@ -666,7 +680,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             div {
                 col(); flex1(); minW(0.px); gap(4.px); py(8.px)
                 div {
-                    row(); itemsCenter(); gap(6.px)
+                    row(); itemsCenter(); gap(6.px); readAs(spokenLine(leg.mode, leg.line, leg.headsign))
                     lineBadge(leg, widest = DETAIL_BADGE)
                     leg.headsign?.let { text("→ $it") { size(13.px); ellipsis(); flex1(); minW(0.px) } }
                 }
@@ -688,7 +702,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                     val open = index in directions.expanded
                     div {
                         id("stops-$index"); row(); itemsCenter(); gap(4.px); cursorPointer()
-                        role(Role.Button); label(if (open) "Hide the stops" else "Show the stops")
+                        role(Role.Button); label(spoken(label, if (open) "hide the stops" else "show the stops"))
                         onClick { directions.toggleStops(index) }
                         text(label) { size(12.px); color(palette.accent) }
                         text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
@@ -712,9 +726,10 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val open = key in directions.opened
         div {
             id("notices-$key"); row(); itemsCenter(); gap(4.px); cursorPointer()
-            role(Role.Button); label(if (open) "Hide the notices about the stops" else "Show the notices about the stops")
+            val words = if (notices.quiet.size == 1) "1 notice about the stops" else "${notices.quiet.size} notices about the stops"
+            role(Role.Button); label(spoken(words, if (open) "hide" else "show"))
             onClick { directions.toggleNotice(key) }
-            text(if (notices.quiet.size == 1) "1 notice about the stops" else "${notices.quiet.size} notices about the stops") { size(12.px); color(palette.textMuted) }
+            text(words) { size(12.px); color(palette.textMuted) }
             text(if (open) "▴" else "▾") { size(12.px); color(palette.textMuted) }
         }
         if (open) for ((index, alert) in notices.quiet.withIndex()) notice("$key-$index", alert, loud = false)
@@ -726,6 +741,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
         row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
         val at = stop.departure ?: stop.arrival
+        readAs(spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null))
         text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
         text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
@@ -750,6 +766,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(10.px)
+        readAs(spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null))
         div {
             col(); w(TIME_WIDTH.px); flexNone()
             text(time) { size(14.px); weight(FontWeight.Medium); color(if (late > 0) palette.danger else palette.text) }
@@ -864,7 +881,8 @@ internal fun Div.noticeBox(key: String, alert: ServiceAlert, loud: Boolean, open
     val more = alert.text != null || alert.link != null
     id("notice-$key"); row(); gap(6.px); px(8.px); py(6.px); rounded(8.px); bg(ink.withAlpha(0.12f))
     if (more) {
-        cursorPointer(); role(Role.Button); label(alert.title)
+        // Open, the button has the rest of the notice in it, which is what it was opened for.
+        cursorPointer(); role(Role.Button); label(listOfNotNull(alert.title, alert.text.takeIf { open }).joinToString(". "))
         onClick { onToggle() }
     }
     icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }

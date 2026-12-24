@@ -168,6 +168,10 @@ internal class MapSurface(val model: MapsModel) : View() {
     // Whether the drag turns the map instead of moving it.
     private var turns = false
 
+    // Whether fingers move the map just now. The stops a screen reader finds on it wait until
+    // it rests: whoever drags it sees it, and they are elements made anew for every frame.
+    private var moving by state(false)
+
     private val dot = HereDot(model)
 
     override fun render(): Element = div {
@@ -184,7 +188,8 @@ internal class MapSurface(val model: MapsModel) : View() {
         // A map drawn here has its own colours, and its land is what shows before a tile comes.
         val palette = tiles?.palette(dark)
         id("map"); flex1(); relative(); overflowHidden(); bg(palette?.land ?: if (dark) darkGround else ground)
-        role(Role.Image); label("Map")
+        // A group: what stands on it is read, the stops, the phone's place and the pin.
+        role(Role.None); label("Map")
         gestures()
         // A turned map shows more of itself in the box's corners than the box is wide or high.
         val wide = camera.coveredWidth(size.width, size.height)
@@ -251,6 +256,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val streets = if (camera.bearing != 0f) tiles.streetNames(camera, wide, high) else emptyList()
                 if (names.isNotEmpty() || streets.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, streets, palette)
             }
+            if (tiles != null && !moving && model.canOpenStops) stopsOnMap(model, camera, size.width, size.height, tiles.names(camera, wide, high))
             model.place?.let { marker(camera, it, accent) }
         }
         // The scale moves out from under the directions' column or sheet, or the journey's.
@@ -382,6 +388,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 lastX = event.position.x
                 lastY = event.position.y
                 dragged = true
+                moving = true
             }
         }
         onMouseUp { event ->
@@ -389,20 +396,28 @@ internal class MapSurface(val model: MapsModel) : View() {
                 if (turns) model.turnEnded() else model.fling(event.velocityX, event.velocityY)
             }
             pressed = false
+            moving = false
         }
         onPressCancel {
             // Two fingers took over, or the system did: the pinch or nothing carries on.
             pressed = false
             dragged = false
+            moving = false
         }
         onPinch { event ->
             when (event.phase) {
-                GesturePhase.Start -> model.press()
+                GesturePhase.Start -> {
+                    model.press()
+                    moving = true
+                }
                 GesturePhase.Move -> {
                     val levels = if (event.scale > 0f) log2(event.scale) else 0f
                     model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds), event.turn)
                 }
-                GesturePhase.End -> model.pinchEnded()
+                GesturePhase.End -> {
+                    model.pinchEnded()
+                    moving = false
+                }
             }
         }
         // Only for wheels: as a scroll handler for fingers too, it made every swipe of one finger a
@@ -622,6 +637,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             id("search-panel"); absolute(); left(12.px); right(12.px); top(68.px); col()
             maxH(60.percent); drop(16f); bg(palette.surface); shadowLg(); overflowHidden()
             animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
+            // The places come while one types: who does not see them hears how many there are.
+            val count = shown.recents.size + shown.results.size
+            if (open && shown.typed && count > 0) {
+                div { id("search-count"); absolute(); left(0.px); top(0.px); size(1.px); liveRegion(); readAs(if (count == 1) "1 place" else "$count places") }
+            }
             div {
                 id("search-places"); col(); minH(0.px)
                 if (open) overflowYScroll()
@@ -638,11 +658,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 // down puts another place under it, which the finger did not mean.
                 for (place in shown.recents) found("recent-${place.key}", place, recent = true, open)
                 for (place in shown.results) found("result-${place.key}", place, recent = false, open)
-                if (shown.note != null) {
-                    text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
-                } else if (shown.searching && shown.results.isEmpty()) {
-                    // With places to choose from, the next ones just take their place.
-                    text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+                // With places to choose from, the next ones just take their place.
+                val words = shown.note ?: if (shown.searching && shown.results.isEmpty()) "Searching..." else null
+                if (words != null) {
+                    div {
+                        flexNone(); liveRegion()
+                        text(words) { p(16.px); size(14.px); color(palette.textMuted) }
+                    }
                 }
             }
             // Whose answers these are, as their licence asks.
@@ -799,7 +821,10 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
             div {
                 row(); itemsCenter(); gap(8.px)
-                text(place.name) { flex1(); size(18.px); weight(FontWeight.Medium); ellipsis() }
+                div {
+                    flex1(); minW(0.px); liveRegion()
+                    text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
+                }
                 if (open) placeClose(model, cardDrag)
             }
             if (place.detail.isNotEmpty()) text(place.detail) { size(13.px); color(palette.textMuted); ellipsis() }
@@ -826,7 +851,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
             }
-            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium) }
+            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
             child(feedback)
         }
         div {
@@ -840,13 +865,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map."
                 },
             ) {
-                textField(tileField, placeholder = model.defaultTiles, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
+                textField(tileField, placeholder = model.defaultTiles, style = { id("tiles-field"); label("Address of the map tiles"); w(100.percent) }) { tileField = it }
                 if (tileField.isNotBlank() && !model.usableTiles(tileField)) {
                     text(if (drawn) "An address needs http(s):// and all of {z}, {x} and {y}, or none of them." else "An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
                 }
             }
             section("Search", "The address of a Nominatim server. It is asked when you send a search off with Enter. Empty for no search.") {
-                textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); w(100.percent) }) { searchField = it }
+                textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); label("Address of the search server"); w(100.percent) }) { searchField = it }
                 div {
                     row(); itemsCenter(); gap(12.px)
                     div {
@@ -858,7 +883,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 }
             }
             section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car, and places while you type. The directions ask it for ways only when you choose the places, the way or the time. Empty for no directions.") {
-                textField(routeField, placeholder = MapDefaults.ROUTES, style = { id("route-server-field"); w(100.percent) }) { routeField = it }
+                textField(routeField, placeholder = MapDefaults.ROUTES, style = { id("route-server-field"); label("Address of the route server"); w(100.percent) }) { routeField = it }
             }
             div {
                 row(); gap(8.px); justifyEnd()
@@ -904,7 +929,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.section(title: String, detail: String, content: Div.() -> Unit) = div {
         val palette = theme.palette
         col(); gap(8.px); p(16.px); drop(16f); bg(palette.surface)
-        text(title) { size(16.px); weight(FontWeight.Medium) }
+        text(title) { size(16.px); weight(FontWeight.Medium); role(Role.Heading) }
         text(detail) { size(13.px); color(palette.textMuted) }
         content()
     }

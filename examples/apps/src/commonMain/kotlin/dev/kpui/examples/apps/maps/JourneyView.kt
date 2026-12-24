@@ -66,7 +66,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                 rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
                 div {
                     id("journey-sheet-top"); col(); flexNone(); h(BAR.px)
-                    role(Role.Button); label(if (journey.sheetOpen) "The route" else "Show the route")
+                    role(Role.Button); label(spoken(journey.arrival, journey.remaining.replace(" · ", ", "), if (journey.sheetOpen) null else "show the route"))
                     drag.dragZone(this) { pull, velocity -> letGo(full, rest + pull, velocity) }
                     onClick { if (!drag.wasDrag && !journey.sheetOpen) journey.raise() }
                     div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(palette.borderStrong) }
@@ -100,7 +100,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
             if (done > 0) {
                 div {
                     id("journey-done"); row(); itemsCenter(); gap(4.px); py(4.px); flexNone(); cursorPointer()
-                    role(Role.Button); label(if (journey.showsDone) "Hide the steps done" else "Show the steps done")
+                    role(Role.Button); label(spoken("$done ${if (done == 1) "step" else "steps"} done", if (journey.showsDone) "hide" else "show"))
                     onClick { journey.toggleDone() }
                     text("$done ${if (done == 1) "step" else "steps"} done") { size(12.px); color(palette.accent) }
                     text(if (journey.showsDone) "▴" else "▾") { size(12.px); color(palette.accent) }
@@ -136,6 +136,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         div { size(16.px); flexNone(); roundedFull(); bg(hereBlue); border(3.px, theme.palette.surface); shadowMd() }
         div {
             col(); flex1(); minW(0.px)
+            readAs(spoken(if (place.seen) "You are here" else "By the timetable you are here", place.words))
             text(if (place.seen) "You are here" else "By the timetable you are here") { size(11.px); color(theme.palette.textMuted) }
             text(place.words) { size(14.px); weight(FontWeight.Medium); ellipsis() }
         }
@@ -159,6 +160,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         }
         div {
             row(); itemsCenter(); gap(6.px); wrap()
+            readAs(spoken(journey.instruction.replace(" · ", ", "), spokenLate(journey.late)))
             text(journey.instruction) { size(15.px) }
             if (journey.late > 0) text("+${journey.late}") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
         }
@@ -195,6 +197,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         journey.nextRide?.let { ride ->
             div {
                 id("journey-next-ride"); row(); itemsCenter(); gap(6.px); wrap()
+                readAs(spoken("Then ${spokenLine(ride.mode, ride.line, ride.headsign)}", "at ${model.directions.clockTime(ride.start)}", spokenLate(ride.delayMinutes)))
                 text("Then") { size(13.px); color(palette.textMuted) }
                 lineBadge(ride)
                 ride.headsign?.let { text("→ $it") { size(13.px); ellipsis(); minW(0.px) } }

@@ -671,7 +671,7 @@ class MapsModel(
                 best = label
             }
         }
-        return best?.let { MapPlace(it.text, it.what, Mercator.point(it.x, it.y), kind = PlaceKind.Stop) }
+        return best?.place()
     }
 
     /**
@@ -680,13 +680,20 @@ class MapsModel(
      * there was one.
      */
     fun tapStop(dx: Float, dy: Float): Boolean {
-        if (directions.open || journey.active || routes == null) return false
-        val stop = stopAt(dx, dy) ?: return false
+        if (!canOpenStops) return false
+        openStop(stopAt(dx, dy) ?: return false)
+        return true
+    }
+
+    /** Whether a tap on a stop opens its card: not while a way is chosen or travelled, and only with a server that knows what leaves it. */
+    val canOpenStops: Boolean get() = !directions.open && !journey.active && routes != null
+
+    /** Opens the card of [stop], one drawn on the map: what [tapStop] does with the stop it finds. */
+    internal fun openStop(stop: MapPlace) {
         place = stop
         departures.open(stop)
         val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
         if (under > 0f) glide(-under)
-        return true
     }
 
     // Moves the map by [dy] pixels, fast at first and slowing into place.

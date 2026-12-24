@@ -29,7 +29,9 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
                 row(); itemsCenter(); gap(4.px)
                 if (followed != null) wayTitle(followed, open) else div {
                     col(); flex1(); minW(0.px)
-                    text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis() }
+                    // The card came up at a tap elsewhere: a screen reader says what it is, and the time after "Refresh".
+                    liveRegion()
+                    text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                     val asked = if (departures.askedAt > 0L && departures.stop == place) "Departures, as of ${departures.clockTime(departures.askedAt)}" else "Departures"
                     text(asked) { size(12.px); color(palette.textMuted) }
                 }
@@ -74,9 +76,10 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             icon(AppIcons.Back) { size(20.px); stroke(1.8f); color(palette.text) }
         }
         div {
-            col(); flex1(); minW(0.px); gap(2.px)
+            col(); flex1(); minW(0.px); gap(2.px); liveRegion()
             div {
                 row(); itemsCenter(); gap(8.px)
+                role(Role.Heading); label(spokenLine(followed.mode, followed.line, followed.headsign))
                 lineBadge(followed.mode, followed.line, followed.color, followed.textColor)
                 text(followed.headsign.ifEmpty { followed.mode.label }) { size(16.px); weight(FontWeight.Medium); flex1(); minW(0.px); ellipsis() }
             }
@@ -125,13 +128,14 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         val ink = if (warns) DirectionsPanels.warnInk() else palette.textMuted
         div {
             col(); flexNone(); gap(8.px); px(16.px); pt(10.px); pb(6.px)
+            val words = if (count == 1) "1 notice" else "$count notices"
+            val names = notices.flatMap { it.lines }.mapNotNull { it.line }.distinct().joinToString(", ")
             div {
                 id("departures-notices"); row(); itemsCenter(); gap(6.px); cursorPointer()
-                role(Role.Button); label(if (open) "Hide the notices" else "Show the notices")
+                role(Role.Button); label(spoken(words, "about $names".takeIf { names.isNotEmpty() }, if (open) "hide" else "show"))
                 onClick { departures.toggleNotices() }
                 icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); color(ink) }
-                text(if (count == 1) "1 notice" else "$count notices") { size(13.px); weight(FontWeight.Medium); flexNone(); color(ink) }
-                val names = notices.flatMap { it.lines }.mapNotNull { it.line }.distinct().joinToString(", ")
+                text(words) { size(13.px); weight(FontWeight.Medium); flexNone(); color(ink) }
                 text(if (open || names.isEmpty()) "" else "about $names") { size(13.px); flex1(); minW(0.px); ellipsis(); color(palette.textMuted) }
                 text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
             }
@@ -149,7 +153,8 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         }
     }
 
-    private fun Div.message(words: String) {
+    private fun Div.message(words: String) = div {
+        flexNone(); liveRegion()
         text(words) { p(16.px); size(14.px); color(theme.palette.textMuted) }
     }
 
@@ -157,7 +162,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         val palette = theme.palette
         id("departure-$index"); row(); itemsCenter(); gap(10.px); px(16.px); py(8.px); flexNone()
         if (departure.trip != null) {
-            cursorPointer(); role(Role.Button); label(spoken(departure))
+            cursorPointer(); role(Role.Button); label(words(departure))
             active { bg(palette.surfacePressed) }
             onClick { departures.follow(departure) }
         }
@@ -198,14 +203,13 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
     }
 
     // The row in words, since as a button it is read as one.
-    private fun spoken(departure: Departure): String = listOfNotNull(
-        listOfNotNull(departure.mode.label, departure.line).joinToString(" "),
-        departure.headsign.ifEmpty { null }?.let { "to $it" },
+    private fun words(departure: Departure): String = spoken(
+        spokenLine(departure.mode, departure.line, departure.headsign),
         departure.track?.let { "platform $it" },
         if (departure.cancelled) "cancelled" else departures.whenText(departure),
-        departure.delayMinutes.takeIf { it > 0 && !departure.cancelled }?.let { "$it min late" },
+        if (departure.cancelled) null else spokenLate(departure.delayMinutes),
         "show its stops",
-    ).joinToString(", ")
+    )
 
     private companion object {
         // How far the header is dragged down for the card to go.

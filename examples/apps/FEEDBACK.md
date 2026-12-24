@@ -2021,3 +2021,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
     and a margin. *Would help:* the thumb in the middle of whatever height the slider has.
     *Done:* the thumb is placed from the middle.
+247. **Nobody says whether a screen reader listens (maps).** The stops of the map are drawn on a
+    canvas, and for a screen reader each is an element of its own that draws nothing. The window
+    knows whether a host asks for semantics, an app does not, so they are made for everybody and
+    left out only while a finger drags the map (15 of them are 38 KB a frame). *Would help:*
+    `cx.window.readsAloud`, a state, or semantics for parts of a `canvas`: a rectangle, a label
+    and an action, asked for only when somebody listens.

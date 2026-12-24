@@ -2197,6 +2197,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   that comes by twice is cut where the timetable's time says. Four cases in `DeparturesTest`,
   `maps-line-way*` screenshots; the stop was found in the run for fifteen lines of the real
   server (Vienna, Berlin, London, 24 December). Left: the look at it on the S24.
+- **Maps can be used without seeing it.** For a screen reader the map was one picture. Now the
+  stops on it are buttons, the nearest to its middle first, which open their card; the card,
+  the way of a line, how many places or routes were found and what went wrong say so when they
+  come. A route in the list is read with its lines, its changes and how late it is, a stop's
+  row as one sentence ("08:52, 3 min late, Element Avenue 1, platform 1") instead of four, a
+  line as "Tram 1" instead of "1", and an opened notice to its end, which was not read at all.
+  The words are in `Spoken.kt`. Three cases in `DeparturesTest`, more in `RoutesTest`. Left:
+  going through it with TalkBack on a phone; the search bar is read after the map's buttons
+  and a card, since that is the order they lie over one another.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name

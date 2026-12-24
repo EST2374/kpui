@@ -155,11 +155,13 @@ internal fun Div.wayStops(departures: Departures, open: Boolean, onStop: (MapPla
     val palette = theme.palette
     val run = departures.way
     val note = departures.wayNote
-    if (note != null) text(note) { p(16.px); size(14.px); color(palette.textMuted) }
-    if (run == null) {
-        if (note == null) text("Looking up its way...") { p(16.px); size(14.px); color(palette.textMuted) }
-        return
+    if (note != null || run == null) {
+        div {
+            flexNone(); liveRegion()
+            text(note ?: "Looking up its way...") { p(16.px); size(14.px); color(palette.textMuted) }
+        }
     }
+    if (run == null) return
     div {
         col(); flexNone(); py(6.px)
         if (run.here > 0) {
@@ -168,7 +170,7 @@ internal fun Div.wayStops(departures: Departures, open: Boolean, onStop: (MapPla
             val count = if (run.here == 1) "1 stop before" else "${run.here} stops before"
             div {
                 id("way-earlier"); row(); itemsCenter(); gap(4.px); px(16.px); py(8.px); flexNone(); cursorPointer()
-                role(Role.Button); label(if (shown) "Hide the stops before" else "Show the $count")
+                role(Role.Button); label(spoken("$count, from ${run.calls.first().name}", if (shown) "hide" else "show"))
                 onClick { departures.toggleEarlier() }
                 text("$count · from ${run.calls.first().name}") { size(12.px); minW(0.px); ellipsis(); color(palette.accent) }
                 text(if (shown) "▴" else "▾") { size(12.px); flexNone(); color(palette.accent) }
@@ -189,9 +191,13 @@ private fun Div.wayStop(departures: Departures, run: LineRun, index: Int, open: 
     val planned = if (ends) stop.scheduledArrival else stop.scheduledDeparture ?: stop.scheduledArrival
     val late = run.leg.realTime && at != null && planned != null && at - planned >= 60_000L
     id("way-stop-$index"); row(); itemsCenter(); gap(10.px); px(16.px); minH(ROW.px); flexNone()
+    val words = spoken(
+        stop.name, at?.let(departures::clockTime), if (late) spokenLate(((at - planned) / 60_000L).toInt()) else null,
+        if (here || stop.trackChanged) stop.spokenTrack() else null, if (stop.cancelled) "not served" else null,
+    )
+    if (here) readAs(spoken("This stop", words))
     if (open && !here) {
-        cursorPointer(); role(Role.Button)
-        label(listOfNotNull(stop.name, at?.let(departures::clockTime), if (stop.cancelled) "not served" else null, "show its departures").joinToString(", "))
+        cursorPointer(); role(Role.Button); label(spoken(words, if (ends) "the last stop" else null, "show its departures"))
         active { bg(palette.surfacePressed) }
         onClick { onStop(MapPlace(stop.name, "Stop", stop.point, kind = PlaceKind.Stop)) }
     }
