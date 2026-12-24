@@ -826,6 +826,13 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   complete. Nothing is read before the search first opens. Android's geocoder is the phone's
   (Google's on the S24), which asks its server with the coordinates of one photo per cell;
   nothing else leaves the phone. Ten cases in `GallerySearchTest`, four screenshots.
+- The names are the user's choice since 2026-12-24, and off until then: "Show town names" under
+  "Places" in the search (`GalleryModel.townNames`, kept in the settings) says that Android looks
+  them up, on most phones at Google, and what it is told. While it is off, `townAt` is never
+  called, the places go by their coordinates, also those whose town is known from before, and
+  nothing about them leaves the phone. Turned off in the middle, the next place is not asked for
+  any more. A phone without a geocoder does not show the switch. Four more cases in
+  `GallerySearchTest`, a screenshot (`photos-search-town-names`).
 - Checked on the S24 (release build): 3014 photos read for their positions in about four
   seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
   as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
