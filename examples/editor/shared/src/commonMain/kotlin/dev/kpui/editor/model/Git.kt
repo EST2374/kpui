@@ -64,6 +64,13 @@ interface Git {
      */
     suspend fun log(root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null): List<GitCommit> = emptyList()
 
+    /**
+     * Who wrote the file at [path] as the last commit of [status] has it: the commit of each of
+     * its lines, with its [GitCommit.date] and the name the file had then, but not what came
+     * before it ([GitCommit.parents]). `null` where Git does not know the file.
+     */
+    suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? = null
+
     /** The files of the project at [root] that [commit] changed; of a merge, what it brought to the branch it went into. */
     suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = emptyList()
 
@@ -91,7 +98,7 @@ data class GitBranch(
  * A commit: its [id], those before it ([parents], two for a merge), who made it and how long ago
  * ([age], as Git writes it), what points to it ([names]: "main", "origin/main", "v1.0"), the
  * [subject] and the rest of its message. [path] is the file whose history was asked for, by the
- * name it had then.
+ * name it had then. [date] is the day it was written, as "2026-12-24"; only [Git.annotate] says it.
  */
 data class GitCommit(
     val id: String,
@@ -102,6 +109,7 @@ data class GitCommit(
     val subject: String = "",
     val body: String = "",
     val path: String? = null,
+    val date: String = "",
 ) {
     /** The start of [id] that is enough to tell it from others. */
     val shortId: String get() = id.take(8)
@@ -359,6 +367,43 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         return out
     }
 
+    override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
+        val commit = status.commit ?: return null
+        val (up, prefix) = git(root, "rev-parse", "--show-cdup", "--show-prefix")?.split('\n') ?: return null
+        val name = status.renamedFrom[path]?.let { up + it } ?: relative(root, path)
+        // Of the commit, not of the disk: what changed since then the editor knows itself. And as it was
+        // committed: else a filter that the repository names could run.
+        return git(root, "blame", "--porcelain", "--no-textconv", commit, "--", name)?.let { annotated(root, prefix, it) }
+    }
+
+    // For each line "id line-then line-now", what Git has to say of a commit that it names for the
+    // first time, and the line itself behind a tab.
+    private fun annotated(root: String, prefix: String, printed: String): List<GitCommit> {
+        val out = ArrayList<GitCommit>()
+        val known = HashMap<String, GitCommit>()
+        var id = ""
+        val said = HashMap<String, String>()
+        for (line in printed.splitToSequence('\n')) {
+            when {
+                line.startsWith('\t') -> {
+                    out += known.getOrPut(id) {
+                        // One with a quotation mark in its name is written in another way, and stays unnamed.
+                        val then = said["filename"]?.takeIf { it.startsWith(prefix) }?.let { PathText.child(root, it.substring(prefix.length)) }
+                        GitCommit(
+                            id, author = said["author"].orEmpty(), subject = said["summary"].orEmpty(), path = then,
+                            date = said["author-time"]?.toLongOrNull()?.let { dayOf(it, said["author-tz"].orEmpty()) }.orEmpty(),
+                        )
+                    }
+                    id = ""
+                    said.clear()
+                }
+                id.isEmpty() -> id = line.substringBefore(' ')
+                else -> said[line.substringBefore(' ')] = line.substringAfter(' ', "")
+            }
+        }
+        return out
+    }
+
     override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> {
         val what = commit.parents.firstOrNull()?.let { listOf(it, commit.id) } ?: listOf("--root", "--no-commit-id", commit.id)
         val parts = git(root, "diff-tree", "-r", "-z", "-M", "--name-status", "--relative", *what.toTypedArray()).orEmpty().split('\u0000').iterator()
@@ -378,12 +423,14 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
     }
 
     override suspend fun textAt(root: String, path: String, id: String): String? =
-        git(root, "cat-file", "blob", id + ":./" + path.substring(root.trimEnd('/', '\\').length + 1))
+        git(root, "cat-file", "blob", id + ":./" + relative(root, path))
 
     override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
 
     // A file as Git's commands take it: by its name, in which a star is a star.
-    private fun spec(root: String, path: String): String = ":(literal)" + path.substring(root.trimEnd('/', '\\').length + 1)
+    private fun spec(root: String, path: String): String = ":(literal)" + relative(root, path)
+
+    private fun relative(root: String, path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
 
     private suspend fun git(folder: String, vararg arguments: String): String? =
         run(listOf("-C", folder) + CAREFUL + arguments, false)?.takeIf { it.succeeded }?.printed
@@ -396,22 +443,41 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
             .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }
     }
 
-    private companion object {
+    internal companion object {
         // Takes no lock to read, so that a commit made at the same moment does not fail on the
         // editor, and starts no file watcher that the repository's settings name.
-        val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false")
+        private val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
 
         // Id, parents, author, age, names, subject, body.
-        const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"
-        const val FIELDS = 7
+        private const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"
+        private const val FIELDS = 7
 
         // Fewer letters are more likely a word than a commit's id.
-        const val SHORTEST_ID = 5
+        private const val SHORTEST_ID = 5
 
-        const val HEADS = "refs/heads/"
-        const val REMOTES = "refs/remotes/"
+        private const val HEADS = "refs/heads/"
+        private const val REMOTES = "refs/remotes/"
 
         // In front of a name that counts from the repository's top.
-        const val TOP = ":(top,literal)"
+        private const val TOP = ":(top,literal)"
+
+        /**
+         * The day at [seconds] since 1970, as "2026-12-24", where the clocks stand [zone] ("+0130")
+         * ahead of UTC: the author's own day, as Git prints it.
+         */
+        internal fun dayOf(seconds: Long, zone: String): String {
+            val hours = zone.toIntOrNull() ?: 0
+            val days = (seconds + (hours / 100 * 60 + hours % 100) * 60).floorDiv(86_400L)
+            // Years that start in March have the odd day at their end, and 400 of them are always as long.
+            val since = days + 719_468
+            val era = since.floorDiv(146_097L)
+            val day = since.mod(146_097L)
+            val year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365
+            val ofYear = day - (365 * year + year / 4 - year / 100)
+            val march = (5 * ofYear + 2) / 153
+            val month = if (march < 10) march + 3 else march - 9
+            fun two(number: Long) = number.toString().padStart(2, '0')
+            return "${year + era * 400 + if (month <= 2) 1 else 0}-${two(month)}-${two(ofYear - (153 * march + 2) / 5 + 1)}"
+        }
     }
 }

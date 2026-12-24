@@ -127,6 +127,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Which commit the project last asked Git about for [CodeView.committed], and by what name; `null` for none. */
     internal var comparedWith: String? = null
 
+    /** Whether the user wants to see who wrote the lines ([CodeView.authors]). */
+    internal var annotated: Boolean = false
+
+    /** Asks Git for that. */
+    internal var annotating: Job? = null
+
     private var opened = 0
     private var filePath: String? = null
 

@@ -87,8 +87,17 @@ class GitCommandsTest {
         ) + (1..220).map { GitCommit("d$it", listOf("d${it + 1}"), "Jon", "$it weeks ago", subject = "Step $it") }
 
         override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
-            story.filter { search.lowercase() in it.subject.lowercase() && (path == null || !it.id.startsWith("a")) }
+            story.filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
                 .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
+
+        // The method that the open file changed is Mina's, the rest Jon's.
+        override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
+            if (path != cart) return null
+            asked += "who at ${status.commit}"
+            val jon = GitCommit("c1d2e3f4a5", author = "Jon", subject = "Name the items of the cart", path = "$root/src/Basket.kt", date = "2026-12-21")
+            val mina = GitCommit("b1c2d3e4f5", author = "Mina Lindqvist-Oberhauser", subject = "Take the discount off the total", path = cart, date = "2026-12-24")
+            return List(before.lines().size - 1) { if (it in 4..6) mina else jon }
+        }
 
         override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = listOf(
             GitCommitFile("$root/src/Cart.kt", GitChange.Modified), GitCommitFile("$root/src/Coupon.kt", GitChange.Added),
@@ -420,6 +429,54 @@ class GitCommandsTest {
     }
 
     @Test
+    fun showsWhoWroteALine() {
+        val (ide, window) = open(commit = false)
+        ide.open(cart)
+        until(window, "the file") { ide.activeEditor?.code?.committed != null }
+        val code = ide.activeEditor!!.code
+        fun who() = code.lineAuthors().take(10).joinToString("") { it?.author?.take(1) ?: "-" }
+        window.window.dispatch(ToggleAuthors)
+        until(window, "the authors") { code.authors != null }
+        // What changed since the last commit is nobody's yet.
+        assertEquals("JJJ-M---MJ", who())
+        assertTrue(window.shows("2026-12-21 Jon"))
+        // They stay at their lines while something is typed.
+        code.document.setCaret(0)
+        code.document.type("// mine\n")
+        code.refresh()
+        window.renderFrame()
+        assertEquals("-JJJ-M---M", who())
+        code.document.undo()
+        code.refresh()
+        window.renderFrame()
+
+        // A click shows the commit, and what it did to the file under the name it had then.
+        window.click("author-4")
+        val log = ide.log!!
+        until(window, "the commit") { log.selected?.id == "b1c2d3e4f5" && log.shown?.path == cart }
+        assertEquals(BottomTool.Log, ide.bottomTool)
+        assertEquals(listOf("b1c2d3e4f5"), log.commits.map { it.id })
+        assertEquals("b1c2d3e4", log.query)
+        until(window, "the comparison") { window.shows("−1") }
+        window.click("closeBottom")
+
+        // Another commit has other lines.
+        git.status = git.status.copy(commit = "c2")
+        ide.followGit()
+        until(window, "the next answer") { git.asked.lastOrNull() == "who at c2" }
+        assertEquals(listOf("who at c1", "who at c2"), git.asked)
+        window.window.dispatch(ToggleAuthors)
+        window.renderFrame()
+        assertNull(code.authors)
+        assertFalse(window.shows("2026-12-21 Jon"))
+        // Of a file that Git does not know nothing is said but that.
+        ide.open(notes)
+        until(window, "the other file") { ide.activeEditor?.fileName == "todo.md" }
+        ide.toggleAuthors()
+        until(window, "why not") { window.shows("No commit has this file yet") }
+    }
+
+    @Test
     fun showsTheHistoryOfOneFile() {
         val (ide, window) = open(commit = false)
         ide.open(cart)
@@ -588,6 +645,19 @@ class GitCommandsTest {
             until(window, "the comparison") { window.shows("−1") }
             pass(window, 600)
             window.screenshot(File(out, "log-$name.png"))
+            window.click("closeBottom")
+            window.window.dispatch(ToggleAuthors)
+            until(window, "the authors") { ide.activeEditor!!.code.authors != null }
+            val box = window.find { it.key == "author-4" }.single().bounds
+            window.window.mouseMove(box.x + 30f, box.y + 6f)
+            // It opens after a while, and comes in.
+            repeat(3) {
+                window.renderFrame()
+                window.advance(400)
+            }
+            window.renderFrame()
+            assertTrue(window.shows("Take the discount off the total"))
+            window.screenshot(File(out, "authors-$name.png"))
         }
     }
 }

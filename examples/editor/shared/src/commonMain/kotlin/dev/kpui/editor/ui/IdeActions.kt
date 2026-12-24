@@ -212,6 +212,11 @@ object FileHistory : Action {
     override val label: String get() = "Git history of the file"
 }
 
+/** Shows beside each line of the file in front who wrote it and when, or hides that again. */
+object ToggleAuthors : Action {
+    override val label: String get() = "Annotate with Git blame"
+}
+
 /** Asks the remotes what is new, without changing a file, in the terminal. */
 object FetchCommits : Action {
     override val label: String get() = "Fetch"

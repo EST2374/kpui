@@ -17,7 +17,9 @@ import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
@@ -566,8 +568,18 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Shows the commits in the tool window under the editors: those that changed the file at [path], or all. */
     fun openLog(path: String? = null) {
-        val git = fs.git?.takeIf { it.commits } ?: return
-        if (gitStatus == null) return
+        logTool()?.open(path, settings)
+    }
+
+    /** Shows [commit] in the tool window under the editors, and over them what it changed in the file its [GitCommit.path] names. */
+    fun openLog(commit: GitCommit) {
+        logTool()?.reveal(commit, settings)
+    }
+
+    // The log, in front.
+    private fun logTool(): LogTool? {
+        val git = fs.git?.takeIf { it.commits } ?: return null
+        if (gitStatus == null) return null
         val tool = log ?: LogTool(fs, git, root).also {
             it.onOpen = { file ->
                 it.show(null)
@@ -577,7 +589,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             log = it
         }
         bottomTool = BottomTool.Log
-        tool.open(path, settings)
+        return tool
     }
 
     // A file that is new to Git has none yet.
@@ -646,6 +658,40 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (editors[path] !== editor) return
         editor.comparedWith = version
         editor.code.committed = text
+        if (editor.annotated) annotate(path, editor, git, status)
+    }
+
+    /** Shows beside each line of the file in front which commit wrote it, or hides that; a click there shows the commit. */
+    fun toggleAuthors() {
+        val path = files.activePath ?: return
+        val editor = editors[path] ?: return
+        val git = fs.git?.takeIf { it.commits } ?: return
+        editor.annotated = !editor.annotated
+        annotate(path, editor, git, gitStatus)
+    }
+
+    // Asks who wrote the lines of the text that the editor compares with; the old answer stays until then.
+    private fun annotate(path: String, editor: EditorView, git: Git, status: GitStatus?) {
+        editor.annotating?.cancel()
+        val base = editor.code.committed
+        if (!editor.annotated || base == null || status == null) {
+            if (editor.annotated) editor.code.say("No commit has this file yet")
+            editor.annotated = false
+            editor.code.authors = null
+            return
+        }
+        editor.annotating = launch {
+            var lines: List<GitCommit>? = null
+            reachingGit { lines = git.annotate(root, path, status) }
+            val found = lines
+            if (editors[path] !== editor) return@launch
+            editor.code.onAuthor = { openLog(it) }
+            editor.code.authors = found?.let { LineAuthors(base, it) }
+            if (found == null) {
+                editor.annotated = false
+                editor.code.say("Git could not say who wrote this file")
+            }
+        }
     }
 
     // The folders of the open files, watched for what other programs write: by folder, since
@@ -1816,7 +1862,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     onAction<OpenCommit> { openCommit() }
                     onAction<OpenBranches> { openBranches() }
                     onAction<ToggleLog> { if (bottomTool == BottomTool.Log) hideLog() else openLog(log?.file) }
-                    files.activePath?.takeIf { hasHistory(it) }?.let { file -> onAction<FileHistory> { openLog(file) } }
+                    files.activePath?.takeIf { hasHistory(it) }?.let { file ->
+                        onAction<FileHistory> { openLog(file) }
+                        onAction<ToggleAuthors> { toggleAuthors() }
+                    }
                     if (shells != null) {
                         onAction<PushCommits> { pushCommits() }
                         onAction<PullCommits> { runGit("git pull") }
@@ -2163,6 +2212,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val hasGit = gitStatus != null
         val hasShells = shells != null
         val commitsHere = fs.git?.commits == true
+        val annotated = activeEditor?.code?.authors != null
         val started = runs
         val last = started.firstOrNull()
         val stoppable = terminals?.stoppable
@@ -2273,6 +2323,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     separator()
                     action(ToggleLog, mnemonic = 'o')
                     action(FileHistory, mnemonic = 'h')
+                    action(ToggleAuthors, label = if (annotated) "Hide Git blame" else ToggleAuthors.label, mnemonic = 'a')
                     separator()
                     action(OpenBranches, mnemonic = 'b')
                     if (hasShells) {

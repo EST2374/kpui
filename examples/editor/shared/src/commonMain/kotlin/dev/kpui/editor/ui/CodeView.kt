@@ -16,6 +16,8 @@ import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.Generate
 import dev.kpui.editor.model.Generated
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.LineChange
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
@@ -290,6 +292,33 @@ class CodeView : View() {
             changesFor = text to before
         }
         return changes
+    }
+
+    /**
+     * Who wrote the lines, in a column before their numbers: the day and the author of the commit
+     * that has the line as it is, and more of it under the pointer. `null` shows no column.
+     */
+    var authors: LineAuthors? by state(null)
+
+    /** Called with a click on the author of a line. */
+    var onAuthor: ((GitCommit) -> Unit)? = null
+
+    // The commit of each line, found once per text.
+    private var authorsNow: List<GitCommit?> = emptyList()
+    private var authorsFor: Pair<Rope, LineAuthors>? = null
+
+    /** The commit that wrote each line, `null` for one that changed since; empty without [authors]. */
+    fun lineAuthors(): List<GitCommit?> {
+        val all = authors
+        val text = document.rope
+        if (all == null || max(text.length, all.base.length) > MAX_COMPARED) return emptyList()
+        val known = authorsFor
+        if (known == null || known.first !== text || known.second !== all) {
+            val changes = if (all.base == committed) lineChanges() else lineChanges(all.base, text.toString())
+            authorsNow = all.of(changes, text.lineCount)
+            authorsFor = text to all
+        }
+        return authorsNow
     }
 
     // The card that shows what stood where the lines changed: on the row it hangs from.
@@ -839,8 +868,10 @@ class CodeView : View() {
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
-        val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP + FOLD_WIDTH
-        gutterWidth = gutter
+        val numbers = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP
+        val authors = lineAuthors()
+        val authorsWidth = if (authors.isEmpty()) 0f else ceil(authorsLength(authors) * size * AUTHOR_SIZE * DIGIT_WIDTH) + GUTTER_PADDING
+        gutterWidth = authorsWidth + numbers + FOLD_WIDTH
         val tokens = Tokens()
         val pieces = StringBuilder()
         val key = documentKey
@@ -851,6 +882,7 @@ class CodeView : View() {
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
         val primaryRow = doc.rowOf(primary.head)
+        val primaryAuthor = authors.getOrNull(primaryLine)?.id
         val folded = doc.folds.isNotEmpty()
         val columns: ((Int) -> Int)? = if (folded) doc::rowColumn else null
         val more = Tokens()
@@ -904,11 +936,12 @@ class CodeView : View() {
                     columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
                 )
                 if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 val place = if (runs == null) null else runPlaceAt(line, lines)
-                if (place != null) runMarker(this, place, gutter - FOLD_WIDTH, colors) else text("${line + 1}") {
-                    w((gutter - FOLD_WIDTH).px); shrink0(); pr(NUMBER_GAP.px); textEnd()
+                if (place != null) runMarker(this, place, numbers, colors) else text("${line + 1}") {
+                    w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
                             worst >= 0 -> colors.of(SEVERITIES[worst])
@@ -3436,6 +3469,38 @@ class CodeView : View() {
         return out
     }
 
+    // How many characters the column of the authors needs: a day, a gap and the longest name.
+    private fun authorsLength(authors: List<GitCommit?>): Int {
+        var longest = 0
+        // The commits stand for many lines each, but looking at all of them costs next to nothing.
+        for (commit in authors) if (commit != null) longest = max(longest, commit.author.length)
+        return DAY_LENGTH + 1 + min(longest, MOST_OF_AUTHOR)
+    }
+
+    // Who wrote the line; those of the commit that wrote the caret's line stand out.
+    private fun authorOf(row: Div, commit: GitCommit?, line: Int, atCaret: String?, width: Float, colors: CodeColors) {
+        row.div {
+            id("author-$line")
+            row(); itemsCenter(); w(width.px); hFull(); shrink0(); pl((GUTTER_PADDING / 2).px); keepFocus()
+            // The list would move the caret to the press.
+            onMouseDown { }
+            if (commit == null) return@div
+            cursorPointer()
+            hover { bg(colors.currentLine) }
+            onClick { onAuthor?.invoke(commit) }
+            text("${commit.date} ${commit.author}") {
+                maxLines(1); ellipsis(); textSize((fontSize * AUTHOR_SIZE).px)
+                color(if (commit.id == atCaret) theme.palette.textMuted else colors.gutter)
+            }
+            popoverOnHover(HOVER_AUTHOR_MILLIS, Placement.BelowStart) {
+                col(); gap(2.px); maxW(420.px); px(10.px); py(8.px); textSize(12.px); fontFamily("sans-serif")
+                bg(theme.palette.surface); border(1.px); borderColor(theme.palette.border); rounded(6.px); shadowMd()
+                text(commit.subject) { medium() }
+                text("${commit.author}, ${commit.date}, ${commit.shortId}") { textColor(theme.palette.textMuted) }
+            }.motion(theme.motion.tooltip)
+        }
+    }
+
     // The green arrow that starts what is on the line, two of them for all tests of a class.
     private fun runMarker(row: Div, place: RunPlace, width: Float, colors: CodeColors) {
         val state = if (testStates.isEmpty()) null else stateOf(place)
@@ -3643,6 +3708,12 @@ class CodeView : View() {
         // Between a line's number and the column of fold arrows, and that column's width.
         const val NUMBER_GAP = 4f
         const val FOLD_WIDTH = 14f
+
+        // The authors of the lines are smaller than the text, and long names cut off.
+        const val AUTHOR_SIZE = 0.85f
+        const val DAY_LENGTH = 10
+        const val MOST_OF_AUTHOR = 16
+        const val HOVER_AUTHOR_MILLIS = 400L
 
         // The strip beside changed lines: its colour, the wedge where lines are gone, and what
         // takes a click.

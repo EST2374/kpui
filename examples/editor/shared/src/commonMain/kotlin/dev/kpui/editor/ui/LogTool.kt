@@ -67,6 +67,8 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     private var more: Boolean by state(false)
     private var reading: Boolean by state(false)
     private var problem: String? by state(null)
+    // The one to select as soon as it is read.
+    private var wanted: GitCommit? = null
     private var asking: Job? = null
     private var looking: Job? = null
     private var comparing: Job? = null
@@ -76,6 +78,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     fun open(path: String?, settings: EditorSettings) {
         fontSize = settings.fontSize
         tabSize = settings.tabSize
+        wanted = null
         if (path != file || commits.isEmpty()) {
             file = path
             query = ""
@@ -85,12 +88,25 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         list.focus()
     }
 
+    /** Finds [commit] and shows it, with what it changed in the file its [GitCommit.path] names. */
+    fun reveal(commit: GitCommit, settings: EditorSettings) {
+        fontSize = settings.fontSize
+        tabSize = settings.tabSize
+        file = null
+        query = commit.shortId
+        select(null)
+        wanted = commit
+        read(0)
+        list.focus()
+    }
+
     /** Reads the commits again, after one was made or the branch is another. */
     internal fun refresh() = read(0, atLeast = commits.size)
 
     /** Looks for [text] in the messages, once it is typed. */
     fun search(text: String) {
         query = text
+        wanted = null
         read(0, wait = if (text.isEmpty()) 0 else TYPING_MILLIS)
     }
 
@@ -108,7 +124,10 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 commits = commits.take(skip) + found.take(count)
                 more = found.size > count
                 val now = selected
-                if (now != null) select(commits.firstOrNull { it.id == now.id })
+                val asked = wanted
+                wanted = null
+                if (asked != null) commits.firstOrNull { it.id == asked.id }?.let { select(it, asked.path) }
+                else if (now != null) select(commits.firstOrNull { it.id == now.id })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -118,8 +137,8 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
-    /** Shows what [commit] says and changed. */
-    fun select(commit: GitCommit?) {
+    /** Shows what [commit] says and changed; over the editors what it changed in the file at [path], as in a file's history. */
+    fun select(commit: GitCommit?, path: String? = if (file == null) null else commit?.path) {
         if (commit?.id == selected?.id) {
             selected = commit
             return
@@ -133,8 +152,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         looking = launch {
             try {
                 files = git.changes(root, commit)
-                val path = commit.path
-                if (file != null) show(files.firstOrNull { it.path == path })
+                if (path != null) show(files.firstOrNull { it.path == path })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

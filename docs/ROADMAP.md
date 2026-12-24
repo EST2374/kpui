@@ -3215,7 +3215,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the selected one's message and files, and what it changed in a file over the editors. "Git
     history" in the tree's menu and in the Git menu shows one file's commits, through its
     renames. Not done: the lines between the commits, other branches than the current one,
-    taking a commit back, who wrote a line. Pictures `log-*`.
+    taking a commit back. Pictures `log-*`.
+  - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
+    column before the line numbers, which stay at their lines while something is typed; a line
+    that no commit has yet is left empty. The commit's message shows under the pointer, and a
+    click opens it in the log with what it did to the file. Not done: hiding a commit that only
+    formatted (Git's own `blame.ignoreRevsFile` is followed). Pictures `authors-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

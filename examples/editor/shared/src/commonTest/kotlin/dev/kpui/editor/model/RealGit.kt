@@ -183,4 +183,12 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
         listOf("Rename it" to "$app/new ä*.kt", "Start here" to "$app/old.kt"),
         git.log(app, 10, path = "$app/new ä*.kt").map { it.subject to it.path },
     )
+    // Who wrote each line of the committed file, whatever is on the disk, and also when it has a new name since.
+    run("git mv 'app/new ä*.kt' app/moved.kt && echo more >> app/moved.kt")
+    val status = git.status(app)!!
+    val lines = git.annotate(app, "$app/moved.kt", status)!!
+    assertEquals(List(20) { first.id } + renamed.id, lines.map { it.id })
+    assertEquals(listOf("$app/old.kt", "$app/new ä*.kt"), listOf(lines.first().path, lines.last().path))
+    assertEquals(listOf("Rename it", renamed.author, 10), listOf(lines.last().subject, lines.last().author, lines.last().date.length))
+    assertNull(git.annotate(app, "$app/nowhere.kt", status))
 }
