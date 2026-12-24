@@ -257,6 +257,38 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aTabReachesToTheNextStop() {
+        // A space is 5 wide, so a stop is every 40.
+        fun after(text: String) = layout(text).let { it.caretX(it.text.lastIndexOf('\t') + 1) }
+        assertEquals(40f, after("\tb"))
+        assertEquals(40f, after("a\tb"))
+        assertEquals(40f, after("abcdefg\tb"))
+        // One that starts at a stop goes on to the next.
+        assertEquals(80f, after("abcdefgh\tb"))
+        assertEquals(80f, after("a\t\tb"))
+        assertEquals(120f, after("a\tabcdefghi\tb"))
+        val text = layout("a\tb")
+        assertEquals("a b", text.lines[0].drawn(), "a font has no glyph for a tab but a box")
+        assertEquals(45f, text.width)
+        assertEquals(listOf(0f, 5f, 40f, 45f), (0..3).map { text.caretX(it) })
+        // Columns stand below each other, however wide the first one is.
+        val table = layout("a\t1\nabcde\t22\n\t3")
+        assertEquals(listOf(40f, 40f, 40f), table.lines.map { line -> line.runX.last() })
+        // Digits of one width go with it.
+        assertEquals(45f, layout("1\t2", style = TextStyle(fontSize = 10f, tabularNums = true)).width)
+    }
+
+    @Test
+    fun aTabInAParagraphRightToLeft() {
+        // The tab lies left of what comes before it, and is as wide as the way to the stop.
+        val text = layout("AB\tC", style = TextStyle(fontSize = 10f, direction = TextDirection.Rtl))
+        assertEquals("C BA", text.lines[0].drawn())
+        assertEquals(45f, text.width)
+        // In a paragraph left to right the parts beside it keep their order.
+        assertEquals("BA C", layout("AB\tC", style = TextStyle(fontSize = 10f, direction = TextDirection.Ltr)).lines[0].drawn())
+    }
+
+    @Test
     fun maxLinesCutsOffAndTheEllipsisSaysSo() {
         val words = "hello world again"
         assertEquals(listOf("hello ", "world "), layout(words, maxWidth = 32f, maxLines = 2).texts())
