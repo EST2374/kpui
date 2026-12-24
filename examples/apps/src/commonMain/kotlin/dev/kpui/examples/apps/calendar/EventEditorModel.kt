@@ -2,7 +2,6 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
 import dev.kpui.Entity
-import dev.kpui.TimePart
 
 /** Which of the editor's dates and times is open to be picked. */
 enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
@@ -52,8 +51,8 @@ class EventEditorModel(
     /** The month the open date picker shows. */
     var month: CalendarDate by state(CalendarDate.ofEpochDay(WallTime.day(original.start)))
 
-    /** Whether the open time picker is at the hours or the minutes. */
-    var part: TimePart by state(TimePart.Hours)
+    // Start and end as they were when the end's time was opened to be picked.
+    private var spanBefore = 0L..0L
 
     /** Whether it is being written, so that a second tap on "Save" does nothing. */
     var saving: Boolean by state(false)
@@ -158,12 +157,12 @@ class EventEditorModel(
             picking = null
             return
         }
-        part = TimePart.Hours
         when (which) {
             Picking.StartDay -> month = CalendarDate.ofEpochDay(firstDay)
             Picking.EndDay -> month = CalendarDate.ofEpochDay(lastDay)
             Picking.Until -> month = CalendarDate.ofEpochDay(draft.repeat?.until ?: firstDay)
-            else -> {}
+            Picking.EndTime -> spanBefore = draft.start..draft.end
+            Picking.StartTime -> {}
         }
         picking = which
     }
@@ -196,8 +195,16 @@ class EventEditorModel(
         if (draft.allDay) moveEnd((day + 1) * WallTime.DAY) else moveEnd(day * WallTime.DAY + WallTime.ofDay(draft.end))
     }
 
-    /** Ends at [minute] of its day; before the start, the start goes along. */
-    fun endAt(minute: Int) = moveEnd(lastDay * WallTime.DAY + minute)
+    /**
+     * Ends at [minute] of its day; before the start, the start goes along. It is where it was
+     * again once the end is behind it: a wheel that was turned too far is turned back.
+     */
+    fun endAt(minute: Int) {
+        val end = lastDay * WallTime.DAY + minute
+        val start = if (end > spanBefore.first) spanBefore.first else end - (spanBefore.last - spanBefore.first)
+        if (start != draft.start) moveStart(start)
+        draft = draft.copy(end = end)
+    }
 
     private fun moveEnd(end: Long) {
         val now = draft

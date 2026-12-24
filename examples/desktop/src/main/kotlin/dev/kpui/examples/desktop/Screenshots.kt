@@ -1119,6 +1119,11 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // The time an event starts, on its two wheels.
+    calendar("calendar-time-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Guitar lesson"); pick(dev.kpui.examples.apps.calendar.Picking.StartTime) }
+    }
     // A task that is due again every week, and the editor on one that gets a day.
     calendar("calendar-task", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model -> model.open(model.openTasks.first { it.repeats }) }
     calendar("calendar-task-new", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model ->

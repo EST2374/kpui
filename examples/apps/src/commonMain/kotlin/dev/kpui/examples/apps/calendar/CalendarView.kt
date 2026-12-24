@@ -14,11 +14,11 @@ import dev.kpui.examples.apps.withAppNavigation
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
     kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withPickers() })
 
-/** The chosen day and the time picker's chosen part as drops, the apps' shape. */
+/** The band behind the time that is chosen as a drop, the apps' shape, seen on the editor's surface. */
 private fun Theme.withPickers(): Theme = styled {
     // The bar in the editor is 44 px high for a finger; its segments do not follow by themselves.
     rule("segmented.segment") { h(42.px) }
-    rule("timepicker.part.selected") { drop(18f) }
+    rule("timewheels.band") { drop(18f); bg(palette.accent.withAlpha(0.14f)) }
 }
 
 /** The paths of the calendar's own icons, on the 24-unit grid of [AppIcons]. */

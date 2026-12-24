@@ -216,7 +216,7 @@ private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, 
     if (editor.picking == dayPart) dayPicker(model, editor, day) { if (end) editor.endOn(it) else editor.startOn(it) }
     if (editor.picking == timePart) div {
         row(); justifyCenter(); pb(12.px)
-        timePicker(minute / 60, minute % 60, editor.part, onPartChange = { editor.part = it }) { hour, min ->
+        timeWheels(minute / 60, minute % 60) { hour, min ->
             if (end) editor.endAt(hour * 60 + min) else editor.startAt(hour * 60 + min)
         }
     }
