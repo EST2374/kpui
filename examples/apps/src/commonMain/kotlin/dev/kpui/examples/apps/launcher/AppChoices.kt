@@ -133,6 +133,13 @@ class AppChoices internal constructor(
     var asking: Boolean by state(false)
         private set
 
+    /**
+     * Whether the user is on a page of Android's that this one sent them to: the launcher is out
+     * of sight then, and still shows this page when they come back.
+     */
+    internal var away = false
+        private set
+
     // Asked of Android and not answered yet: the app to put in place of the other.
     private val waiting = HashMap<AppJob, Pair<String?, String>>()
 
@@ -209,6 +216,7 @@ class AppChoices internal constructor(
 
     /** The launcher is in front again, perhaps from a page of Android's where the user chose. */
     internal fun cameBack() {
+        away = false
         if (shown() || waiting.isNotEmpty()) look()
     }
 
@@ -235,20 +243,25 @@ class AppChoices internal constructor(
             return
         }
         waiting[job] = now?.id to app.id
-        if (canAsk(job, app)) launch { ask(job) } else catalog.openSystemChoice(job)
+        if (canAsk(job, app)) launch { ask(job) } else { away = shown(); catalog.openSystemChoice(job) }
     }
 
     /**
      * Lets kpui do everything it has an app for. What the launcher decides changes at once; then
-     * Android asks about its own, one after the other, and each may be refused by itself. What
-     * can only be chosen on a page of Android's (the keyboard) is left to its own row.
+     * Android asks about its own, one after the other, and each may be refused by itself. When
+     * only what it no longer asks about is left, its page for the first of those opens. The
+     * keyboard, which has no question, is left to its own row.
      */
     fun chooseKpui() {
         if (asking) return
         val change = jobs.filter { kpui(it) != null && !byKpui(it) }
         for (job in change) if (job.decider == JobDecider.Launcher) choose(job, kpui(job) ?: continue)
         val questions = change.filter { job -> kpui(job)?.let { canAsk(job, it) } == true }
-        if (questions.isEmpty()) return
+        if (questions.isEmpty()) {
+            val refused = change.firstOrNull { it.decider == JobDecider.System && it != AppJob.Keyboard } ?: return
+            choose(refused, kpui(refused) ?: return)
+            return
+        }
         asking = true
         launch {
             try {
@@ -273,7 +286,10 @@ class AppChoices internal constructor(
     }
 
     /** Leads to where kpui's app for [job] can be installed. */
-    fun get(job: AppJob) = catalog.get(job)
+    fun get(job: AppJob) {
+        away = shown()
+        catalog.get(job)
+    }
 
     /** Whether kpui's app for [job] is missing here and can be installed. */
     fun canGet(job: AppJob): Boolean = kpui(job) == null && catalog.canGet(job)

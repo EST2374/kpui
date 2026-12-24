@@ -155,11 +155,16 @@ class AppChoicesTest {
         assertEquals("choose:Phone", catalog.launched.last())
         assertEquals(1, questions.size)
         // The user chose it there: the icon follows when the launcher is back in front.
+        model.leave()
         catalog.systemChoices[AppJob.Phone] = "kpui.phone"
         model.arrive()
+        assertTrue(model.choicesOpen, "back on the page that led there")
         assertEquals("kpui.phone", idOf(AppJob.Phone))
         assertTrue("kpui.phone" in model.dockIds)
         assertFalse("sample.phone" in model.dockIds)
+        // Left for anything else it closes, as the other settings do.
+        model.leave()
+        assertFalse(model.settingsOpen)
     }
 
     @Test
@@ -175,6 +180,21 @@ class AppChoicesTest {
         host.clickText("Back to mine")
         settle()
         assertEquals(3, model.choices.byKpuiCount, "what Android decides is changed back in its row")
+    }
+
+    @Test
+    fun allAtOnceAfterARefusalLeadsToAndroidsPage() {
+        showPage()
+        answer = false
+        host.clickText("Use kpui for all")
+        settle()
+        assertEquals(3, questions.size)
+        assertEquals("sample.phone", idOf(AppJob.Phone))
+        // Android does not ask again: the button must not do nothing.
+        host.clickText("Use kpui for all")
+        settle()
+        assertEquals(3, questions.size)
+        assertEquals("choose:Home", catalog.launched.last())
     }
 
     @Test

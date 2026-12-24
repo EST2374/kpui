@@ -1354,7 +1354,7 @@ class LauncherModel(
      * apps were shown. Coming back shows it where the user left it, at once, with nothing
      * gliding there: the page, the drawer and its page, an open folder. What only made sense
      * in the moment ends: the edit mode, a menu, a drag, a question, a search (the drawer then
-     * starts at its first page).
+     * starts at its first page), the settings, unless their page "Your apps" sent the user off.
      */
     fun leave() {
         drawerJob?.cancel()
@@ -1369,7 +1369,7 @@ class LauncherModel(
         }
         menu = null
         cancelDrag()
-        settingsOpen = false
+        if (!choices.away) settingsOpen = false
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
