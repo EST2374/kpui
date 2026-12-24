@@ -42,7 +42,7 @@ class CalendarActivity : Activity() {
             own.all, AndroidAsker(this) { view }, AndroidClockTime(this), CalendarAlarms.settings, AndroidCalendarPlatform(this),
             // Calendar counts Sunday as 1; the app's days start with Monday.
             firstDayOfWeek = (Calendar.getInstance(Locale.getDefault()).firstDayOfWeek + 5) % 7 + 1,
-            hasOwn = { own.any }, subscriptions = own.web, birthdays = own.birthdays,
+            hasOwn = { own.any }, subscriptions = own.web, birthdays = own.birthdays, holidays = own.holidays,
         )
     }
 

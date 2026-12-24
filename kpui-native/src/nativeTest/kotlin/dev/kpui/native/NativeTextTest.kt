@@ -102,5 +102,13 @@ class NativeTextTest {
         assertEquals(0, into.pixels[0].toInt())
         assertTrue(FreeTypePathRasterizer().rasterize(square, 2f, 2f, 0f, 0f, true, 1f, into))
         assertEquals(0, into.pixels[(10 - into.top) * into.width + (10 - into.left)].toInt(), "a stroke is hollow")
+        // A square in a square that runs the same way round: a hole by the even-odd rule only.
+        val two = Path.svg("M0 0H12V12H0z M4 4H8V8H4z")
+        fun middle(path: Path): Int {
+            assertTrue(FreeTypePathRasterizer().rasterize(path, 1f, 1f, 0f, 0f, false, 0f, into))
+            return into.pixels[(6 - into.top) * into.width + (6 - into.left)].toInt() and 0xFF
+        }
+        assertEquals(255, middle(two))
+        assertEquals(0, middle(two.evenOdd()))
     }
 }
