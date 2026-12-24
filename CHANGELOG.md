@@ -9,6 +9,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Div.onDragAfterLongPress { }`, a drag that begins once a finger has rested on the
   element: a row picked up out of a list that scrolls, an icon, a selection to draw. A mouse
   drags at once. A drag that is cancelled also says rightly that a finger made it.
+- `kpui-core`: a finger that swipes over free space, or off the element it pressed, leaves focus
+  where it is, as a scroll does: the soft keyboard of a search field stays open while something
+  beside the field is dragged. So does a press taken with `Window.claimPress()`. A tap moves
+  focus as before.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

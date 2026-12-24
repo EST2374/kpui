@@ -2131,7 +2131,7 @@ class LauncherView(
     }
 
     private fun startDrag(p: Press, app: LauncherApp, at: Point) {
-        p.window.holdPress()
+        p.window.claimPress()
         p.gesture = Gesture.Drag
         swallowClick = true
         model.startDrag(app, p.source ?: DragSource.Home, at)
@@ -2167,7 +2167,7 @@ class LauncherView(
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
                     p.widget != null && (p.longPressed || model.editing) -> {
-                        p.window.holdPress()
+                        p.window.claimPress()
                         p.gesture = Gesture.WidgetDrag
                         model.startWidgetDrag(at, p.widget)
                     }
@@ -2193,7 +2193,7 @@ class LauncherView(
                 }
                 // A swipe or a pull is the launcher's: an Android widget under the finger lets go
                 // of the press (K2), so that its buttons do not take the release.
-                if (p.gesture != Gesture.Ignored) p.window.holdPress()
+                if (p.gesture != Gesture.Ignored) p.window.claimPress()
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
             }
         }

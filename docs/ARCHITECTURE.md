@@ -584,10 +584,10 @@ Clicks need press and release on the same element. While a button is held, move 
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
 
 A press of the left button moves focus to the focusable element under it, or takes it away; a
-touch does so only when the finger lifts, so one that becomes a scroll leaves focus and the soft
-keyboard alone. Focus that came by click or tap is not *visible* (`isFocusVisible`, the
-`focusVisible { }` style, like CSS's `:focus-visible`): components draw focus rings only after
-Tab, `focus(id)` or any key. Text sizes go through `SystemAppearance.fontScale` (the system font
+touch does so only when the finger lifts, so one that becomes a scroll, or a swipe that ends
+beside what it pressed, leaves focus and the soft keyboard alone. Focus that came by click or
+tap is not *visible* (`isFocusVisible`, the `focusVisible { }` style, like CSS's
+`:focus-visible`): components draw focus rings only after Tab, `focus(id)` or any key. Text sizes go through `SystemAppearance.fontScale` (the system font
 size on Android) in the window's text cache; a change lays every text out again.
 
 Scroll containers paint their scrollbars while the pointer is over them, and a press there goes

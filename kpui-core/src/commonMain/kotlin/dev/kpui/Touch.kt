@@ -284,6 +284,7 @@ internal class TouchRecognizer(private val window: Window) {
                     window.touchBecameScroll()
                     Mode.Scroll
                 } else {
+                    window.touchBecameDrag()
                     Mode.Drag
                 }
             }

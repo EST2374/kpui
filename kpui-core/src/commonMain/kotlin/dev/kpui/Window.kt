@@ -520,6 +520,9 @@ class Window(private val host: WindowHost, private val root: View) {
     private var focusPending = false
     private var pendingFocus: ElementId? = null
 
+    // Whether the finger went further than a tap's since then.
+    private var touchDragged = false
+
     // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
     // the platform takes back (Android's back gesture starts as one at the window's edge) must
     // close nothing, or that gesture's back goes one step too far. Where the finger landed.
@@ -4115,9 +4118,6 @@ class Window(private val host: WindowHost, private val root: View) {
      * would take the speed of its release for a flick of its own.
      */
     private fun leavePressTo(element: ElementId) {
-        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
-        focusPending = false
-        pendingFocus = null
         val others = pressed.filter { it != element }
         pressed = listOf(element)
         for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
@@ -4229,6 +4229,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (sharedWith == null && chain.none { it.element.keepsFocus }) {
                 val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
                 focusPending = touch
+                touchDragged = false
                 pendingFocus = if (touch) target else null
                 if (!touch) setFocus(target, visible = false)
             } else if (sharedWith == null && composition != null && chain.none { it.id == focused }) {
@@ -4262,7 +4263,11 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
             val tapped = pendingFocus
-            if (tapped != null && tapped == focused) {
+            if (touchDragged && chainAt(point).none { it.id == tapped }) {
+                // The finger went somewhere else: a swipe over free space beside a text field is
+                // no tap there and leaves its keyboard open, as a scroll does. One that slipped
+                // a little on what it pressed still means that.
+            } else if (tapped != null && tapped == focused) {
                 // The user closed the soft keyboard and the field kept focus: a tap asks for it again,
                 // as on a native text field.
                 if (elementOf(tapped)?.textInputHandler != null) host.setTextInputActive(true)
@@ -4333,12 +4338,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
-     * dragged down) has it, and what is under the finger when it lifts was not tapped. For
+     * dragged down) has it, and what is under the finger when it lifts was not tapped. As when a
+     * list scrolls, a finger then leaves focus, and with it the soft keyboard, where it is. For
      * gestures built from [Div.onMouseMove]; [Div.onDrag] does it by itself.
      */
     fun claimPress() {
         if (pressed.isEmpty()) return
         holdPress()
+        focusPending = false
+        pendingFocus = null
         pressClaimed = true
         bumpPressEpoch()
     }
@@ -4540,6 +4548,11 @@ class Window(private val host: WindowHost, private val root: View) {
         cancelPress()
         mouseExit()
         if (key != null) host.takePlatformPress(key)
+    }
+
+    /** The touch went too far for a tap and scrolls nothing: see [touchDragged]. */
+    internal fun touchBecameDrag() {
+        touchDragged = true
     }
 
     internal fun wantsLongPress(x: Float, y: Float): Boolean =
