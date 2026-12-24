@@ -46,7 +46,13 @@ class EditorServer(
                 } catch (failure: IOException) {
                     continue
                 }
-                scope.launch { host.serve(SocketLspTransport(client)) }
+                scope.launch {
+                    try {
+                        host.serve(SocketLspTransport(client))
+                    } catch (gone: IOException) {
+                        // The client hung up while it was being told something, a refusal for one.
+                    }
+                }
             }
         }, "editor-server").apply { isDaemon = true }.start()
         return this

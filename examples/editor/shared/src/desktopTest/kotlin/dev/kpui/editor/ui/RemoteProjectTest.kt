@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.lsp.ContentLengthFraming
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.remote.EditorServer
@@ -22,6 +23,7 @@ import java.io.OutputStream
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -125,6 +127,29 @@ class RemoteProjectTest {
         @OptIn(ExperimentalCoroutinesApi::class)
         assertEquals(large, read.getCompleted())
         project.close()
+    }
+
+    @Test
+    fun aStrangerThatHangsUpAtOnceIsNoErrorOfTheHost() {
+        val port = serve()
+        val errors = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> errors += error }
+        try {
+            repeat(50) {
+                Socket("127.0.0.1", port).use { socket ->
+                    socket.getInputStream().read()
+                    // Closed without a goodbye, so that the refusal finds nobody.
+                    socket.setSoLinger(true, 0)
+                    socket.getOutputStream().write(ContentLengthFraming.frame("{\"proof\":\"wrong\"}"))
+                }
+            }
+            // By the time a client that knows the token was served, the others were.
+            connect(port).close()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList(), errors.toList())
     }
 
     @Test
