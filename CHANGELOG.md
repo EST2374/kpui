@@ -21,6 +21,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   colour. So far it kept the colour of the box around, near black in a dark part of a light
   window, unless the block set `textColor(theme.palette.text)` itself; that line can go. A part
   that relied on the colour from outside sets it in its block now.
+- `kpui-core`: a text field's caret that stands at the end of the text stays at the end when the
+  owner changes the text: when it formats what was typed, or when two fields show one value. It
+  stayed where the old text had ended, and the next letter went into the middle.
+- `kpui-native`: a program can be on every monitor. `ApplicationScope.screens` lists them by
+  their connector's name (`DesktopScreen`), `onScreensChange` tells when one comes or goes, and
+  `LayerOptions.screen` puts a layer on one of them. `SdlWindow.onClosed` says that a window is
+  gone, as a layer is whose monitor was unplugged; `application(quitWithLastWindow = false)`
+  goes on without any until `quit()`.
+- `kpui-native`: `ApplicationScope.lockSession`, for a lock screen on Wayland compositors with
+  ext-session-lock: a window on each screen, following those that come and go, and `SessionLock`
+  to open the session again. A lock whose program ends stays locked.
+- `kpui-native`: `SdlWindow.onModifiers` tells when Control, Shift, Alt or Super goes down or up,
+  and `heldModifiers` which are held, for what lasts as long as a key is held.
+- `kpui-native`: a program no longer keeps the screen from going dark while it runs, which SDL
+  does for games unless it is told otherwise.
 - `kpui-components`: `Metrics.cornerStyle` (`CornerStyle.Round`, `Drop`, `Pill`, `Square`,
   `Leaf`) says how a theme cuts the corners of buttons, fields, cards, menus and dialogs, with
   `Theme.withCorners(style, radius)` to change them all at once and `corners(radius)` for

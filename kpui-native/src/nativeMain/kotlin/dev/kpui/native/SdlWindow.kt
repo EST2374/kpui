@@ -54,7 +54,7 @@ class SdlWindow internal constructor(
     resizable: Boolean,
     private val background: Color,
     root: View,
-    private val layerOptions: LayerOptions? = null,
+    private val role: SurfaceRole? = null,
 ) : WindowHost {
     override val textSystem = NativeTextSystem()
     override val hasDepthBuffer: Boolean get() = true
@@ -106,6 +106,18 @@ class SdlWindow internal constructor(
     private var closed = false
     private var textInput = false
 
+    /** Called once the window is closed, by [close] or by the desktop, as when a [layer][LayerOptions]'s screen was unplugged. */
+    var onClosed: (() -> Unit)? = null
+
+    /**
+     * Called when Control, Shift, Alt or Super went down or up, with those held now. They reach no
+     * element by themselves; this is for what lasts as long as one is held, as a window switcher.
+     */
+    var onModifiers: ((Modifiers) -> Unit)? = null
+
+    /** The modifier keys held now, as far as the desktop told this program. */
+    val heldModifiers: Modifiers get() = modifiers()
+
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
@@ -113,18 +125,18 @@ class SdlWindow internal constructor(
     internal val accessibility: WindowAccessibility?
 
     init {
-        sdl = if (layerOptions == null) {
+        sdl = if (role == null) {
             val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
             SDL_CreateWindow(title, width, height, flags)
         } else {
-            createLayerWindow(title, width, height)
+            createBareWindow(title, width, height)
         } ?: error("SDL could not open a window: ${sdlError()}")
         // Shown first: SDL commits an empty surface to show it, which would take a layer down again.
-        if (layerOptions != null) SDL_ShowWindow(sdl)
-        layer = layerOptions?.let {
-            layerSurface(sdl, it) ?: run {
+        if (role != null) SDL_ShowWindow(sdl)
+        layer = role?.let {
+            it.take(sdl) ?: run {
                 SDL_DestroyWindow(sdl)
-                error("This desktop has no layers for a window: it takes Wayland and a compositor with wlr-layer-shell (Hyprland, Sway, KDE)")
+                error(it.refused)
             }
         }
         layer?.let { it.takeResize(); SDL_SetWindowSize(sdl, it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
@@ -168,10 +180,11 @@ class SdlWindow internal constructor(
         renderer?.let { SDL_DestroyRenderer(it) }
         layer?.close()
         SDL_DestroyWindow(sdl)
+        onClosed?.invoke()
     }
 
-    // SDL leaves the surface without a role, which layerSurface gives it.
-    private fun createLayerWindow(title: String, width: Int, height: Int): CPointer<cnames.structs.SDL_Window>? {
+    // SDL leaves the surface without a role, which [role] gives it.
+    private fun createBareWindow(title: String, width: Int, height: Int): CPointer<cnames.structs.SDL_Window>? {
         val properties = SDL_CreateProperties()
         SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title)
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width.toLong())
@@ -552,14 +565,14 @@ class SdlWindow internal constructor(
                 window.touchCancel()
             }
             SDL_EVENT_KEY_DOWN -> {
-                val key = keyName(event.key.key) ?: return
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
                 val modifiers = modifiers(event.key.mod.toUInt())
                 // The key's name leaves its modifiers out; asked with them, SDL says what it types.
                 val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
                 window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
-                val key = keyName(event.key.key) ?: return
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
                 window.keyUp(key, modifiers(event.key.mod.toUInt()))
             }
             // While an input method composes, SDL sends what it shows; what it commits comes as
@@ -586,6 +599,12 @@ class SdlWindow internal constructor(
                 if (paths.isEmpty()) window.dragFilesExit()
                 else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
             }
+        }
+    }
+
+    private fun tellModifiers(event: SDL_KeyboardEvent) {
+        when (event.key) {
+            SDLK_LCTRL, SDLK_RCTRL, SDLK_LSHIFT, SDLK_RSHIFT, SDLK_LALT, SDLK_RALT, SDLK_LGUI, SDLK_RGUI -> onModifiers?.invoke(modifiers(event.mod.toUInt()))
         }
     }
 
@@ -656,6 +675,9 @@ class SdlWindow internal constructor(
         }
     }
 }
+
+/** What a window is instead of an ordinary one: [take] gives its surface the role, or null, of which [refused] says why. */
+internal class SurfaceRole(val refused: String, val take: (CPointer<cnames.structs.SDL_Window>) -> LayerSurface?)
 
 /**
  * Where the [codePoints]th character of [text] starts, in the UTF-16 units Kotlin strings count:

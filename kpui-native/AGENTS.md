@@ -49,6 +49,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- `ApplicationScope.lockSession` (`SessionLock.kt`) gives such windows the role of ext-session-lock's
+  surfaces. The protocol is strict, and a mistake leaves the session locked: nothing may be drawn
+  before the first size, a buffer has to be of just that size, and the lock is ended before its
+  windows go. Try it only in a nested compositor, with a PAM service of its own (the shell's debug
+  builds take `KPUI_SHELL_PAM_DIR`): wrong passwords count against the account.
 - `delay` and `withTimeout` on the UI dispatcher are the event loop's own timers
   (`UiDispatcher` implements kotlinx.coroutines' `Delay`): the loop sleeps until the next is
   due. Do not move waiting to `Dispatchers.Default` or `IO` in a program that should rest:
