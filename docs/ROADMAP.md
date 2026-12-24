@@ -20,15 +20,15 @@ issue, linked next to the item.
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
+| Specialised GPU pipeline | **Done on Linux, Windows and in the browser** (M5, M5b, M10). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of a few kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18), and the browser with WebGPU or, without it, WebGL 2 (M10); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Part 6 has the native gallery running on Windows when it is built there; macOS is deferred. The JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/nativeMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
 Further gaps that the advantages depend on: input methods compose in place on the desktop
 and on Android (M7, parts 1 and 2), but not yet natively on Windows or macOS; screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS.
+on Windows, on macOS or, with a real screen reader, in the browser.
 
 ## What comes next
 
@@ -44,7 +44,7 @@ in parallel on branches of their own.
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (Android, Linux native and the JVM window done; Windows
    and macOS unchecked); P2 Maven publishing and API
-   stability (done, the first release is still to be made); M10 the web target (done:
+   stability (done, 0.1.0 is out); M10 the web target (done:
    common code, text, the host with WebGPU and the live gallery on the project's site, checked
    in Chrome and Firefox; since 2026-12-19 a browser without WebGPU draws with WebGL 2); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
@@ -127,12 +127,9 @@ For later (noted 2026-12-08), first part in (2026-12-18, the maintainer's wish f
 a universal feedback button that every kpui app (the launcher,
 the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
 criticism or bug reports into it, and the text reaches the maintainer together with the app,
-its version and the platform, so the work can follow what people actually ask for. Still open:
-where the feedback goes (an issue on GitHub, a mail, a service of our own), whether a
-screenshot of the current window may be attached, and that nothing is sent without the user
-seeing it first.
+its version and the platform, so the work can follow what people actually ask for.
 The first part is `FeedbackButton` in `examples/apps` (`Feedback.kt`), in the bar of each of
-the thirteen example apps (the launcher's in its settings): a form (wish, bug or feedback, the
+the example apps (the launcher's in its settings): a form (wish, bug or feedback, the
 text, whether the app, kpui's version and the platform go along) that opens a new issue of the
 project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
 GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
@@ -157,9 +154,8 @@ system's language and switch at run time without restarting, and to mirror layou
 right-to-left languages (their text is already shaped and edited correctly). Open: which file
 format the translations use, and how missing texts fall back to English.
 
-Not before step 5: parity with Compose's component set or Material, a navigation library and
-further renderer back ends. Until then a component or a navigation helper is added only when an
-app needs it.
+Step 5 has begun, but its rule stays: a component or a navigation helper is added when an app
+needs it, not to have every one that Compose's Material has.
 
 ## Rules for working on a milestone
 
@@ -1272,8 +1268,9 @@ pages do; the elements take no pointer events; a press is a `click` on an elemen
 field is the hidden textarea, named after it. Checked in Chromium's accessibility tree (roles,
 names, states, values, levels; Tab moves the page's focus with the window's; the mouse still
 reaches the canvas) and in `BrowserWindowTest.screenReadersFindTheWindowsElements`, not yet with
-a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Left: a field's caret and
-selection for the screen reader beyond what the textarea mirrors, and live announcements.
+a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Live announcements came later
+(`Div.liveRegion`, on every platform but the JVM's window). Left: a field's caret and selection
+for the screen reader beyond what the textarea mirrors.
 
 ### M9 · Kotlin/Native performance
 
@@ -1674,7 +1671,7 @@ ARM64 in every distribution named above.
 **Files.** The library modules' and examples' `build.gradle.kts`,
 `kpui-native/src/nativeInterop/cinterop/*.def`, `kpui-native/src/linuxX64Main` (moved to
 `linuxMain`), `gradle/wgpu-native.gradle.kts`, the root project's `verify`, the CI workflow,
-[SdlWindow.kt](../kpui-native/src/linuxMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
+[SdlWindow.kt](../kpui-native/src/nativeMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
 AGENTS.md (commands and toolchain facts).
 
 **Acceptance.** `./gradlew :kpui-native:linuxArm64Test` passes in CI, gallery screenshots
@@ -1935,7 +1932,7 @@ them.
   comes with `advance`. Tests are in `TouchTest`. Checked on the S24 (release build): home
   pages and the drawer's pages turn as before (drawer p50 5 ms, p99 22 ms), a tap focuses a
   text field and opens the keyboard, and a fling through the phone app's contacts runs on
-  (274 frames, p50 5 ms, p99 14 ms). Not yet: fingers from the native SDL host, and the
+  (274 frames, p50 5 ms, p99 14 ms). Fingers from the native SDL host followed with M11, part 3. Not yet: the
   launcher's own long-press timers moving to `onLongPress` (LAUNCHER-ROADMAP.md, H4).
   The browser host joined later (2026-12-21): `BrowserWindow` used to tell taps from scrolls
   itself, with one finger only; it now gives every touch pointer to these calls as Android and
@@ -1975,13 +1972,15 @@ them.
 
 The launcher's roadmap ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) lists framework items K1
 to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7 and
-[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
+[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15 to K17. Most moved here when they started;
+K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D scenes) and K17
+(models and animations from artists' tools) in the apps'.
 
 - [x] K2 Platform views
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -2272,8 +2271,9 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   editor's token in its preferences, the K7 build over it moved the token into the Keystore and
   connected, and after the process ended, a fresh editor connected by itself with the token from
   `Kpui.secrets`, again after a force-stop.
-- Not done: the native desktop (files, and libsecret through cinterop), the browser
-  (`localStorage`; it has no place for secrets), the Keychain and the Credential Manager with
+- The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
+  `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
+- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -2595,8 +2595,8 @@ workflow, which uploads a signed deployment that is published in the Central Por
 which a separate project was built and run against. The public API of each module is kept in
 `api/` by Kotlin's built-in ABI validation, checked by `verify` (STABILITY.md). What hosts and
 renderers implement is `@ExperimentalKpuiApi` (opt-in with a warning); the three platform
-modules are experimental as a whole. The release itself needs the Central account, its token
-and a GPG key as repository secrets, which only the maintainer can set up.
+modules are experimental as a whole. Version 0.1.0 is out, with `linuxArm64` and the browser's
+targets too; `kpui-web` is not published yet.
 
 ### Capstone · kpui Editor (track E)
 
@@ -2930,18 +2930,25 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it. On the phone, "Connect to a computer" (on the start page and in the drawer) asks for
     the address and the token, connects again on the next start, and keeps a session and undo
     of its own beside the folder's.
+  - [x] A language server's connection comes back after it was lost, as the files' does: at once
+    if it had held for a while, else when the editor is in front again, another file opens or
+    someone types, and less often while that fails. The host says when a server stopped
+    (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the
     background, and after the process was stopped the editor connected again by itself with
     the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
     server the form says so, and Cancel goes back to the phone's folder.
+  - [x] Until the other side has shown that it knows the token it is a stranger: a connection
+    takes 64 KB from it in all, a host waits 15 seconds for the proof, and for at most 64
+    clients at a time. Before, whoever reached a port opened with `--listen=` could fill the
+    computer's memory with one long message.
   - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
     for it before it connects to a computer there (not through `adb reverse`), and the form says
-    what is missing when it was refused. Not yet tried on a phone.
+    what is missing when it was refused. Asking and refusing were checked on the S24.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
-    TLS needs certificates or a dependency), a language server connection that comes back
-    after it was lost (the files' does). The phone keeps the token in the framework's secrets
+    TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
 
 **E5 · Closer to IntelliJ.**
@@ -3069,11 +3076,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
     `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] The declarations of C and C++ (`COutline`), for the file structure, Go to Class, Go to
+    Symbol, Ctrl+B and Ctrl+Q without `clangd`: classes, structs, unions and enums, functions in
+    a header and in a source (`Cart::total` knows its class, and Ctrl+B goes from the one to the
+    other), fields and variables, `typedef` and `using` names, macros that stand for something.
+    It reads tokens and knows no macro, so it takes a line like `EXPORT_BEGIN(4251)` for one by
+    its shape; of an `#if` and its `#else` a half function counts once. Compared with
+    `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
+    names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
@@ -3086,8 +3101,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `ide-search-everywhere*`.
   - [x] Without a language server (none is installed on most machines the editor is tried
     on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
-    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
-    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`),
+    this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
     every place the name is written as a whole word, in the Usages tool window. They go by
@@ -3151,7 +3166,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when the editor comes back to the front. Only the lines that differ are replaced, so the
     caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
     back. A file that has unsaved changes here as well is asked about, as before.
-  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+  - [x] What changed since the last commit, asked of the `git` program: a
     strip beside new and changed lines and a wedge where lines are gone, following the typing;
     a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
     way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
@@ -3167,7 +3182,89 @@ renderer. It is where the input track and M7's Android part get their acceptance
     opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
     directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
     bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
-    Not done: links to files and lines in what is printed, a phone's shell on the computer.
+    A file that the output names (`File.kt:12:5`, `Cart.cs(12,5)`, a stack trace, `git status`)
+    is underlined under the pointer once it is known to be there, and a click opens it at its
+    line (`OutputPlaces`, `TerminalGrid.links`). A web address opens in the browser
+    (`WebAddresses`), also the one that a stopped language server's last words name. Not done:
+    a phone's shell on the computer.
+  - [x] Running from the code, where there is a terminal: a green arrow takes the place of the
+    line number at a `main`, a test and a class of tests (Kotlin, Java, C#; programs also in
+    C, C++, Python and shell scripts; `RunPlaces`), and starts it in a tab of the terminal, so
+    that programs that ask for input work and a file named in an error opens with a click.
+    Shift+F10 runs again what ran last, Ctrl+Shift+F10 what the caret is in, Ctrl+F2 stops
+    it; the same in the Run menu and beside the magnifier. The open files are saved first. The
+    command is the one a person would type (`RunCommands`): Gradle's task for the file's
+    module and source set, Maven, `dotnet run` and `dotnet test`, CMake's target, or the
+    compiler for a file on its own; it starts from the user's shell, whose settings say
+    where the tools are. Beside the output of tests stands a tree of how each ended (`TestPane`),
+    read from the files that Gradle, Maven and `dotnet test` write (`TestReports`): a failed
+    one shows its message and the calls in the project's files, Enter goes to the line, "Rerun
+    failed" runs only those, and the arrows in the code get a tick or a cross. While they run
+    the count and the tree grow by what the tool prints (`TestOutput`): Gradle names what failed
+    and counts the rest, .NET names every test, Maven's files are read class by class.
+    Alt+Shift+F10 shows the command to change it, for arguments or variables; the arrow uses the
+    changed one from then on. What ran last is kept with the project's open files. Not done: a
+    debugger. Pictures `run-*`.
+  - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
+    ticks take the place of the tree, over the message and the button; new files are not ticked
+    by themselves. The file that is selected shows what changed in it, over the editors: gone
+    and new lines one under the other, code coloured, far lines behind a row that opens
+    (`FileDiff`, `DiffView`), with Rollback for the whole file. The `git` program commits
+    exactly the ticked files as they are on disk (`git commit --only`), whatever else is in the
+    index, runs the repository's hooks and shows what they or Git have against it; the last
+    commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
+    A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
+    Git can ask for a password. Pictures `commit-*`.
+  - [x] Committing a part of a file: each change in the comparison has a tick (on a phone a tap
+    anywhere on it), and what stays out is in the file as before, for the next commit. The text
+    that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
+    own, so that hooks run and what waits in the repository's index stays there; the same from a
+    phone in a project on a computer. The choice follows the file while it is edited; where it
+    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
+    change, a part of a new file.
+  - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
+    here and those that only a remote has, the last committed to first, found by a few letters
+    of the name; a name that is not there makes a new branch. The open files are saved before
+    and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
+    Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
+    the current one, rename or delete it; where commits are on no other branch, it says how many
+    are lost first. A merge that stops at a conflict goes on where the commit is made, or is
+    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+  - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
+    Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
+    text goes from one place to the next and keeps mine, theirs or both of the one at the caret
+    (Alt+Enter there has the same), each as one step to undo. The commit's panel says which files
+    are still open and which are solved. Not done: the version before both, and a view of the
+    three side by side. Pictures `conflicts-*`, `git-phone-solve-*`.
+  - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
+    a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
+    them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
+    leads through it step by step. Push, pull and fetch run there without a terminal: Git may
+    ask for nothing then, and where it needs a password the panel says so. A computer with an
+    older editor is only read, as before. Not done: the names beside the lines on a phone, whose
+    column is too wide for it. Pictures `git-phone-*`.
+  - [x] Why a language server is gone: a click on it in the status bar shows the last lines it
+    wrote before it stopped (`kotlin-lsp` builds expire some weeks after their release), or how
+    to install it, and starts it again, as "Restart language server" does for one that is
+    stuck. A server on another computer says it too. Pictures `server-*`.
+  - [x] The log (Alt+9, the stripe's "L", the Git menu) in the tool window under the editors: the
+    commits with the branches and tags at them, found by a word of their message or by their id;
+    the selected one's message and files, and what it changed in a file over the editors. "Git
+    history" in the tree's menu and in the Git menu shows one file's commits, through its
+    renames. Not done: the lines between the commits, other branches than the current one,
+    taking a commit back. Pictures `log-*`.
+  - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
+    column before the line numbers, which stay at their lines while something is typed; a line
+    that no commit has yet is left empty. The commit's message shows under the pointer, and a
+    click opens it in the log with what it did to the file. Not done: hiding a commit that only
+    formatted (Git's own `blame.ignoreRevsFile` is followed). Pictures `authors-*`.
+  - [x] In the browser: `examples/editor/web` is the same IDE as a web page, published under
+    `/editor/`. Its projects are folders of the computer, read and written in place in browsers
+    based on Chromium (the File System API; the page asks once and remembers the folder), and
+    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. The
+    first visit opens a small sample project. Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
+    Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
+    language servers, which need a program beside the page; Safari, which nobody has checked.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
@@ -3217,7 +3314,7 @@ Play Services, no Firebase), the metadata and screenshots in the repository (fas
 and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
 that F-Droid's client can add. Each app is its own package, so a person installs only the ones
 they want. How updates reach people, and what an update must keep, is planned in
-[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R10).
+[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R11).
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
@@ -3229,6 +3326,8 @@ item makes the list and the switch. Each entry says what it can do and what it c
 each app can become the phone's default (the roles in U1). Data stays where it is: a kpui app
 reads the phone's own stores (contacts, media, call log, SMS), so switching back is always
 possible.
+The choice between an app and its replacement is the launcher's page "Your apps"
+([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md), H18).
 
 **X3 · Moving from WhatsApp to the messenger, contacts included.** Only if the user wants to;
 WhatsApp stays installed as long as they like. A switch must not cost anything the person had,

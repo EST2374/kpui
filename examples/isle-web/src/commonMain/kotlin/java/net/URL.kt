@@ -11,6 +11,11 @@ class URL(private val address: String) {
     fun openConnection(): URLConnection = throw IOException("No blocking requests in a page: $address")
 }
 
+/** An address by its parts, by Java's name; the apps make a [URL] of it. */
+class URI(private val address: String) {
+    fun toURL() = URL(address)
+}
+
 /** What [URL.openConnection] returns on the JVM. */
 abstract class URLConnection
 
@@ -33,6 +38,13 @@ abstract class HttpURLConnection : URLConnection() {
 
     /** Where the request's body is written. */
     abstract val outputStream: java.io.OutputStream
+
+    /** What the server sent, and what it sent with an error. */
+    abstract val inputStream: java.io.InputStream
+    abstract val errorStream: java.io.InputStream?
+
+    /** The answer's headers; the first line of it has no name. */
+    abstract val headerFields: Map<String?, List<String>>
 
     /** The status of the answer. */
     abstract val responseCode: Int
