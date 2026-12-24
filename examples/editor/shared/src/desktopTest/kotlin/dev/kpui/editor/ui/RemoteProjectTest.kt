@@ -7,6 +7,7 @@ import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.lsp.ContentLengthFraming
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
@@ -16,13 +17,18 @@ import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.OutputStream
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -182,6 +188,68 @@ class RemoteProjectTest {
         assertNull(answer { far.deleteBranch(root, GitBranch("aside")) })
         assertEquals(setOf("main", "feat/phone", "origin/main"), answer { near.branches(root) }.map { it.name }.toSet())
         project.close()
+    }
+
+    @Test
+    fun aStrangerCannotFillTheHostsMemory() {
+        val port = serve()
+        fun strangers(write: (OutputStream) -> Unit) = Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 5000
+            val sent = runCatching { write(socket.getOutputStream()) }
+            // The host hangs up: the end of the stream, or an error since it left bytes unread.
+            val ended = runCatching { socket.getInputStream().readAllBytes() }
+            assertTrue(ended.exceptionOrNull() !is SocketTimeoutException, "the host still listens")
+            sent
+        }
+        // One message that never ends, a header that never ends, and more messages than anyone needs.
+        val piece = ByteArray(64 * 1024) { ' '.code.toByte() }
+        val endless = strangers { out ->
+            out.write("Content-Length: 2000000000\r\n\r\n".toByteArray())
+            repeat(2000) { out.write(piece) }
+        }
+        assertTrue(endless.isFailure, "128 MB were taken")
+        assertTrue(strangers { out -> repeat(2000) { out.write(piece) } }.isFailure)
+        strangers { out -> repeat(200_000) { out.write("Content-Length: 2\r\n\r\n{}".toByteArray()) } }
+        // Whoever knows the token may send as much as a file needs, both ways.
+        val project = connect(port)
+        val large = "// a line of a large file\n".repeat(40_000)
+        val path = File(folder, "src/Large.kt").path
+        val read = scope.async {
+            project.fs.write(path, large)
+            project.fs.read(path)
+        }
+        val end = System.currentTimeMillis() + 10_000
+        while (!read.isCompleted && System.currentTimeMillis() < end) {
+            clock.advance(16)
+            Thread.sleep(5)
+        }
+        assertTrue(read.isCompleted)
+        @OptIn(ExperimentalCoroutinesApi::class)
+        assertEquals(large, read.getCompleted())
+        project.close()
+    }
+
+    @Test
+    fun aStrangerThatHangsUpAtOnceIsNoErrorOfTheHost() {
+        val port = serve()
+        val errors = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> errors += error }
+        try {
+            repeat(50) {
+                Socket("127.0.0.1", port).use { socket ->
+                    socket.getInputStream().read()
+                    // Closed without a goodbye, so that the refusal finds nobody.
+                    socket.setSoLinger(true, 0)
+                    socket.getOutputStream().write(ContentLengthFraming.frame("{\"proof\":\"wrong\"}"))
+                }
+            }
+            // By the time a client that knows the token was served, the others were.
+            connect(port).close()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList(), errors.toList())
     }
 
     @Test
