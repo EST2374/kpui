@@ -67,7 +67,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
 - [ ] W5 Weather · Depends on: U2, U4 (its scene in 3D: K16)
-- [ ] W6 Camera · Depends on: U1, U4, K12, G6 (photos in; videos to come)
+- [ ] W6 Camera · Depends on: U1, U4, K12, G6 (photos and videos in; daily use to come)
 - [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
@@ -109,9 +109,9 @@ framework only where an app cannot go on without it.
 
 ## Where the code goes
 
-- Models and views in `examples/apps`, next to the launcher: `photos/`, `messages/`, `phone/`.
-  The photo app's code is called *photos*, not *gallery*: `examples/gallery` is the component
-  gallery, and the APK's id is `dev.kpui.examples.gallery` for historical reasons.
+- Models and views in `examples/apps`, next to the launcher: `gallery/` (the app is called kpui
+  Photos), `messages/`, `phone/` and so on, a folder an app. The module `examples/gallery` is
+  something else, the component gallery, and the APK's id is `dev.kpui.examples.gallery` for historical reasons.
 - Each model talks to the platform through an interface (`MediaSource`, `MessageStore`,
   `CallSource`, `ContactSource`), as the launcher does with `AppCatalog`. The desktop, the tests
   and the screenshots fill it with made-up data; `examples/android` implements it on Android.
@@ -130,7 +130,8 @@ framework only where an app cannot go on without it.
 - **Images.** `Img` with `ObjectFit` (`Cover`, `Contain`, `Fill`), and on Android
   `Image(width, height, bitmap)` takes an `android.graphics.Bitmap` directly, which is how the
   launcher shows icons (FEEDBACK, launcher 6). `decodeImage(bytes)` decodes whole files:
-  `BitmapFactory` on Android, Skia on the desktop, PNG only on the native desktop.
+  `BitmapFactory` on Android, Skia on the desktop; on the native desktop and in the browser
+  common code reads JPEG and WebP beside PNG (K17).
 - **Platform views (K2).** A `PlatformView` box shows an Android `View`, placed and clipped by
   the window; the launcher's app widgets use it. A video player's `TextureView` or
   `SurfaceView` can go there today.
@@ -348,7 +349,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
     reference by each backend's tests.
   - *JPEG everywhere* (added 2026-12-23). Most models carry their pictures as JPEG, and phones
-    send photos so, but the native desktop and the browser read PNG only: libjpeg would be one
+    send photos so, but the native desktop and the browser read PNG only until then: libjpeg would be one
     more library to link, and a browser's decoders answer later than `decodeImage` must. Common code
     reads them there (`Jpeg.kt`: baseline and progressive, grey, YCbCr, RGB and print colours, restart
     marks, EXIF orientation).
@@ -425,8 +426,15 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
     the letters' shapes from the file or, where it has none, with a font of the system
     (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
-    *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
-    expressions.
+    Merged paths and fills by the even-odd rule too (`PathMergeTest`; 0.2 and 0.1 % of the pixels
+    differ from Skottie's). And the layers' blend modes (`Scene.pushLayer(opacity, blend)`; 0.05 %
+    differ, and every GPU renderer is within 1 of 255 of the CPU reference).
+    And text along a path (0.13 to 0.22 %).
+    The effects that change colours, Fill, Tint and Tritone, are drawn, too (0.0 %).
+    A mask's feather and expansion and the effects Gaussian Blur and Drop Shadow as well
+    (`Path.blurred`, `BlendMode.Mask`; no pixel is far from Skottie's, which does not know the
+    expansion).
+    *Not yet:* the other effects, layer styles, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
@@ -1408,7 +1416,9 @@ Then:
   mute, speaker, hang up from either side; then a crash of the call screen (a debug action) and
   what the S24 shows.
 
-- Built (not yet checked with a real call): `phone/Call.kt` (`CallModel`, `CallControl`,
+- Built, and the phone app is the default on the maintainer's S24
+  ([APPS-CHECKPOINT.md](APPS-CHECKPOINT.md)); the checks above are still to be ticked off one by
+  one: `phone/Call.kt` (`CallModel`, `CallControl`,
   `CallPhase`) and `CallView` in common code with five cases in `CallTest` and two screenshots;
   on Android `KpuiInCallService`, `CallActivity` (over the lock screen, dark at the ear),
   `CallNotifier` (`CallStyle` with a full-screen intent for ringing calls, so T4's lock screen
@@ -1456,7 +1466,7 @@ Then:
   Message opens the default SMS app until S3. Checked on the S24 (release build): the page,
   the system's back, a call log row in `0664 …` leading to its contact saved as `+43 664 …`
   with all its calls, and the pencil opening Samsung's editor and coming back. Left: kpui's
-  own editor, and the messages with the contact once S3 writes them.
+  own editor, and the messages with the contact on the page.
 - Second part in (2026-12-20): kpui's own editor, over every page of the phone app. It
   creates, edits and deletes a contact: the name, the favourite, numbers and e-mail addresses
   with their labels (chips), rows that another app's account keeps shown but not changed, and
@@ -1467,7 +1477,7 @@ Then:
   rows in one batch, new contacts go to the account the system's settings name, and deleting
   takes every raw contact that may be written. Tests in `ContactsTest`; pictures
   `phone-contact-edit`, `phone-contact-new-dark` and `phone-contact-delete`. Left: a check on
-  the S24, and the messages with the contact once S3 writes them.
+  the S24, and the messages with the contact on the page (S3 can write them now).
 - **The same contacts on the phone and the computer** (`ContactsSync`, issue #505), with the
   account and in the way of W12's calendar: the collections `address_books` and `contacts` of
   kpui-backend and a folder of vCards (`StoredContacts`, one folder an address book, the layout
@@ -1820,6 +1830,25 @@ garden with bushes in flower, flowers along the front and stepping stones; a sca
 trainers on the person; drawers and things on the desk, a nightstand, a cushioned armchair; the
 train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
 benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
+
+  **From Blender, and with several people** (2026-12-23). The maintainer compared the scene as
+  meshes in Kotlin, as models from Blender and as flat Lottie drawings, and chose Blender. So
+  every hour is modelled there now (K17): the bedroom, the kitchen and the living room in one
+  house, an office of its own with the town in its windows, a train one looks into while the
+  town goes by, and the park. The models are made by scripts (`examples/apps/models/weather`),
+  with the shade in their corners baked into the colours and movements made for bones: breathing
+  under the quilt, stretching, sipping coffee, typing, looking up from a phone, a cat's tail.
+  There are four people, the maintainer's wish too: Mila, Noah, Amara and Emil (`ScenePerson`),
+  each with a face, hair and build of their own and clothes for every hour. Each place has its
+  own, or one picked under Scene in the places' settings is in all of them; two of the others
+  ride along on the train. The 3D of a frame takes about 1 ms on the JVM where the rooms are and
+  1.6 ms with the train, where all that passes moves (2.5 before the core left out what lies
+  beside the canvas): people have 2,000 triangles and the rooms 11,000 instead of 4,400 to 5,400
+  altogether. The files add 1.4 MB to a package. Not yet measured on a phone.
+  When it snows, snow lies on everything outside: the lawn and the hills, the bushes, the trees,
+  the town, the train and the roofs. Most of it is the same models with other colours
+  (`Model3D.recolored`), white where they face up; only the heaps on the two roofs are modelled.
+  "Snow" is one of the scene's weathers in the settings, to look at it in summer.
 
 ### W6 · Camera
 
