@@ -522,6 +522,10 @@ class KeyboardModel(
         this.target = kept
         this.field = field
         cancelAll()
+        // Android also starts anew on the same field in the middle of a word, which the field may
+        // still hold as being typed. A backspace deletes what is before such a word, and so
+        // did nothing.
+        kept.finishComposing()
         composing = ""
         lastCorrection = null
         own = Own.None

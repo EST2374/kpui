@@ -44,14 +44,17 @@ class FakeField(initial: String = "") : TextTarget {
         caret += text.length
     }
 
-    // In code points, as Android's deleteSurroundingTextInCodePoints.
+    // In code points, as Android's deleteSurroundingTextInCodePoints, which leaves a word being
+    // typed alone and deletes what is before it.
     override fun deleteBefore(count: Int) {
+        val caret = if (composingStart >= 0) composingStart else caret
         var start = caret
         repeat(count) {
             if (start >= 2 && text[start - 1].isLowSurrogate() && text[start - 2].isHighSurrogate()) start -= 2 else if (start > 0) start--
         }
         text.delete(start, caret)
-        caret = start
+        this.caret -= caret - start
+        if (composingStart >= 0) { composingStart -= caret - start; composingEnd -= caret - start }
     }
 
     /** How often the field was asked for its text and for its capital: each is a wait for the app. */
@@ -727,7 +730,7 @@ class KeyboardTest {
         typeInto("kpui kpui ")
         typeInto("kp")
         assertTrue(learning.suggestions.none { it.word == "kpui" }, "an incognito field teaches nothing")
-        learning.start(KeyboardField(capitals = Capitals.None), field)
+        learning.start(KeyboardField(capitals = Capitals.None), FakeField())
         typeInto("kpui kpui ")
         typeInto("kp")
         assertTrue(learning.suggestions.any { it.word == "kpui" }, "learned: ${learning.suggestions}")

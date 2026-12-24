@@ -2822,6 +2822,10 @@ among what replaces Samsung's apps; this builds it.
   Simulated again, right at once before and after, of 800 words each: any word of the list over the
   keys' middles 87 and 96 of 100 in German, 85 and 94 in English; careful hands 97 and 98, 95 and
   98; usual ones 95 and 96, 93 and 95; hasty ones 88 and 89, 89 and 88.
+- **A backspace that did nothing** (2026-12-24, sprint 7; seen once on the emulator). Where Android
+  starts the input anew in the middle of a word, the keyboard forgot the word and the field still held it as
+  being typed. A backspace deletes what is before such a word, so the first one was lost. The keyboard
+  ends the field's word now whenever it starts. `WordAgainTest`.
 
 ### W11 · Log viewer and database client
 
