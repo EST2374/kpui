@@ -6,6 +6,7 @@ import dev.kpui.Subscription
 import dev.kpui.backend.Backend
 import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
+import dev.kpui.examples.apps.calendar.HolidayCalendar
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarNotes
@@ -41,7 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The user's calendars in [folder]: their own, which can sync with kpui-backend, those from the web,
- * and the birthdays of the contacts in the folder `contacts` beside it, where `installToolbox` puts them.
+ * the birthdays of the contacts in the folder `contacts` beside it, where `installToolbox` puts them,
+ * and public holidays.
  */
 internal class DesktopCalendars(val folder: File, val backend: Backend) {
     val stored = StoredCalendars(folder, starting = CalendarSync.first, account = { CalendarSync.place(backend, "This computer") })
@@ -52,7 +54,12 @@ internal class DesktopCalendars(val folder: File, val backend: Backend) {
     val birthdays = File(folder.absoluteFile.parentFile, "contacts").takeIf(File::isDirectory)
         ?.let { BirthdayCalendar(StoredBirthdays(it), Kpui.settings(OWN_CALENDAR_SETTINGS)) }
 
-    val all: CalendarSource = JoinedCalendars.withSubscriptions(stored, web).let { if (birthdays == null) it else JoinedCalendars.withBirthdays(it, birthdays) }
+    /** The public holidays of the places the user chose. */
+    val holidays = HolidayCalendar(Kpui.settings(OWN_CALENDAR_SETTINGS))
+
+    val all: CalendarSource = JoinedCalendars.withSubscriptions(stored, web)
+        .let { if (birthdays == null) it else JoinedCalendars.withBirthdays(it, birthdays) }
+        .let { JoinedCalendars.withHolidays(it, holidays) }
 
     private val syncFile = File(folder, ".kpui-sync.json")
 
@@ -138,7 +145,7 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
                 val now = now()
                 val round = CalendarReminders.round(calendars.all, last, now, CalendarReminders.hidden(settings))
                 // What is further off than a round looks is met by a look once a day.
-                val far = round.next == null && (calendars.birthdays?.on == true || calendars.all.events(WallTime.day(now), WallTime.day(now) + 400).isNotEmpty())
+                val far = round.next == null && (calendars.birthdays?.on == true || calendars.holidays.on || calendars.all.events(WallTime.day(now), WallTime.day(now) + 400).isNotEmpty())
                 withContext(Dispatchers.IO) {
                     // Just after signing in, what shows notifications may not be there yet: then they wait for the next round.
                     if (round.now.isEmpty() || DesktopNotifications.ready()) {

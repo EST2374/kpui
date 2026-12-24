@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
 import kotlin.coroutines.EmptyCoroutineContext
@@ -77,7 +78,7 @@ class GalleryTest {
     private fun editable() = SampleMedia(picture = { _, w, h -> square(w, h) }, toImage = ::skia)
 
     private fun open(
-        source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
+        source: MediaSource = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
         settings: SettingsStore = SettingsStore.inMemory(),
@@ -455,12 +456,12 @@ class GalleryTest {
         window.advance(0)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(10_001L, model.viewing?.id)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertNull(model.viewing, "no photo of another album takes its place")
         assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
@@ -522,7 +523,7 @@ class GalleryTest {
         window.click("viewer-trash")
         window.advance(0)
         assertTrue(window.shows("Move to the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { it.id == second.id })
         assertEquals(third, model.viewing, "the neighbour takes its place")
@@ -583,7 +584,7 @@ class GalleryTest {
         window.click("trash-empty")
         window.advance(0)
         assertTrue(window.shows("Empty the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.trashed.isEmpty())
         assertTrue(model.media.none { m -> gone.any { it.id == m.id } })
@@ -756,7 +757,7 @@ class GalleryTest {
         window.advance(0)
         window.click("selection-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
         model.openTrash()
@@ -1063,6 +1064,29 @@ class GalleryTest {
         window.drag(100f, 400f, 300f, 400f)
         window.settle()
         assertEquals(0, model.viewingIndex)
+    }
+
+    @Test
+    fun thePagesGoOnAsFastAsTheFinger() {
+        val (window, model) = open(editable())
+        openLandscape(window, model)
+        val index = model.viewingIndex
+        window.renderFrame()
+        window.window.touchDown(0, 350f, 400f, touchAt)
+        for (k in 1..20) {
+            window.advance(8)
+            window.window.touchMove(0, 350f - 8f * k, 400f, touchAt)
+            window.renderFrame()
+        }
+        val lifted = window.photo().center.x
+        window.window.touchUp(0, 190f, 400f, touchAt)
+        assertEquals(index + 1, model.viewingIndex)
+        window.advance(8)
+        window.renderFrame()
+        val step = lifted - window.pictures().map { it.bounds.center.x }.minBy { kotlin.math.abs(it - (lifted - 8f)) }
+        assertTrue(step in 5f..16f, "8 px a frame are the finger's, was $step")
+        window.settle()
+        assertEquals(195f, window.photo().center.x, 0.5f)
     }
 
     @Test
@@ -1441,6 +1465,67 @@ class GalleryTest {
         assertEquals(p shr 16 and 0xFF, p and 0xFF, "grey after the saturation")
         assertTrue(model.media.any { it.id == original.id }, "the original stays")
         assertFalse(source.saved.containsKey(original.id))
+    }
+
+    @Test
+    fun leavingAnEditedPhotoAsksFirst() {
+        val (window, model, source) = openEditor()
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.advance(300)
+        assertEquals(editor, model.editor)
+        assertFalse(editor.edit.isNone)
+        window.click("edit-close")
+        window.advance(0)
+        window.click("confirm-action")
+        window.advance(0)
+        assertNull(model.editor)
+        assertNotNull(model.viewing, "back on the photo")
+        assertTrue(source.saved.isEmpty())
+        // Without a change the cross closes at once.
+        window.advance(300)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        window.click("edit-close")
+        window.advance(0)
+        assertNull(model.editor)
+    }
+
+    @Test
+    fun aCopyThatCannotBeSavedSaysSoAndKeepsTheChanges() {
+        val sample = editable()
+        var full = true
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
+                if (full) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
+                return sample.saveCopy(item, pixels)
+            }
+        })
+        window.click("media-${model.media.first { !it.video }.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertTrue(window.shows("The copy could not be saved."))
+        assertEquals(editor, model.editor, "the changes stay open")
+        full = false
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(1, sample.saved.size)
     }
 
     @Test

@@ -13,6 +13,7 @@ val appSources = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
+    "maps/**", "health/**", "steps/**",
 )
 
 // Of these apps, what keeps contacts, calendars and notes in files and in step with a server.
@@ -57,6 +58,7 @@ kotlin {
         }
         wasmJsTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
         }
     }
 }

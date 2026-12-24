@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.gallery
 import dev.kpui.Entity
 import dev.kpui.Image
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
@@ -201,6 +202,11 @@ class PhotoEditor(
             val id = try {
                 val full = source.pixels(item, saveSide)
                 if (full == null) null else source.saveCopy(item, withContext(work) { wanted.apply(full) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // No room, or a picture too large for the memory: the edit stays, to try again.
+                null
             } finally {
                 saving = false
             }
@@ -251,6 +257,7 @@ class PhotoEditor(
 
     private fun change(next: PhotoEdit) {
         if (next == edit) return
+        saveFailed = false
         record(edit)
         set(next)
     }

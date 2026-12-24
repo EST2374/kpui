@@ -8,6 +8,7 @@ import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PaintStrokeCap
 import org.jetbrains.skia.PaintStrokeJoin
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathFillMode
 import org.jetbrains.skia.Surface
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -92,7 +93,7 @@ class SkiaPathRasterizer : PathRasterizer {
     }
 
     private fun build(source: Path): SkiaPath {
-        val builder = PathBuilder()
+        val builder = PathBuilder(if (source.isEvenOdd) PathFillMode.EVEN_ODD else PathFillMode.WINDING)
         fun p(i: Int) = source.coordinate(i)
         var i = 0
         for (k in 0 until source.verbCount) {

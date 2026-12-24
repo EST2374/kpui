@@ -370,7 +370,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             // Under the finger at once; glides to where it was let go, and slides up when it
             // appears. On a box with nothing of its own to paint: an animated translation moves
             // an element's children but not its own background (FEEDBACK.md, 186).
-            animate(offset, if (drag.dragging) 0 else SNAP, from = offset + 24f) { y -> translate(0.px, y.px) }
+            animate(offset, SNAP, held = drag.dragging, velocity = drag.speed, from = offset + 24f) { y -> translate(0.px, y.px) }
             animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
             div { sheet(full, rest) }
         }
@@ -384,7 +384,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             div {
                 id("routes-sheet-top"); col(); flexNone()
                 role(Role.Button); label(if (collapsed) "Show the routes" else "Routes")
-                drag.dragZone(this) { pull, velocity -> letGo(full, rest + pull, velocity) }
+                drag.dragZone(this) { pull, velocity ->
+                    // Below its header the sheet gives only a little, whatever the finger's speed.
+                    if (rest + pull > full - PEEK) drag.stand()
+                    letGo(full, rest + pull, velocity)
+                }
                 onClick { if (!drag.wasDrag && directions.collapsed) directions.expand() }
                 div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
                 if (chosen != null) detailsHeader(chosen) else listHeader()
@@ -823,7 +827,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         internal fun warnInk(): Color = if (theme.isDark) rgb(0xF0B860) else rgb(0x8F5200)
 
         private const val PANEL_IN = 200
-        private const val SNAP = 220
+        private val SNAP = Spring(300)
         /** How much of what lies behind the traveller still shows. */
         const val PASSED = 0.5f
 

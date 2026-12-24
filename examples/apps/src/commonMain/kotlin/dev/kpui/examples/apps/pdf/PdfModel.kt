@@ -189,9 +189,8 @@ class PdfModel(
         return scheme == "https" || scheme == "http" || scheme == "mailto"
     }
 
-    /** Opens the address of [leaving]. */
-    fun leave() {
-        val address = leaving ?: return
+    /** Opens [address], after the question about it ([leaving]). */
+    fun leave(address: String) {
         leaving = null
         openAddress?.invoke(address)
     }
