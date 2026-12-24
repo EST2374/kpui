@@ -1,0 +1,586 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.FileDiff
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.ProjectFs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+
+/**
+ * What goes into the next commit of the project at [root], in the place of its tree (Ctrl+K):
+ * the files that changed, each with a tick, the message, and the button that commits. The file
+ * that is selected shows what changed in it, beside the panel ([DiffView]). New files are not
+ * ticked by themselves, as in IntelliJ; of a changed file single changes can stay out, each
+ * with a tick of its own in the comparison; the message and the ticks stay while the panel is
+ * closed. A push runs in the terminal ([inTerminal]), where Git can ask for a password; without
+ * a terminal, as for a phone's project on a computer, Git does it here and says how it went.
+ */
+class CommitTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
+    // What the comparison shows, and its buttons.
+    private val compared: DiffSource = object : DiffSource {
+        override val path: String? get() = shown
+        override val fontSize: Float get() = this@CommitTool.fontSize
+        override val tabSize: Int get() = this@CommitTool.tabSize
+        override fun close() = show(null)
+
+        override val leftOut: Set<Int>?
+            get() {
+                val path = shown ?: return null
+                val now = status ?: return null
+                // A file that is new or gone is so as a whole, and so is a merge.
+                if (!git.splits || now.merging || now.changes[path] != GitChange.Modified) return null
+                if (!isTicked(path)) return comparison.diff?.changeStarts?.toSet()
+                return parted[path]?.starts ?: emptySet()
+            }
+
+        override fun toggle(start: Int) = tickChange(start)
+
+        override fun buttons(row: Div, height: Px) {
+            val path = shown ?: return
+            val change = status?.changes?.get(path)
+            if (change != null && change != GitChange.Untracked && status?.merging != true) row.button("Rollback…", ButtonVariant.Ghost) {
+                id("rollbackFile"); h(height); shrink0(); onClick { asked = path }
+            }
+            if (change != GitChange.Deleted) row.button(if (path in unsolved) "Solve…" else "Open file", if (path in unsolved) ButtonVariant.Primary else ButtonVariant.Ghost) {
+                id("openFile"); h(height); shrink0(); onClick { onOpen(path) }
+            }
+        }
+    }
+
+    /** What changed, with every new file on its own; `null` until Git has said it. */
+    var status: GitStatus? by state(null)
+        private set
+
+    /** The message, as it is typed. */
+    var message: String by state("")
+
+    /** Whether the last commit is changed instead of making another. */
+    var amend: Boolean by state(false)
+        private set
+
+    /** The file whose changes show, or `null`. */
+    var shown: String? by state(null)
+        private set
+
+    /** Whether Git is at work on a command from here. */
+    var busy: Boolean by state(false)
+        private set
+
+    /** Why the last command did not work, in Git's words mostly, or `null`. */
+    var refused: String? by state(null)
+        private set
+
+    /** What the last command did, until the next one. */
+    var done: String? by state(null)
+        private set
+
+    // The size of the code in the comparison, and how wide its tabs are.
+    private var fontSize: Float by state(13f)
+    private var tabSize: Int by state(4)
+
+    /** Writes what is unsaved in the files about to be committed; says why one cannot be, or `null`. */
+    internal var save: suspend (paths: List<String>) -> String? = { null }
+
+    /** Called when the repository was changed from here. */
+    internal var onChanged: () -> Unit = {}
+
+    /** Called to show a file in the editor. */
+    internal var onOpen: (path: String) -> Unit = {}
+
+    /** Called to close the panel. */
+    internal var onClose: () -> Unit = {}
+
+    /** Runs a command that pushes or pulls in the terminal; `null` where there is none. */
+    internal var inTerminal: ((command: String) -> Unit)? by state(null)
+
+    /** Writes what is unsaved in any file, before a pull changes them; says why one cannot be, or `null`. */
+    internal var saveAll: suspend () -> String? = { null }
+
+    /** Called when the files may be others than before. */
+    internal var onPulled: () -> Unit = {}
+
+    /** What changed in the file [shown]; lies over the editors. */
+    internal val comparison = DiffView(compared)
+
+    // The ticks the user set or took away, by path.
+    private var chosen: Map<String, Boolean> by state(emptyMap())
+
+    // What stays out of the ticked files that go in with a part of their changes only, by path.
+    private var parted: Map<String, Parted> by state(emptyMap())
+    private var selected: Any? by state(null)
+    private var folded: Set<Boolean> by state(emptySet())
+    private var asked: String? by state(null)
+
+    // The files in conflict that still have Git's marks in them.
+    private var unsolved: Set<String> by state(emptySet())
+    private var looking: Job? = null
+    private var aborting: Boolean by state(false)
+    private val field = FocusHandle()
+    private val list = FocusHandle()
+
+    // The message of the last commit, while [amend] put it into the field.
+    private var amended: String? = null
+    private var comparing: Job? = null
+
+    /** Whether the file at [path] goes into the commit. */
+    fun isTicked(path: String): Boolean {
+        val now = status ?: return false
+        // Git commits a merge as a whole; only what it does not know can stay out.
+        if (now.merging && now.changes[path] != GitChange.Untracked) return true
+        return chosen[path] ?: (now.changes[path] != GitChange.Untracked)
+    }
+
+    /** Puts the files at [paths] into the commit with all that changed in them, or leaves them out. */
+    fun tick(paths: Collection<String>, on: Boolean) {
+        chosen = chosen + paths.associateWith { on }
+        parted = parted - paths.toSet()
+    }
+
+    /** Whether only a part of what changed in the file at [path] goes into the commit. */
+    fun isParted(path: String): Boolean = isTicked(path) && path in parted
+
+    /** Puts the change of the file [shown] that starts at the line [start] of the committed text into the commit, or leaves it out. */
+    fun tickChange(start: Int) {
+        val path = shown ?: return
+        val diff = comparison.diff ?: return
+        val out = compared.leftOut ?: return
+        leaveOut(path, diff, if (start in out) out - start else out + start)
+    }
+
+    private fun leaveOut(path: String, diff: FileDiff, starts: Set<Int>) {
+        tick(listOf(path), on = starts.size < diff.changeStarts.size)
+        if (starts.isNotEmpty() && isTicked(path)) parted = parted + (path to Parted(diff.old.toString(), starts, diff.changeStarts))
+    }
+
+    // The choice among the changes of [path] once more, for what the file and the last commit are now.
+    private fun chooseAgain(path: String) {
+        val diff = comparison.diff ?: return
+        val choice = parted[path] ?: return
+        // Where the last commit has another text the lines say nothing any more; nothing goes in unasked.
+        if (diff.old.toString() != choice.old) tick(listOf(path), false)
+        else leaveOut(path, diff, choice.starts.filterTo(HashSet()) { it in diff.changeStarts })
+    }
+
+    /** The files that go into the commit. */
+    val ticked: List<String> get() = status?.changes?.keys.orEmpty().filter { isTicked(it) }.sorted()
+
+    /** Puts the focus into the message. */
+    fun focus() = field.focus()
+
+    /** Takes over the editors' settings. */
+    internal fun follow(settings: EditorSettings) {
+        fontSize = settings.fontSize
+        tabSize = settings.tabSize
+    }
+
+    /** Takes over what Git says now. */
+    internal fun refresh(now: GitStatus?) {
+        val merges = now?.merging == true && status?.merging != true
+        status = now
+        val paths = now?.changes?.keys.orEmpty()
+        chosen = chosen.filterKeys { it in paths }
+        parted = if (now?.merging == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
+        val path = shown
+        if (path != null) show(path.takeIf { it in paths })
+        looking?.cancel()
+        if (now == null || GitChange.Conflicted !in now.changes.values) unsolved = emptySet()
+        else looking = launch {
+            try {
+                unsolved = unsolved(now)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Looked at again before the commit, which then says what is wrong.
+            }
+        }
+        if (now != null && merges && message.isBlank()) launch {
+            val text = try {
+                fs.read(PathText.child(now.folder, "MERGE_MSG"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ""
+            }
+            // The rest is comments that say what to do.
+            if (message.isBlank()) message = text.lines().filterNot { it.startsWith('#') }.joinToString("\n").trim()
+        }
+    }
+
+    /** Shows what changed in the file at [path]; `null` shows the editors again. */
+    fun show(path: String?) {
+        val same = path == shown
+        shown = path
+        comparing?.cancel()
+        val now = status
+        if (path == null || now == null) {
+            comparison.clear()
+            return
+        }
+        selected = path
+        // What it showed stays until the new text is there, so that a save does not flash.
+        if (!same) comparison.clear()
+        comparing = launch {
+            val change = now.changes[path]
+            comparison.compare(
+                PathText.name(path), keepOpened = same,
+                old = { if (change == GitChange.Untracked || change == GitChange.Added) "" else git.committed(path, now).orEmpty() },
+                new = { if (change == GitChange.Deleted) "" else fs.read(path) },
+            )
+            if (shown == path) chooseAgain(path)
+        }
+    }
+
+    /** Changes the last commit instead of making another, or not; its message comes into an empty field and goes again. */
+    fun changeAmend(on: Boolean) {
+        amend = on
+        if (!on) {
+            if (message == amended) message = ""
+            amended = null
+            return
+        }
+        if (message.isBlank()) launch {
+            val last = try {
+                git.lastMessage(root)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+                null
+            } ?: return@launch
+            if (amend && message.isBlank()) {
+                message = last
+                amended = last
+            }
+        }
+    }
+
+    /** Commits what is ticked. */
+    fun commit() {
+        val now = status
+        if (busy || now == null) return
+        val paths = ticked
+        val text = message.trim()
+        done = null
+        refused = when {
+            paths.isEmpty() && !amend && !now.merging -> "Tick the files to commit"
+            text.isEmpty() -> "Say in a message what you changed"
+            else -> null
+        }
+        if (refused != null) {
+            if (text.isEmpty()) field.focus()
+            return
+        }
+        val again = amend
+        work {
+            (save(paths) ?: marked(paths, now))?.let { return@work it }
+            val parts = HashMap<String, String>()
+            for (path in paths) {
+                val choice = parted[path] ?: continue
+                val diff = FileDiff(git.committed(path, now).orEmpty(), fs.read(path))
+                if (!choice.fits(diff)) {
+                    show(path)
+                    return@work "${PathText.name(path)} changed since you chose what goes in. Look at its ticks again."
+                }
+                parts[path] = diff.part(choice.starts)
+            }
+            git.commit(root, paths, now, text, again, parts)?.let { return@work it }
+            message = ""
+            amend = false
+            amended = null
+            chosen = emptyMap()
+            parted = emptyMap()
+            val files = if (paths.size == 1) "1 file" else "${paths.size} files"
+            done = if (again) "Changed the last commit" else if (now.merging) "Committed the merge" else "Committed $files"
+            null
+        }
+    }
+
+    // The files with marks of a conflict in the text, which Git would take as they are.
+    private suspend fun unsolved(now: GitStatus): Set<String> = now.changes.filter { it.value == GitChange.Conflicted }.keys.filterTo(HashSet()) { path ->
+        fs.isFolder(path) == false && fs.read(path).lineSequence().any { it.startsWith("<<<<<<< ") }
+    }
+
+    private suspend fun marked(paths: List<String>, now: GitStatus): String? {
+        val open = unsolved(now).filter { it in paths || now.merging }
+        return if (open.isEmpty()) null else "Still in conflict: " + open.joinToString { PathText.name(it) }
+    }
+
+    private fun rollback(path: String) {
+        val now = status ?: return
+        if (busy) return
+        done = null
+        work {
+            // What is unsaved belongs to what is taken back; else it would be written over it later.
+            save(listOf(path)) ?: git.rollback(root, path, now)
+        }
+    }
+
+    /** Pushes, pulls or fetches without a terminal. */
+    fun exchange(what: GitExchange) {
+        if (busy) return
+        done = null
+        work {
+            val before = git.files(root)
+            if (what == GitExchange.Push && before != null && before.push == null) {
+                done = "Nothing to push"
+                return@work null
+            }
+            val unsaved = if (what == GitExchange.Pull) saveAll() else null
+            if (unsaved != null) return@work unsaved
+            val against = git.exchange(root, what)
+            // Also one that ended in a conflict changed the files.
+            if (what == GitExchange.Pull) onPulled()
+            val now = git.files(root)
+            // What to do about it stands over the files.
+            if (against != null) return@work against.takeIf { now?.merging != true || before?.merging == true }
+            done = when (what) {
+                GitExchange.Push -> "Pushed to ${now?.upstream ?: before?.remote.orEmpty()}"
+                GitExchange.Pull -> if (now?.commit == before?.commit) "Nothing new on ${now?.upstream}" else "Pulled from ${now?.upstream}"
+                GitExchange.Fetch -> if (now == null || now.behind == 0) "Nothing new" else commits(now.behind) + " to pull"
+            }
+            null
+        }
+    }
+
+    /** Gives up the merge that waits, with what was solved of it. */
+    fun abortMerge() {
+        if (busy) return
+        done = null
+        work {
+            (saveAll() ?: git.abortMerge(root))?.let { return@work it }
+            message = ""
+            done = "Gave up the merge"
+            onPulled()
+            null
+        }
+    }
+
+    private fun commits(count: Int): String = if (count == 1) "1 commit" else "$count commits"
+
+    // Runs a command of Git's that says what it has against it, and asks what changed after it.
+    private fun work(command: suspend () -> String?) {
+        refused = null
+        busy = true
+        launch {
+            try {
+                refused = command()
+                git.files(root)?.let { refresh(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+            } finally {
+                busy = false
+            }
+            onChanged()
+        }
+    }
+
+    private fun relative(path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
+
+    override fun render(): Element {
+        val palette = theme.palette
+        val now = status
+        val problem = refused
+        val result = done
+        // On a phone it fills the screen, and a finger needs more room than a pointer.
+        val phone = windowSizeClass() == SizeClass.Compact
+        return div {
+            id("commitTool")
+            col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.window)
+            onKeyDown { event -> if (event.key == Keys.Escape) onClose() else event.propagate() }
+            div {
+                row(); itemsCenter(); gap(8.px); h(if (phone) 52.px else 32.px); pl(12.px); pr(6.px); shrink0()
+                text(if (now?.merging == true) "Commit merge" else "Commit") { medium(); shrink0(); if (phone) textSize(16.px) }
+                text(now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
+                button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); if (phone) { size(44.px); textSize(20.px) } else h(24.px); onClick { onClose() } }
+            }
+            val conflicts = unsolved.size
+            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Open ${if (conflicts == 1) "it" else "each"} and keep what is right, then commit.") {
+                px(12.px); pb(6.px); shrink0(); textColor(CodeColors.forTheme(theme).warning); textSize(12.px)
+            }
+            when {
+                now == null -> div { flex1(); px(12.px); py(6.px); text("Asking Git…") { textColor(palette.textMuted) } }
+                now.changes.isEmpty() -> div { flex1(); px(12.px); py(6.px); text("Nothing changed since the last commit") { textColor(palette.textMuted) } }
+                else -> files(this, now, phone)
+            }
+            div {
+                col(); gap(8.px); p(10.px); shrink0(); borderT(1.px); borderColor(palette.border)
+                textArea(message, "Commit message", minLines = 3, style = {
+                    id("commitMessage"); trackFocus(field); wFull(); maxH(if (phone) 120.px else 180.px); onSubmit { commit() }
+                }) { message = it }
+                if (now?.commit != null && !now.merging) {
+                    checkbox(amend, "Change the last commit", style = { id("amend") }) { changeAmend(it) }
+                    if (amend && now.upstream != null && now.ahead == 0) {
+                        text("It is on ${now.upstream} already: a push would then be refused.") { textColor(CodeColors.forTheme(theme).warning); textSize(12.px) }
+                    }
+                }
+                if (problem != null) div {
+                    id("commitProblem"); maxH(140.px); overflowYScroll()
+                    selectableText(problem) { textColor(palette.danger); textSize(12.px); wFull() }
+                }
+                if (problem == null && result != null) text(result) { textColor(palette.textMuted); textSize(12.px) }
+                div {
+                    row(); itemsCenter(); gap(8.px); wrap()
+                    val count = ticked.size
+                    button(if (busy) "Working…" else if (count == 0 || now?.merging == true) "Commit" else "Commit $count", ButtonVariant.Primary) {
+                        id("commit"); enabled(!busy && now != null); if (phone) h(44.px)
+                        label(if (count == 1) "Commit 1 file" else "Commit $count files")
+                        tooltip("Commit (Ctrl+Enter in the message)")
+                        onClick { commit() }
+                    }
+                    if (now?.merging == true) button("Abort merge…") {
+                        id("abortMerge"); enabled(!busy); if (phone) h(44.px); onClick { aborting = true }
+                    }
+                    val push = now?.push
+                    val run = inTerminal
+                    if (push != null) button(push.name) {
+                        id("push"); enabled(!busy); if (phone) h(44.px)
+                        tooltip(if (run == null) push.command else "${push.command}, in the terminal")
+                        onClick { if (run == null) exchange(GitExchange.Push) else run(push.command) }
+                    }
+                    // Git takes in nothing more before the merge that waits is committed.
+                    if (now != null && now.behind > 0 && !now.merging) button("Pull ${commits(now.behind)}") {
+                        id("pull"); enabled(!busy); if (phone) h(44.px)
+                        tooltip("What ${now.upstream} has and this branch does not")
+                        onClick { if (run == null) exchange(GitExchange.Pull) else run("git pull") }
+                    }
+                }
+            }
+            rollbackDialog(this)
+            abortDialog(this)
+        }
+    }
+
+    // The changed files and the new ones, each kind under a row that ticks all of it.
+    private fun files(box: Div, now: GitStatus, phone: Boolean) {
+        val palette = theme.palette
+        val colors = CodeColors.forTheme(theme)
+        val closed = folded
+        val rows = ArrayList<TreeRow>()
+        val groups = now.changes.keys.sortedBy { relative(it).lowercase() }.groupBy { now.changes[it] == GitChange.Untracked }
+        for (new in listOf(false, true)) {
+            val paths = groups[new] ?: continue
+            rows += TreeRow(Group(new, paths), "", 0, expandable = true, expanded = new !in closed)
+            if (new !in closed) for (path in paths) rows += TreeRow(path, "", 1)
+        }
+        fun toggle(paths: List<String>) = tick(paths, paths.any { !isTicked(it) || isParted(it) })
+        box.div {
+            id("commitFiles")
+            col(); flex1(); minH(0.px)
+            // The tree has its keys; this one is a tick, as in every list of ticks.
+            onKeyDown { event ->
+                val row = rows.firstOrNull { it.key == selected }
+                if (event.key != Keys.Space || row == null) return@onKeyDown event.propagate()
+                toggle((row.key as? Group)?.paths ?: listOf(row.key as String))
+            }
+            tree(
+                rows, selected,
+                onSelect = { row ->
+                    selected = row.key
+                    (row.key as? String)?.let { if (it != shown) show(it) }
+                },
+                onToggle = { row -> (row.key as? Group)?.let { folded = if (it.new in closed) closed - it.new else closed + it.new } },
+                onOpen = { row -> (row.key as? String)?.let { open(it) } },
+                rowHeight = if (phone) 44.px else 26.px,
+                style = { flex1(); trackFocus(list); label("Changed files") },
+            ) { row ->
+                val group = row.key as? Group
+                val paths = group?.paths ?: listOf(row.key as String)
+                val some = paths.any { isTicked(it) }
+                val all = some && paths.all { isTicked(it) && !isParted(it) }
+                val name = group?.name ?: relative(row.key as String)
+                val part = if (group == null) parted[row.key]?.let { "${it.all.size - it.starts.size} of ${it.all.size} changes" } else null
+                checkbox(all, enabled = !now.merging || group?.new ?: (now.changes[row.key] == GitChange.Untracked), style = {
+                    id("tick"); label("Commit $name" + if (part == null) "" else ", $part"); shrink0()
+                    // Neither all nor nothing.
+                    if (some && !all) div { absolute(); left(4.px); top(50.percent); mt((-1).px); w(8.px); h(2.px); bg(palette.accent) }
+                }) { toggle(paths) }
+                if (group != null) {
+                    text(group.name) { medium(); shrink0() }
+                    val count = paths.count { isTicked(it) }
+                    text(if (some && count < paths.size) "$count of ${paths.size}" else "${paths.size}") { textColor(palette.textMuted); textSize(12.px); shrink0() }
+                    return@tree
+                }
+                val path = row.key as String
+                val change = now.changes[path] ?: return@tree
+                text(PathText.name(path)) {
+                    maxLines(1); shrink0(); textColor(colors.of(change))
+                    if (change == GitChange.Deleted) lineThrough()
+                }
+                val folder = relative(path).substringBeforeLast('/', "")
+                val was = now.renamedFrom[path]?.let { PathText.name(it) }?.takeIf { it != PathText.name(path) }
+                text(listOfNotNull(part, folder.ifEmpty { null }, was?.let { "was $it" }, if (change != GitChange.Conflicted) null else if (path in unsolved) "in conflict" else "solved").joinToString(", ")) {
+                    textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0()
+                }
+            }
+        }
+    }
+
+    private fun open(path: String) {
+        if (status?.changes?.get(path) == GitChange.Deleted) return
+        onOpen(path)
+    }
+
+    private fun rollbackDialog(box: Div) {
+        val path = asked
+        val change = path?.let { status?.changes?.get(it) }
+        box.dialog(path != null, onClose = { asked = null }, title = "Roll back ${path?.let { PathText.name(it) }.orEmpty()}?") {
+            if (path == null) return@dialog
+            id("rollback"); w(420.px); maxW(90.percent)
+            text(when {
+                change == GitChange.Deleted -> "The file comes back as it is in the last commit."
+                change == GitChange.Added -> "Git forgets the file again. It stays on the disk."
+                status?.renamedFrom?.get(path) != null -> "The file gets its old name and the text of the last commit back. What changed since is lost."
+                else -> "The file gets the text of the last commit back. What changed since is lost."
+            }) { textColor(theme.palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("rollbackCancel"); onClick { asked = null } }
+                button("Roll back", ButtonVariant.Danger) {
+                    id("rollbackYes"); autoFocus()
+                    onClick {
+                        asked = null
+                        rollback(path)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun abortDialog(box: Div) = box.dialog(aborting, onClose = { aborting = false }, title = "Give up the merge?") {
+        id("abort"); w(420.px); maxW(90.percent)
+        text("The files are again as they were before it. What you solved of its conflicts is lost.") { textColor(theme.palette.textMuted) }
+        div {
+            row(); gap(8.px); justifyEnd()
+            button("Cancel") { id("abortCancel"); onClick { aborting = false } }
+            button("Abort merge", ButtonVariant.Danger) {
+                id("abortYes"); autoFocus()
+                onClick {
+                    aborting = false
+                    abortMerge()
+                }
+            }
+        }
+    }
+
+    // A choice among the changes of a file: those of [all] that stay out, by the line of the [old]
+    // text that they start at.
+    private class Parted(val old: String, val starts: Set<Int>, val all: List<Int>) {
+        fun fits(diff: FileDiff): Boolean = diff.splits && diff.changeStarts == all && diff.old.toString() == old
+    }
+
+    private data class Group(val new: Boolean, val paths: List<String>) {
+        val name: String get() = if (new) "New files" else "Changes"
+
+        // The same row whatever is in it: a selection stays through a change of the files.
+        override fun equals(other: Any?): Boolean = other is Group && other.new == new
+        override fun hashCode(): Int = new.hashCode()
+    }
+}

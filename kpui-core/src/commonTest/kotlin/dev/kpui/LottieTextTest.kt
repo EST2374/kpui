@@ -99,6 +99,48 @@ class LottieTextTest {
         assertEquals(listOf<Color?>(Color.Black, red), colors(true))
     }
 
+    /** [text] along a straight line of 40 to the point ([x], [y]), with [how] it stands there. */
+    private fun along(text: String, how: String = "", x: Int = 40, y: Int = 0, more: String = "", mask: Int = 0): String {
+        val line = """{"mode":"n","pt":{"a":0,"k":{"i":[[0,0],[0,0]],"o":[[0,0],[0,0]],"v":[[0,0],[$x,$y]],"c":false}},"o":{"a":0,"k":100}}"""
+        return layer(
+            """{"t":0,"s":${document(text, more)}}""", more = """"g":1,"a":{"a":0,"k":[0,0]}},"p":{"m":$mask$how""",
+            extra = ""","masksProperties":[$line]""",
+        )
+    }
+
+    private fun still(name: String, value: Int) = ""","$name":{"a":0,"k":$value}"""
+
+    @Test
+    fun textStandsAlongAPathBetweenItsMargins() {
+        assertEquals(listOf(50f, 55f), lefts(along("AB")))
+        assertEquals(listOf(53f, 58f), lefts(along("AB", still("f", 3) + still("l", -4))))
+        assertEquals(listOf(76f, 81f), lefts(along("AB", still("f", 3) + still("l", -4), more = ""","j":1""")))
+        assertEquals(listOf(65f, 70f), lefts(along("AB", more = ""","j":2""")))
+        // Beyond the end of an open path it goes on straight.
+        assertEquals(listOf(48f, 88f), lefts(along("A", still("f", -2))) + lefts(along("A", still("f", 38))))
+        assertEquals(boxes(says("AB")), boxes(along("AB", mask = 3)), "without the mask it names, it stands as it would")
+    }
+
+    @Test
+    fun textAlongAPathIsSpreadOverAllOfItIfTheFileSaysSo() {
+        assertEquals(listOf(50f, 67.5f, 85f), lefts(along("ABC", still("a", 1))))
+        assertEquals(listOf(52f, 67f, 82f), lefts(along("ABC", still("a", 1) + still("f", 2) + still("l", -3), more = ""","j":2""")))
+    }
+
+    @Test
+    fun lettersTurnWithThePathUnlessTheFileKeepsThemUpright() {
+        // Down the page: a letter's top is to the right, its middle, 2.5 along, on the line.
+        assertEquals(listOf(listOf(50f, 50f, 57f, 54f)), boxes(along("A", x = 0, y = 40)))
+        assertEquals(listOf(listOf(47.5f, 45.5f, 51.5f, 52.5f)), boxes(along("A", still("p", 0), x = 0, y = 40)))
+        // Backwards it begins at the other end, upside down.
+        assertEquals(listOf(listOf(86f, 50f, 90f, 57f)), boxes(along("A", still("r", 1))))
+    }
+
+    @Test
+    fun aSystemFontsLettersStandAlongAPathOneByOne() {
+        assertEquals(3, ops(along("xyz"), text = TextLayoutCache(FakeTextSystem())).count { it is DrawOp.Text })
+    }
+
     private fun selected(moves: String, selector: String) = """{"a":{$moves},"s":{"t":0,"b":1,"sh":1,"r":1,$selector}}"""
 
     @Test
@@ -185,6 +227,20 @@ class LottieTextTest {
         val mixed = ops(says("AxB"), text = system)
         assertEquals(listOf(2, 1), listOf(mixed.count { it is DrawOp.Vector }, mixed.count { it is DrawOp.Text }))
         assertEquals(0, ops(says("xyz")).count { it is DrawOp.Text }, "without a text system there is nothing to draw them with")
+    }
+
+    @Test
+    fun aMaskCutsWhatNoPathCutsAsALayer() {
+        val mask = ""","masksProperties":[{"mode":"a","inv":false,"o":{"a":0,"k":100},"pt":{"a":0,"k":{"v":[[0,0],[9,0],[9,9]],
+            "i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]"""
+        val system = TextLayoutCache(FakeTextSystem())
+        fun layers(text: String): List<BlendMode> {
+            val scene = Scene()
+            animation(layer("""{"t":0,"s":${document(text)}}""", extra = mask)).paint(scene, 0f, 0f, 0f, 100f, 100f, system)
+            return scene.ops.filterIsInstance<DrawOp.PushLayer>().map { it.blend }
+        }
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers("xyz"))
+        assertEquals(emptyList(), layers("AB"), "letters with shapes are cut one by one")
     }
 
     @Test

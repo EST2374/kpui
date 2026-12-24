@@ -91,7 +91,7 @@ class ClockViewTest {
         window.click("edit-delete")
         window.renderFrame()
         assertTrue(model.alarms.isNotEmpty(), "asked first")
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.slide()
         assertTrue(model.alarms.isEmpty())
     }
@@ -162,5 +162,82 @@ class ClockViewTest {
         assertTrue(time.x >= 24f && half.x > time.x + time.width && half.x + half.width <= 320f - 24f, "$time $half")
         assertTrue(half.y > time.y && half.y + half.height <= time.y + time.height, "on one line: $time $half")
         model.release()
+    }
+
+    /** Android's question for the notifications, as a user who [answer]s it so. */
+    private class Asked(var state: PermissionState, var answer: PermissionState) : PlatformAsker {
+        var settingsOpened = 0
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <A> ask(request: PlatformRequest<A>): A {
+            val permissions = request as PermissionRequest
+            if (permissions.ask) state = answer
+            // Only a request tells a refusal for good from a plain one.
+            val told = if (!permissions.ask && state == PermissionState.DeniedForGood) PermissionState.Denied else state
+            return PermissionAnswer(permissions.permissions.associateWith { told }) as A
+        }
+
+        override suspend fun openSettings() {
+            settingsOpened++
+            state = PermissionState.Granted
+        }
+    }
+
+    @Test
+    fun anAlarmThatCouldNotBeStoppedOnTheScreenAsksForNotifications() {
+        val asker = Asked(PermissionState.Denied, answer = PermissionState.DeniedForGood)
+        val access = AccessModel(Need(listOf("notifications")), asker)
+        val window = window { ClockView(model, notifications = access) }
+        access.check()
+        window.advance(0)
+        val words = "Allow notifications."
+        assertFalse(window.shows(words), "nothing would ring yet")
+        model.requestAlarm(7, 45, days = 0, label = "", vibrate = true, skipUi = true)
+        window.advance(0)
+        assertTrue(window.shows(words))
+        window.click("tab-timer")
+        window.advance(0)
+        assertFalse(window.shows(words), "no timer runs")
+        window.click("timer-key-5")
+        window.advance(0)
+        window.click("timer-start")
+        window.advance(0)
+        assertTrue(window.shows(words))
+        // Refused for good: from then on the button leads to the settings.
+        window.click("clock-allow")
+        window.advance(0)
+        assertEquals(Access.DeniedForGood, access.access)
+        assertTrue(window.shows("Settings"))
+        window.click("clock-allow")
+        window.advance(0)
+        assertEquals(1, asker.settingsOpened)
+        assertFalse(window.shows(words))
+        access.release()
+    }
+
+    @Test
+    fun leavingAChangedAlarmAsksFirst() {
+        val window = window()
+        window.click("alarm-new")
+        window.slide()
+        window.click("edit-cancel")
+        window.slide()
+        assertNull(model.draft, "nothing changed, nothing to ask")
+        window.click("alarm-new")
+        window.slide()
+        window.click("day-0")
+        window.advance(0)
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.slide()
+        assertEquals(1, model.draft?.days)
+        window.click("edit-cancel")
+        window.advance(0)
+        window.click("confirm-action")
+        window.slide()
+        assertNull(model.draft)
+        assertTrue(model.alarms.isEmpty())
     }
 }

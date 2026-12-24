@@ -1696,7 +1696,7 @@ private fun appShots(shot: Shot) {
         then: (dev.kpui.examples.apps.settings.SettingsModel) -> Unit = {},
     ) {
         val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet())
-        if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
+        if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = dev.kpui.examples.apps.settings.Charging.No, battery = 37, powerSaving = true)
         val asker = object : dev.kpui.examples.apps.PlatformAsker {
             @Suppress("UNCHECKED_CAST")
             override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
