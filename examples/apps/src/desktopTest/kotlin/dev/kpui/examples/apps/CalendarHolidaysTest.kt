@@ -267,4 +267,18 @@ class CalendarHolidaysTest {
         window.advance(1000)
         assertEquals(emptySet(), model.holidayPlaces)
     }
+
+    @Test
+    fun whatItSaysStandsAboveThePhonesButtons() {
+        SystemAppearance.safeArea = Edges(24f, 0f, 48f, 0f)
+        try {
+            val window = window("AT")
+            model!!.problem = "The calendar could not be saved."
+            window.advance(1000)
+            val said = window.find { it.key == "problem" }.single().bounds
+            assertTrue(said.y + said.height <= 900f - 48f, "$said")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
 }

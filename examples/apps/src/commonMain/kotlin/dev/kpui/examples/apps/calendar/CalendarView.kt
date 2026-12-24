@@ -117,7 +117,9 @@ class CalendarView(
         }
         model.problem?.let { problem ->
             val undo = model.undo
-            snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() }, style = { id("problem"); bottom(28.px) })
+            snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() },
+                // The surface itself reaches under the phone's buttons, where nobody could press "Undo".
+                style = { id("problem"); bottom((16f + SystemAppearance.safeArea.bottom).px) })
         }
     }
 
