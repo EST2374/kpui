@@ -1,8 +1,11 @@
 package dev.kpui.shell
 
 import dev.kpui.*
+import dev.kpui.shell.idle.*
 import dev.kpui.shell.nightlight.night_off
 import dev.kpui.shell.nightlight.night_on
+import kotlin.concurrent.AtomicInt
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -13,6 +16,8 @@ import platform.posix.*
  * The system behind [ShellModel]: Hyprland over its sockets, D-Bus for notifications, tray,
  * media, Bluetooth and power, /proc and /sys, and for the rest the tools a Wayland desktop has
  * (pactl, brightnessctl, nmcli, wl-clipboard). What a machine lacks is left out of the bar.
+ * Starting such a tool takes the processor for longer than all the bar does in several seconds, so
+ * one is started only when something changed that it alone can tell, never just to look.
  *
  * Nothing is asked again and again while nobody looks: the bar's own state follows what the
  * system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the
@@ -58,6 +63,27 @@ internal class LinuxShell : ShellSystem {
             .associate { it.substringBeforeLast('=') to (it.substringAfterLast('=').toIntOrNull() ?: 0) }
         model.lastEmojis = saved["emojis"].orEmpty().split(' ').filter { it.isNotEmpty() }
         model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
+        model.ownWallpapers = saved["wallpapers"].orEmpty().split('\t').filter { '=' in it }
+            .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
+        SCHEMES.find { it.name == saved["scheme"] }?.let { model.scheme = it.name }
+        model.accent = colorOf(saved["accent"].orEmpty())
+        ShellShape.entries.find { it.name == saved["shape"] }?.let { model.shape = it }
+        model.wear(look)
+        saved["nightPlan"]?.split(' ')?.takeIf { it.size == 3 }?.let { (plan, from, until) ->
+            model.nightPlan = NightPlan.entries.find { it.name == plan } ?: NightPlan.Manual
+            if (minuteOf(from) != null) model.nightFrom = from
+            if (minuteOf(until) != null) model.nightUntil = until
+        }
+        saved["nightKelvin"]?.toIntOrNull()?.let { model.nightKelvin = it.coerceIn(2_500, 6_000) }
+        saved["idle"]?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (lock, off) -> model.idleLock = lock; model.idleOff = off }
+        saved["bar"]?.takeIf { it.isNotEmpty() }?.let { model.bar = barOf(it) }
+        model.dock = saved["dock"] == "true"
+        model.kept = saved["kept"].orEmpty().split('\t').filter { it.isNotEmpty() }
+        model.desktop = saved["desktop"].orEmpty().split(' ').mapNotNull { entry ->
+            val (name, x, y) = entry.split(':').takeIf { it.size == 3 } ?: return@mapNotNull null
+            val widget = DesktopWidget.entries.find { it.name == name } ?: return@mapNotNull null
+            widget to ((x.toFloatOrNull() ?: widget.x) to (y.toFloatOrNull() ?: widget.y))
+        }.toMap()
         useLocalNames()
         model.clock = now()
     }
@@ -74,13 +100,8 @@ internal class LinuxShell : ShellSystem {
     fun start(onCommand: (String) -> Unit) {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
-        connections = Connections(model, ::onUi)
-        scope.launch {
-            while (true) {
-                delay(millisToNextMinute())
-                model.clock = now()
-            }
-        }
+        connections = Connections(model, machine, ::onUi)
+        followClock { model.followNight() }
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
@@ -90,7 +111,7 @@ internal class LinuxShell : ShellSystem {
         readMedia = watcher { readPlayer() }
         readBluetooth = watcher { devices.readBluetooth() }
         readPower = watcher { devices.readPower() }
-        // One try to connect is a dozen changes within a tenth of a second, and each look starts nmcli three times.
+        // One try to connect is a dozen changes within a tenth of a second.
         val readNetwork = watcher(settle = 400) { connections.read() }
         val readLight = watcher { readLights() }
         whileShown(Page.System, millis = 1_000) { readLoad() }
@@ -104,17 +125,16 @@ internal class LinuxShell : ShellSystem {
         val changes = BusListener(
             system = true, names = emptyList(),
             rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
-                "type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager'",
+                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'",
         ) {
             when {
                 it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
                 it.path.startsWith("/org/freedesktop/UPower") -> readPower()
-                it.path.startsWith("/org/freedesktop/NetworkManager") -> readNetwork()
+                it.path.startsWith(Connections.MANAGER_PATH) -> readNetwork()
             }
         }
         Threads.forever("kpui-shell-system-bus") { changes.run() }
-        // Its own asking makes "client" events, which say nothing about the sound.
-        listenTo("pactl subscribe", '\n', { readAudio() }) { if ("client" !in it) readAudio() }
+        listenTo("pactl subscribe", '\n', { askAgain(SoundPart.entries) }, ::soundChanged)
         watchClipboard()
         // The kernel tells of the screen's light, and of a keyboard's where its own keys change it.
         Threads.forever("kpui-shell-backlight") {
@@ -124,7 +144,8 @@ internal class LinuxShell : ShellSystem {
         if (hyprland != null) {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0) { readWindows(hyprland) }
-            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() } }
+            val readLayout = watcher(millis = NEVER) { readLayout(hyprland) }
+            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() else if (name == "activelayout" || name == "configreloaded") readLayout() } }
         }
         scope.launch {
             while (true) {
@@ -133,6 +154,10 @@ internal class LinuxShell : ShellSystem {
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
+        if (locker == null) scope.launch { guardSession() }
+        model.followNight()
+        setIdle(model.idleLock, model.idleOff)
+        if (backlight == null) aside { findMonitorLights() }
     }
 
     /**
@@ -152,8 +177,8 @@ internal class LinuxShell : ShellSystem {
         return { asked.trySend(Unit) }
     }
 
-    /** The control center's page that shows, null while it is closed. Only the UI thread touches it. */
-    private var looking: Page? = null
+    /** The control center's page that shows, null while it is closed. Only the UI thread changes it. */
+    @Volatile private var looking: Page? = null
     private val lookers = ArrayList<Channel<Unit>>()
 
     /** Runs [read] every [millis] while one of [pages] shows, and at once when one comes up. */
@@ -184,7 +209,7 @@ internal class LinuxShell : ShellSystem {
             while (true) {
                 val began = millis()
                 onStart()
-                val code = follow("exec setpriv --pdeathsig TERM $command", end.code.toByte()) { onPiece(it.decodeToString()) }
+                val code = follow("LC_ALL=C exec setpriv --pdeathsig TERM $command", end.code.toByte()) { onPiece(it.decodeToString()) }
                 seconds = pause(seconds, ran = millis() - began, installed = code != NOT_FOUND)
                 sleep(seconds.toUInt())
             }
@@ -192,6 +217,9 @@ internal class LinuxShell : ShellSystem {
     }
 
     private suspend fun onUi(block: () -> Unit) = withContext(Kpui.uiDispatcher) { block() }
+
+    /** A pause for what runs on one of the [Threads], which cannot wait themselves without waking all the time. */
+    private suspend fun rest(millis: Long) = withContext(Kpui.uiDispatcher) { delay(millis) }
 
     /** Does [action] soon, after what was asked for before it. */
     private fun later(action: suspend () -> Unit) {
@@ -223,6 +251,19 @@ internal class LinuxShell : ShellSystem {
     // Hyprland starts it, not this program: the app outlives the bar.
     override fun launch(app: App) = later { hyprland?.run(app.command) }
 
+    override fun focusWindow(window: OpenWindow) {
+        scope.launch {
+            // When the switcher's surface goes, Hyprland gives the keyboard back to the window that had it before.
+            delay(60)
+            later { hyprland?.focusWindow(window.id) }
+        }
+    }
+    override fun closeWindow(window: OpenWindow) = later { hyprland?.closeWindow(window.id) }
+    override fun readWindows(then: () -> Unit) = later {
+        hyprland?.let { readOpenWindows(it, parseJson(it.request("j/activewindow").orEmpty()).at("address") as? String) }
+        onUi(then)
+    }
+
     override fun session(action: SessionAction) = aside {
         when (action) {
             SessionAction.Lock -> lock()
@@ -233,31 +274,146 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
+    /** The command that locks instead of this shell's own lock screen; what else locks, such as before sleep, is then its business too. */
+    private val locker = environment("KPUI_SHELL_LOCK")
+
     /**
-     * This shell has no lock screen of its own: it runs the command `KPUI_SHELL_LOCK` names, or
-     * else a locker that is installed, or else asks the session to lock, which a program that
-     * waits for that (hypridle, swayidle) answers.
+     * Shows the shell's own lock screen, or runs the command `KPUI_SHELL_LOCK` names. Where the
+     * one of its own cannot work (no PAM), it tries a locker that is installed, or else asks the
+     * session to lock, which a program that waits for that (hypridle, swayidle) answers.
      */
     private suspend fun lock() {
-        val named = environment("KPUI_SHELL_LOCK")
-        if (named != null) { if (output(named) != null) return } else {
+        if (locker != null) { if (output(locker) != null) return } else {
+            if (lockScreen()) return
             for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
             if (output("loginctl lock-session") != null) return
         }
-        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is no screen locker. Install hyprlock or swaylock, or name a command in KPUI_SHELL_LOCK.", urgent = true)) }
+        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
+    }
+
+    /** Whether the lock screen is up; only the UI thread touches it. */
+    private var locking: CompletableDeferred<Boolean>? = null
+
+    /** Starts the lock screen, a process of its own ([lockSession]), and tells whether the session is locked now. */
+    private suspend fun lockScreen(): Boolean = withContext(Kpui.uiDispatcher) {
+        locking?.let { return@withContext it.await() }
+        val locked = CompletableDeferred<Boolean>()
+        locking = locked
+        val weather = model.weather?.let { " --weather ${it.code},${if (it.day) 1 else 0},${it.temperature}" }.orEmpty()
+        aside {
+            // It is not tied to this program's life: the session stays locked when that ends.
+            follow("exec ${quote(ownPath())} lock$weather", '\n'.code.toByte()) {
+                val line = it.decodeToString()
+                println("kpui-shell lock: $line")
+                if (line == "locked" && locked.complete(true)) aside { hint(true) }
+            }
+            onUi { locking = null }
+            if (!locked.complete(false)) hint(false)
+        }
+        locked.await()
+    }
+
+    private fun ownPath(): String = memScoped {
+        val path = allocArray<ByteVar>(PATH_MAX)
+        val length = readlink("/proc/self/exe", path, (PATH_MAX - 1).convert()).toInt()
+        path.readBytes(length.coerceAtLeast(0)).decodeToString()
+    }
+
+    private var loginSession: String? = null
+
+    /** Tells logind whether the session is locked, for those who ask it. */
+    private suspend fun hint(locked: Boolean) { loginSession?.let { machine.call(LOGIN, it, "$LOGIN.Session", "SetLockedHint", "b", locked) } }
+
+    /** Keeps the machine awake until the session is locked when it is about to sleep, and locks when logind is asked to. */
+    private suspend fun guardSession() {
+        loginSession = environment("XDG_SESSION_ID")?.let { machine.call(LOGIN, "/org/freedesktop/login1", "$LOGIN.Manager", "GetSession", "s", it) }?.firstOrNull() as? String
+        suspend fun hold() = machine.call(LOGIN, "/org/freedesktop/login1", "$LOGIN.Manager", "Inhibit", "ssss", "sleep", "kpui shell", "Locks the session first", "delay")?.firstOrNull() as? Int
+        var held = hold()
+        val told = Channel<Boolean>(Channel.UNLIMITED)
+        val listener = BusListener(system = true, names = emptyList(), rules = listOf("type='signal',sender='$LOGIN'")) {
+            when (it.member) {
+                "PrepareForSleep" -> told.trySend(it.args.firstOrNull() == true)
+                "Lock" -> if (it.path == loginSession) scope.launch { lockScreen() }
+            }
+        }
+        Threads.forever("kpui-shell-login") { listener.run() }
+        for (sleeping in told) {
+            if (sleeping) {
+                // logind waits five seconds at most, whatever is held.
+                withTimeoutOrNull(4_000) { lockScreen() }
+                held?.let { close(it) }
+                held = null
+            } else if (held == null) held = hold()
+        }
+    }
+
+    /** What the lock screen's own process follows: the time, what plays and the battery. */
+    fun startLock() {
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        devices = Devices(model, machine, ::onUi)
+        followClock()
+        readMedia = watcher { readPlayer() }
+        val readPower = watcher { devices.readPower() }
+        val players = BusListener(system = false, names = emptyList(), rules = listOf("type='signal',path='$MPRIS_PATH',member='PropertiesChanged'")) { readMedia() }
+        Threads.forever("kpui-shell-players") { players.run() }
+        val power = BusListener(system = true, names = emptyList(), rules = listOf("type='signal',sender='${Devices.UPOWER}'")) { readPower() }
+        Threads.forever("kpui-shell-power") { power.run() }
+    }
+
+    private fun followClock(onMinute: () -> Unit = {}) {
+        scope.launch {
+            while (true) {
+                delay(millisToNextMinute())
+                model.clock = now()
+                onMinute()
+            }
+        }
     }
 
     private suspend fun readWindows(hyprland: Hyprland) {
         val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
-        val active = (parseJson(hyprland.request("j/activeworkspace") ?: return).at("id") as? Double)?.toInt() ?: return
-        val title = parseJson(hyprland.request("j/activewindow") ?: return).at("title") as? String ?: ""
-        val known = workspaces.map { Workspace((it.at("id") as? Double)?.toInt() ?: 0, (it.at("windows") as? Double)?.toInt() ?: 0) }
+        val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
+        val active = parseJson(hyprland.request("j/activewindow") ?: return)
+        val title = active.at("title") as? String ?: ""
+        // Only the dock shows them all the time.
+        if (model.dock) readOpenWindows(hyprland, active.at("address") as? String)
+        val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
+        val screens = monitors.map { monitor ->
+            val shown = number(monitor.at("activeWorkspace", "id"))
+            ScreenState(monitor.at("name") as? String ?: "", shown, workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "")
+        }
+        val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return
         onUi {
             model.workspaces = known
-            model.activeWorkspace = active
+            model.screens = screens
+            model.focusedScreen = focused
+            model.activeWorkspace = model.workspaceOn(focused)
             model.windowTitle = title
         }
     }
+
+    private suspend fun readOpenWindows(hyprland: Hyprland, active: String?) {
+        val all = parseJson(hyprland.request("j/clients") ?: return) as? List<*> ?: return
+        val windows = all.mapNotNull {
+            val id = it.at("address") as? String ?: return@mapNotNull null
+            val app = it.at("class") as? String ?: ""
+            if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
+            OpenWindow(id, app, it.at("title") as? String ?: "", number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
+        }
+        onUi { model.windows = windows }
+    }
+
+    private suspend fun readLayout(hyprland: Hyprland) {
+        val keyboards = parseJson(hyprland.request("j/devices") ?: return).at("keyboards") as? List<*> ?: return
+        val main = keyboards.find { it.at("main") == true } ?: keyboards.firstOrNull() ?: return
+        val layouts = (main.at("layout") as? String).orEmpty().split(',').map { it.trim() }
+        val shown = if (layouts.size < 2) "" else layouts.getOrNull(number(main.at("active_layout_index"))).orEmpty().uppercase()
+        onUi { model.keyboardLayout = shown }
+    }
+
+    override fun nextLayout() = later { hyprland?.request("switchxkblayout all next") }
+
+    private fun number(value: Any?) = (value as? Double)?.toInt() ?: 0
 
     /** The applications of the system and the user; the user's file wins over one of the same name. */
     private fun readApps(): List<App> {
@@ -269,7 +425,7 @@ internal class LinuxShell : ShellSystem {
                 if (file.endsWith(".desktop") && file !in files) files[file] = "$directory/applications/$file"
             }
         }
-        return files.values.mapNotNull { path -> readText(path)?.let(::parseDesktopEntry) }
+        return files.mapNotNull { (file, path) -> readText(path)?.let(::parseDesktopEntry)?.copy(file = file.removeSuffix(".desktop")) }
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
@@ -288,35 +444,43 @@ internal class LinuxShell : ShellSystem {
     override fun setStream(id: Int, volume: Float) = set("stream $id", "pactl set-sink-input-volume $id ${percent(volume)}%")
     override fun muteStream(id: Int, muted: Boolean) = set("stream mute $id", "pactl set-sink-input-mute $id ${if (muted) 1 else 0}")
 
+    private val sound = Sound()
+    @Volatile private var monitors = emptySet<Int>()
+    /** 1 for each [SoundPart] that is not what was last read. */
+    private val stale = List(SoundPart.entries.size) { AtomicInt(0) }
+
+    /** A line of `pactl subscribe`; on the thread that follows it. */
+    private fun soundChanged(event: String) {
+        val part = soundPart(event, monitors) ?: return
+        stale[part.ordinal].value = 1
+        // An application that plays tells of itself all the time: nothing wakes for it unless it shows.
+        if (wanted(part)) readAudio()
+    }
+
+    private fun askAgain(parts: List<SoundPart>) {
+        for (part in parts) stale[part.ordinal].value = 1
+        readAudio()
+    }
+
+    private fun wanted(part: SoundPart) = part != SoundPart.Streams || looking == Page.Audio
+
+    /** Asks for what changed since the last time, which mostly is one thing. */
     private suspend fun readSound() {
-        val info = parseJson(output("LC_ALL=C pactl -f json info") ?: return)
-        val sinks = parseJson(output("LC_ALL=C pactl -f json list sinks") ?: return) as? List<*> ?: return
-        val sources = (parseJson(output("LC_ALL=C pactl -f json list sources") ?: return) as? List<*>).orEmpty()
-            .filter { !(it.at("name") as? String).orEmpty().endsWith(".monitor") }
-        val playing = (parseJson(output("LC_ALL=C pactl -f json list sink-inputs") ?: return) as? List<*>).orEmpty()
-        fun volume(of: Any?) = ((of.at("volume") as? Map<*, *>)?.values?.firstOrNull().at("value_percent") as? String)?.trim()?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
-        // "Meteor Lake-P HD Audio Controller Speaker": what all of a card's names begin with says nothing.
-        fun devices(all: List<*>): List<AudioDevice> {
-            val names = all.map { it.at("description") as? String ?: "" }
-            val shared = if (names.size < 2) "" else names.reduce { a, b -> a.commonPrefixWith(b) }.substringBeforeLast(' ', "")
-            return all.mapIndexed { i, it -> AudioDevice(it.at("name") as? String ?: "", names[i].removePrefix(shared).trim().ifEmpty { names[i] }) }
+        // Not while a slider is dragged: what is read then is over already.
+        while (!settled) rest(300)
+        val answered = ArrayList<SoundPart>()
+        for (part in SoundPart.entries) {
+            if (!wanted(part) || stale[part.ordinal].getAndSet(0) == 0) continue
+            val answer = output("LC_ALL=C exec pactl -f json ${part.question}")
+            // No sound server: it is asked again once there is one, see [listenTo], or at the next look.
+            // The others would fail as well.
+            if (answer == null) { stale[part.ordinal].value = 1; break }
+            sound.take(part, answer)
+            answered.add(part)
         }
-        val output = info.at("default_sink_name") as? String ?: ""
-        val input = info.at("default_source_name") as? String ?: ""
-        val sink = sinks.find { it.at("name") == output }
-        val source = sources.find { it.at("name") == input }
-        val streams = playing.mapNotNull {
-            val name = it.at("properties", "application.name") ?: it.at("properties", "media.name")
-            AudioStream((it.at("index") as? Double)?.toInt() ?: return@mapNotNull null, name as? String ?: "Application", volume(it) ?: 0f, it.at("mute") == true)
-        }
-        if (!settled) { delay(1_000); readAudio(); return }
-        onUi {
-            model.volume = volume(sink)?.coerceIn(0f, 1f)
-            model.muted = sink.at("mute") == true
-            model.microphone = volume(source)?.coerceIn(0f, 1f)
-            model.microphoneMuted = source.at("mute") == true
-            model.audio = Audio(devices(sinks), devices(sources), output, input, streams)
-        }
+        if (answered.isEmpty()) return
+        monitors = sound.monitors
+        if (settled) onUi { sound.show(model) } else askAgain(answered)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -325,7 +489,7 @@ internal class LinuxShell : ShellSystem {
 
     override fun media(player: String, command: MediaCommand) = later {
         session.call(player, MPRIS_PATH, MPRIS_PLAYER, command.name)
-        delay(150)
+        rest(150)
         readMedia()
     }
 
@@ -369,7 +533,24 @@ internal class LinuxShell : ShellSystem {
     private val backlight = listFiles("/sys/class/backlight").firstOrNull()
     private val keyboard = listFiles("/sys/class/leds").firstOrNull { it.endsWith("kbd_backlight") }
 
-    override fun setBrightness(brightness: Float) = set("brightness", "brightnessctl -d ${quote(backlight.orEmpty())} set ${percent(brightness)}%")
+    override fun setBrightness(brightness: Float) {
+        // Without checking what came of it, which takes the monitor as long again.
+        val monitors = monitorLights.joinToString("; ") { "ddcutil --bus $it --noverify setvcp 10 ${percent(brightness)}" }
+        set("brightness", monitors.ifEmpty { "brightnessctl -d ${quote(backlight.orEmpty())} set ${percent(brightness)}%" })
+    }
+
+    /** The I2C buses of the monitors that let their brightness be set over the cable (DDC/CI), where there is no screen of the machine's own. */
+    private var monitorLights = emptyList<Int>()
+
+    private suspend fun findMonitorLights() {
+        val buses = output("ddcutil detect --brief").orEmpty().lines().filter { "/dev/i2c-" in it }.mapNotNull { it.substringAfter("/dev/i2c-").trim().toIntOrNull() }
+        // "VCP 10 C 70 100": what it is, and the most it can be.
+        val able = buses.mapNotNull { bus ->
+            val (now, most) = output("ddcutil --bus $bus --brief getvcp 10")?.trim()?.split(' ')?.takeIf { it.size == 5 }?.drop(3)?.map { it.toFloatOrNull() ?: 0f } ?: return@mapNotNull null
+            if (most > 0f) bus to now / most else null
+        }
+        if (able.isNotEmpty()) onUi { monitorLights = able.map { it.first }; model.brightness = able.first().second }
+    }
     override fun setKeyLight(brightness: Float) = set("keyboard", "brightnessctl -d ${quote(keyboard.orEmpty())} set ${percent(brightness)}%")
 
     private suspend fun readLights() {
@@ -379,12 +560,38 @@ internal class LinuxShell : ShellSystem {
         }
         val screen = backlight?.let { share("/sys/class/backlight/$it") }
         val keys = keyboard?.let { share("/sys/class/leds/$it") }
-        if (settled) onUi { model.brightness = screen; model.keyLight = keys }
+        if (settled) onUi { if (monitorLights.isEmpty()) model.brightness = screen; model.keyLight = keys }
     }
 
-    override fun setNightLight(on: Boolean) = later {
-        // About 4000 K.
-        if (!on) night_off() else if (night_on(1.0, 0.83, 0.62) == 0) onUi { model.nightLight = false }
+    override fun setNightLight(on: Boolean, kelvin: Int) = later {
+        val (red, green, blue) = warmth(kelvin)
+        if (!on) night_off() else if (night_on(red, green, blue) == 0) onUi { model.nightLight = false }
+    }
+
+    private var idling: CPointer<idle_watch>? = null
+
+    override fun setIdle(lock: Int, off: Int) {
+        idling?.let { idle_stop(it) }
+        idling = null
+        if (lock == 0 && off == 0) return
+        whenIdle = { which, idle ->
+            scope.launch {
+                when {
+                    // Whatever brought somebody back, they want to see.
+                    !idle -> if (which == SCREENS_OFF) later { hyprland?.light(true) }
+                    model.caffeine -> {}
+                    which == SCREENS_OFF -> later { hyprland?.light(false) }
+                    else -> session(SessionAction.Lock)
+                }
+            }
+        }
+        val watch = idle_open(lock * 60_000, off * 60_000, staticCFunction { which, idle -> whenIdle(which, idle != 0) }) ?: return
+        idling = watch
+        aside { idle_run(watch) }
+    }
+
+    override fun setDark(dark: Boolean?) {
+        if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
     }
 
     private var awake: CPointer<FILE>? = null
@@ -497,7 +704,7 @@ internal class LinuxShell : ShellSystem {
         if (new == old) return@aside
         if (!writeText("$monitorFile.kpui-old", old) || !writeText(monitorFile, new)) return@aside onUi { model.monitorTrouble = "Could not write $monitorFile" }
         hyprland?.request("reload")
-        delay(800)
+        rest(800)
         readMonitors()
         scope.launch {
             confirming?.cancel()
@@ -516,17 +723,28 @@ internal class LinuxShell : ShellSystem {
         if (!keep) aside {
             rename("$monitorFile.kpui-old", monitorFile)
             hyprland?.request("reload")
-            delay(800)
+            rest(800)
             readMonitors()
         }
     }
 
+    override fun pickColor() = aside {
+        val color = output("hyprpicker --format=hex")?.trim()?.takeIf { it.isNotEmpty() } ?: return@aside
+        feed("wl-copy --type 'text/plain;charset=utf-8'", color.encodeToByteArray())
+        onUi { model.notify(Notice(-3, "Colour", color, "Copied")) }
+    }
+
     override fun screenshot(kind: Screenshot) = aside {
+        if (kind == Screenshot.Copy) {
+            if (output("area=\$(slurp) && grim -g \"\$area\" - | wl-copy --type image/png") != null) onUi { model.notify(Notice(-2, "Screenshot", "Copied", "It is kept nowhere else", millis = 2_500)) }
+            return@aside
+        }
         val folder = "$pictureFolder/Screenshots"
         makeDirectories(folder)
         val file = "$folder/${output("date +%F_%H-%M-%S")?.trim() ?: return@aside}.png"
         val taken = when (kind) {
             Screenshot.Screen -> output("grim ${quote(file)}")
+            Screenshot.Copy -> null
             // Escape ends slurp with a failure, and nothing is taken.
             Screenshot.Region -> output("area=\$(slurp) && grim -g \"\$area\" ${quote(file)}")
             Screenshot.Annotate -> output("grim - | satty --filename - --fullscreen --early-exit --copy-command wl-copy --output-filename ${quote(file)}")
@@ -549,6 +767,7 @@ internal class LinuxShell : ShellSystem {
             panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
+            panel == Panel.Control && page == Page.Audio -> readAudio()
         }
     }
 
@@ -568,7 +787,7 @@ internal class LinuxShell : ShellSystem {
         val now = now()
         fun two(value: Int) = value.toString().padStart(2, '0')
         val weather = output("curl -fsS --max-time 20 --url ${quote(url)}")?.let { parseWeather(it, place.first, "${now.year}-${two(now.month)}-${two(now.day)}T${two(now.hour)}") }
-        onUi { if (weather != null) model.weather = weather; model.weatherTrouble = if (weather == null) "The weather could not be read" else "" }
+        onUi { if (weather != null) { model.weather = weather; model.followNight() }; model.weatherTrouble = if (weather == null) "The weather could not be read" else "" }
         return weather != null
     }
 
@@ -641,7 +860,7 @@ internal class LinuxShell : ShellSystem {
             return "${((all - left) * 10).roundToInt() / 10f} / ${(all * 10).roundToInt() / 10f} GiB"
         }
         val seconds = firstLine("/proc/uptime")?.substringBefore('.')?.toLongOrNull() ?: 0L
-        val disk = output("df -B1 --output=used,size /")?.lines()?.getOrNull(1)?.trim()?.split(Regex("\\s+"))?.mapNotNull { it.toDoubleOrNull() }
+        val disk = usedAndSize("/")
         val name = readText("/etc/os-release").orEmpty().lines().firstOrNull { it.startsWith("PRETTY_NAME=") }?.substringAfter('=')?.trim('"')
         val processor = readText("/proc/cpuinfo").orEmpty().lines().firstOrNull { it.startsWith("model name") }?.substringAfter(':')?.trim()?.replace(Regex("\\((R|TM)\\)"), "")
         val version = parseJson(hyprland?.request("j/version") ?: "").at("version") as? String
@@ -650,7 +869,7 @@ internal class LinuxShell : ShellSystem {
             listOfNotNull(name?.let { "System" to it }, "Kernel" to firstLine("/proc/sys/kernel/osrelease").orEmpty(), version?.let { "Hyprland" to it }, processor?.let { "Processor" to it }),
             listOfNotNull(
                 "Load" to firstLine("/proc/loadavg").orEmpty().split(' ').take(3).joinToString(" / "), "Memory" to used("MemTotal", "MemAvailable"),
-                "Swap" to used("SwapTotal", "SwapFree"), disk?.takeIf { it.size == 2 }?.let { "Disk" to "${(it[0] / 1e9).roundToInt()} / ${(it[1] / 1e9).roundToInt()} GB" },
+                "Swap" to used("SwapTotal", "SwapFree"), disk?.let { (used, size) -> "Disk" to "${(used / 1e9).roundToInt()} / ${(size / 1e9).roundToInt()} GB" },
             ),
         )
         onUi { model.facts = facts }
@@ -691,6 +910,9 @@ internal class LinuxShell : ShellSystem {
     private companion object {
         /** There is no standard place for their names; other shells bring a list. */
         val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
+        /** The second of the two times [idle_open] waits for. */
+        const val SCREENS_OFF = 1
+        const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 
@@ -704,7 +926,10 @@ internal class LinuxShell : ShellSystem {
         /** The events after which workspaces, the active window or its title may differ. */
         val WINDOW_EVENTS = setOf(
             "workspace", "createworkspace", "destroyworkspace", "focusedmon", "activewindow",
-            "openwindow", "closewindow", "movewindow", "windowtitle",
+            "openwindow", "closewindow", "movewindow", "windowtitle", "moveworkspace", "monitoradded", "monitorremoved",
         )
     }
 }
+
+/** What to do when nobody is there any more, or somebody again. C calls it back through a function that can hold nothing itself. */
+private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }

@@ -20,6 +20,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect as Pixels
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -36,6 +37,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.WindowInsets
+import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.Rect
@@ -45,11 +47,14 @@ import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
@@ -93,7 +98,6 @@ class LauncherActivity : Activity() {
     private var inFront = false
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
-    private var lightTop: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,14 +122,10 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
-        // With three-button navigation Android puts a scrim behind the buttons for contrast; a
-        // home screen shows the wallpaper there instead. Only after the content is set: building
-        // the window's decor reads the theme's value and would overwrite this one.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
-            readWallpaperTop()
+            readWallpaper()
         }
         BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
@@ -145,61 +145,79 @@ class LauncherActivity : Activity() {
         val hidden = bar != null && !bar.covering
         if (barHidden != hidden) {
             barHidden = hidden
+            model.ownStatusBar = hidden
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
-        val light = if (model.drawerOpen) false else lightTop ?: model.darkSigns
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(light) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns) else null)
     }
 
     /**
-     * Looks how bright the wallpaper is behind the bar itself. Android tells an app only about
-     * the picture as a whole, which can be dark below a white sky, and shows the picture to
-     * those that may manage all files, as kpui's file manager asks to; without that the
-     * whole picture's tone has to do.
+     * Looks how bright the wallpaper is behind each bar. Android tells an app only about the
+     * picture as a whole, which can be dark below a white sky, and shows the picture to those
+     * that may manage all files, as kpui's file manager asks to; without that the whole
+     * picture's tone has to do.
      */
-    private fun readWallpaperTop() {
+    private fun readWallpaper() {
         if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) return
-        val size = resources.displayMetrics.let { it.widthPixels to it.heightPixels }
-        thread(name = "wallpaper-top") {
-            val light = try {
+        val screen = getSystemService(WindowManager::class.java).currentWindowMetrics
+        val bars = screen.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        val width = screen.bounds.width()
+        val height = screen.bounds.height()
+        val top = Pixels(0, 0, width, bars.top)
+        // Turned, the three buttons are at a side.
+        val buttons = when {
+            bars.bottom > 0 -> Pixels(0, height - bars.bottom, width, height)
+            bars.right > 0 -> Pixels(width - bars.right, 0, width, height)
+            else -> Pixels(0, 0, bars.left, height)
+        }
+        thread(name = "wallpaper") {
+            val grounds = try {
                 val manager = WallpaperManager.getInstance(applicationContext)
                 // A live one has a picture too, but not the one that is seen.
                 if (manager.wallpaperInfo != null) null
-                else (manager.drawable as? BitmapDrawable)?.bitmap?.let { isTopLight(it, size.first, size.second) }
+                else (manager.drawable as? BitmapDrawable)?.bitmap?.let { hardware ->
+                    // A hardware bitmap has no pixels to read.
+                    val picture = if (hardware.config == Bitmap.Config.HARDWARE) hardware.copy(Bitmap.Config.ARGB_8888, false) else hardware
+                    groundOf(picture, top, width, height) to groundOf(picture, buttons, width, height)
+                }
             } catch (e: Exception) {
                 null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                lightTop = light
+                model.behindStatusBar = grounds?.first
+                model.behindButtons = grounds?.second
                 placeStatusBar()
             }
         }
     }
 
-    /** Whether the strip of [picture] behind the status bar is light, filled to a screen of [width] by [height]. */
-    private fun isTopLight(picture: Bitmap, width: Int, height: Int): Boolean {
+    /** What [picture] has at [bar] when it fills a screen of [width] by [height]; `null` for a bar that is not there. */
+    private fun groundOf(picture: Bitmap, bar: Pixels, width: Int, height: Int): BarGround? {
+        if (bar.isEmpty) return null
         val scale = maxOf(width / picture.width.toFloat(), height / picture.height.toFloat())
-        val shown = (width / scale).toInt().coerceIn(1, picture.width)
-        val left = (picture.width - shown) / 2
-        val top = ((picture.height - height / scale) / 2).toInt().coerceAtLeast(0)
-        val strip = (height * BAR_SHARE / scale).toInt().coerceIn(1, picture.height - top)
-        // The hardware bitmap has no pixels to read; one small copy averages them.
-        val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
-        val part = Bitmap.createBitmap(readable, left, top, shown, strip)
-        val small = Bitmap.createScaledBitmap(part, 16, 2, true)
-        // Each end by itself: dark signs on a dark half cannot be read, while white ones have a
-        // shade behind them.
-        return listOf(0 until 8, 8 until 16).all { half ->
-            half.sumOf { x -> (0 until 2).sumOf { y -> Color.luminance(small.getPixel(x, y)).toDouble() } } / 16 > LIGHT_LUMINANCE
-        }
+        val left = ((picture.width - width / scale) / 2 + bar.left / scale).toInt().coerceIn(0, picture.width - 1)
+        val top = ((picture.height - height / scale) / 2 + bar.top / scale).toInt().coerceIn(0, picture.height - 1)
+        val part = Bitmap.createBitmap(
+            picture, left, top,
+            (bar.width() / scale).toInt().coerceIn(1, picture.width - left),
+            (bar.height() / scale).toInt().coerceIn(1, picture.height - top),
+        )
+        // One small copy averages the pixels.
+        val upright = bar.height() > bar.width()
+        val small = Bitmap.createScaledBitmap(part, if (upright) 2 else 16, if (upright) 16 else 2, true)
+        fun half(from: Int) = (0 until 16).sumOf { i ->
+            val along = from + i / 2
+            Color.luminance(if (upright) small.getPixel(i % 2, along) else small.getPixel(along, i % 2)).toDouble()
+        } / 16
+        return BarGround.of(half(0), half(8))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Turned, another strip of the wallpaper is behind the bar.
-        readWallpaperTop()
+        readWallpaper()
     }
 
     override fun onPause() {
@@ -279,14 +297,8 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
-        /** The status bar's part of the screen's height, about. */
-        private const val BAR_SHARE = 0.045f
-
         /** How long after the start the launcher looks whether the steps are counted. */
         private const val STEPS_AFTER_MILLIS = 1_500L
-
-        /** From here on black is easier to read on a colour than white, by WCAG's contrast (0.18), and a bit. */
-        private const val LIGHT_LUMINANCE = 0.3
 
         /**
          * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
@@ -344,6 +356,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val user = Process.myUserHandle()
     private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
+
+    // As large as the menu of an app draws them.
+    private val shortcutSide = (24 * context.resources.displayMetrics.density).toInt()
     private val icons = HashMap<String, Image>()
 
     override fun apps(): List<LauncherApp> =
@@ -503,7 +518,12 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return found
             .filter { it.isEnabled }
             .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
-            .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+            // No more than are shown: every icon is drawn while the menu opens.
+            .take(LauncherModel.MAX_SHORTCUTS)
+            .map { info ->
+                val icon = runCatching { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }.getOrNull()
+                AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon?.toImage(shortcutSide))
+            }
     }
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
@@ -575,16 +595,18 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun openSettings(page: SettingsPage) = start(Intent(page.id))
 
-    override fun searchWeb(query: String) {
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
         try {
             context.startActivity(search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         } catch (e: ActivityNotFoundException) {
-            // No app answers web searches (some browsers do not): the browser gets the search.
+            // No app answers web searches (some browsers do not): the browser gets the search,
+            // with the engine the launcher starts out with.
         } catch (e: SecurityException) {
         }
-        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+        LauncherSettings().searchEngine.address(query)?.let { start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
     }
 
     /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
