@@ -453,6 +453,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var dragHandler: ((DragEvent) -> Unit)? = null
     internal var dragAxis = DragAxis.Both
+    internal var heldDragHandler: ((DragEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var filesOverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
@@ -587,7 +588,8 @@ open class Div : Element(), Styled, ParentElement {
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onPressCancel" to pressCancelHandler,
-            "onMouseMove" to mouseMoveHandler, "onDrag" to dragHandler, "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
+            "onMouseMove" to mouseMoveHandler, "onDrag" to dragHandler, "onDragAfterLongPress" to heldDragHandler,
+            "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
@@ -787,6 +789,22 @@ open class Div : Element(), Styled, ParentElement {
      * [DragEvent.propagate] on the start leaves the drag to the elements around.
      */
     fun onDrag(axis: DragAxis = DragAxis.Both, handler: (DragEvent) -> Unit): Div = apply { dragHandler = handler; dragAxis = axis }
+
+    /**
+     * Like [onDrag], but a finger has to rest on the element first ([TouchSettings.longPressMillis]):
+     * for what is picked up out of something that scrolls, a row to move, an icon, a selection to
+     * draw. [GesturePhase.Start] comes when the time is up, before the finger has moved, with
+     * the tick of a long press. A finger that moves earlier scrolls the list or drags something
+     * else, and one that lifts earlier clicks.
+     *
+     * A mouse has no long press: with it the drag begins as an [onDrag] in any direction does.
+     * An element can have both, one to push a row aside, say, and one to pick it up; a mouse
+     * then gets this one where the other's axis does not fit.
+     *
+     * It takes the place of [onLongPress] on the same element: a drag that ends where it began
+     * ([DragEvent.movedX] and [DragEvent.movedY] are 0) was a long press and nothing more.
+     */
+    fun onDragAfterLongPress(handler: (DragEvent) -> Unit): Div = apply { heldDragHandler = handler }
 
     fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
     /**
@@ -1185,7 +1203,7 @@ open class Div : Element(), Styled, ParentElement {
 
     private val isInteractive: Boolean
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
-            mouseMoveHandler != null || dragHandler != null || hoverHandler != null || scrollHandler != null ||
+            mouseMoveHandler != null || dragHandler != null || heldDragHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||

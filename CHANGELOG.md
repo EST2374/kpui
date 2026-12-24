@@ -64,6 +64,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   shown and whenever layout gives it another size. A state it sets is drawn before the frame
   shows. `windowSize()` stood in for it, which holds the system's bars and the panels beside the
   element, too.
+- `kpui-core`: `Div.onDragAfterLongPress { }`, a drag that begins once a finger has rested on the
+  element: a row picked up out of a list that scrolls, an icon, a selection to draw. A mouse
+  drags at once. A drag that is cancelled also says rightly that a finger made it.
 - `kpui-core`: once an element's `onDrag` has begun, the other elements that had the press hear
   `onPressCancel` and not the release. A flick on an element in a `pager` turned the page as
   well. A finger's drag also leaves focus, and with it the soft keyboard, where it is.

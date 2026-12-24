@@ -394,4 +394,93 @@ class DragTest {
         window.draw(200f, 400f)
         assertEquals(0f, window.pageX())
     }
+
+    /** A list whose rows are picked up by a long press and pushed aside without one. */
+    private fun sortable(handle: ScrollHandle): Element = div {
+        div {
+            size(200.px); overflowYScroll(); trackScroll(handle)
+            for (i in 0 until 40) div {
+                h(40.px); onClick { log += "click" }; drags("aside", DragAxis.Horizontal)
+                onDragAfterLongPress { events += it; log += "held ${it.phase}" + if (it.cancelled) " cancelled" else "" }
+            }
+        }
+    }
+
+    private fun Window.rest(millis: Long) {
+        testNanos += millis * 1_000_000L
+        draw(200f, 400f)
+    }
+
+    @Test
+    fun aRowIsPickedUpByAFingerThatRestsAndScrollsUnderOneThatDoesNot() {
+        val handle = ScrollHandle()
+        val window = window { sortable(handle) }
+        window.swipe(50f, 150f, 0f, -60f)
+        window.rest(1000)
+        assertEquals(emptyList(), log)
+        val before = handle.scrollY
+        assertTrue(before > 0f)
+
+        window.touchDown(0, 50f, 150f, 2000)
+        window.rest(500)
+        assertEquals(listOf("held Start"), log, "before the finger has moved")
+        window.touchMove(0, 50f, 100f, 2600)
+        window.touchUp(0, 50f, 100f, 3000)
+        assertEquals(listOf("held Start", "held Move", "held End"), log, "and no click")
+        assertEquals(listOf(0f, -50f, 0f), events.map { it.deltaY })
+        assertTrue(events.all { it.pointer == PointerKind.Touch })
+        assertEquals(before, handle.scrollY)
+
+        // A quick one aside is the other gesture, and one that lifts early a click.
+        log.clear()
+        window.swipe(50f, 150f, 60f, 0f)
+        window.click(50f, 150f)
+        assertEquals(listOf("aside Start", "aside Move", "aside Move", "aside End", "click"), log)
+    }
+
+    @Test
+    fun aLongPressThatDragsNothingEndsWhereItBeganAndACancelledOneSaysSo() {
+        val window = window { sortable(ScrollHandle()) }
+        window.touchDown(0, 50f, 150f, 0)
+        window.rest(500)
+        window.touchUp(0, 50f, 150f, 600)
+        assertEquals(listOf("held Start", "held End"), log)
+        assertEquals(0f, events.last().movedY)
+
+        log.clear()
+        window.touchDown(0, 50f, 150f, 2000)
+        window.rest(500)
+        window.touchMove(0, 50f, 100f, 2600)
+        window.touchCancel()
+        assertEquals(listOf("held Start", "held Move", "held End cancelled"), log)
+        assertEquals(PointerKind.Touch, events.last().pointer)
+    }
+
+    @Test
+    fun aMousePicksUpWithoutWaiting() {
+        val window = window { sortable(ScrollHandle()) }
+        window.mouseDown(50f, 150f)
+        window.mouseMove(50f, 100f)
+        window.mouseUp(50f, 100f)
+        assertEquals(listOf("held Start", "held Move", "held End"), log)
+        log.clear()
+        window.mouseDown(50f, 150f)
+        window.mouseMove(100f, 150f)
+        window.mouseUp(100f, 150f)
+        assertEquals(listOf("aside Start", "aside Move", "aside End"), log)
+    }
+
+    @Test
+    fun aHeldDragThatIsPassedOnIsTheLongPressOfTheElementAround() {
+        val window = window {
+            div {
+                size(200.px); onLongPress { log += "around" }
+                div { size(100.px); onDragAfterLongPress { log += "inside"; it.propagate() } }
+            }
+        }
+        window.touchDown(0, 50f, 50f, 0)
+        window.rest(500)
+        window.touchUp(0, 50f, 50f, 600)
+        assertEquals(listOf("inside", "around"), log)
+    }
 }
