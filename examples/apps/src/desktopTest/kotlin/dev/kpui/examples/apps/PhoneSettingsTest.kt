@@ -32,6 +32,7 @@ import dev.kpui.examples.apps.settings.SettingsView
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Charging
 import dev.kpui.examples.apps.settings.describe
 import dev.kpui.examples.apps.settings.facts
 import dev.kpui.examples.apps.settings.value
@@ -161,7 +162,18 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Off"))
         assertNull(PhoneState().describe(PhoneSetting.Storage))
         assertNull(PhoneState(storageFree = 5).describe(PhoneSetting.Storage), "half a state is none")
-        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = false, powerSaving = true).describe(PhoneSetting.Battery))
+        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
+    }
+
+    @Test
+    fun aPhoneOnItsChargerIsNotAlwaysCharging() {
+        val held = PhoneState(battery = 80, charging = Charging.Paused)
+        assertEquals("80 % · plugged in, not charging", held.describe(PhoneSetting.Battery))
+        assertEquals("Paused, though plugged in", held.facts(PhoneSetting.Battery).toMap()["Charging"])
+        assertEquals("100 % · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
+        val unknown = PhoneState(battery = 80)
+        assertEquals("80 %", unknown.describe(PhoneSetting.Battery))
+        assertEquals(listOf("Charge"), unknown.facts(PhoneSetting.Battery).map { it.first }, "no guess")
     }
 
     @Test
@@ -208,7 +220,7 @@ class PhoneSettingsTest {
         val (window, model) = open(phone)
         assertTrue(window.shows("82 % · charging"))
         // The user turned things over in the system's page and came back.
-        phone.now = phone.now.copy(charging = false, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
+        phone.now = phone.now.copy(charging = Charging.No, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
         model.resume()
         window.settle()
         assertTrue(window.shows("81 %"))
