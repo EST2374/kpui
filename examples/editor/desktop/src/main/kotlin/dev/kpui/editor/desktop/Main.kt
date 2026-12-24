@@ -170,18 +170,8 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
 }
 
 // The token of this machine, made once and kept where only its user can read it.
-private fun savedToken(): String {
-    val file = File(System.getProperty("user.home"), ".config/kpui-editor/token")
-    file.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.length >= 16 }?.let { return it }
-    val token = RemoteProtocol.newToken(EditorServer::secureBytes)
-    file.parentFile.mkdirs()
-    file.writeText(token + "\n")
-    file.setReadable(false, false)
-    file.setReadable(true, true)
-    file.setWritable(false, false)
-    file.setWritable(true, true)
-    return token
-}
+private fun savedToken(): String =
+    TokenFile.read(File(System.getProperty("user.home"), ".config/kpui-editor/token")) { RemoteProtocol.newToken(EditorServer::secureBytes) }
 
 // Connects to a served project, or ends the program with the reason.
 private fun openRemote(address: String, token: String): RemoteProject {
