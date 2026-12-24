@@ -127,6 +127,25 @@ class Directions internal constructor(
         private set
 
     /**
+     * When the route in detail was saved, while its times are from then ([openSaved]); `null`
+     * once the server has said how it runs now, and for a route found just now.
+     */
+    var savedAt: Long? by state(null)
+        private set
+
+    /** Whether the server is being asked how the saved route runs now. */
+    var checking: Boolean by state(false)
+        private set
+
+    /** Why the saved route's times are still those of [savedAt], in words; `null` while nothing is wrong. */
+    var savedNote: String? by state(null)
+        private set
+
+    /** Whether [save] was pressed for the route in detail: the view then says so. */
+    var told: Boolean by state(false)
+        private set
+
+    /**
      * Whether the sheet of routes is down to its header, so that the map shows past it: a tap on
      * the map or a drag puts it there, a tap on its header or a drag up brings it back.
      */
@@ -153,6 +172,10 @@ class Directions internal constructor(
     // The question the routes shown answer, to ask for the page before or after it.
     private var asked: RouteRequest? = null
     private var planJob: Job? = null
+    private var checkJob: Job? = null
+
+    // Whether the one route there is was opened from the saved ones, not found by a search.
+    private var alone = false
 
     // The place without a name that typing took out of its field, until something else is chosen.
     private var typedOver: Pair<RouteEnd, MapPlace>? = null
@@ -191,6 +214,8 @@ class Directions internal constructor(
         editing = null
         timeOpen = false
         chosen = null
+        letGoOfSaved()
+        maps.savedRoutes.forgetRemoved()
         planJob?.cancel()
         finder.stop()
         planning = false
@@ -404,6 +429,8 @@ class Directions internal constructor(
             moment(), timeMode, travel,
         )
         planJob?.cancel()
+        checkJob?.cancel()
+        checking = false
         planning = true
         paging = null
         note = null
@@ -412,9 +439,11 @@ class Directions internal constructor(
                 val found = source.plan(request)
                 asked = request
                 plan = found
+                alone = false
                 answeredAt = clock()
                 keptAt = null
                 chosen = null
+                letGoOfSaved()
                 expanded = emptySet()
                 note = if (found.all.isEmpty()) nothingFound() else null
                 found.all.firstOrNull()?.box?.let(maps::fitRoute)
@@ -498,6 +527,7 @@ class Directions internal constructor(
     fun choose(index: Int) {
         val route = options.getOrNull(index) ?: return
         chosen = index
+        told = false
         collapsed = false
         expanded = emptySet()
         route.box?.let(maps::fitRoute)
@@ -509,11 +539,129 @@ class Directions internal constructor(
         val route = chosen?.let(options::getOrNull) ?: return
         editing = null
         timeOpen = false
-        val end = to
-        val name = end?.name?.takeIf { end.kind != PlaceKind.Here }
-            ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
-            ?: "Destination"
-        maps.journey.start(route, name, asked)
+        maps.journey.start(route, destinationOf(route), asked)
+    }
+
+    private fun destinationOf(route: Itinerary): String = to?.takeIf { it.kind != PlaceKind.Here }?.name
+        ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
+        ?: "Destination"
+
+    // -----------------------------------------------------------------------------------------
+    // Saved routes
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the route in detail is among the saved ones. */
+    val isSaved: Boolean get() = chosen?.let(options::getOrNull)?.let(maps.savedRoutes::holds) == true
+
+    /**
+     * Saves the route in detail for where there is no connection, and the map along it where
+     * its server allows that ([OfflineMap]).
+     */
+    fun save() {
+        val route = chosen?.let(options::getOrNull) ?: return
+        told = true
+        // A saved one opened without a connection is no newer for being saved again.
+        if (savedAt == null || !isSaved) keep(route)
+        if (maps.offline.available) maps.offline.save()
+    }
+
+    private fun keep(route: Itinerary) = maps.savedRoutes.save(SavedJourney(route, destinationOf(route), asked, from, to))
+
+    /**
+     * Shows the route saved as [id] in detail, with the times it was saved with, and asks the
+     * server how it runs now. A walk or a drive has no times: it starts now.
+     */
+    fun openSaved(id: String) {
+        val entry = maps.savedRoutes.list.firstOrNull { it.id == id } ?: return
+        val saved = maps.savedRoutes.read(id) ?: return maps.savedRoutes.remove(id)
+        planJob?.cancel()
+        planning = false
+        waiting = false
+        finder.clear()
+        val route = if (saved.route.direct) saved.route.startingAt(clock()) else saved.route
+        // Another search from here looks at the time the route has, not at the one it was found at.
+        val question = saved.question
+        if (question != null && question.timeMode != TimeMode.Now && question.time > clock()) setTime(question.timeMode, question.time) else timeMode = TimeMode.Now
+        restore(SavedJourney(route, saved.destination, question, saved.from, saved.to))
+        answeredAt = entry.savedAt
+        alone = true
+        told = false
+        savedNote = null
+        route.box?.let(maps::fitRoute)
+        if (route.direct) return
+        savedAt = entry.savedAt
+        if (route.end < clock()) savedNote = "This one ran ${dayOf(route.start).replaceFirstChar(Char::lowercase)}." else check()
+    }
+
+    /** Asks the server how the saved route runs now: one tap, one question. */
+    fun check() {
+        val route = chosen?.let(options::getOrNull) ?: return
+        val question = asked
+        val source = maps.routes
+        if (savedAt == null || checking) return
+        if (source == null || question == null) {
+            savedNote = "Routes are switched off in the settings."
+            return
+        }
+        checking = true
+        savedNote = null
+        checkJob?.cancel()
+        checkJob = launch {
+            try {
+                val current = source.again(route, question)
+                if (current == null) {
+                    savedNote = "The timetable does not list this connection any more."
+                } else {
+                    plan = RoutePlan(listOf(current), emptyList())
+                    answeredAt = clock()
+                    if (maps.savedRoutes.holds(route)) keep(current)
+                    letGoOfSaved()
+                    maps.offline.look(current)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RouteException) {
+                savedNote = e.message ?: "The route server refused."
+            } catch (e: IOException) {
+                savedNote = "No connection to the route server."
+            }
+            checking = false
+        }
+    }
+
+    /** Whether the saved route in detail has arrived long since: only another one helps. */
+    val savedIsOver: Boolean get() = savedAt != null && (chosen?.let(options::getOrNull)?.end ?: Long.MAX_VALUE) < clock()
+
+    /** Looks for routes between the saved route's ends that leave now. */
+    fun lookAnew() {
+        timeMode = TimeMode.Now
+        plan()
+    }
+
+    private fun letGoOfSaved() {
+        checkJob?.cancel()
+        checking = false
+        savedAt = null
+        savedNote = null
+        told = false
+    }
+
+    /** The day of [millis] as one says it: "Today", "Yesterday", "24 Dec". */
+    fun dayOf(millis: Long): String {
+        val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        return when (date.toEpochDay() - today.toEpochDay()) {
+            0L -> "Today"
+            1L -> "Tomorrow"
+            -1L -> "Yesterday"
+            else -> "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+        }
+    }
+
+    /** [millis] as [clockTime], with its day when that is not today: "09:45", "24 Dec, 09:45". */
+    fun momentOf(millis: Long): String {
+        val day = dayOf(millis)
+        return if (day == "Today") clockTime(millis) else "${day.replaceFirstChar(Char::lowercase)}, ${clockTime(millis)}"
     }
 
     /**
@@ -558,18 +706,18 @@ class Directions internal constructor(
         chosen = null
         collapsed = false
         setEnd(RouteEnd.From, stop ?: HERE)
-        val at = time?.takeIf { it > clock() }?.let { Instant.ofEpochMilli(it).atZone(zone) }
-        if (at == null) {
-            timeMode = TimeMode.Now
-        } else {
-            timeMode = TimeMode.DepartAt
-            day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
-            hour = at.hour
-            minute = at.minute
-        }
+        if (time == null || time <= clock()) timeMode = TimeMode.Now else setTime(TimeMode.DepartAt, time)
         // The old ways lead from where the traveller was.
         plan = null
         plan()
+    }
+
+    private fun setTime(mode: TimeMode, millis: Long) {
+        val at = Instant.ofEpochMilli(millis).atZone(zone)
+        timeMode = mode
+        day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
+        hour = at.hour
+        minute = at.minute
     }
 
     /** Puts the route of [journey] back into its details, where the journey's end leads to. */
@@ -592,7 +740,8 @@ class Directions internal constructor(
 
     /** Back from a route's details to the list. */
     fun unchoose() {
-        chosen = null
+        // A saved one was opened by itself: the list is asked for now that somebody wants it.
+        if (alone) choices() else chosen = null
     }
 
     /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
@@ -640,6 +789,8 @@ class Directions internal constructor(
         const val OLD_MILLIS = 5 * 60_000L
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
         /** "2 h 42 min", "33 min", "under a minute". */
         fun duration(millis: Long): String {

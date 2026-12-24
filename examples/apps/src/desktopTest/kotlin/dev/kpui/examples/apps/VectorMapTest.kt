@@ -743,7 +743,7 @@ class VectorMapTest {
         window.click("route-offline-again")
         window.until("the save") { model.offline.state == OfflineState.Kept }
         window.renderFrame()
-        assertTrue(window.shows("Map saved for offline · ${OfflineMap.size(model.offline.bytes)}"))
+        assertTrue(window.shows("Route and map saved · ${OfflineMap.size(model.offline.bytes)}"))
         assertTrue(server.tilesAsked.size > before.size)
         for (url in before) assertEquals(1, server.tilesAsked.count { it == url }, "what is fresh on the disk is not fetched again: $url")
 
@@ -773,7 +773,11 @@ class VectorMapTest {
         val opened = open(phone = Phone(null), store = TileStore(folder()))
         opened.chooseRoute()
         assertFalse(opened.model.offline.available, "OpenStreetMap's server forbids it")
-        assertTrue(opened.window.find { it.key == "route-save" }.isEmpty())
+        // The route itself is, and the words do not promise more.
+        opened.window.click("route-save")
+        opened.window.renderFrame()
+        assertTrue(opened.window.shows("Route saved, its map needs a connection"))
+        assertTrue(opened.model.directions.isSaved)
         val nowhere = open()
         nowhere.chooseRoute()
         assertFalse(nowhere.model.offline.available, "no disk to save it on")

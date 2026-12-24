@@ -445,16 +445,17 @@ class Transitous(
         /**
          * [route] as MOTIS would send it, an itinerary of its `plan` answer, so that the one
          * reader ([itinerary]) takes it back: how a journey is kept while the app is closed
-         * ([SavedJourney]). Everything this app shows of a route is in it.
+         * ([SavedJourney]). Everything this app shows of a route is in it, its way to [thin]
+         * metres.
          */
-        internal fun write(route: Itinerary): Map<String, Any?> = mapOf(
+        internal fun write(route: Itinerary, thin: Double = 0.0): Map<String, Any?> = mapOf(
             "startTime" to iso(route.start),
             "endTime" to iso(route.end),
             "transfers" to route.transfers,
-            "legs" to route.legs.map(::write),
+            "legs" to route.legs.map { write(it, thin) },
         )
 
-        private fun write(leg: RouteLeg): Map<String, Any?> = entries(
+        private fun write(leg: RouteLeg, thin: Double): Map<String, Any?> = entries(
             "mode" to leg.mode.motis,
             "from" to write(leg.from),
             "to" to write(leg.to),
@@ -471,7 +472,7 @@ class Transitous(
             "agencyName" to leg.agency,
             "distance" to leg.distance,
             "intermediateStops" to leg.stops.map(::write),
-            "legGeometry" to mapOf("points" to Polyline.encode(leg.path), "precision" to 6),
+            "legGeometry" to mapOf("points" to Polyline.encode(leg.path.thinned(thin)), "precision" to 6),
             "cancelled" to leg.cancelled,
             "tripId" to leg.trip,
             "alerts" to leg.alerts.map(ServiceAlert::write).ifEmpty { null },

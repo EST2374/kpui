@@ -22,12 +22,14 @@ import dev.kpui.examples.apps.maps.RouteException
 import dev.kpui.examples.apps.maps.RouteRequest
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.SavedRoutes
 import dev.kpui.examples.apps.maps.ServiceAlert
 import dev.kpui.examples.apps.maps.TimeMode
 import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.TravelMode
 import dev.kpui.examples.apps.weather.Json
 import dev.kpui.examples.apps.maps.mapsThemes
+import dev.kpui.examples.apps.maps.thinned
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.time.Instant
@@ -334,10 +336,11 @@ class RoutesTest {
 
     private class Opened(val window: HeadlessWindow, val model: MapsModel, val server: SampleMapServer, val phone: Phone?)
 
-    private fun open(phone: Phone? = null, width: Int = 390, height: Int = 800, settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0"))): Opened {
-        val server = SampleMapServer { pixel }
+    private fun open(phone: Phone? = null, width: Int = 390, height: Int = 800, settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0")), server: SampleMapServer = SampleMapServer { pixel }): Opened {
         val model = MapsModel(server, null, settings, phone, phone?.let { Allowing() }, clock = { now }, language = "en", zone = vienna)
         val view = MapsView(model, mapsThemes(ThemeMode.Light))
+        // Another start of the app: the window before is gone, and with it what it waited for.
+        host?.dispose()
         val window = HeadlessWindow(width, height, clock = VirtualClock()) { view }
         host = window
         window.settle()
@@ -1042,6 +1045,154 @@ class RoutesTest {
         val box = model.directions.options[0].box!!
         val west = model.camera.offsetX(GeoPoint(box.south, box.west))
         assertTrue(west > -550f + 404f, "west $west")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Saved for where there is no connection
+    // -----------------------------------------------------------------------------------------
+
+    // The first route from the museum to the harbour, saved from its details.
+    private fun Opened.save() {
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-0")
+        window.settle()
+        window.click("route-save")
+        window.settle()
+        assertTrue(window.shows("Route saved, its map needs a connection"))
+    }
+
+    private fun MapsModel.steps() = directions.shown!!.legs.map { listOf(it.mode, it.line, it.from.name, clock(it.start), it.from.track, clock(it.end), it.to.name) }
+
+    @Test
+    fun aSavedRouteOpensWithoutAConnectionAfterARestart() {
+        val settings = SettingsStore.inMemory()
+        val before = open(settings = settings).apply { save() }
+        val steps = before.model.steps()
+
+        // Another start, without a connection: it is offered before anything is typed.
+        now += 3 * 60_000L
+        val server = SampleMapServer { pixel }.apply { offline = true }
+        val (window, model) = open(settings = settings, server = server).let { it.window to it.model }
+        model.directions.start()
+        window.settle()
+        assertTrue(window.shows("Saved routes") && window.shows("from Canvas Museum"))
+        assertTrue(window.shows("Today, 21:00 – ${clock(before.model.directions.shown!!.end)} · Tram 1, Bus 7"))
+        window.clickText("Harbour")
+        window.answered()
+        assertEquals(steps, model.steps(), "every line, time and platform")
+        assertEquals("Canvas Museum" to "Harbour", model.directions.from?.name to model.directions.to?.name)
+        assertEquals(1, server.plansAsked.size, "asked once how it runs now")
+        assertTrue(window.shows("No connection to the route server.") && window.shows("Times as of 21:00"))
+
+        // The connection is back, and the tram later than it was.
+        server.offline = false
+        server.tramDelay = 6
+        window.click("route-check")
+        window.answered()
+        assertNull(model.directions.savedAt)
+        assertFalse(window.shows("Times as of 21:00"))
+        assertEquals(6, model.directions.shown!!.rides.first().delayMinutes)
+        // What is kept is as new.
+        assertEquals(6, SavedRoutes(settings) { now }.let { it.read(it.list.single().id) }!!.route.rides.first().delayMinutes)
+
+        // Back leads to the ways there are now, not to a list of the one.
+        assertTrue(model.back())
+        window.answered()
+        assertEquals(3, model.directions.options.size)
+    }
+
+    @Test
+    fun aSavedRouteThatHasRunLeadsToNewOnes() {
+        val settings = SettingsStore.inMemory()
+        open(settings = settings).save()
+        now += 3 * 86_400_000L
+        val (window, model, server) = open(settings = settings).let { Triple(it.window, it.model, it.server) }
+        model.directions.start()
+        window.settle()
+        assertTrue(window.find { it.text?.startsWith("21 Dec, 21:00") == true }.isNotEmpty())
+        window.clickText("Harbour")
+        window.answered()
+        assertTrue(window.shows("This one ran 21 Dec.") && window.shows("Times as of 21 Dec, 21:00"))
+        assertEquals(0, server.plansAsked.size, "nothing to ask about it any more")
+        window.click("route-look-anew")
+        window.answered()
+        assertEquals(1, server.plansAsked.size)
+        assertEquals(3, model.directions.options.size)
+        assertNull(model.directions.savedAt)
+        assertTrue(model.directions.shown!!.start >= now)
+    }
+
+    @Test
+    fun aSearchWithoutAConnectionOffersTheSavedRoutes() {
+        val settings = SettingsStore.inMemory()
+        // A walk has no timetable: opened later, it starts then.
+        val walk = open(settings = settings).run {
+            save()
+            model.directions.back()
+            window.settle()
+            model.directions.choose(2)
+            window.settle()
+            window.click("route-save")
+            window.settle()
+            model.directions.shown!!
+        }
+        now += 3_600_000L
+        val (window, model) = open(settings = settings, server = SampleMapServer { pixel }.apply { offline = true }).let { it.window to it.model }
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        assertTrue(window.shows("Saved routes"), "under the words that say why there are no others")
+        assertTrue(window.shows("Walk · ${Directions.duration(walk.duration)}"))
+        val row = model.savedRoutes.list.first()
+        assertTrue(row.direct)
+
+        // Taken out by mistake, and for good.
+        window.click("saved-remove-${row.id}")
+        window.settle()
+        assertTrue(window.shows("Removed the route to Harbour"))
+        window.click("saved-undo")
+        window.settle()
+        window.click("saved-${row.id}")
+        window.settle()
+        assertEquals(now, model.directions.shown!!.start)
+        assertEquals(walk.duration, model.directions.shown!!.duration)
+        assertNull(model.directions.savedAt)
+        model.directions.close()
+        model.savedRoutes.remove(row.id)
+        model.directions.start()
+        model.directions.close()
+        assertEquals(1, model.savedRoutes.list.size)
+    }
+
+    @Test
+    fun onlySoManyRoutesAreKeptAndTheirWaysThinned() {
+        val settings = SettingsStore.inMemory()
+        val saved = SavedRoutes(settings) { now }
+        val question = RouteRequest(museum.point, harbour.point, now, TimeMode.Now, TravelMode.Transit)
+        val route = Transitous.read(runBlocking { SampleMapServer { pixel }.get("https://routes.example/plan?fromPlace=${museum.point.latitude},${museum.point.longitude}&toPlace=${harbour.point.latitude},${harbour.point.longitude}&time=2026-12-21T20%3A00%3A00Z", emptyMap()) }.body.decodeToString()).transit[0]
+        fun day(day: Int) = Transitous.itinerary(Json.parse(Json.write(Transitous.write(route)).replace("2026-12-21", "2026-12-${10 + day}")))!!
+        for (day in 0..SavedRoutes.MOST) saved.save(dev.kpui.examples.apps.maps.SavedJourney(day(day), "Harbour", question, museum, harbour))
+        assertEquals(SavedRoutes.MOST, saved.list.size)
+        assertFalse(saved.holds(day(0)), "the one saved first has left long ago")
+        assertTrue(saved.holds(day(SavedRoutes.MOST)))
+        assertEquals(SavedRoutes.MOST, SavedRoutes(settings) { now }.list.size)
+        assertNull(saved.read("nothing"))
+
+        // Where a place is about to be typed, the newest, and all of them for who asks.
+        val window = open(settings = settings).apply { model.directions.start() }.window
+        window.settle()
+        fun rows() = window.find { it.text == "from Canvas Museum" }.size
+        assertEquals(3, rows())
+        window.clickText("Show all ${SavedRoutes.MOST}")
+        window.settle()
+        assertEquals(SavedRoutes.MOST, rows())
+
+        val straight = List(1_000) { GeoPoint(48.0 + it * 0.0001, 16.0) }
+        val bent = straight + List(1_000) { GeoPoint(48.0999, 16.0 + it * 0.0001) }
+        assertEquals(listOf(bent.first(), straight.last(), bent.last()), bent.thinned(2.0))
+        assertEquals(bent, bent.thinned(0.0))
     }
 
     private companion object {

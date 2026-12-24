@@ -74,6 +74,12 @@ internal fun Div.lineBadge(
     text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); minW(0.px); ellipsis(); color(ink) }
 }
 
+/** How tall the row of a saved route is, its "Undo" included: nothing below it moves. */
+private const val SAVED_ROW = 68f
+
+/** How many saved routes are offered at first while an end is typed. */
+private const val FEW_SAVED = 3
+
 /** The widest a line's badge gets: on a phone's row the destination keeps as much again. */
 private const val BADGE = 132f
 
@@ -213,6 +219,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     var cardHeight by state(TOP_CARD)
         private set
 
+    // Whether every saved route is listed under an empty field, not only the newest.
+    private var allSaved by state(false)
+
     private val fromFocus = FocusHandle()
     private val toFocus = FocusHandle()
 
@@ -323,6 +332,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
         // As in the map's search: what fits the words, the places chosen before first.
         val typed = directions.typed(end)
+        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
         val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
         val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = directions.searchNote
@@ -359,6 +369,75 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             onTap()
         }
         content()
+    }
+
+    // ---- routes saved for where there is no connection ----
+
+    // At most [most] of them: the places chosen before are wanted more often.
+    private fun Div.savedRoutes(most: Int = SavedRoutes.MOST) {
+        val routes = model.savedRoutes.list
+        if (routes.isEmpty()) return
+        val palette = theme.palette
+        text("Saved routes") { px(16.px); pt(8.px); pb(2.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted); role(Role.Heading) }
+        for (route in routes.take(most)) savedRow(route)
+        if (routes.size > most) button("Show all ${routes.size}", ButtonVariant.Ghost) { id("saved-all"); selfStart(); ml(8.px); flexNone(); onClick { allSaved = true } }
+    }
+
+    private fun Div.savedRow(route: SavedRoute) {
+        val palette = theme.palette
+        val origin = "from ${route.origin ?: "where you were"}"
+        if (route.id == model.savedRoutes.removed) {
+            div {
+                id("saved-${route.id}"); row(); itemsCenter(); gap(12.px); pl(16.px); pr(8.px); minH(SAVED_ROW.px); flexNone(); liveRegion()
+                text("Removed the route to ${route.destination}") { flex1(); minW(0.px); ellipsis(); size(14.px); color(palette.textMuted) }
+                button("Undo", ButtonVariant.Ghost) { id("saved-undo"); flexNone(); onClick { model.savedRoutes.undo() } }
+            }
+            return
+        }
+        val time = "${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}"
+        val day = directions.dayOf(route.start)
+        val detail = if (route.direct) "${route.lines} · ${Directions.duration(route.end - route.start)}" else "$day, $time · ${route.lines}"
+        val aloud = if (route.direct) spoken(route.lines, Directions.duration(route.end - route.start)) else {
+            spoken("$day from ${directions.clockTime(route.start)} to ${directions.clockTime(route.end)}", route.lines)
+        }
+        div {
+            row(); itemsCenter(); pr(4.px); flexNone()
+            div {
+                id("saved-${route.id}"); row(); itemsCenter(); gap(12.px); pl(16.px); minH(SAVED_ROW.px); flex1(); minW(0.px); cursorPointer()
+                role(Role.Button); label(spoken("Saved route to ${route.destination}", origin, aloud))
+                hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
+                active { bg(palette.surfacePressed) }
+                onClick { event ->
+                    event.window.blur()
+                    directions.openSaved(route.id)
+                }
+                icon(RouteIcons.Directions) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text(route.destination) { size(15.px); ellipsis() }
+                    text(origin) { size(12.px); ellipsis(); color(palette.textMuted) }
+                    text(detail) { size(12.px); ellipsis(); color(palette.textMuted) }
+                }
+            }
+            iconTap("saved-remove-${route.id}", AppIcons.Close, "Remove the saved route to ${route.destination}") { model.savedRoutes.remove(route.id) }
+        }
+    }
+
+    // What the times of a saved route are worth: as old as they are until the server answered.
+    private fun Div.savedNote(savedAt: Long) = div {
+        val palette = theme.palette
+        val note = directions.savedNote
+        val over = directions.savedIsOver
+        id("route-saved-note"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(52.px); borderB(1.px); borderColor(palette.border)
+        div {
+            col(); flex1(); minW(0.px); liveRegion()
+            text(note ?: "Asking how it runs now...") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
+            text("Times as of ${directions.momentOf(savedAt)}") { size(12.px); ellipsis(); color(palette.textMuted) }
+        }
+        when {
+            over -> button("Look for new ones", ButtonVariant.Ghost) { id("route-look-anew"); flexNone(); onClick { directions.lookAnew() } }
+            !directions.checking -> button("Try again", ButtonVariant.Ghost) { id("route-check"); flexNone(); onClick { directions.check() } }
+        }
     }
 
     // ---- the ways found ----
@@ -468,7 +547,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             div {
                 id("route-note"); liveRegion(); px(16.px); py(12.px); col(); gap(2.px)
                 text(note) { size(14.px); color(if (kept != null || directions.plan == null) palette.danger else palette.textMuted) }
-                if (kept != null) text("Showing the routes found at ${directions.clockTime(kept)}.") { size(12.px); color(palette.textMuted) }
+                if (kept != null) text("Showing the routes found at ${directions.momentOf(kept)}.") { size(12.px); color(palette.textMuted) }
             }
         }
         if (directions.planning && directions.plan != null) text("Looking for routes...") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
@@ -481,6 +560,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             }
         }
         for ((index, route) in directions.options.withIndex()) routeRow(index, route)
+        // Without an answer, what was saved for just that.
+        if (note != null && directions.options.isEmpty()) savedRoutes()
         if (directions.options.isNotEmpty()) credit()
     }
 
@@ -586,13 +667,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
             text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
         }
-        // The map along it, saved for where there is no connection.
-        val offline = model.offline
-        if (offline.available && offline.state != OfflineState.Unknown) {
-            val kept = offline.state == OfflineState.Kept
-            iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Map saved for offline" else "Save the map for offline") {
-                if (!drag.wasDrag) offline.save()
-            }
+        // It and the map along it, saved for where there is no connection.
+        val state = model.offline.state
+        val kept = directions.isSaved && state != OfflineState.Missing && state != OfflineState.Saving
+        iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Saved for offline" else "Save for offline") {
+            if (!drag.wasDrag) directions.save()
         }
         // Travelling it: the map follows the phone along the route, a leg at a time.
         button(variant = ButtonVariant.Primary) {
@@ -608,7 +687,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.details(route: Itinerary) = div {
         val palette = theme.palette
         id("route-details"); col(); flex1(); minH(0.px)
-        if (model.offline.told) offlineMap()
+        directions.savedAt?.let { savedNote(it) }
+        if (directions.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
             for (index in route.legs.indices) step(route, index)
@@ -645,7 +725,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, name, null, theme.palette.text, filled = true)
     }
 
-    // What becomes of saving the map along the route, once the button in the header was pressed.
+    // What becomes of saving the route and the map along it, once the button in the header was pressed.
     private fun Div.offlineMap() = div {
         val palette = theme.palette
         val offline = model.offline
@@ -656,7 +736,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val words = when {
             saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
             trouble != null -> trouble
-            else -> "Map saved for offline · ${OfflineMap.size(offline.bytes)}"
+            !offline.available -> "Route saved, its map needs a connection"
+            offline.state != OfflineState.Kept -> "Route saved, its map not all"
+            else -> "Route and map saved · ${OfflineMap.size(offline.bytes)}"
         }
         text(words) { size(13.px); flex1(); minW(0.px); ellipsis(); color(if (trouble != null) palette.danger else palette.textMuted) }
         when {

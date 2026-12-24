@@ -2077,10 +2077,34 @@ private fun appShots(shot: Shot) {
             }
         }
         wait(dev.kpui.examples.apps.maps.OfflineState.Missing)
-        model.offline.save()
+        model.directions.save()
         wait(dev.kpui.examples.apps.maps.OfflineState.Kept)
     }
     saved.deleteRecursively()
+    // The routes saved, offered when a place is about to be typed; and one of them a little later,
+    // opened where there is no connection.
+    fun savedRoutes(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        route(model, window)
+        for (index in listOf(2, 1, 0)) {
+            model.directions.choose(index)
+            model.directions.save()
+        }
+        model.directions.close()
+        window.renderFrame()
+    }
+    maps("maps-saved-routes", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        savedRoutes(model, window)
+        model.savedRoutes.remove(model.savedRoutes.list[1].id)
+        model.directions.start()
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+    maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->
+        savedRoutes(model, window)
+        cut.offline = true
+        mapsLater = 5 * 60_000L
+        model.directions.openSaved(model.savedRoutes.list.first().id)
+    }
     // What leaves a tram stop, and the station with its trains, tapped on the map.
     fun departures(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, east: Double, north: Double) {
         val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)

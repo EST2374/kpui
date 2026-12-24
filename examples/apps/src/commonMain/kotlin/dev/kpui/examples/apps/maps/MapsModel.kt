@@ -385,6 +385,9 @@ class MapsModel(
     /** What leaves the stop on the card. */
     val departures = Departures(this, clock, zone)
 
+    /** The routes saved for where there is no connection. */
+    val savedRoutes = SavedRoutes(settings, clock)
+
     /** The map along the route shown in detail, saved for where there is no connection. */
     val offline = OfflineMap(this)
 
@@ -1469,6 +1472,7 @@ class MapsModel(
         journey.release()
         directions.release()
         departures.release()
+        savedRoutes.release()
         updates?.close()
         updates = null
         setAlarm(0L)

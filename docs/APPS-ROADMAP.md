@@ -2206,6 +2206,17 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   The words are in `Spoken.kt`. Three cases in `DeparturesTest`, more in `RoutesTest`. Left:
   going through it with TalkBack on a phone; the search bar is read after the map's buttons
   and a card, since that is the order they lie over one another.
+- **A route saved for offline is there without a connection.** The button beside "Start" kept
+  the map along a route, but not the route: after a restart its lines, times and platforms were
+  gone, unless it was being travelled. Now it keeps both, or the route alone where the map's
+  server does not allow a download. The saved routes are offered under an empty field and where
+  a search got no answer, with a cross that can be undone. One that is opened shows the times it
+  was saved with and says so, and the server is asked once how it runs now: with an answer the
+  times are live ones and are kept, without one there is "Try again". A connection that has run
+  leads to new ones, a walk starts when it is opened. The ten newest are kept, in the app's
+  settings (`SavedRoutes`), their ways to two metres. Four cases in `RoutesTest`, screenshots
+  `maps-saved-routes` and `maps-saved-offline-dark`. Left: saving an
+  area without a route.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name
