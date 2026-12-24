@@ -2814,6 +2814,14 @@ among what replaces Samsung's apps; this builds it.
   UI thread, so the trail does not wait for them; a finger that rests costs nothing. One of them can
   be tapped with the other thumb before the stroke ends. Tests in `SwipeTest`. Left: what it costs
   on a phone (time for each look, battery).
+- **Rarer words in one stroke** (2026-12-24, sprint 7). A clean stroke over "könnten" wrote
+  "können", one over "Gast" wrote "hast" and one over "Dinge" "deine", the words used more often.
+  How well a word fits now counts by the ratio of the costs and no more by their difference
+  (`SwipeCosts.doubt`): a word that fits all but exactly shows a careful hand, and then one that is
+  a little off was not meant, however usual it is; from a hasty hand the same little says nothing.
+  Simulated again, right at once before and after, of 800 words each: any word of the list over the
+  keys' middles 87 and 96 of 100 in German, 85 and 94 in English; careful hands 97 and 98, 95 and
+  98; usual ones 95 and 96, 93 and 95; hasty ones 88 and 89, 89 and 88.
 
 ### W11 · Log viewer and database client
 

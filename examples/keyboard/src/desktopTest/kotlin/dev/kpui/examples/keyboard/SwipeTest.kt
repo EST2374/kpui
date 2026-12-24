@@ -239,6 +239,17 @@ class SwipeTest {
     }
 
     @Test
+    fun aRareWordDrawnCleanlyIsNotTakenForAUsualOne() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("können" to 190, "könnten" to 129, "konnten" to 150, "hast" to 160, "Gast" to 108, "hat" to 190)))
+        for (word in listOf("könnten", "Gast", "können")) {
+            val field = started()
+            go(word.lowercase())
+            model.up(0)
+            assertEquals(word, field.value)
+        }
+    }
+
+    @Test
     fun aWordCanBePickedWhileTheFingerDraws() {
         val field = started()
         tap("key-u"); tap("key-n"); tap("key-d")

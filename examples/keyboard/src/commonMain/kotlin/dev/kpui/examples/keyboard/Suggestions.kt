@@ -323,7 +323,7 @@ class WordList private constructor(words: Packed) {
             while (at < known && at < length && costs.letter(at) == letters[start + at]) at++
             var near = true
             // The most a word may cost that is as usual as any here.
-            val most = min(best.most + to * SwipeCosts.USED, costs.most)
+            val most = min(costs.costOf(best.most + to * SwipeCosts.USED), costs.most)
             while (near && at < length) near = costs.put(at, letters[start + at++]) <= most
             known = at
             if (!near) {
@@ -333,7 +333,7 @@ class WordList private constructor(words: Packed) {
             val frequency = frequencyAt(index)
             if (frequency in 1..to && length > 1) {
                 val cost = costs.cost(length)
-                val score = cost - frequency * SwipeCosts.USED
+                val score = costs.doubt(cost) - frequency * SwipeCosts.USED
                 if (cost <= costs.most && score < best.most) best.add(this, index, score)
             }
             index++
