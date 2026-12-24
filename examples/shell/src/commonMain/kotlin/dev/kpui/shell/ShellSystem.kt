@@ -195,6 +195,9 @@ interface ShellSystem {
     fun openMenu(item: TrayItem) {}
     fun choose(item: TrayItem, entry: TrayEntry) {}
 
+    /** Another month of the calendar shows: [ShellModel.entries] are read for its [ShellModel.monthDays]. */
+    fun readCalendar() {}
+
     fun findPlace(name: String) {}
     fun readMonitors() {}
     fun applyMonitors(rules: List<MonitorRule>) {}
@@ -213,6 +216,9 @@ interface ShellSystem {
 
     /** The picture [source] names, a file, a URL or an icon's name; null where there can be none. */
     fun picture(source: String): ImageRequest? = null
+
+    /** Looks for the [mainColor] of [wallpaper] and gives it to [then], which is not called where the picture cannot be read. */
+    fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {}
 
     /** What is kept until the next start. */
     fun save(key: String, value: String) {}

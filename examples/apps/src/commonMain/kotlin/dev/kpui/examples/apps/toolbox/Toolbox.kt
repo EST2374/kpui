@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.toolbox
 
 import dev.kpui.*
+import dev.kpui.examples.apps.reasonOf
 
 /** The sections of the toolbox: the apps of a phone, and the tools of someone who writes them. */
 enum class ToolboxGroup(val title: String) {
@@ -107,7 +108,7 @@ class ToolboxModel(
             host.open(app)
             null
         } catch (e: Exception) {
-            "${app.name} did not start: ${e.message ?: e::class.simpleName}"
+            "${app.name} did not start. ${reasonOf(e)}"
         }
     }
 

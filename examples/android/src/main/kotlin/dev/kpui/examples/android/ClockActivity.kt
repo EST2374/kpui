@@ -1,5 +1,6 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -11,7 +12,10 @@ import android.provider.AlarmClock
 import android.view.WindowManager
 import dev.kpui.Subscription
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockTab
 import dev.kpui.examples.apps.clock.ClockView
@@ -30,10 +34,16 @@ import dev.kpui.examples.apps.clock.clockThemes
 class ClockActivity : Activity() {
     private val model by lazy { Clocks.of(this) }
     private var picked: ((String?) -> Unit)? = null
+    private lateinit var view: KpuiView
+    private var notifications: AccessModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val view = setKpuiContent { ClockView(model) }
+        // Before Android 13 every app may show notifications.
+        if (Build.VERSION.SDK_INT >= 33) {
+            notifications = AccessModel(Need(listOf(Manifest.permission.POST_NOTIFICATIONS)), AndroidAsker(this) { view })
+        }
+        view = setKpuiContent { ClockView(model, notifications = notifications) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
         if (savedInstanceState == null) follow(intent)
@@ -82,6 +92,13 @@ class ClockActivity : Activity() {
         super.onResume()
         Clocks.platform.picker = { current, then -> pickSound(current, then) }
         model.resume()
+        // They may have been allowed or taken away in the settings meanwhile.
+        notifications?.check()
+    }
+
+    override fun onDestroy() {
+        notifications?.release()
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -103,6 +120,7 @@ class ClockActivity : Activity() {
             startActivityForResult(intent, PICK_SOUND)
         } catch (e: android.content.ActivityNotFoundException) {
             picked = null
+            tell(this, "This phone has no list of sounds to choose from")
         }
     }
 
