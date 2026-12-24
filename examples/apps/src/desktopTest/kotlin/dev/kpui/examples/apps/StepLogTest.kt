@@ -169,6 +169,26 @@ class StepLogTest {
     }
 
     @Test
+    fun theOneThatSawMoreOfAWalkCounts() {
+        val wednesday = day(2026, 12, 23)
+        read(1000, at(wednesday, 8))
+        log.watch()
+        // The counter is silent at first and tells of the same steps later.
+        assertTrue(log.find(30, at(wednesday, 9), at(wednesday, 9, 1), vienna))
+        assertFalse(read(1020, at(wednesday, 9, 1)))
+        assertEquals(30, log.total(wednesday))
+        assertTrue(read(1040, at(wednesday, 9, 2)))
+        assertEquals(40, log.total(wednesday), "the counter is ahead")
+        assertFalse(log.find(5, at(wednesday, 9, 1), at(wednesday, 9, 2), vienna))
+        assertTrue(log.find(15, at(wednesday, 9, 2), at(wednesday, 9, 3), vienna))
+        assertEquals(50, log.total(wednesday))
+        // The next walk begins with nothing.
+        log.watch()
+        assertTrue(read(1050, at(wednesday, 10)))
+        assertEquals(60, log.total(wednesday))
+    }
+
+    @Test
     fun deletingLeavesNothing() {
         read(0, at(wednesday - 70, 8))
         read(500, at(wednesday, 8))

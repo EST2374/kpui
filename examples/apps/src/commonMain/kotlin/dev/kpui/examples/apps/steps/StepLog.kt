@@ -44,6 +44,10 @@ class StepLog(private val settings: SettingsStore) {
     var firstDay: Long? = null
         private set
 
+    // The steps of the walk that is watched now, by the phone's counter and by [StepFinder].
+    private var counted = 0L
+    private var found = 0L
+
     /** When the first reading came, in milliseconds since 1970; that day began without the app. */
     var since: Long? = null
         private set
@@ -94,7 +98,31 @@ class StepLog(private val settings: SettingsStore) {
         }
         last = reading
         if (steps <= 0L) return false
-        spread(steps, from, reading.at, zone)
+        val known = maxOf(counted, found)
+        counted += steps
+        return give(maxOf(counted, found) - known, from, reading.at, zone)
+    }
+
+    /** The phone's motion is watched from now on: what [find] says and what [add] says are the same steps. */
+    fun watch() {
+        counted = 0L
+        found = 0L
+    }
+
+    /**
+     * Counts the [steps] that a [StepFinder] saw between [from] and [to], as far as the phone's own
+     * counter did not tell of them since [watch], and returns whether that brought any. Of the two
+     * the one that saw more of the walk is right: both leave steps out rather than making them up.
+     */
+    fun find(steps: Int, from: Long, to: Long, zone: TimeZone): Boolean {
+        val known = maxOf(counted, found)
+        found += steps
+        return give(maxOf(counted, found) - known, from, to, zone)
+    }
+
+    private fun give(steps: Long, from: Long, to: Long, zone: TimeZone): Boolean {
+        if (steps <= 0L) return false
+        spread(steps, from, to, zone)
         return true
     }
 
@@ -109,6 +137,7 @@ class StepLog(private val settings: SettingsStore) {
         older.clear()
         changedYears.clear()
         last = null
+        watch()
         since = null
         firstDay = null
         for (key in settings.keys) if (key == RECENT || key == UNREAD || key.startsWith(YEAR)) settings.remove(key)

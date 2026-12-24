@@ -51,7 +51,9 @@ object Steps {
     fun of(context: Context): StepsModel = made ?: make(context.applicationContext).also { made = it }
 
     private fun make(context: Context): StepsModel {
-        val platform = AndroidStepsPlatform(context) { of(context).read(it) }.also { platform = it }
+        val platform = AndroidStepsPlatform(
+            context, { of(context).watch() }, { steps, from, to -> of(context).find(steps, from, to) },
+        ) { of(context).read(it) }.also { platform = it }
         return StepsModel(
             Kpui.settings("steps"), AndroidClockTime(context), platform, NumberSymbols.system(),
             // Calendar counts Sunday as 1; the app's days start with Monday.
@@ -91,7 +93,12 @@ object Steps {
  * while its process lives, and [StepsJob] looks at the counter every hour; what was walked
  * meanwhile is there if another app, or the maker's own, kept the sensor on.
  */
-private class AndroidStepsPlatform(private val context: Context, private val read: (StepReading) -> Unit) : StepsPlatform {
+private class AndroidStepsPlatform(
+    private val context: Context,
+    begin: () -> Unit,
+    found: (steps: Int, from: Long, to: Long) -> Unit,
+    private val read: (StepReading) -> Unit,
+) : StepsPlatform {
     private val sensors = context.getSystemService(SensorManager::class.java)
     // The one that does not wake the phone: a step can wait until something else does.
     private val sensor: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
@@ -103,6 +110,7 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
 
     // How the sensor is listened to now: null not at all, true step by step.
     private var listening: Boolean? = null
+    private var last = -1L
 
     override val hasSensor: Boolean get() = sensor != null
 
@@ -113,14 +121,22 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
             // The event is as old as the step. A few phones count its time from elsewhere, and
             // then the step is of now.
             val age = (sinceBoot - event.timestamp / 1_000_000L).takeIf { it in 0..sinceBoot } ?: 0L
-            read(StepReading(event.values[0].toLong(), now - age, boot, now - sinceBoot))
+            val count = event.values[0].toLong()
+            // Being listened to anew the sensor only says where it stands.
+            if (last in 0 until count) motion.stepped()
+            last = count
+            read(StepReading(count, now - age, boot, now - sinceBoot))
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
+    private val motion = MotionSteps(context, main, begin, found)
+
     override fun count(on: Boolean, allDay: Boolean, live: Boolean) {
         val may = on && sensor != null && Steps.mayRead(context)
+        // Without a screen or "Count all day" nobody asked for a phone that wakes for a walk.
+        motion.watch(may && (allDay || live), live)
         listen(if (may) live else null)
         StepsService.run(context, may && allDay)
         StepsJob.plan(context, may)

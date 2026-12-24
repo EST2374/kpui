@@ -2640,6 +2640,12 @@ became a page of kpui Health.
   sees to that too, since Android can lose the message about an update of the app that is the home
   screen (seen on the S24, two of four updates). Android 10 and later ask for "Physical activity"
   when the user first wants to count.
+- [x] **Its own eyes** (`StepFinder`, `MotionSteps` on Android): the S24's two step sensors left
+  out most of short walks (33 and 26 of 100 steps, silent for up to 38 seconds). So the steps are
+  found in the accelerometer too, and of a walk the count that saw more of it holds. The
+  "significant motion" sensor wakes the phone when it is carried, and a minute after the last step
+  the accelerometer and the wake lock are off again. A walk on the S24: 159 of about 170 steps,
+  the sensor 89.
 - [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
   steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
   one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when
