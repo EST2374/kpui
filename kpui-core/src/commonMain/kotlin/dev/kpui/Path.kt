@@ -24,6 +24,8 @@ import kotlin.math.tan
  * Where shapes of one path lie over each other, their directions decide what is filled (the
  * non-zero rule): a shape within another is a hole only if it runs the other way round. With
  * [evenOdd] every second shape is a hole, whichever way it runs.
+ *
+ * Its edge is sharp, or fades out as a shadow's does with [blurred].
  */
 class Path {
     enum class Verb { Move, Line, Quad, Cubic, Close }
@@ -104,6 +106,10 @@ class Path {
     var isEvenOdd = false
         private set
 
+    /** How wide the path's edge fades out, see [blurred]; 0 for a sharp one. */
+    var blur = 0f
+        private set
+
     private var lastX = 0f
     private var lastY = 0f
     private var startX = 0f
@@ -121,6 +127,29 @@ class Path {
         platformPath = null
         revision++
     }
+
+    /**
+     * Blurs this path wherever it is drawn: its fill, its stroke, and what it cuts as the shape
+     * or the hole of a [PathClip]. [blur] is how wide the edge fades out, in the path's own
+     * coordinates and as [BoxShadow.blur] counts it: a Gaussian of half as much. The colours of
+     * a gradient stay as they are, only the shape is blurred. 0 makes the edge sharp again.
+     *
+     * A renderer blurs a path anew whenever it changes or moves by a part of a pixel, which
+     * costs more the larger and the softer it is: a few such shapes are nothing, a page full of
+     * them that moves is much.
+     */
+    fun blurred(blur: Float): Path = apply {
+        val wide = if (blur > 0f) blur else 0f
+        if (this.blur == wide) return@apply
+        this.blur = wide
+        platformPath = null
+        revision++
+    }
+
+    /** How far beyond its points this path is still seen because it is [blurred], drawn at a scale. */
+    internal fun softReach(scaleX: Float = 1f, scaleY: Float = 1f): Float =
+        // Three sigmas, and a sigma is half the blur.
+        if (blur == 0f) 0f else 1.5f * blur * maxOf(abs(scaleX), abs(scaleY))
 
     fun moveTo(x: Float, y: Float): Path = apply {
         add(Verb.Move, 2)
@@ -172,9 +201,10 @@ class Path {
         coordinateArray[coordinateCount++] = y
     }
 
-    /** A number that is the same for paths with the same verbs, coordinates and fill rule. */
+    /** A number that is the same for paths with the same verbs, coordinates, fill rule and blur. */
     internal fun outlineHash(): Int {
         var hash = if (isEvenOdd) verbCount.inv() else verbCount
+        if (blur != 0f) hash = hash * 31 + blur.toBits()
         for (i in 0 until verbCount) hash = hash * 31 + verbArray[i].ordinal
         for (i in 0 until coordinateCount) hash = hash * 31 + coordinateArray[i].toBits()
         return hash

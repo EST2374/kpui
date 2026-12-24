@@ -792,6 +792,9 @@ fn blend_fragment(input: Varyings) -> @location(0) vec4<f32> {
     if (mode == 16) {
         return min(vec4<f32>(1.0), over + under);
     }
+    if (mode == 17) {
+        return under * over.w;
+    }
     var color = over * (1.0 - under.w) + under * (1.0 - over.w);
     color.w = over.w + under.w * (1.0 - over.w);
     if (over.w <= 0.0 || under.w <= 0.0) {

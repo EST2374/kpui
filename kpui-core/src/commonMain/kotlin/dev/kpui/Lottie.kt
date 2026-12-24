@@ -613,7 +613,7 @@ private class LottieReader(private val json: String) {
             text = if (type == TEXT) (map["t"] as? Map<*, *>)?.let { text(it, list(map["masksProperties"])) } else null,
             hidden = map["hd"] == true,
             // In the order of the format's numbers; "hard mix", 17, is the one that is not known.
-            blend = BlendMode.entries.getOrNull(int(map["bm"]) ?: 0) ?: BlendMode.Normal,
+            blend = BlendMode.entries.getOrNull(int(map["bm"]) ?: 0)?.takeIf { it <= BlendMode.Add } ?: BlendMode.Normal,
             effects = list(map["ef"]).mapNotNull { effect(it as? Map<*, *> ?: return@mapNotNull null) },
         )
     }

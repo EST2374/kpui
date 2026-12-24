@@ -82,6 +82,9 @@ class SceneTest {
         val triangle = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close()
         assertEquals(true, covered { path(triangle, 5f, 20f, PathPaint(Color.Black)) })
         assertEquals(false, covered { path(triangle, 2f, 20f, PathPaint(Color.Black)) })
+        val soft = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close().blurred(4f)
+        assertEquals(true, covered { path(soft, 2f, 20f, PathPaint(Color.Black)) }, "a soft edge reaches further")
+        assertEquals(true, covered { vector(soft, 2f, 20f, 1f, 1f, Color.Black, null, 0f) })
         assertEquals(false, covered { circle(5f, 20f, 4f, Color.Black) })
         assertEquals(false, covered { circle(20f, 20f, 4f, Color.Transparent) })
     }

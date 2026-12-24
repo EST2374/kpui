@@ -207,6 +207,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: the text of a Lottie stands along a path where the file says so (After Effects'
   path options: its margins, reversed, upright or turning, spread over all of it).
 - `kpui-core`: the effects Fill, Tint and Tritone of a Lottie's layers are drawn.
+- `kpui-core`: `Path.blurred(blur)` gives a path a soft edge wherever it is drawn, filled,
+  stroked or as part of a `PathClip`, in every renderer. `BlendMode.Mask` is a layer that keeps of
+  the layer around it only what it covers.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.

@@ -415,7 +415,8 @@ class Scene {
      *
      * Put a layer around both, `pushLayer(1f)`: it keeps the mixing to what is in it, however
      * the views below are drawn, and a GPU can read back what it has drawn into a layer but
-     * not into a window. Without one the group is laid over what is there on such a renderer.
+     * not into a window. Without one the group is laid over what is there on such a renderer,
+     * and a [BlendMode.Mask] cuts nothing.
      */
     @ExperimentalKpuiApi
     fun pushLayer(opacity: Float, blend: BlendMode) = layer(opacity, 1f, 0f, 0f, 0f, blend)
@@ -781,7 +782,7 @@ class Scene {
                     paints = Color(ints[int]).alpha != 0 || Color(ints[int + 1]).alpha != 0
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
-                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f + path.softReach(scaleX, scaleY)
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
                     var j = 0
@@ -797,6 +798,7 @@ class Scene {
                     val path = objects[obj] as Path
                     val points = path.coordinates
                     val count = path.coordinateCount
+                    val reach = path.softReach()
                     paints = true
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
@@ -804,8 +806,8 @@ class Scene {
                     while (j + 1 < count) {
                         val x = f[at] + points[j]
                         val y = f[at + 1] + points[j + 1]
-                        left = min(left, x); right = max(right, x)
-                        top = min(top, y); bottom = max(bottom, y)
+                        left = min(left, x - reach); right = max(right, x + reach)
+                        top = min(top, y - reach); bottom = max(bottom, y + reach)
                         j += 2
                     }
                 }
@@ -1264,7 +1266,7 @@ interface SceneVisitor {
      * [Scene.pushLayer]. A renderer that does not know how lays it over what is there, which is
      * what this does unless it is overridden.
      */
-    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(opacity)
+    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(if (blend == BlendMode.Mask) 0f else opacity)
 
     fun popLayer()
 

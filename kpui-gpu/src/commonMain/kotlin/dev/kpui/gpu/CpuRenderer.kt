@@ -132,7 +132,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 val p10 = texel(layer, x0 + 1, y0, width, height)
                 val p01 = texel(layer, x0, y0 + 1, width, height)
                 val p11 = texel(layer, x0 + 1, y0 + 1, width, height)
-                if (p00 or p10 or p01 or p11 != 0) {
+                if (p00 or p10 or p01 or p11 != 0 || mode == BlendMode.Mask) {
                     val w00 = (1f - fx) * (1f - fy)
                     val w10 = fx * (1f - fy)
                     val w01 = (1f - fx) * fy
@@ -156,7 +156,8 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
     private fun composite(layer: IntArray, onto: IntArray, opacity: Float, size: Int) {
         for (i in 0 until size) {
             val p = layer[i]
-            if (p == 0) continue
+            // A mask cuts where it has nothing.
+            if (p == 0 && mode != BlendMode.Mask) continue
             mix(
                 onto, i,
                 ((p ushr 16) and 0xFF) / 255f * opacity, ((p ushr 8) and 0xFF) / 255f * opacity,

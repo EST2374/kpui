@@ -1653,6 +1653,16 @@ the masks of the path and its clips on the CPU as the atlas makes the tile (`Mas
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 
+A path can have a soft edge (`Path.blurred`), like its fill rule a property of the path, so it
+holds wherever the path is drawn: filled, stroked, or as a shape or hole of a clip. Skia and
+Android blur the fill with a mask filter; neither has a soft clip, so there one is worked out in
+a layer the size of the path (`softClip`). The GPU renderer blurs the mask on the CPU before it
+goes into the atlas (`MaskBlur`, which text shadows use too): the shaders know nothing of it. Its
+price is a new tile whenever the path changes or moves by a part of a pixel.
+
+What no path can cut (an image, a font's letters) and what has to be cut as a whole is drawn
+into a layer, and a second layer with `BlendMode.Mask` over it keeps of it what that one covers.
+
 Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
 operations, because a stroke, a trim or a matte below them needs the merged outline, and because
 FreeType and the browser's rasteriser have none. The curves are cut into straight pieces on a

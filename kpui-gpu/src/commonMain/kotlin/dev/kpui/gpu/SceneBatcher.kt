@@ -523,8 +523,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         /**
          * Whether [path] can reach into the frame and the clip, before it is drawn into the
-         * atlas: the box of its points, which holds its curves too, widened by half its outline
-         * and the pixel its smooth edge takes.
+         * atlas: the box of its points, which holds its curves too, widened by half its outline,
+         * its blur and the pixel its smooth edge takes.
          */
         private fun pathVisible(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, outline: Float): Boolean {
             fun p(i: Int) = path.coordinate(i)
@@ -543,7 +543,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                 i += 2
             }
             val s = scale
-            val reach = outline / 2f * max(abs(scaleX), abs(scaleY)) * s + 2f
+            // Three sigmas of a soft edge, and a sigma is half the blur.
+            val reach = (outline / 2f + 1.5f * path.blur) * max(abs(scaleX), abs(scaleY)) * s + 2f
             val left = (x + min(x0 * scaleX, x1 * scaleX)) * s - reach
             val right = (x + max(x0 * scaleX, x1 * scaleX)) * s + reach
             val top = (y + min(y0 * scaleY, y1 * scaleY)) * s - reach
@@ -899,8 +900,10 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             pushLayer(opacity, scale, originX, originY, rotation, BlendMode.Normal)
 
         // Only a layer can be read back while the frame is drawn, the target itself cannot.
-        override fun pushLayer(opacity: Float, blend: BlendMode) =
-            pushLayer(opacity, 1f, 0f, 0f, 0f, if (layerDepth == 0) BlendMode.Normal else blend)
+        override fun pushLayer(opacity: Float, blend: BlendMode) {
+            val alone = layerDepth == 0
+            pushLayer(if (alone && blend == BlendMode.Mask) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
+        }
 
         private fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)

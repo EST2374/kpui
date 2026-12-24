@@ -4,8 +4,9 @@ package dev.kpui
  * How a group of drawings mixes with what is under it ([Scene.pushLayer]): the ways that
  * Photoshop, After Effects, SVG and CSS (`mix-blend-mode`) share, by their names there.
  *
- * Where only one of the two has a colour, that colour shows in every mode; where both do, the
- * mode makes one of them, per channel for all but the last four.
+ * Where only one of the two has a colour, that colour shows; where both do, the mode makes one
+ * of them, per channel for all but [Hue], [Saturation], [Color] and [Luminosity]. [Mask] is
+ * different: it cuts.
  */
 @ExperimentalKpuiApi
 enum class BlendMode {
@@ -59,4 +60,11 @@ enum class BlendMode {
 
     /** The two added up: light on light. */
     Add,
+
+    /**
+     * Not a mixture: of what is in the layer around the group so far only that stays which the
+     * group covers, as much of it as the group is opaque there. The group itself is not seen.
+     * A soft mask is a layer with what is to be cut and in it, last, a layer with the mask.
+     */
+    Mask,
 }

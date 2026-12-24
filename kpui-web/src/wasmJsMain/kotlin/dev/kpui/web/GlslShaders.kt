@@ -795,6 +795,10 @@ void main() {
         frag_color = min(vec4(1.0), over + under);
         return;
     }
+    if (mode == 17) {
+        frag_color = under * over.w;
+        return;
+    }
     vec4 color = over * (1.0 - under.w) + under * (1.0 - over.w);
     color.w = over.w + under.w * (1.0 - over.w);
     if (over.w > 0.0 && under.w > 0.0) {

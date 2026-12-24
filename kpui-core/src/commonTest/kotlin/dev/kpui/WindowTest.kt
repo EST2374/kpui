@@ -2575,6 +2575,12 @@ class WindowTest {
         assertEquals(before + 1, path.evenOdd().revision)
         assertTrue(hash != path.outlineHash())
         assertEquals(hash, path.evenOdd(false).outlineHash())
+        // So is a soft edge.
+        val sharp = path.revision
+        assertEquals(sharp + 1, path.blurred(3f).blurred(3f).revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(0f, path.blurred(-1f).blur)
+        assertEquals(hash, path.outlineHash())
     }
 
     @Test

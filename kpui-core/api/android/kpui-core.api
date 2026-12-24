@@ -136,6 +136,7 @@ public final class dev/kpui/BlendMode : java/lang/Enum {
 	public static final field Hue Ldev/kpui/BlendMode;
 	public static final field Lighten Ldev/kpui/BlendMode;
 	public static final field Luminosity Ldev/kpui/BlendMode;
+	public static final field Mask Ldev/kpui/BlendMode;
 	public static final field Multiply Ldev/kpui/BlendMode;
 	public static final field Normal Ldev/kpui/BlendMode;
 	public static final field Overlay Ldev/kpui/BlendMode;
@@ -1768,11 +1769,13 @@ public final class dev/kpui/Path {
 	public static final field Companion Ldev/kpui/Path$Companion;
 	public fun <init> ()V
 	public final fun arcTo (FFFZZFF)Ldev/kpui/Path;
+	public final fun blurred (F)Ldev/kpui/Path;
 	public final fun close ()Ldev/kpui/Path;
 	public final fun coordinate (I)F
 	public final fun cubicTo (FFFFFF)Ldev/kpui/Path;
 	public final fun evenOdd (Z)Ldev/kpui/Path;
 	public static synthetic fun evenOdd$default (Ldev/kpui/Path;ZILjava/lang/Object;)Ldev/kpui/Path;
+	public final fun getBlur ()F
 	public final fun getCoordinateCount ()I
 	public final fun getPlatformPath ()Ljava/lang/Object;
 	public final fun getPoints ()Ljava/util/List;
@@ -1809,6 +1812,7 @@ public final class dev/kpui/PathClip {
 	public final fun getHoles ()Ljava/util/List;
 	public final fun getPlatformClip ()Ljava/lang/Object;
 	public final fun getShapes ()Ljava/util/List;
+	public final fun isSoft ()Z
 	public final fun setPlatformClip (Ljava/lang/Object;)V
 }
 

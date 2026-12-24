@@ -29,6 +29,10 @@ internal object BlendPixel {
             out[0] = min(1f, br + r); out[1] = min(1f, bg + g); out[2] = min(1f, bb + b); out[3] = min(1f, ba + a)
             return
         }
+        if (mode == BlendMode.Mask) {
+            out[0] = br * a; out[1] = bg * a; out[2] = bb * a; out[3] = ba * a
+            return
+        }
         out[0] = r * (1f - ba) + br * (1f - a)
         out[1] = g * (1f - ba) + bg * (1f - a)
         out[2] = b * (1f - ba) + bb * (1f - a)

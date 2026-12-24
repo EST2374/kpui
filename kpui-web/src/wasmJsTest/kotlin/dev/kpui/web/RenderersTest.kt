@@ -210,7 +210,7 @@ class RenderersTest {
                 for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
                     quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
                 }
-                for (mode in 1 until BlendMode.entries.size) {
+                for (mode in 1..BlendMode.Add.ordinal) {
                     val x = 4f + 39f * ((mode - 1) % 8)
                     val y = 4f + 70f * ((mode - 1) / 8)
                     pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
@@ -230,6 +230,14 @@ class RenderersTest {
                 quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
                 popLayer()
                 quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+                popLayer()
+                // A group cut by another: what is outside of it goes, and what it half covers goes by half.
+                pushLayer(1f)
+                quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                pushLayer(1f, BlendMode.Mask)
+                quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
+                quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+                popLayer()
                 popLayer()
             }
             for (scale in listOf(1f, 1.5f)) {
