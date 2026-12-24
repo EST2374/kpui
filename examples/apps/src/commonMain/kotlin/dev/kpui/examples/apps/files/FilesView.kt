@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.files
 import dev.kpui.*
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
@@ -148,7 +149,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val palette = theme.palette
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone(); awayWhileTyping()
             text("Files") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
             moreButton(null)

@@ -60,7 +60,7 @@ class IsleView(
         if (model.page != IslePage.Island) onBack { if (skySearch) model.closeSearch() else model.goHome() }
         onKey("escape") { if (skySearch) model.closeSearch() else model.goHome() }
         val wide = windowSizeClass() != SizeClass.Compact
-        world.panel = if (wide && model.page == IslePage.Studio) STUDIO_WIDE else 0f
+        world.panel = if (wide && model.page == IslePage.Studio) STUDIO_WIDE + SystemAppearance.safeArea.right else 0f
 
         child(world)
         child(sky)
@@ -277,14 +277,15 @@ class IsleView(
         bg(theme.palette.window)
         shadow(Color.Black.withAlpha(0.25f), 30.px)
         if (wide) {
-            w(STUDIO_WIDE.px); top(0.px); pt(safe.top.px)
+            // Its colour goes on behind the buttons at the side of a phone held sideways.
+            w((STUDIO_WIDE + safe.right).px); top(0.px); pt(safe.top.px); pr(safe.right.px)
         } else {
             left(0.px); h((size.height * 0.56f - BAR - safe.bottom).px); rounded(28.px, theme.metrics.dropCorner, 0.px, 0.px); overflowHidden()
         }
         val still = SystemAppearance.motion != MotionPreference.Full
         animate(if (shown) 1f else 0f, if (still) 0 else 320, Easing.EaseOut) { t ->
             if (t <= 0.005f) hidden()
-            if (wide) translate((STUDIO_WIDE * (1f - t)).px, 0.px) else translate(0.px, (size.height * 0.56f * (1f - t)).px)
+            if (wide) translate(((STUDIO_WIDE + safe.right) * (1f - t)).px, 0.px) else translate(0.px, (size.height * 0.56f * (1f - t)).px)
         }
         child(studio)
     }

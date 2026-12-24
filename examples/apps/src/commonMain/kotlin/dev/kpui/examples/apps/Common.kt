@@ -184,6 +184,44 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px):
 fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div =
     add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius))
 
+/**
+ * How wide a page is between what the phone has at its sides: held sideways, the system's
+ * buttons are at one and the camera is at the other. What divides the window's width into
+ * columns divides this, or the last column lies under the buttons.
+ */
+internal fun pageWidth(): Float = windowSize().width - SystemAppearance.safeArea.horizontal
+
+/** How tall a page is between the system's bars, and above the keyboard while it is open. */
+internal fun pageHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+
+/**
+ * Whether the page is that of a phone held sideways, wide and low: what stands one above the
+ * other upright, a display over its keys, goes side by side there. A keyboard changes nothing
+ * about how the phone is held.
+ */
+internal fun heldSideways(): Boolean {
+    val height = pageHeight() + SystemAppearance.keyboardHeight
+    return height < LOW_PAGE && pageWidth() > height
+}
+
+/**
+ * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
+ * on a phone held sideways: the field that is typed into and what it finds need the room. It is
+ * back as soon as the keyboard closes. Not [hidden]: a form that was opened from the title row is
+ * part of it and stays open.
+ */
+internal fun <S : Styled> S.awayWhileTyping(): S = apply {
+    if (SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE) {
+        h(0.px); overflowHidden()
+    }
+}
+
+// Lower than any phone held upright and higher than any held sideways.
+private const val LOW_PAGE = 480f
+
+// A title, a field and two rows of what it finds.
+private const val TYPING_PAGE = 240f
+
 /** The first letters of the first two words. */
 internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() && it[0].isLetterOrDigit() }.take(2)
