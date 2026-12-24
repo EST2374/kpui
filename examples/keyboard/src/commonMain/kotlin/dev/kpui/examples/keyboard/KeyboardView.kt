@@ -53,7 +53,7 @@ class KeyboardView(
         val gap = if (model.low) LOW_GAP else GAP
         // The row above the keys: the suggestions, the code keys, the emoji's tabs.
         val strip = if (model.low) LOW_STRIP else STRIP
-        val above = if (model.field.corrects || model.field.codeKeys || model.emojiQuery != null) strip + gap else 0f
+        val above = if (model.hasStrip || model.emojiQuery != null) strip + gap else 0f
         // What is no key: the strip, half a gap above and below all, and the system's bar.
         sizes = Sizes(model.capHeight(above + gap + safe.bottom, gap), gap, strip)
         col(); wFull(); textColor(palette.text)
@@ -74,7 +74,7 @@ class KeyboardView(
                 // The letters search for an emoji: what was typed and what it found, where the
                 // suggestions are otherwise.
                 div { py((gap / 2f).px); emojiSearch(palette) }
-            } else if (model.field.corrects) {
+            } else if (model.field.corrects || model.pasteRow) {
                 div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
@@ -111,7 +111,7 @@ class KeyboardView(
         }
         // As tall as the letters it stands for, so that the keyboard does not jump.
         val letters = keyRows(Layer.Letters, model.language, model.field, model.numberRow && !model.low, model.low).size
-        val strip = model.field.corrects || model.field.codeKeys
+        val strip = model.hasStrip
         val least = if (model.low) 2.5f else 3f
         val height = maxOf((letters - 1) * (sizes.cap + sizes.gap) - if (strip) 0f else sizes.strip + sizes.gap, least * CELL)
         val columns = if (model.low) (window.width / LOW_CELL).toInt().coerceAtLeast(COLUMNS) else COLUMNS
@@ -248,7 +248,9 @@ class KeyboardView(
             val glyph = glyphOf(key)
             if (glyph != null) {
                 // Drawn, not typed: not every font has ⌫ and ⇪.
-                icon(glyph.first) { size(22.px); color(ink); if (glyph.second) stroke(1.7f) }
+                // The action key's stands on a strong colour, where a thin line is hard to see.
+                val action = key.kind == KeyKind.Action
+                icon(glyph.first) { size(if (action) 26.px else 22.px); color(ink); if (glyph.second) stroke(if (action) 2.6f else 1.7f) }
             } else {
                 val shown = shownLabel(key)
                 text(shown) {
@@ -310,6 +312,8 @@ class KeyboardView(
         KeyKind.Backspace -> BACKSPACE to true
         KeyKind.Settings -> SLIDERS to true
         KeyKind.EmojiSearch -> SEARCH to true
+        // The plane of "send" is filled, the others are lines.
+        KeyKind.Action -> (if (model.emojiQuery != null) ActionKey.Done else model.field.action).let { signOf(it) to (it != ActionKey.Send) }
         KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
         // The four ways the caret goes while the bar moves it.
         KeyKind.Space -> if (model.caretMode) CARET to true else null
@@ -331,8 +335,7 @@ class KeyboardView(
         }
         KeyKind.Backspace -> "⌫"
         KeyKind.Space -> if (model.layer == Layer.Letters) model.language.label else ""
-        // Among the search's letters the action key ends the search.
-        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
+        KeyKind.Action -> model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Settings -> "Settings"
         KeyKind.Edit, KeyKind.Control -> key.label
@@ -345,7 +348,8 @@ class KeyboardView(
         KeyKind.Shift -> if (model.shift == ShiftState.Locked) "Caps lock" else "Shift"
         KeyKind.Backspace -> "Delete"
         KeyKind.Space -> "Space"
-        KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
+        // Among the search's letters the action key ends the search.
+        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
         KeyKind.Layer -> when (key.layer) {
             Layer.Letters -> "Letters"
             Layer.Emoji -> "Emoji"
@@ -366,6 +370,17 @@ class KeyboardView(
     }
 
     internal companion object {
+        /** The sign of [action], drawn: a word would be in one language, and few fonts have a good ⏎. */
+        fun signOf(action: ActionKey): String = when (action) {
+            ActionKey.Enter -> "M20 5V13.5H5 M10 8.5L5 13.5L10 18.5"
+            ActionKey.Send -> "M3 20L21 12L3 4V10.2L14 12L3 13.8Z"
+            ActionKey.Search -> SEARCH
+            ActionKey.Go -> "M4.5 12H19 M13 6L19 12L13 18"
+            ActionKey.Next -> "M4 12H16 M10.5 6.5L16 12L10.5 17.5 M20.5 6V18"
+            ActionKey.Previous -> "M20 12H8 M13.5 6.5L8 12L13.5 17.5 M3.5 6V18"
+            ActionKey.Done -> "M5 12.5L9.5 17L19 7.5"
+        }
+
         const val PREVIEW = 56f
         const val GAP = 6f
         // From the window's edge to the first cap.
@@ -390,6 +405,10 @@ class KeyboardView(
         // Which suggestion each slot shows, left to right: the best in the middle.
         val SLOTS = intArrayOf(1, 0, 2)
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
+        const val CLIPBOARD = "M9 4.5H6V20.5H18V4.5H15 M9 3H15V6.5H9Z M9 11.5H15 M9 15.5H13"
+        // What stands for a password, and how much of a long text is looked at to show it.
+        const val HIDDEN = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+        const val COPIED_SHOWN = 120
         const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
         const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"
         // How tall an emoji's cell is, how many stand in a row, and how wide a skin tone is.
@@ -414,9 +433,19 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
         val palette = theme.palette
         id("suggestions"); row(); hFull(); itemsCenter()
         val shown = model.suggestionsShown
+        val copied = model.copied
+        if (copied != null && shown.isEmpty()) {
+            pasteChip(copied, palette, model)
+            return@div
+        }
         val corrected = shown.any { it.corrects }
         for (slot in KeyboardView.SLOTS) {
             if (slot != KeyboardView.SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
+            if (copied != null && slot == KeyboardView.SLOTS.last()) {
+                // The caret is at a word, or after one: its words are of use as well.
+                pasteChip(copied, palette, model)
+                break
+            }
             val suggestion = shown.getOrNull(slot)
             div {
                 flex1(); hFull(); col(); center()
@@ -434,6 +463,24 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
         }
     }
 }
+
+/** What was copied, in the words' place or that of the last of them: a tap writes it. A password is there, but not to be read. */
+private fun ParentElement.pasteChip(copied: Copied, palette: Palette, model: KeyboardModel) {
+    val hidden = copied.secret || model.field.kind == FieldKind.Password
+    div {
+        id("paste"); hFull(); flex1(); minW(0.px); mx((KeyboardView.GAP / 2f).px); row(); center(); gap(8.px); px(10.px)
+        drop(palette.surface, 10f)
+        active { bg(palette.surfacePressed) }
+        icon(KeyboardView.CLIPBOARD) { size(18.px); stroke(1.8f); color(palette.accent); flexNone() }
+        // One line of it, however it was laid out where it was copied.
+        val line = if (hidden) KeyboardView.HIDDEN else copied.text.take(KeyboardView.COPIED_SHOWN).trim().replace(BLANKS, " ")
+        text(line) { size(15.px); maxLines(1); ellipsis(); minW(0.px) }
+        label(if (hidden) "Paste what you copied, a password" else "Paste $line"); role(Role.Button)
+        onClick { model.paste() }
+    }
+}
+
+private val BLANKS = Regex("\\s+")
 
 /**
  * What shows of the fingers on the keys, over the whole keyboard: each pressed cap darker, a
