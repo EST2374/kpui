@@ -12,7 +12,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
   colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
   activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
-  Nothing to do for an app that uses `surface { }`.
+  Nothing to do for an app that uses `surface { }`. Under an input method's keys the strip with
+  the buttons has the colour the keys lie on.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For

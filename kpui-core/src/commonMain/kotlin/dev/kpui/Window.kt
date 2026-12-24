@@ -303,6 +303,9 @@ private const val BAR_NEIGHBOUR = 8f
 private const val DARK_BELOW = 0.18f
 private const val LIGHT_ABOVE = 0.45f
 
+/** The luminance of a ground from which on dark signs are the more legible ones, if nobody says. */
+internal const val DARK_OR_LIGHT = (DARK_BELOW + LIGHT_ABOVE) / 2f
+
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
  * something drives continuously, as a dragged slider does, is followed, not chased.
@@ -1723,9 +1726,15 @@ class Window(private val host: WindowHost, private val root: View) {
         return when {
             light < DARK_BELOW -> true
             light > LIGHT_ABOVE -> false
-            else -> said ?: (light < (DARK_BELOW + LIGHT_ABOVE) / 2f)
+            else -> said ?: (light < DARK_OR_LIGHT)
         }
     }
+
+    /**
+     * What the last frame drew at the window's foot, for a host whose system has a strip under
+     * it: a colour that is not opaque where the scene does not tell ([Scene.colorAt]).
+     */
+    internal fun colorAtFoot(): Color = scene.colorAt(width / 2f, height - 1f)
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)

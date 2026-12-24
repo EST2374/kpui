@@ -283,6 +283,17 @@ class SystemBarsTest {
     }
 
     @Test
+    fun aHostCanAskForTheColourAtTheFoot() {
+        val (window, screen) = window {
+            div { col(); sizeFull(); div { flex1() }; div { h(50.px); bg(if (flag) head else foot) } }
+        }
+        assertEquals(foot, window.colorAtFoot())
+        screen.flag = true
+        window.redraw()
+        assertEquals(head, window.colorAtFoot())
+    }
+
+    @Test
     fun whereTheSceneDoesNotTellTheRootsWordCounts() {
         var said = true
         val (window, _) = window {

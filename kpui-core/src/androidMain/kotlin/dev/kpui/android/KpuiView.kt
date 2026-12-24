@@ -33,9 +33,11 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import dev.kpui.BackEdge
 import dev.kpui.Color
+import dev.kpui.DARK_OR_LIGHT
 import dev.kpui.Cursor
 import dev.kpui.DeadKeys
 import dev.kpui.Haptic
+import dev.kpui.luminance
 import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
@@ -113,6 +115,9 @@ class KpuiView @JvmOverloads constructor(
     private var appliedWindowColor: Color? = null
     private var scrimOff = false
 
+    // Whether an input method's last layout is from before its safe area changed.
+    private var contentIsStale = false
+
     // Back: whether an element takes it (setHandlesBack), and from Android 13 on the callback
     // that says so to the system, with the dispatcher it is registered with. Typed `Any` so
     // that older versions never load those classes.
@@ -173,7 +178,8 @@ class KpuiView @JvmOverloads constructor(
      * came in.
      *
      * The safe area ([SystemAppearance.safeArea], the navigation bar under the keys) and the
-     * light or dark mode come from the input method's window as for an activity. The safe area
+     * light or dark mode come from the input method's window as for an activity, and the
+     * system's buttons there lie on the colour drawn at the view's foot. The safe area
      * is one for the whole process, so a keyboard runs in a process of its own
      * (`android:process` on its service): an activity of the same process would otherwise
      * share it, and its own memory would count towards the keyboard's, which the system ends
@@ -359,7 +365,14 @@ class KpuiView @JvmOverloads constructor(
             else -> true
         }
         // An input method's window never has focus; it is the only view of its process.
-        if (isInputMethod) claimSafeArea(area, 0f)
+        if (isInputMethod) {
+            // It is as high as its content, which keeps clear of the bar at the foot.
+            if (area != SystemAppearance.safeArea) {
+                contentIsStale = true
+                requestLayout()
+            }
+            claimSafeArea(area, 0f)
+        }
         else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
@@ -459,6 +472,7 @@ class KpuiView @JvmOverloads constructor(
      * on what it draws there.
      */
     private fun applySystemBars(window: Window) {
+        if (isInputMethod) return applyButtonsUnderKeys(window)
         val activity = context as? Activity ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
         // system lays a scrim over that in the colour of the window's background: a strip of
@@ -485,6 +499,32 @@ class KpuiView @JvmOverloads constructor(
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons
+        shadeSigns(activity.window, status, buttons)
+    }
+
+    /**
+     * Gives the strip with the system's buttons under an input method's keys the colour the
+     * keys lie on. The system fills it by itself otherwise: with a white or dark veil over
+     * what the view draws there from Android 15 on, before that in the theme's black.
+     */
+    private fun applyButtonsUnderKeys(window: Window) {
+        val keyboard = (context as? InputMethodService)?.window?.window ?: return
+        if (!scrimOff) {
+            scrimOff = true
+            if (Build.VERSION.SDK_INT >= 29) keyboard.isNavigationBarContrastEnforced = false
+        }
+        val ground = window.colorAtFoot()
+        if (ground.alpha < 0xFF || ground == appliedWindowColor) return
+        appliedWindowColor = ground
+        val dark = ground.luminance() < DARK_OR_LIGHT
+        // Before Android 8 the buttons are always white.
+        @Suppress("DEPRECATION")
+        if (dark || Build.VERSION.SDK_INT >= 26) keyboard.navigationBarColor = ground.argb
+        shadeSigns(keyboard, status = null, buttons = dark)
+    }
+
+    /** Light signs over what is dark and dark ones over what is light; `null` leaves a bar's as they are. */
+    private fun shadeSigns(target: android.view.Window, status: Boolean?, buttons: Boolean?) {
         if (Build.VERSION.SDK_INT >= 30) {
             var mask = 0
             var light = 0
@@ -496,7 +536,7 @@ class KpuiView @JvmOverloads constructor(
                 mask = mask or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                 if (!buttons) light = light or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             }
-            activity.window.insetsController?.setSystemBarsAppearance(light, mask)
+            target.insetsController?.setSystemBarsAppearance(light, mask)
         } else {
             @Suppress("DEPRECATION")
             run {
@@ -641,9 +681,11 @@ class KpuiView @JvmOverloads constructor(
         val current = window ?: return 0
         val logicalWidth = width / density
         var wanted = current.contentHeight(logicalWidth)
-        if (wanted.isNaN()) {
-            // Before the first frame there is no layout to ask: one is made, at the most the
-            // parent allows, and never shown.
+        if (wanted.isNaN() || contentIsStale) {
+            // Before the first frame there is no layout to ask, and after the bars came or moved
+            // it is the one from before: one is made, at the most the parent allows, and never
+            // shown.
+            contentIsStale = false
             val most = if (MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED) resources.displayMetrics.heightPixels else MeasureSpec.getSize(spec)
             current.draw(logicalWidth, most / density, density)
             wanted = current.contentHeight(logicalWidth)
