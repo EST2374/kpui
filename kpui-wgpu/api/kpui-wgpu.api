@@ -27,6 +27,7 @@ public final class dev/kpui/wgpu/WgpuDesktopSurface : dev/kpui/desktop/DesktopSu
 	public fun dispose ()V
 	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public fun getComponent ()Ljava/awt/Component;
+	public fun getHasDepthBuffer ()Z
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public fun requestFrame ()V
 	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V

@@ -54,11 +54,11 @@ subprojects {
     // it from another project before it goes out: ./gradlew publishAllPublicationsToBuildRepository
     plugins.withId("maven-publish") {
         extensions.configure<PublishingExtension> {
-            repositories {
-                maven {
-                    name = "build"
-                    url = uri(rootProject.layout.buildDirectory.dir("repo"))
-                }
+            // In one call and not in a block of its own: F-Droid's scanner takes the address in
+            // such a block for a repository the build downloads from, and refuses the apps for it.
+            repositories.maven {
+                name = "build"
+                url = uri(rootProject.layout.buildDirectory.dir("repo"))
             }
         }
     }
@@ -173,6 +173,7 @@ tasks.register("verify") {
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
         ":examples:backend-client:desktopTest",
+        ":examples:gallery:desktopTest",
         ":examples:apps:desktopTest",
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",

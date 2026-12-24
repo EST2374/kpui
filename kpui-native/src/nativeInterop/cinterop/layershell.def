@@ -1,7 +1,8 @@
-# wlr-layer-shell: windows that are part of the desktop itself (a bar, a wallpaper), for LayerWindow.kt.
+# wlr-layer-shell and ext-session-lock: windows that are part of the desktop itself (a bar, a
+# wallpaper, the lock screen), for LayerWindow.kt and SessionLock.kt; and the screens they are on.
 #
 # SDL makes the Wayland surface and gives it no role (SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM);
-# this gives it the layer's. The protocol is small and its wire format fixed, so what wayland-scanner
+# this gives it the layer's or the lock's. The protocols are small and their wire format fixed, so what wayland-scanner
 # would generate is written out here, and libwayland-client, which SDL has loaded already, is asked for
 # with dlopen: no headers or library more to build with.
 headerFilter = kpui_layershell_glue_only
@@ -11,6 +12,7 @@ linkerOpts = -ldl
 
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -96,12 +98,170 @@ static const struct kpui_wl_interface kpui_layer_shell_interface = {
     "zwlr_layer_shell_v1", KPUI_LAYER_SHELL_VERSION, 2, kpui_layer_shell_requests, 0, 0,
 };
 
-/* The compositor's layer shell, bound once for the program's one display. */
+/* xdg-output, up to version 3: a screen's name and its size in the desktop's own pixels. */
+static const struct kpui_wl_interface *kpui_get_xdg_output_types[2];
+static const struct kpui_wl_message kpui_xdg_output_requests[] = { { "destroy", "", kpui_no_types } };
+static const struct kpui_wl_message kpui_xdg_output_events[] = {
+    { "logical_position", "ii", kpui_no_types },
+    { "logical_size", "ii", kpui_no_types },
+    { "done", "", kpui_no_types },
+    { "name", "2s", kpui_no_types },
+    { "description", "2s", kpui_no_types },
+};
+static const struct kpui_wl_interface kpui_xdg_output_interface = {
+    "zxdg_output_v1", 3, 1, kpui_xdg_output_requests, 5, kpui_xdg_output_events,
+};
+static const struct kpui_wl_message kpui_xdg_output_manager_requests[] = {
+    { "destroy", "", kpui_no_types },
+    { "get_xdg_output", "no", kpui_get_xdg_output_types },
+};
+static const struct kpui_wl_interface kpui_xdg_output_manager_interface = {
+    "zxdg_output_manager_v1", 3, 2, kpui_xdg_output_manager_requests, 0, 0,
+};
+
+/* ext-session-lock-v1. */
+static const struct kpui_wl_interface *kpui_lock_types[1];
+static const struct kpui_wl_interface *kpui_get_lock_surface_types[3];
+static const struct kpui_wl_message kpui_lock_surface_requests[] = {
+    { "destroy", "", kpui_no_types },
+    { "ack_configure", "u", kpui_no_types },
+};
+static const struct kpui_wl_message kpui_lock_surface_events[] = { { "configure", "uuu", kpui_no_types } };
+static const struct kpui_wl_interface kpui_lock_surface_interface = {
+    "ext_session_lock_surface_v1", 1, 2, kpui_lock_surface_requests, 1, kpui_lock_surface_events,
+};
+static const struct kpui_wl_message kpui_lock_requests[] = {
+    { "destroy", "", kpui_no_types },
+    { "get_lock_surface", "noo", kpui_get_lock_surface_types },
+    { "unlock_and_destroy", "", kpui_no_types },
+};
+static const struct kpui_wl_message kpui_lock_events[] = {
+    { "locked", "", kpui_no_types },
+    { "finished", "", kpui_no_types },
+};
+static const struct kpui_wl_interface kpui_lock_interface = {
+    "ext_session_lock_v1", 1, 3, kpui_lock_requests, 2, kpui_lock_events,
+};
+static const struct kpui_wl_message kpui_lock_manager_requests[] = {
+    { "destroy", "", kpui_no_types },
+    { "lock", "n", kpui_lock_types },
+};
+static const struct kpui_wl_interface kpui_lock_manager_interface = {
+    "ext_session_lock_manager_v1", 1, 2, kpui_lock_manager_requests, 0, 0,
+};
+
+/* Called after an event the loop has to look at; see kpui_layer_configure. */
+static void (*kpui_layer_wake)(void);
+
+/* The compositor's layer shell, bound once for the program's one display, like all below. */
 static struct kpui_wl_proxy *kpui_layer_shell;
+static struct kpui_wl_proxy *kpui_lock_manager;
+static struct kpui_wl_proxy *kpui_xdg_output_manager;
 /* One of our own beside SDL's, which it does not give out; it makes the regions. */
 static struct kpui_wl_proxy *kpui_compositor;
 
+/* The screens as they are now. They come and go while the program runs, so the registry stays. */
+typedef struct kpui_screen {
+    struct kpui_wl_proxy *output;
+    struct kpui_wl_proxy *xdg;
+    uint32_t global;
+    /* The mode's size in the screen's own pixels, turned as the screen is, and by how much it is scaled. */
+    int32_t mode_width, mode_height, transform, scale;
+    /* In the desktop's pixels, from xdg-output; 0 where the compositor has none. */
+    int32_t width, height;
+    char name[64];
+    char description[128];
+} kpui_screen;
+enum { KPUI_MOST_SCREENS = 16 };
+static kpui_screen *kpui_screens[KPUI_MOST_SCREENS];
+static int kpui_screen_count;
+static int kpui_screens_changed;
+
+static void kpui_screens_tell(void) {
+    kpui_screens_changed = 1;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+
+static void kpui_output_geometry(void *data, struct kpui_wl_proxy *output, int32_t x, int32_t y, int32_t width, int32_t height,
+    int32_t subpixel, const char *make, const char *model, int32_t transform) {
+    kpui_screen *screen = data;
+    screen->transform = transform;
+    if (!screen->description[0]) snprintf(screen->description, sizeof screen->description, "%s %s", make, model);
+}
+static void kpui_output_mode(void *data, struct kpui_wl_proxy *output, uint32_t flags, int32_t width, int32_t height, int32_t refresh) {
+    kpui_screen *screen = data;
+    /* The current mode, of all that are told. */
+    if (!(flags & 1)) return;
+    screen->mode_width = width;
+    screen->mode_height = height;
+}
+static void kpui_output_done(void *data, struct kpui_wl_proxy *output) { kpui_screens_tell(); }
+static void kpui_output_scale(void *data, struct kpui_wl_proxy *output, int32_t scale) { ((kpui_screen *) data)->scale = scale; }
+static void kpui_output_name(void *data, struct kpui_wl_proxy *output, const char *name) {
+    kpui_screen *screen = data;
+    snprintf(screen->name, sizeof screen->name, "%s", name);
+}
+static void kpui_output_description(void *data, struct kpui_wl_proxy *output, const char *description) {
+    kpui_screen *screen = data;
+    snprintf(screen->description, sizeof screen->description, "%s", description);
+}
+static void (*kpui_output_listener[])(void) = {
+    (void (*)(void)) kpui_output_geometry, (void (*)(void)) kpui_output_mode, (void (*)(void)) kpui_output_done,
+    (void (*)(void)) kpui_output_scale, (void (*)(void)) kpui_output_name, (void (*)(void)) kpui_output_description,
+};
+
+static void kpui_xdg_output_position(void *data, struct kpui_wl_proxy *output, int32_t x, int32_t y) {}
+static void kpui_xdg_output_size(void *data, struct kpui_wl_proxy *output, int32_t width, int32_t height) {
+    kpui_screen *screen = data;
+    if (screen->width == width && screen->height == height) return;
+    screen->width = width;
+    screen->height = height;
+    kpui_screens_tell();
+}
+static void kpui_xdg_output_done(void *data, struct kpui_wl_proxy *output) {}
+static void (*kpui_xdg_output_listener[])(void) = {
+    (void (*)(void)) kpui_xdg_output_position, (void (*)(void)) kpui_xdg_output_size, (void (*)(void)) kpui_xdg_output_done,
+    (void (*)(void)) kpui_output_name, (void (*)(void)) kpui_output_description,
+};
+
+/* The manager may be told of before or after a screen. */
+static void kpui_screen_ask_size(kpui_screen *screen) {
+    if (screen->xdg || !kpui_xdg_output_manager) return;
+    kpui_get_xdg_output_types[0] = &kpui_xdg_output_interface;
+    kpui_get_xdg_output_types[1] = kpui_wl.output;
+    screen->xdg = kpui_wl.marshal(kpui_xdg_output_manager, 1, &kpui_xdg_output_interface, kpui_wl.get_version(kpui_xdg_output_manager), 0,
+        NULL, screen->output);
+    kpui_wl.add_listener(screen->xdg, kpui_xdg_output_listener, screen);
+}
+
+static struct kpui_wl_proxy *kpui_bind(struct kpui_wl_proxy *registry, uint32_t name, const struct kpui_wl_interface *interface,
+    const char *known, uint32_t version, uint32_t most) {
+    uint32_t bound = version < most ? version : most;
+    return kpui_wl.marshal(registry, 0, interface, bound, 0, name, known, bound, NULL);
+}
+
 static void kpui_registry_global(void *data, struct kpui_wl_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    if (strcmp(interface, "wl_output") == 0) {
+        if (kpui_screen_count == KPUI_MOST_SCREENS) return;
+        kpui_screen *screen = calloc(1, sizeof(kpui_screen));
+        screen->global = name;
+        screen->scale = 1;
+        snprintf(screen->name, sizeof screen->name, "output-%u", name);
+        screen->output = kpui_bind(registry, name, kpui_wl.output, "wl_output", version, 4);
+        kpui_wl.add_listener(screen->output, kpui_output_listener, screen);
+        kpui_screens[kpui_screen_count++] = screen;
+        kpui_screen_ask_size(screen);
+        return;
+    }
+    if (!kpui_xdg_output_manager && strcmp(interface, kpui_xdg_output_manager_interface.name) == 0) {
+        kpui_xdg_output_manager = kpui_bind(registry, name, &kpui_xdg_output_manager_interface, interface, version, 3);
+        for (int i = 0; i < kpui_screen_count; i++) kpui_screen_ask_size(kpui_screens[i]);
+        return;
+    }
+    if (!kpui_lock_manager && strcmp(interface, kpui_lock_manager_interface.name) == 0) {
+        kpui_lock_manager = kpui_bind(registry, name, &kpui_lock_manager_interface, interface, version, 1);
+        return;
+    }
     if (!kpui_compositor && strcmp(interface, "wl_compositor") == 0) {
         kpui_compositor = kpui_wl.marshal(registry, 0, kpui_wl.compositor, 1, 0, name, "wl_compositor", 1, NULL);
         return;
@@ -111,15 +271,64 @@ static void kpui_registry_global(void *data, struct kpui_wl_proxy *registry, uin
     kpui_layer_shell = kpui_wl.marshal(registry, 0, &kpui_layer_shell_interface, bound, 0,
         name, kpui_layer_shell_interface.name, bound, NULL);
 }
-static void kpui_registry_global_remove(void *data, struct kpui_wl_proxy *registry, uint32_t name) {}
+static void kpui_registry_global_remove(void *data, struct kpui_wl_proxy *registry, uint32_t name) {
+    for (int i = 0; i < kpui_screen_count; i++) {
+        kpui_screen *screen = kpui_screens[i];
+        if (screen->global != name) continue;
+        if (screen->xdg) kpui_wl.marshal(screen->xdg, 0, NULL, kpui_wl.get_version(screen->xdg), 1);
+        /* "release" came with version 3; an older one is only forgotten here. */
+        if (kpui_wl.get_version(screen->output) >= 3) kpui_wl.marshal(screen->output, 0, NULL, kpui_wl.get_version(screen->output), 1);
+        else kpui_wl.destroy(screen->output);
+        free(screen);
+        for (kpui_screen_count--; i < kpui_screen_count; i++) kpui_screens[i] = kpui_screens[i + 1];
+        kpui_screens_tell();
+        return;
+    }
+}
 static void (*kpui_registry_listener[])(void) = {
     (void (*)(void)) kpui_registry_global, (void (*)(void)) kpui_registry_global_remove,
 };
 
+/* Binds what this file uses, once. Listeners are on the display's default queue, which SDL dispatches with its events. */
+static int kpui_desktop_open(void *display, void (*wake)(void)) {
+    static struct kpui_wl_proxy *registry;
+    kpui_layer_wake = wake;
+    if (!display || !kpui_wl_load()) return 0;
+    if (registry) return 1;
+    registry = kpui_wl.marshal(display, 1, kpui_wl.registry, kpui_wl.get_version(display), 0, NULL);
+    kpui_wl.add_listener(registry, kpui_registry_listener, NULL);
+    /* The first brings what there is, the second what the screens say about themselves. */
+    kpui_wl.roundtrip(display);
+    kpui_wl.roundtrip(display);
+    return 1;
+}
+
+static int kpui_screens_take(void) {
+    int changed = kpui_screens_changed;
+    kpui_screens_changed = 0;
+    return changed;
+}
+
+/* The size of a screen in the desktop's pixels. */
+static void kpui_screen_size(const kpui_screen *screen, int32_t *width, int32_t *height) {
+    int32_t scale = screen->scale > 0 ? screen->scale : 1;
+    /* Odd transforms are the ones by a quarter. */
+    int turned = screen->transform & 1;
+    *width = screen->width ? screen->width : (turned ? screen->mode_height : screen->mode_width) / scale;
+    *height = screen->height ? screen->height : (turned ? screen->mode_width : screen->mode_height) / scale;
+}
+
+static struct kpui_wl_proxy *kpui_screen_named(const char *name) {
+    for (int i = 0; i < kpui_screen_count; i++) if (strcmp(kpui_screens[i]->name, name) == 0) return kpui_screens[i]->output;
+    return NULL;
+}
+
+/* A surface with a role of ours: a layer, or a screen's part of the lock ([lock] is set), which knows only its size. */
 typedef struct kpui_layer {
     void *display;
     struct kpui_wl_proxy *surface;
     struct kpui_wl_proxy *layer;
+    int lock;
     /* What the compositor said last, for kpui_layer_take. */
     int configured;
     int changed;
@@ -132,14 +341,12 @@ typedef struct kpui_layer {
 } kpui_layer;
 
 /*
- * Called after either: SDL reads these events but has none of its own for them, so whoever waits
+ * Both wake the loop: SDL reads these events but has none of its own for them, so whoever waits
  * for SDL's would sleep on, with a surface of the old size.
  */
-static void (*kpui_layer_wake)(void);
-
 static void kpui_layer_configure(void *data, struct kpui_wl_proxy *proxy, uint32_t serial, uint32_t width, uint32_t height) {
     kpui_layer *layer = data;
-    kpui_wl.marshal(proxy, 6, NULL, kpui_wl.get_version(proxy), 0, serial);
+    kpui_wl.marshal(proxy, layer->lock ? 1 : 6, NULL, kpui_wl.get_version(proxy), 0, serial);
     if (!layer->configured || layer->width != width || layer->height != height) layer->changed = 1;
     layer->configured = 1;
     layer->width = width;
@@ -209,28 +416,22 @@ static void kpui_layer_set_keyboard(kpui_layer *layer, uint32_t mode) {
 
 /*
  * Makes the roleless wl_surface a layer and waits for its first size. NULL where the compositor
- * has no layer shell (GNOME) or refuses. Listeners are on the display's default queue, which SDL
- * dispatches with its events.
+ * has no layer shell (GNOME) or refuses, or has no [screen] of that name; an empty one leaves
+ * the choice to the compositor.
  */
-static kpui_layer *kpui_layer_create(void *display, void *surface, uint32_t level, const char *name,
+static kpui_layer *kpui_layer_create(void *display, void *surface, uint32_t level, const char *name, const char *screen,
     uint32_t width, uint32_t height, uint32_t anchors, int32_t zone, uint32_t keyboard, void (*wake)(void)) {
-    kpui_layer_wake = wake;
-    if (!display || !surface || !kpui_wl_load()) return NULL;
+    if (!surface || !kpui_desktop_open(display, wake) || !kpui_layer_shell) return NULL;
+    struct kpui_wl_proxy *output = screen[0] ? kpui_screen_named(screen) : NULL;
+    if (screen[0] && !output) return NULL;
     kpui_get_layer_surface_types[0] = &kpui_layer_surface_interface;
     kpui_get_layer_surface_types[1] = kpui_wl.surface;
     kpui_get_layer_surface_types[2] = kpui_wl.output;
-    if (!kpui_layer_shell) {
-        struct kpui_wl_proxy *registry = kpui_wl.marshal(display, 1, kpui_wl.registry, kpui_wl.get_version(display), 0, NULL);
-        kpui_wl.add_listener(registry, kpui_registry_listener, NULL);
-        kpui_wl.roundtrip(display);
-        kpui_wl.destroy(registry);
-        if (!kpui_layer_shell) return NULL;
-    }
     kpui_layer *layer = calloc(1, sizeof(kpui_layer));
     layer->display = display;
     layer->surface = surface;
     layer->layer = kpui_wl.marshal(kpui_layer_shell, 0, &kpui_layer_surface_interface, kpui_wl.get_version(kpui_layer_shell), 0,
-        NULL, surface, NULL, level, name);
+        NULL, surface, output, level, name);
     kpui_wl.add_listener(layer->layer, kpui_layer_listener, layer);
     kpui_layer_set_size(layer, width, height);
     kpui_layer_request(layer, 1, anchors);
@@ -241,6 +442,68 @@ static kpui_layer *kpui_layer_create(void *display, void *surface, uint32_t leve
     kpui_wl.roundtrip(display);
     if (!layer->configured) kpui_wl.roundtrip(display);
     return layer;
+}
+
+/*
+ * The session's lock. 0: none, 1: asked for, 2: locked, 3: over, since the compositor refused it
+ * or another locker has it.
+ */
+static struct kpui_wl_proxy *kpui_lock;
+static int kpui_lock_state;
+
+static void kpui_lock_locked(void *data, struct kpui_wl_proxy *lock) {
+    kpui_lock_state = 2;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+static void kpui_lock_finished(void *data, struct kpui_wl_proxy *lock) {
+    kpui_lock_state = 3;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+static void (*kpui_lock_listener[])(void) = { (void (*)(void)) kpui_lock_locked, (void (*)(void)) kpui_lock_finished };
+
+/* Asks for the lock; 0 where the compositor has none. From here on it shows nothing but the lock's surfaces. */
+static int kpui_lock_begin(void *display, void (*wake)(void)) {
+    if (!kpui_desktop_open(display, wake) || !kpui_lock_manager || kpui_lock) return 0;
+    kpui_lock_types[0] = &kpui_lock_interface;
+    kpui_lock_state = 1;
+    kpui_lock = kpui_wl.marshal(kpui_lock_manager, 1, &kpui_lock_interface, kpui_wl.get_version(kpui_lock_manager), 0, NULL);
+    kpui_wl.add_listener(kpui_lock, kpui_lock_listener, NULL);
+    kpui_wl.roundtrip(display);
+    return 1;
+}
+
+/*
+ * Makes the roleless wl_surface what the lock shows on [screen], and waits for its size. Unlike a
+ * layer's it must not be committed before there is a picture.
+ */
+static kpui_layer *kpui_lock_surface_create(void *display, void *surface, const char *screen) {
+    struct kpui_wl_proxy *output = kpui_screen_named(screen);
+    if (!surface || !output || !kpui_lock || kpui_lock_state == 3) return NULL;
+    kpui_get_lock_surface_types[0] = &kpui_lock_surface_interface;
+    kpui_get_lock_surface_types[1] = kpui_wl.surface;
+    kpui_get_lock_surface_types[2] = kpui_wl.output;
+    kpui_layer *layer = calloc(1, sizeof(kpui_layer));
+    layer->display = display;
+    layer->surface = surface;
+    layer->lock = 1;
+    layer->layer = kpui_wl.marshal(kpui_lock, 1, &kpui_lock_surface_interface, kpui_wl.get_version(kpui_lock), 0, NULL, surface, output);
+    kpui_wl.add_listener(layer->layer, kpui_layer_listener, layer);
+    kpui_wl.roundtrip(display);
+    if (!layer->configured) kpui_wl.roundtrip(display);
+    return layer;
+}
+
+/*
+ * Ends the lock, and with it the session is open again. The compositor has to have read that
+ * before the program ends: to one that goes away without a word it stays locked, which is what
+ * keeps a crash from opening it. Not while it was only asked for: just what is locked can be unlocked.
+ */
+static void kpui_lock_end(void *display) {
+    if (!kpui_lock || kpui_lock_state == 1) return;
+    kpui_wl.marshal(kpui_lock, kpui_lock_state == 2 ? 2 : 0, NULL, kpui_wl.get_version(kpui_lock), 1);
+    kpui_lock = NULL;
+    kpui_lock_state = 0;
+    kpui_wl.roundtrip(display);
 }
 
 static void kpui_layer_frame_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
@@ -271,6 +534,6 @@ static int kpui_layer_take(kpui_layer *layer) {
 /* Before SDL destroys the wl_surface. */
 static void kpui_layer_destroy(kpui_layer *layer) {
     if (layer->frame) kpui_wl.destroy(layer->frame);
-    kpui_wl.marshal(layer->layer, 7, NULL, kpui_wl.get_version(layer->layer), 1);
+    kpui_wl.marshal(layer->layer, layer->lock ? 0 : 7, NULL, kpui_wl.get_version(layer->layer), 1);
     free(layer);
 }

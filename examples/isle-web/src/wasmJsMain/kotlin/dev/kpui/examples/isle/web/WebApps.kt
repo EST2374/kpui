@@ -1,0 +1,225 @@
+package dev.kpui.examples.isle.web
+
+import dev.kpui.*
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.calculator.CalculatorModel
+import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calendar.CalendarModel
+import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.apps.camera.CameraModel
+import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.SampleCamera
+import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.clock.ClockModel
+import dev.kpui.examples.apps.clock.ClockView
+import dev.kpui.examples.apps.db.DbModel
+import dev.kpui.examples.apps.db.DbView
+import dev.kpui.examples.apps.db.SampleDatabase
+import dev.kpui.examples.apps.files.DiskFiles
+import dev.kpui.examples.apps.files.FilesModel
+import dev.kpui.examples.apps.files.FilesView
+import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.logs.LogModel
+import dev.kpui.examples.apps.logs.LogsView
+import dev.kpui.examples.apps.logs.SampleLogs
+import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.music.MusicView
+import dev.kpui.examples.apps.music.installMusicKeys
+import dev.kpui.examples.apps.notes.MemoryNoteStore
+import dev.kpui.examples.apps.notes.Note
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesPlatform
+import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.SampleNotes
+import dev.kpui.examples.apps.pdf.PdfModel
+import dev.kpui.examples.apps.pdf.PdfOpening
+import dev.kpui.examples.apps.pdf.PdfSource
+import dev.kpui.examples.apps.pdf.PdfView
+import dev.kpui.examples.apps.pdf.SamplePdf
+import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.settings.SamplePhoneSettings
+import dev.kpui.examples.apps.settings.SettingsModel
+import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.toolbox.AppIcon
+import dev.kpui.examples.apps.toolbox.AppIconLayer
+import dev.kpui.examples.apps.toolbox.ToolboxApp
+import dev.kpui.examples.apps.toolbox.ToolboxGroup
+import dev.kpui.examples.apps.toolbox.ToolboxIcons
+import dev.kpui.examples.apps.viewer.ViewerFile
+import dev.kpui.examples.apps.viewer.ViewerModel
+import dev.kpui.examples.apps.viewer.ViewerView
+import dev.kpui.examples.apps.weather.GeoSphereWarnings
+import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.SampleWarnings
+import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WeatherView
+import dev.kpui.examples.gallery.GalleryView
+import java.io.File
+import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
+
+/** What an app is started with in the page. */
+internal class WebHost(
+    /** The folder the page's files are in, ending in a slash. */
+    val files: String,
+    val sampleWeather: Boolean,
+    /** The window the apps are in, which is there once the first of them is made. */
+    private val window: () -> Window,
+) {
+    /**
+     * The phone the apps ask: it is made up, so it allows them their made-up contacts, photos
+     * and messages without a question. What else they ask for goes to the browser.
+     */
+    val asker = object : PlatformAsker {
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
+            is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
+            is RoleRequest -> true as A
+            else -> window().ask(request)
+        }
+
+        override suspend fun openSettings() {}
+    }
+}
+
+/** An app that was opened: its view, and what it wants to hear when it comes to the front or leaves. */
+internal class RunningApp(val view: View, val resume: () -> Unit = {}, val pause: () -> Unit = {})
+
+/**
+ * An example app that runs in the page, in a launcher or on its own: how the list of all apps
+ * shows it ([entry]), the constellation Isle puts it in ([kind]) and the colour ([hue]) of its
+ * icon in the launchers, whether it is made for a computer's window rather than a phone's
+ * ([wide]), and what makes it when it is first opened.
+ */
+internal class WebApp(
+    val entry: ToolboxApp,
+    val kind: String,
+    val hue: Float,
+    val wide: Boolean = false,
+    val start: (WebHost) -> RunningApp,
+)
+
+/**
+ * The example apps that run in a browser. What a phone or a computer does for an app is made up
+ * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
+ * and gone when the page is loaded again. The calculator counts, the clock and the calendar go
+ * by the browser's time, and the weather is the real one unless the page is opened with `?sample`.
+ *
+ * Not here: Maps, whose tiles and searches go through Java's network classes, the code editor,
+ * and what needs a phone (the status bar, the keyboard).
+ */
+internal val webApps: List<WebApp> = listOf(
+    WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
+        RunningApp(CalculatorView(CalculatorModel(Kpui.settings("calculator"))))
+    },
+    WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
+        val service = if (host.sampleWeather) SampleWeather(::now) else OpenMeteo(::fetchText)
+        val warnings = if (host.sampleWeather) SampleWarnings(::now) else GeoSphereWarnings(::fetchText)
+        val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings)
+        RunningApp(WeatherView(model), resume = model::resume)
+    },
+    WebApp(entry("clock", "Clock", "Alarms, world clock, stopwatch and timer", ToolboxIcons.Clock, "alarm", "time"), "Tools", 225f) {
+        val platform = BrowserClock()
+        val model = ClockModel(Kpui.settings("clock"), BrowserTime, platform)
+        platform.model = model
+        CalendarLink.observe { model.setLinked(it) }
+        RunningApp(ClockView(model), resume = { model.refresh(); model.resume() }, pause = model::pause)
+    },
+    WebApp(entry("calendar", "Calendar", "Month, week, day and list, with made-up events", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
+        val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
+        val model = CalendarModel(MemoryCalendars.sample(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
+        RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("notes", "Notes", "Notes in Markdown, with made-up ones", ToolboxIcons.Notes, "markdown", "tasks"), "Tools", 45f) {
+        // As old as the samples say, counted from today.
+        fun fresh(notes: List<Note>) = notes.map { it.copy(modified = it.modified + now() - SampleDates.DEC_6_2026_NOON) }
+        val platform = object : NotesPlatform {
+            override fun openLink(url: String) = openAddress(url)
+        }
+        val model = NotesModel(MemoryNoteStore(fresh(SampleNotes.notes), fresh(SampleNotes.trash)), dates = BrowserDates, platform = platform)
+        RunningApp(NotesView(model), resume = model::start)
+    },
+    WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
+        val model = PhoneModel(host.asker, settings = Kpui.settings("phone"))
+        RunningApp(PhoneView(model), resume = model::resume)
+    },
+    WebApp(entry("contacts", "Contacts", "An address book of made-up people", ContactsIcon, "people", "address book"), "People", 185f) { host ->
+        val model = PhoneModel(host.asker, settings = Kpui.settings("contacts"), contactsOnly = true)
+        RunningApp(PhoneView(model), resume = model::resume)
+    },
+    WebApp(entry("messages", "Messages", "SMS and chats, made up here", ToolboxIcons.Messages, "sms", "texts"), "People", 48f) { host ->
+        val model = MessagesModel(host.asker)
+        RunningApp(MessagesView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("chat", "Chat", "A messenger, with made-up conversations", ToolboxIcons.Chat, "messenger"), "People", 330f, wide = true) { RunningApp(ChatView()) },
+    WebApp(entry("music", "Music", "A player with a made-up library", ToolboxIcons.Music, "player", "songs"), "Media", 290f, wide = true) {
+        installMusicKeys()
+        RunningApp(MusicView())
+    },
+    WebApp(entry("photos", "Photos", "Albums, search and an editor, with made-up pictures", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
+        val media = SampleMedia(now(), picture = ::landscape, toImage = ::imageOf, pixelSide = 800)
+        val model = GalleryModel(host.asker, media, BrowserDates, settings = Kpui.settings("photos"))
+        RunningApp(PhotosView(model), resume = model::resume)
+    },
+    WebApp(entry("camera", "Camera", "Photo and video, with a made-up camera", ToolboxIcons.Camera, "video"), "Media", 250f) {
+        val camera = SampleCamera(pictures = { taken -> LandscapeRequest(taken) })
+        val model = CameraModel(camera, Kpui.settings("camera"))
+        RunningApp(CameraView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("files", "Files", "A file manager on a made-up storage", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
+        val root = File("/storage")
+        if (root.mkdir()) SampleFiles.create(root, now())
+        val model = FilesModel(DiskFiles(root, "Internal storage", madeUp = true), Kpui.settings("files"), BrowserDates)
+        RunningApp(FilesView(model), resume = model::start)
+    },
+    WebApp(entry("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxIcons.Pdf, "document", "reader"), "Tools", 0f) {
+        val sample = SamplePdf(pictures = ::pdfPicture)
+        val model = PdfModel(PdfSource { PdfOpening.Opened(sample) }, Kpui.settings("pdf"), openAddress = ::openAddress)
+        RunningApp(PdfView(model), resume = model::start)
+    },
+    WebApp(entry("settings", "Settings", "The settings of a made-up phone", ToolboxIcons.Settings, "preferences"), "Tools", 30f) { host ->
+        val model = SettingsModel(SamplePhoneSettings(), host.asker, { name -> Kpui.settings(name) })
+        RunningApp(SettingsView(model), resume = model::resume, pause = model::pause)
+    },
+    WebApp(entry("logs", "Logs", "A log viewer, on a made-up service log or a file of yours", ToolboxIcons.Logs, "logcat", tool = true), "Tools", 100f, wide = true) {
+        val model = LogModel("service.log (made-up)")
+        model.append(SampleLogs.text(20_000))
+        RunningApp(LogsView(model))
+    },
+    WebApp(entry("database", "Database", "A database client, on made-up tables", ToolboxIcons.Database, "sqlite", "sql", "tables", tool = true), "Tools", 170f, wide = true) {
+        val model = DbModel(SampleDatabase(), now = ::now)
+        RunningApp(DbView(model), resume = model::start)
+    },
+    WebApp(entry("viewer", "Animation viewer", "Models from Blender, Lottie and GIF", ToolboxIcons.Viewer, "gltf", "glb", "3d", "lottie", "blender", tool = true), "Media", 275f, wide = true) { host ->
+        val samples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif")
+        val model = ViewerModel(samples.map { name -> ViewerFile(name) { fetchBytes(host.files + "viewer-samples/" + name) } })
+        RunningApp(ViewerView(model), resume = model::start)
+    },
+    WebApp(entry("gallery", "Components", "Every component of kpui on one page", ToolboxIcons.Gallery, "gallery", "demo", "widgets", tool = true), "Tools", 150f, wide = true) {
+        RunningApp(GalleryView())
+    },
+)
+
+private fun entry(id: String, name: String, about: String, icon: AppIcon, vararg keywords: String, tool: Boolean = false) =
+    ToolboxApp(id, name, about, if (tool) ToolboxGroup.Tools else ToolboxGroup.Apps, icon, keywords.toList())
+
+/** The phone app's page of contacts as an app of its own has no drawing among the desktop's icons. */
+private val ContactsIcon get() = AppIcon(
+    rgb(0x5EC8E5), rgb(0x2B7FB8),
+    AppIconLayer("M54,30 a11,11 0 0 1 0,22 a11,11 0 0 1 0,-22 z"),
+    AppIconLayer("M32,76 a22,18 0 0 1 44,0 z"),
+)
+
+/** The picture of the [taken]th photo of the made-up camera. */
+private class LandscapeRequest(private val taken: Int) : ImageRequest() {
+    override val key: Any = "camera-$taken"
+    override suspend fun load(width: Int, height: Int): Image = landscape(MediaItem(taken + 1L, 0), width, height)
+}
