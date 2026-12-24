@@ -2938,7 +2938,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     server the form says so, and Cancel goes back to the phone's folder.
   - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
     for it before it connects to a computer there (not through `adb reverse`), and the form says
-    what is missing when it was refused. Not yet tried on a phone.
+    what is missing when it was refused. Asking and refusing were checked on the S24.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency), a language server connection that comes back
     after it was lost (the files' does). The phone keeps the token in the framework's secrets

@@ -120,7 +120,20 @@ class RemoteProjectTest {
         assertEquals("Wrong token", refused.message)
         server?.close()
         val gone = assertFailsWith<RemoteException> { connect(port) }
-        assertTrue(gone.message.orEmpty().isNotEmpty())
+        assertEquals("127.0.0.1 is there, but no editor answers at port $port. Is it running with --serve?", gone.message)
+        assertEquals("70000 is no port: they go from 1 to 65535.", assertFailsWith<RemoteException> { connect(70000) }.message)
+    }
+
+    @Test
+    fun aFailedConnectionIsSaidInWords() {
+        // As Android's messages read.
+        fun words(failure: Exception) = SocketLspTransport.unreachable(failure, "pc", 7341)
+        val refused = java.net.ConnectException("failed to connect to /192.168.1.5 (port 7341) from /192.168.1.7 (port 40000) after 10000ms: isConnected failed: ECONNREFUSED (Connection refused)")
+        assertEquals("pc is there, but no editor answers at port 7341. Is it running with --serve?", words(refused))
+        assertEquals("pc cannot be reached. Is this device in the same network?", words(java.net.ConnectException("failed to connect to pc: connect failed: ENETUNREACH (Network is unreachable)")))
+        assertEquals("pc cannot be reached. Is this device in the same network?", words(java.net.NoRouteToHostException("No route to host")))
+        assertEquals("pc does not answer. Is it on, and in the same network?", words(java.net.SocketTimeoutException("failed to connect to /192.168.1.5 after 10000ms")))
+        assertEquals("No computer called \"pc\" was found. Check the address.", words(java.net.UnknownHostException("Unable to resolve host")))
     }
 
     @Test

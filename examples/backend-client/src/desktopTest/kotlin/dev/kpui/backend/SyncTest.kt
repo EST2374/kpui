@@ -570,7 +570,8 @@ class SyncTest {
             override val permission = "home"
             override val allowed get() = this@Guarded.allowed
         }
-        val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "android"), MemoryVault(), guard) { server.transport("Phone") }
+        var calls = 0
+        val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "android"), MemoryVault(), guard) { calls++; server.transport("Phone") }
         val sync = Sync(backend, listOf(MapCollection()), MemorySyncStore(), listen = false)
         val shown = HeadlessWindow(390, 800, clock = clock) { AccountView(backend, sync, now = { 0L }) }.also { windows += it }
         var answer = PermissionState.Granted
@@ -621,6 +622,7 @@ class SyncTest {
         phone.until("the reason") { phone.shown.shows("Allow the devices near you") }
         assertFalse(phone.backend.signedIn)
         assertEquals("The server is in your own network, which this app may not reach.", phone.backend.signInError)
+        assertEquals(0, phone.calls, "it says so at once, not after a call ran into its time limit")
         assertTrue(phone.shown.shows("Try again"), "asking again would show nothing")
         phone.answer = PermissionState.Granted
         phone.shown.click("home-network-allow")

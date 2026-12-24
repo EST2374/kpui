@@ -6,8 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 /**
  * Messages over a TCP connection, framed as the language server protocol frames them, for
@@ -16,9 +19,12 @@ import java.net.Socket
  * its UI thread; one made from a [Socket] (a host's accepted connection) uses it as it is.
  * When the connection cannot be made, [receive] gives `null` and [problem] says why.
  */
-class SocketLspTransport private constructor(private val connect: () -> Socket) : LspTransport, Unreachable {
+class SocketLspTransport private constructor(
+    private val why: (Exception) -> String,
+    private val connect: () -> Socket,
+) : LspTransport, Unreachable {
     /** A transport that connects to [host] at [port] when first used, waiting at most [timeoutMillis]. */
-    constructor(host: String, port: Int, timeoutMillis: Int = 10_000) : this({
+    constructor(host: String, port: Int, timeoutMillis: Int = 10_000) : this({ unreachable(it, host, port) }, {
         Socket().apply {
             connect(InetSocketAddress(host, port), timeoutMillis)
             tcpNoDelay = true
@@ -27,7 +33,7 @@ class SocketLspTransport private constructor(private val connect: () -> Socket) 
     })
 
     /** A transport over the connected [socket]. */
-    constructor(socket: Socket) : this({ socket.apply { tcpNoDelay = true } })
+    constructor(socket: Socket) : this({ it.message ?: "The connection failed" }, { socket.apply { tcpNoDelay = true } })
 
     private val lock = Any()
     private var socket: Socket? = null
@@ -50,7 +56,12 @@ class SocketLspTransport private constructor(private val connect: () -> Socket) 
                 val made = try {
                     connect()
                 } catch (failure: IOException) {
-                    problem = failure.message ?: failure::class.simpleName
+                    problem = why(failure)
+                    messages.close()
+                    return@withContext null
+                } catch (failure: IllegalArgumentException) {
+                    // A port that is none.
+                    problem = why(failure)
                     messages.close()
                     return@withContext null
                 }
@@ -110,5 +121,18 @@ class SocketLspTransport private constructor(private val connect: () -> Socket) 
         }
         messages.close()
         runCatching { open?.close() }
+    }
+
+    internal companion object {
+        /** Why [host] could not be connected to at [port], in words for the form; the system's own name addresses and error codes. */
+        fun unreachable(failure: Exception, host: String, port: Int): String = when {
+            failure is IllegalArgumentException -> "$port is no port: they go from 1 to 65535."
+            failure is UnknownHostException -> "No computer called \"$host\" was found. Check the address."
+            failure is SocketTimeoutException -> "$host does not answer. Is it on, and in the same network?"
+            // Android and the desktop have one exception for this and for a network that is off.
+            failure is ConnectException && listOf("refused", "ECONNREFUSED").any { it in failure.message.orEmpty() } ->
+                "$host is there, but no editor answers at port $port. Is it running with --serve?"
+            else -> "$host cannot be reached. Is this device in the same network?"
+        }
     }
 }

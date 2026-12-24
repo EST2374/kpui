@@ -177,12 +177,9 @@ class EditorActivity : Activity() {
     private suspend fun connect(address: String, token: String) {
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
-        val barred = !mayReach(host)
-        val project = try {
-            RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
-        } catch (failure: RemoteException) {
-            if (barred) throw RemoteException(BARRED) else throw failure
-        }
+        // Said at once: trying would only run into the time limit.
+        if (!mayReach(host)) throw RemoteException(BARRED)
+        val project = RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
         // What was open before is kept as onPause keeps it, to come back to.
         keep()
         remote?.close()

@@ -222,7 +222,7 @@ class AccountView(
         }
     }
 
-    /** Asks for the user's own network if [server] is there; whatever the answer, the call then tells. */
+    /** Asks for the user's own network if [server] is there; [Backend] then says what is missing. */
     private suspend fun allowHomeNetwork(server: String) {
         asking = true
         val permission = try {

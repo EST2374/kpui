@@ -1500,7 +1500,10 @@ Then:
     calendars over CardDAV and CalDAV. The account screen of every app that syncs makes the
     password each of them needs, shows it once with the server and the name to copy, and lists
     and deletes them (`AppPasswordsView`, the server's API tokens).
-  - [ ] On the S24, whose store is Samsung's own.
+  - [ ] On the S24, whose store is Samsung's own. Tried on 2026-12-24 over USB: a new contact, a
+    change and a deletion reached the server in two to three seconds, one of the server's the
+    phone, and three minutes with the screen off cost 130 ms of processor time. Left: with the
+    process gone, the hourly sync, and a birthday that Samsung's own app wrote.
 
 ## More apps
 
