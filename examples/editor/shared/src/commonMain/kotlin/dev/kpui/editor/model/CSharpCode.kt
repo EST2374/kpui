@@ -17,7 +17,7 @@ data class CsMember(
     val isStatic: Boolean,
     /** Where the declaration ends: the end of its line, after which generated code may go. */
     val endOffset: Int,
-    /** Whether it can be assigned after construction: C#'s and C++'s always, Kotlin's `var` and not `val`. */
+    /** Whether it can be assigned after construction: C#'s but `readonly` fields, C++'s but `const` ones, Kotlin's `var` and not `val`. */
     val mutable: Boolean = true,
 )
 
@@ -63,6 +63,8 @@ data class CsClass(
     val isStruct: Boolean = false,
     /** C#: a class declared inside another one. */
     val isNested: Boolean = false,
+    /** C#: the names of its properties and constants that are no [members], since nothing assigns them. */
+    val computed: Set<String> = emptySet(),
 )
 
 /**
@@ -161,6 +163,7 @@ object CSharpCode {
         var firstMember = close
         var lastField = -1
         var lastConstructor = -1
+        val computed = HashSet<String>()
         val fieldEnds = { end: Int -> if (end > lastField) lastField = end }
         // The body's declarations: each ends at a `;` or with a block, at the body's own depth.
         var start = open + 1
@@ -169,7 +172,7 @@ object CSharpCode {
             val c = code[i]
             if (c == ';') {
                 if (code.substring(start, i).isNotBlank()) firstMember = minOf(firstMember, firstNonBlank(code, start))
-                declaration(code.substring(start, i), null, false, name, lineEndAfter(code, i), members, constructors, fieldEnds)
+                declaration(code.substring(start, i), null, false, name, lineEndAfter(code, i), members, constructors, computed, fieldEnds)
                 start = i + 1
             } else if (c == '{') {
                 val end = matching(code, i) ?: break
@@ -180,11 +183,11 @@ object CSharpCode {
                 if (next < close && code[next] == '=' && code.getOrNull(next + 1) != '>') {
                     // A property with an initializer: `{ get; set; } = new();`
                     val semi = code.indexOf(';', next).let { if (it < 0 || it > close) close else it }
-                    declaration(head, code.substring(i + 1, end), true, name, lineEndAfter(code, semi), members, constructors, fieldEnds)
+                    declaration(head, code.substring(i + 1, end), true, name, lineEndAfter(code, semi), members, constructors, computed, fieldEnds)
                     i = semi
                 } else {
                     val before = constructors.size
-                    declaration(head, code.substring(i + 1, end), false, name, lineEndAfter(code, end), members, constructors, fieldEnds)
+                    declaration(head, code.substring(i + 1, end), false, name, lineEndAfter(code, end), members, constructors, computed, fieldEnds)
                     if (constructors.size > before) lastConstructor = lineEndAfter(code, end)
                     i = end
                 }
@@ -194,7 +197,7 @@ object CSharpCode {
         }
         return CsClass(
             name, isAbstract, baseClass, members, constructors, open, close, firstMember, lastField, lastConstructor,
-            typeParameters = generics, isStatic = isStatic,
+            typeParameters = generics, isStatic = isStatic, computed = computed,
             isSealed = Regex("""\bsealed\b""").containsMatchIn(code.substring(lineStart, keywordAt)),
         )
     }
@@ -213,6 +216,7 @@ object CSharpCode {
         end: Int,
         members: MutableList<CsMember>,
         constructors: MutableList<List<CsParameter>>,
+        computed: MutableSet<String>,
         fieldEnds: (Int) -> Unit,
     ) {
         // Attributes go: `[Key]`, `[MaxLength(64)]`.
@@ -220,7 +224,9 @@ object CSharpCode {
         if (head.isEmpty()) return
         if (Regex("""\b(class|record|struct|interface|enum|delegate|event|operator)\b""").containsMatchIn(head)) return
         val paren = head.indexOf('(')
-        if (paren >= 0) {
+        val initializer = head.indexOf('=')
+        // The parentheses of `List<int> xs = new();` make no method of it.
+        if (paren >= 0 && (initializer < 0 || paren < initializer)) {
             // A method or a constructor: a constructor has the class's name before its parameters.
             val before = head.substring(0, paren).trim()
             val words = before.split(' ')
@@ -240,13 +246,14 @@ object CSharpCode {
         }
         // Fields and properties, constants and computed ones too: what goes before constructors.
         fieldEnds(end)
-        // `int X => 1;` is computed.
-        if (block == null && "=>" in head) return
-        val initializer = head.indexOf('=')
         val declared = if (initializer >= 0) head.substring(0, initializer).trim() else head
         val words = declared.split(' ')
         val modifiers = words.takeWhile { it in MODIFIERS }
-        if ("const" in modifiers) return
+        // `int X => 1;` is computed.
+        if (block == null && "=>" in head || "const" in modifiers) {
+            computed += words.last()
+            return
+        }
         val rest = words.drop(modifiers.size)
         if (rest.size < 2) return
         val name = rest.last()
@@ -254,9 +261,12 @@ object CSharpCode {
         val type = rest.dropLast(1).joinToString(" ")
         if (block != null) {
             // A property: auto accessors only, a body or an arrow computes it.
-            if ('{' in block || "=>" in block || !Regex("""\b(get|set|init)\b""").containsMatchIn(block)) return
+            if ('{' in block || "=>" in block || !Regex("""\b(get|set|init)\b""").containsMatchIn(block)) {
+                computed += name
+                return
+            }
         }
-        members += CsMember(name, type, block != null, initialized || initializer >= 0, "static" in modifiers, end)
+        members += CsMember(name, type, block != null, initialized || initializer >= 0, "static" in modifiers, end, mutable = "readonly" !in modifiers)
     }
 
     /** The parameters of a parameter list's text, `string a, int b = 1`. */

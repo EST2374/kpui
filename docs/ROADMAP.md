@@ -3026,6 +3026,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
     Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
     with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] The right mouse button in the code opens a menu, as in IntelliJ: context actions, cut,
+    copy, paste, declaration, usages, rename, Generate, reformat, comment and run. What
+    Generate makes is now asked in a dialog that ticks the members and shows the code they
+    make; C# fields can get properties, with or without a setter. Pictures `ide-code-menu`,
+    `ide-generate-dialog`.
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

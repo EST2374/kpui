@@ -9,7 +9,7 @@ data class Generated(val start: Int, val end: Int, val text: String, val caret: 
 /**
  * IntelliJ's (and Rider's) Alt+Insert for C#: constructors from the fields and properties of
  * a class, with the base class's parameters handed on; the protected parameterless
- * constructor EF Core needs; Equals and GetHashCode, ToString; and the DbSet properties of a
+ * constructor EF Core needs; properties for fields; Equals and GetHashCode, ToString; and the DbSet properties of a
  * DbContext. Each returns one edit, placed as Rider places it: at a blank line of the class
  * body the caret is on, else constructors after the last field or property and methods at
  * the end of the body. Lines end as the file's do.
@@ -68,6 +68,32 @@ object Generate {
         ),
         indentUnit, caret, atEnd = false, afterConstructors = true,
     )
+
+    /**
+     * The name of the property that Generate makes for the field [member] of [cls]: `_count`
+     * and `count` become `Count`. `null` for a property, and for a field that [cls] has such a
+     * property for already or that has the name itself.
+     */
+    fun propertyName(member: CsMember, cls: CsClass): String? {
+        if (member.property) return null
+        val bare = member.name.removePrefix("@").removePrefix("m_").trim('_')
+        if (bare.isEmpty() || !bare[0].isLetter()) return null
+        val name = bare.replaceFirstChar { it.uppercaseChar() }
+        return name.takeIf { it != cls.name && it !in cls.computed && cls.members.none { m -> m.name == it } }
+    }
+
+    /**
+     * A property for each field of [members] that reads and writes it, or only reads it:
+     * [readOnly], or where the field is `readonly`.
+     */
+    fun properties(rope: Rope, cls: CsClass, members: List<CsMember>, readOnly: Boolean, indentUnit: String, caret: Int): Generated {
+        val lines = members.mapNotNull { m ->
+            val name = propertyName(m, cls) ?: return@mapNotNull null
+            val shared = if (m.isStatic) "static " else ""
+            "public $shared${m.type} $name " + if (readOnly || !m.mutable) "=> ${m.name};" else "{ get => ${m.name}; set => ${m.name} = value; }"
+        }
+        return place(rope, cls, lines, indentUnit, caret, atEnd = false)
+    }
 
     /** Equals and GetHashCode that compare [members], as a value object needs. */
     fun equality(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {

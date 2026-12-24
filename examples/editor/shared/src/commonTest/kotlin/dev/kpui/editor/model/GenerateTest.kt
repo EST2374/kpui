@@ -267,4 +267,40 @@ class GenerateTest {
             after,
         )
     }
+
+    @Test
+    fun fieldsGetPropertiesThatReadAndWriteThem() {
+        val rope = Rope.of(
+            """
+            |public class Counter
+            |{
+            |    private int _count;
+            |    private readonly List<string> m_names = new();
+            |    private static bool verbose;
+            |    private string _title;
+            |    public int Limit;
+            |    public string Title => _title;
+            |    public const int Most = 3;
+            |
+            |    public Counter() { }
+            |}
+            |
+            """.trimMargin(),
+        )
+        val cls = CSharpCode.classes(rope).single()
+        // Title is there already, and Limit has the name itself.
+        val fields = cls.members.filter { Generate.propertyName(it, cls) != null }
+        assertEquals(listOf("_count", "m_names", "verbose"), fields.map { it.name })
+        val both = apply(rope, Generate.properties(rope, cls, fields, false, "    ", 0))
+        assertEquals(
+            true,
+            (
+                "    public const int Most = 3;\n\n    public int Count { get => _count; set => _count = value; }\n" +
+                    "    public List<string> Names => m_names;\n" +
+                    "    public static bool Verbose { get => verbose; set => verbose = value; }\n\n    public Counter() { }\n"
+                ) in both,
+            both,
+        )
+        assertEquals(true, "    public int Count => _count;\n" in apply(rope, Generate.properties(rope, cls, fields, true, "    ", 0)))
+    }
 }
