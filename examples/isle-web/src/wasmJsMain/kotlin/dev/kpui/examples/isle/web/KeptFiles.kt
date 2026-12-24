@@ -1,5 +1,6 @@
 package dev.kpui.examples.isle.web
 
+import dev.kpui.Subscription
 import kotlinx.coroutines.await
 import java.io.File
 import java.io.FileKeeper
@@ -11,8 +12,8 @@ import kotlin.js.Promise
  * [load] fills it before the first of them starts, and what they change is put away behind them,
  * the changes of one moment together.
  *
- * Other pages of the site that are open hear of a change too. Of two that change the same file, the
- * last one wins.
+ * Other pages of the site that are open hear of a change too, and tell the app whose files they
+ * are ([onOthers]). Of two that change the same file, the last one wins.
  */
 internal object KeptFiles : FileKeeper {
     /** The folder whose files are kept. */
@@ -32,6 +33,10 @@ internal object KeptFiles : FileKeeper {
     private var asked = false
     private var told = false
 
+    // Who wants to hear of what other pages write, and the paths they wrote and nobody was told of yet.
+    private val watched = ArrayList<Pair<String, () -> Unit>>()
+    private val heard = LinkedHashSet<String>()
+
     private class Changed(val bytes: ByteArray, val modified: Long)
 
     /** Brings back what is kept, and keeps what changes from now on. */
@@ -44,6 +49,13 @@ internal object KeptFiles : FileKeeper {
             // The apps run without it, on the page's memory; said when there is something to lose.
         }
         File.keeper = this
+    }
+
+    /** Calls [action] when another page of the site changed something in [folder], once for all of one moment's changes. */
+    fun onOthers(folder: File, action: () -> Unit): Subscription {
+        val watch = folder.path + "/" to action
+        watched += watch
+        return Subscription { watched -= watch }
     }
 
     override fun wrote(path: String, bytes: ByteArray, modified: Long) = change(path, Changed(bytes, modified))
@@ -80,6 +92,13 @@ internal object KeptFiles : FileKeeper {
         // What this page is about to write is newer.
         if (path in changed) return
         if (bytes == null) File.forget(path) else File.restore(path, bytes(bytes), modified.toLong())
+        // The message holds more files perhaps: they are all here once the code that is running is done.
+        if (heard.isEmpty()) soon {
+            val paths = heard.toList()
+            heard.clear()
+            for ((folder, action) in watched.toList()) if (paths.any { it.startsWith(folder) }) action()
+        }
+        heard += path
     }
 
     // Bytes cross as a string with a character for each, which takes one step.
@@ -91,6 +110,8 @@ internal object KeptFiles : FileKeeper {
 /** Opens the database [name] and hands over all files in it; [heard] is called for each that another page changes. */
 private fun kpuiFilesOpen(name: String, heard: (String, String?, Double) -> Unit): Promise<JsAny> = js(
     """new Promise((resolve, reject) => {
+        // Opened before, as in the tests: the page would hear of what it writes itself.
+        if (globalThis.kpuiFiles) { globalThis.kpuiFiles.base.close(); globalThis.kpuiFiles.others?.close(); }
         const asked = indexedDB.open(name, 1);
         asked.onupgradeneeded = () => asked.result.createObjectStore('files', { keyPath: 'path' });
         asked.onerror = () => reject(asked.error);

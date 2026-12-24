@@ -16,9 +16,9 @@ val appSources = listOf(
     "maps/**", "health/**", "steps/**",
 )
 
-// Of these apps, what keeps contacts in files, and calendars and notes in step with a server.
+// Of these apps, what keeps contacts, calendars and notes in step with a server, and contacts with a phone's.
 val jvmSources = listOf(
-    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/*Contacts.kt", "contacts/stored/P*.kt", "contacts/stored/VCard.kt",
+    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
 )
 
 kotlin {

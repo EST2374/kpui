@@ -6,6 +6,8 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -13,6 +15,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Base64
 import java.util.Calendar
 import java.util.Formatter
 import java.util.Locale
@@ -201,5 +204,20 @@ class JavaStandInsTest {
         assertTrue("c" in map)
         assertNull(map["d"])
         assertEquals("{c=3, a=1, b=4}", map.toString())
+    }
+
+    /** Java's own answers: a digest of nothing, of one block, and of a text whose length needs a block more. */
+    @Test
+    fun digestsAndBase64AreAsJavasAre() {
+        fun sha1(text: String) = MessageDigest.getInstance("SHA-1").digest(text.encodeToByteArray())
+        assertEquals("da39a3ee5e6b4b0d3255bfef95601890afd80709", sha1("").toHexString())
+        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", sha1("abc").toHexString())
+        assertEquals("84983e441c3bd26ebaae4aa1f95129e5e54670f1", sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq").toHexString())
+        assertEquals(-0x5666c1c9b8f97e96L, ByteBuffer.wrap(sha1("abc")).long)
+
+        val bytes = ByteArray(100) { (it * 37).toByte() }
+        val text = Base64.getEncoder().encodeToString(bytes)
+        assertContentEquals(bytes, Base64.getMimeDecoder().decode(text.chunked(20).joinToString("\r\n ")))
+        assertContentEquals(bytes, Base64.getMimeDecoder().decode(text.trimEnd('=')))
     }
 }

@@ -2,15 +2,24 @@
 package dev.kpui.examples.isle.web
 
 import dev.kpui.SettingsStore
+import dev.kpui.Subscription
 import dev.kpui.backend.Sync
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.calendar.BirthdaySource
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.IcalItem
 import dev.kpui.examples.apps.calendar.IcalTask
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.DraftNumber
+import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.contacts.stored.StoredContacts
+import dev.kpui.examples.apps.contacts.stored.VCard
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NoteStore
 import dev.kpui.examples.apps.notes.SampleNotes
@@ -18,6 +27,8 @@ import dev.kpui.examples.apps.notes.Shelf
 import dev.kpui.examples.apps.sync.FolderStore
 import java.io.File
 import java.util.TimeZone
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 /** The notes of the page, [SampleNotes] at first; which of them are pinned goes into [settings]. */
 internal fun keptNotes(settings: SettingsStore): NoteStore {
@@ -55,7 +66,44 @@ internal fun keptCalendars(today: Long): CalendarSource {
         }
     }
     val fixed = MemoryCalendars(others, sample.all.filter { event -> others.any { it.id == event.calendar } })
-    return JoinedCalendars(fixed, StoredCalendars(folder, account = { "This browser" }))
+    val stored = StoredCalendars(folder, account = { PLACE })
+    followOthers(folder, stored.store)
+    return JoinedCalendars(fixed, stored)
+}
+
+/** Where the page's contacts are. */
+internal val contactsFolder = File(KeptFiles.FOLDER, "contacts")
+
+/** The birthdays of the page's contacts, for its calendar. */
+internal object KeptBirthdays : BirthdaySource by StoredBirthdays(contactsFolder) {
+    // Of what the contacts in this page change the calendar hears when it is opened again.
+    override fun observe(onChange: () -> Unit): Subscription = KeptFiles.onOthers(contactsFolder, onChange)
+}
+
+/** The contacts of the page, which the phone app and the contacts app share. */
+internal val pageContacts: ContactSource by lazy { keptContacts() }
+
+/** The contacts in [contactsFolder], [SampleContacts] at first. */
+internal fun keptContacts(): ContactSource {
+    firstTime(contactsFolder) {
+        val store = FolderStore(contactsFolder, ".vcf") { it }
+        store.write(StoredContacts.first)
+        for (person in SampleContacts.defaults) {
+            val key = Sync.uuid7(now())
+            val draft = ContactDraft(name = person.name, numbers = person.numbers.map { DraftNumber(it.number, it.label) }, starred = person.starred)
+            store.write(key, StoredContacts.first.key, VCard.create(draft, key, now()))
+        }
+    }
+    return StoredContacts(contactsFolder, place = { PLACE }).also { followOthers(contactsFolder, it.store) }
+}
+
+// What the apps call the place where the page's things are.
+private const val PLACE = "This browser"
+
+// The store reads its files once; what another page of the site writes into them it has to be told.
+private fun followOthers(folder: File, store: FolderStore<*>) {
+    val scope = MainScope()
+    KeptFiles.onOthers(folder) { scope.launch { store.loadAgain() } }
 }
 
 // A file says that the samples were there: who deletes them all does not want them back.

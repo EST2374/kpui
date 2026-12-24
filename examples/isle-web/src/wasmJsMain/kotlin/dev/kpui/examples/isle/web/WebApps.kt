@@ -4,8 +4,10 @@ import dev.kpui.*
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
@@ -109,10 +111,10 @@ internal class WebApp(
 /**
  * The example apps that run in a browser. What a phone or a computer does for an app is made up
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
- * and gone when the page is loaded again. The notes and the calendar begin with samples too, and
- * keep what is written into them in the browser ([KeptFiles]). The calculator counts, the clock
- * and the calendar go by the browser's time, and the weather and the map are the real ones unless
- * the page is opened with `?sample`.
+ * and gone when the page is loaded again. The notes, the calendar and the contacts begin with
+ * samples too, and keep what is written into them in the browser ([KeptFiles]). The calculator
+ * counts, the clock and the calendar go by the browser's time, and the weather and the map are the
+ * real ones unless the page is opened with `?sample`.
  *
  * Not here: the code editor, and what needs a phone (the status bar, the keyboard).
  */
@@ -135,7 +137,9 @@ internal val webApps: List<WebApp> = listOf(
     },
     WebApp(entry("calendar", "Calendar", "Month, week, day and list, kept in this browser", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
         val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
-        val model = CalendarModel(keptCalendars(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
+        val settings = Kpui.settings("calendar")
+        val birthdays = BirthdayCalendar(KeptBirthdays, settings)
+        val model = CalendarModel(JoinedCalendars.withBirthdays(keptCalendars(today), birthdays), host.asker, BrowserTime, settings, CalendarLink, birthdays = birthdays)
         RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("maps", "Maps", "OpenStreetMap with search and public transport", ToolboxIcons.Maps, "osm", "route", "navigation"), "Tools", 155f, wide = true) { host ->
@@ -157,11 +161,11 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
-        val model = PhoneModel(host.asker, settings = Kpui.settings("phone"))
+        val model = PhoneModel(host.asker, pageContacts, settings = Kpui.settings("phone"))
         RunningApp(PhoneView(model), resume = model::resume)
     },
-    WebApp(entry("contacts", "Contacts", "An address book of made-up people", ContactsIcon, "people", "address book"), "People", 185f) { host ->
-        val model = PhoneModel(host.asker, settings = Kpui.settings("contacts"), contactsOnly = true)
+    WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
+        val model = PhoneModel(host.asker, pageContacts, settings = Kpui.settings("contacts"), contactsOnly = true)
         RunningApp(PhoneView(model), resume = model::resume)
     },
     WebApp(entry("messages", "Messages", "SMS and chats, made up here", ToolboxIcons.Messages, "sms", "texts"), "People", 48f) { host ->

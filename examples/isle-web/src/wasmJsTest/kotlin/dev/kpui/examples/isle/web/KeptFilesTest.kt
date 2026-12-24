@@ -1,11 +1,18 @@
 package dev.kpui.examples.isle.web
 
+import dev.kpui.CalendarDate
 import dev.kpui.SettingsStore
 import dev.kpui.backend.Sync
+import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.DraftEmail
+import dev.kpui.examples.apps.contacts.DraftNumber
+import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.Shelf
@@ -19,7 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** What the notes and the calendar write is there again when the page is loaded anew. */
+/** What the notes, the calendar and the contacts write is there again when the page is loaded anew. */
 class KeptFilesTest {
     // As a page that was closed: its memory is gone, and what the browser kept comes back.
     private suspend fun loadAgain() {
@@ -101,6 +108,67 @@ class KeptFilesTest {
     }
 
     @Test
+    fun contactsAreKeptWithAllThatIsEntered() = runTest {
+        empty()
+        val contacts = keptContacts()
+        assertEquals(SampleContacts.defaults.sortedBy { it.name }.map(::said), contacts.contacts().map(::said))
+        assertEquals("This browser", contacts.newContactHome())
+
+        val id = contacts.save(
+            ContactDraft(
+                name = "Żaneta Öz", numbers = listOf(DraftNumber("+43 650 4201076", "Mobile"), DraftNumber("01 23", "Oma, Opa")),
+                emails = listOf(DraftEmail("z@example.org", "Work")), birthday = "1990-02-28",
+            ),
+        )!!
+        val anna = contacts.contacts().first { it.name == "Anna Berg" }
+        assertTrue(contacts.save(contacts.draft(anna.id)!!.copy(name = "Anna Berger")) == anna.id)
+        assertTrue(contacts.delete(contacts.contacts().first { it.name == "Paul Neumann" }.id))
+        loadAgain()
+
+        val again = keptContacts()
+        assertEquals(SampleContacts.defaults.size, again.contacts().size)
+        assertEquals("Żaneta Öz false +43 650 4201076 Mobile, 01 23 Oma, Opa, z@example.org Work 1990-02-28", said(again.contacts().first { it.id == id }))
+        assertEquals("Anna Berger", again.lookup("0151 23456789")?.name)
+        assertEquals(null, again.contacts().firstOrNull { it.name == "Paul Neumann" })
+
+        // The calendar finds her birthday where the contacts are.
+        val birthdays = BirthdayCalendar(KeptBirthdays, SettingsStore.inMemory()).also { it.add() }
+        val day = CalendarDate(2027, 2, 28).epochDay
+        assertEquals(listOf("Żaneta Öz turns 37"), birthdays.events(day, day).map { it.title })
+    }
+
+    @Test
+    fun whatAnotherPageWritesShowsInAnOpenApp() = runTest {
+        empty()
+        val contacts = keptContacts()
+        val today = 20_811L
+        val calendars = keptCalendars(today)
+        val before = contacts.contacts()
+        val events = calendars.events(today, today).size
+        var told = 0
+        contacts.observe { told++ }
+
+        val card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:Zoe\r\nN:;Zoe;;;\r\nEND:VCARD\r\n"
+        otherPageWrites("kpui-isle-files", File(contactsFolder, "personal/u.vcf").path, card)
+        val gone = File(contactsFolder, "personal").listFiles()!!.first { it.name.endsWith(".vcf") && "Emma" in it.readText() }
+        otherPageWrites("kpui-isle-files", gone.path, null)
+        val home = calendars.calendars().first { it.writable }.id
+        pause(300).await<JsAny?>()
+
+        assertEquals((before.map { it.name } - "Emma Weber" + "Zoe"), contacts.contacts().map { it.name })
+        assertTrue(told in 1..2, "$told")
+        // Those that were there are the same people still.
+        assertEquals(before.first { it.name == "Anna Berg" }.id, contacts.contacts().first().id)
+        assertEquals(events, calendars.events(today, today).size)
+        assertTrue(calendars.save(EventDraft(null, home, "Mine", today * WallTime.DAY, today * WallTime.DAY + 60)) != null)
+        assertEquals(events + 1, calendars.events(today, today).size)
+    }
+
+    // The label of a number and all the rest of a contact, but not its id.
+    private fun said(contact: Contact) =
+        "${contact.name} ${contact.starred} " + (contact.numbers + contact.emails).joinToString { "${it.number} ${it.label}" } + (if (contact.birthday.isEmpty()) "" else " ${contact.birthday}")
+
+    @Test
     fun idsAreMadeAsTheBackendsClientMakesThem() {
         val a = Sync.uuid7(1_000)
         val b = Sync.uuid7(2_000)
@@ -110,3 +178,14 @@ class KeptFilesTest {
 }
 
 private fun pause(millis: Int): Promise<JsAny?> = js("new Promise(done => setTimeout(done, millis))")
+
+/** As a second page of the site tells the others: [text] is what the file holds now, `null` that it is gone. */
+private fun otherPageWrites(channel: String, path: String, text: String?) {
+    js(
+        """{
+            const other = new BroadcastChannel(channel);
+            other.postMessage([{ path, text: text ?? null, modified: 5 }]);
+            other.close();
+        }""",
+    )
+}
