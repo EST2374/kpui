@@ -353,7 +353,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
 15. **Window size is not the room a view has.** The editor sizes the picture so that the crop
     handles fit, from `windowSize()` minus the bars and `SystemAppearance.safeArea`, by
     hand. *Would help:* the laid-out size of an element available to its children (a
-    `boxWithConstraints`), or overlays that are not clipped by `overflowHidden`.
+    `boxWithConstraints`), or overlays that are not clipped by `overflowHidden`. *Done:*
+    `onSizeChange` tells the editor its stage's size, and nothing is taken off by hand.
 13. **A shared loader and a test's dispatcher.** K8's `Kpui.images` is one for every
     window, and a test's window that closes before its dispatcher ran the scheduled start left
     the loader waiting for good. Fixed in the loader; a global with coroutines is easy to get
@@ -1051,7 +1052,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     is never too small, and so asks for a few tiles under the card beside the box; the
     gestures take the real box from their events. *Would help:* the size of the last layout
     in `render` (an `onSize { }` that sets state, or a builder that hands the box's size to
-    its block), which a chart, a grid of photos and a page of a PDF would use as well.
+    its block), which a chart, a grid of photos and a page of a PDF would use as well. *Done:*
+    `Div.onSizeChange`, whose state is drawn before the frame shows. The map still takes the
+    window less the bars (191), which is its box.
 129. **Whether a picture is loaded is not something a view may read (W8).** After zooming
     in, the map was to show the loaded tiles of the level above under the ones still on
     their way, so `render` asked `Kpui.images.cached(key)`. The stale-read check said so at
@@ -1389,6 +1392,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the route fitted again when that changes, since the route can come before the panels are
     laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
     callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
+    *Done:* `onSizeChange` on the card, whose height the route, the buttons and the suggestions
+    take now.
 177. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
     frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
     blur a shadow but not what an element covers. Workaround: a faint white gradient with a

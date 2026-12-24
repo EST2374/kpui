@@ -549,7 +549,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val above = when {
             wide && (routing || journeying) -> 0f
             journeying -> JourneyPanels.CARD + 12f
-            routing -> DirectionsPanels.TOP_CARD + 12f
+            routing -> panels.cardHeight + 12f
             else -> SEARCH_BAR
         }
         val room = size.height - lift - above

@@ -1557,6 +1557,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     // The crop drag in progress: the box when it began and where the finger went down.
     private var dragFrom = CropBox()
+
+    // How large the editor's stage is, between its bar and its panel.
+    private var editStage by state(Size.Zero)
     private var dragX = 0f
     private var dragY = 0f
 
@@ -1591,15 +1594,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        val size = windowSize()
         // Room for the picture with the crop handles, which stick out half beyond its corners:
-        // the stage clips them otherwise. The system bars take from the window's height.
-        val safe = SystemAppearance.safeArea
-        val areaW = size.width - safe.left - safe.right - HANDLE - 8f
-        val areaH = size.height - safe.top - safe.bottom - 64f - PANEL - HANDLE - 8f
+        // the stage clips them otherwise.
+        val areaW = (editStage.width - HANDLE - 8f).coerceAtLeast(0f)
+        val areaH = (editStage.height - HANDLE - 8f).coerceAtLeast(0f)
         div {
             id("edit-stage")
             flex1(); center(); overflowHidden()
+            onSizeChange { editStage = it }
             when {
                 editor.failed -> text("This picture cannot be read.") { color(Dim) }
                 editor.previewWidth == 0 -> text("Opening…") { color(Dim) }

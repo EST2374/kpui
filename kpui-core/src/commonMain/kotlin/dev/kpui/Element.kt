@@ -462,6 +462,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var imeEditableValue: ImeEditable? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
+    internal var sizeHandler: ((Size) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
     internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
@@ -588,7 +589,7 @@ open class Div : Element(), Styled, ParentElement {
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
-            "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
+            "onFocus" to focusHandler, "onSizeChange" to sizeHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
             "onContextMenu" to contextMenuHandler, "onFileDrop" to fileDropHandler,
             "onCloseRequest" to closeRequestHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
@@ -857,6 +858,32 @@ open class Div : Element(), Styled, ParentElement {
      * own, see [TextInput.onFocusChange].
      */
     open fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
+
+    /**
+     * Hears how large the element is, in logical pixels: when it is first shown and whenever
+     * layout gives it another size. Keep it in a `state` property to build something that
+     * depends on the room there is, such as as many columns as fit or a picture that leaves its
+     * handles room, or on what another element takes, such as the space a card covers:
+     *
+     * ```
+     * var room by state(Size.Zero)
+     * override fun render() = div {
+     *     grow(); onSizeChange { room = it }
+     *     if (room.width > 0f) chart(room)
+     * }
+     * ```
+     *
+     * [windowSize] is the whole window's, with the system's bars and the panels beside the
+     * element. The size is known once the frame is laid out, so `render` first runs without it;
+     * a state the handler changes is drawn before the frame is shown, and nobody sees the first
+     * attempt. A handler should come to rest: one whose change gives its element another size
+     * every time keeps the window drawing.
+     *
+     * It is the size of the box that layout made, border and padding included; `rotate`,
+     * `translate` and a zoom around the element do not change it, and moving it says nothing. An
+     * element that is hidden, or in a view scrolled out of sight, is heard of when it shows.
+     */
+    fun onSizeChange(handler: (Size) -> Unit): Div = apply { sizeHandler = handler }
 
     /**
      * Takes the system's back action while the element is shown: Android's back gesture or
@@ -1300,6 +1327,8 @@ open class Div : Element(), Styled, ParentElement {
         cx.keepsStatesInsideNoMore(elementId)
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
+        val sized = sizeHandler
+        if (sized != null) cx.reportSize(elementId, node.width, node.height, sized)
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 

@@ -77,6 +77,24 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### An element's size
+
+The room one element has is not the window's: the system's bars, a bar of the app and a panel
+take from it. `Div.onSizeChange { size -> }` tells it, and code that needs it in `render` keeps
+it in a `state`. Compose hands the room to a block that builds the content while it is laid out
+(`BoxWithConstraints`); a kpui view renders before layout, so the size comes afterwards and the
+frame is drawn again with it, before anybody sees the first attempt, as it is for scrolling
+something into view.
+
+While an element with a handler is painted, its size is compared with the one its
+`ElementState` says was told last, so that an unchanged frame and one that only moves the
+element say nothing and a kept view, which is not painted, costs nothing. The handlers run after
+the pass, in the order of painting. If one of them changed something the window shows,
+`Window.draw` draws again, at most three times (`MAX_SIZE_REDRAWS`): a size may depend on a size
+that depends on a size. What has not come to rest by then goes on in the next frame instead of
+hanging this one. The requests for a frame that the handlers' changes make are kept from the
+host meanwhile, so a size that came to rest leaves no frame behind (`SizeChangeTest`).
+
 ### Whether the window is in front
 
 A host tells its window when it gets or loses the system's keyboard focus
