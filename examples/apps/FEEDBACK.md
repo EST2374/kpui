@@ -1013,6 +1013,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `ContentResolver`; the desktop has none. *Would help:* `window.saveFile(name, type)` that
     answers something to write to, and a `PickedFile` that can be read in pieces, both in
     common code so that the desktop gets them too.
+    *Again (account):* the download of everything a kpui server keeps, photos included, is the third
+    app with an `ACTION_CREATE_DOCUMENT` of its own (`SavePlace`). It also had to see to it that a
+    download that breaks off leaves no half of a file, which `saveFile` could do for all.
 117. **A field without its own look takes four overrides (S3).** The messages' composer puts
     its text area inside a filled, round field that also holds buttons, as chat apps do. The
     text area's frame, background, hover border and focus ring each had to be turned off by
