@@ -1930,6 +1930,55 @@ class LauncherTest {
         assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().drop(clockCells).take(3))
     }
 
+    /** The drawer with its search field tapped, and so with the soft keyboard. */
+    private fun searchInDrawer() {
+        openDrawer()
+        val field = centerOf("search")
+        tap(field.x, field.y)
+        assertTrue(host.textInputActive)
+    }
+
+    @Test
+    fun theKeyboardStaysWhileAFingerDragsBesideTheSearchField() {
+        searchInDrawer()
+        val app = centerOf("sample.terminal")
+        // Aside, up and a little down, where the drawer comes back: none of it is a tap.
+        for ((dx, dy) in listOf(-120f to 0f, 0f to -90f, 0f to 30f)) {
+            fingerDown(app.x, app.y)
+            fingerMove(app.x + dx / 2, app.y + dy / 2)
+            fingerMove(app.x + dx, app.y + dy)
+            host.advance(200)
+            liftFinger(Point(app.x + dx, app.y + dy))
+            host.advance(1000)
+            host.renderPng()
+            assertTrue(model.drawerOpen)
+            assertTrue(host.textInputActive, "after a drag by ($dx, $dy)")
+        }
+    }
+
+    @Test
+    fun theKeyboardGoesWithTheDrawer() {
+        searchInDrawer()
+        val app = centerOf("sample.terminal")
+        fingerDown(app.x, app.y)
+        for (step in 1..6) fingerMove(app.x, app.y + step * 40f)
+        liftFinger(Point(app.x, app.y + 240f))
+        host.advance(1000)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        assertFalse(host.textInputActive, "pulled down")
+
+        // An app dragged out of the drawer closes it too.
+        searchInDrawer()
+        fingerDown(app.x, app.y)
+        holdFinger()
+        fingerMove(app.x, app.y - 15f)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        liftFinger(moveBeside("cell-0-9"))
+        assertFalse(host.textInputActive, "an app taken out")
+    }
+
     @Test
     fun addToHomeFillsTheFirstFreeCellThenANewPage() {
         openDrawer()

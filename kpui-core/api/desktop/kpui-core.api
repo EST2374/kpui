@@ -374,6 +374,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun onDragAfterLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;

@@ -3904,6 +3904,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDrag(dev.kpui/DragAxis = ..., kotlin/Function1<dev.kpui/DragEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDrag|onDrag(dev.kpui.DragAxis;kotlin.Function1<dev.kpui.DragEvent,kotlin.Unit>){}[0]
+    final fun onDragAfterLongPress(kotlin/Function1<dev.kpui/DragEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDragAfterLongPress|onDragAfterLongPress(kotlin.Function1<dev.kpui.DragEvent,kotlin.Unit>){}[0]
     final fun onFileDrop(kotlin/Function1<dev.kpui/FileDropEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFileDrop|onFileDrop(kotlin.Function1<dev.kpui.FileDropEvent,kotlin.Unit>){}[0]
     final fun onFilesOver(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFilesOver|onFilesOver(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onHover(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onHover|onHover(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]

@@ -467,6 +467,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // and where the pointer was at that element's last event.
     private var dragDecided = false
     private var dragging: ElementId? = null
+    // Which of the element's two handlers has the drag, and what drags it.
+    private var dragHeld = false
+    private var dragPointer = PointerKind.Mouse
     private var dragX = 0f
     private var dragY = 0f
     // The platform view that shares the press, which then makes no click, and whether an
@@ -516,6 +519,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
     private var pendingFocus: ElementId? = null
+
+    // Whether the finger went further than a tap's since then.
+    private var touchDragged = false
 
     // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
     // the platform takes back (Android's back gesture starts as one at the window's edge) must
@@ -4103,26 +4109,39 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
-            val handler = element.dragHandler
-            if (handler != null && dragFits(hitbox, dx, dy)) {
-                val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
-                handler(event)
-                // The handler may have ended the press itself, by closing what it is in.
-                if (pressed.isEmpty()) return true
-                if (!event.propagating) {
-                    dragging = hitbox.id
-                    dragX = pressX
-                    dragY = pressY
-                    claimPress()
-                    leavePressTo(hitbox.id)
-                    // One that let go may have ended the press, as the handler may.
-                    if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
-                    return true
-                }
+            val plain = element.dragHandler != null && dragFits(hitbox, dx, dy)
+            // Only a finger has a long press to wait for.
+            val held = !plain && element.heldDragHandler != null && pointerKind != PointerKind.Touch
+            if ((plain || held) && startDrag(hitbox, held, modifiers)) {
+                // The handler, or one that let go, may have ended the press.
+                if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
+                return true
             }
             if (hitbox.id == pressTaker) return false
         }
         return false
+    }
+
+    /**
+     * Begins the drag of the element of [hitbox] where it was pressed, with its handler for a
+     * drag after a long press if [held]; `false` when the element passes it on.
+     */
+    private fun startDrag(hitbox: Hitbox, held: Boolean, modifiers: Modifiers): Boolean {
+        val element = hitbox.element
+        val handler = (if (held) element.heldDragHandler else element.dragHandler) ?: return false
+        dragPointer = pointerKind
+        val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
+        handler(event)
+        // The handler may have ended the press itself, by closing what it is in.
+        if (pressed.isEmpty()) return true
+        if (event.propagating) return false
+        dragging = hitbox.id
+        dragHeld = held
+        dragX = pressX
+        dragY = pressY
+        claimPress()
+        leavePressTo(hitbox.id)
+        return true
     }
 
     /**
@@ -4131,9 +4150,6 @@ class Window(private val host: WindowHost, private val root: View) {
      * would take the speed of its release for a flick of its own.
      */
     private fun leavePressTo(element: ElementId) {
-        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
-        focusPending = false
-        pendingFocus = null
         val others = pressed.filter { it != element }
         pressed = listOf(element)
         for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
@@ -4160,7 +4176,7 @@ class Window(private val host: WindowHost, private val root: View) {
         dragX = x
         dragY = y
         val hitbox = hitbox(dragging ?: return) ?: return
-        val handler = hitbox.element.dragHandler ?: return
+        val handler = (if (dragHeld) hitbox.element.heldDragHandler else hitbox.element.dragHandler) ?: return
         handler(dragEvent(hitbox, phase, x, y, dx, dy, velocityX, velocityY, cancelled, modifiers))
     }
 
@@ -4175,7 +4191,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val step = turned(turn, dx, dy)
         val moved = turned(turn, x - pressX, y - pressY)
         val speed = turned(turn, velocityX, velocityY)
-        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, pointerKind, modifiers)
+        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, dragPointer, modifiers)
         event.bounds = hitbox.bounds
         event.window = this
         return event
@@ -4245,6 +4261,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (sharedWith == null && chain.none { it.element.keepsFocus }) {
                 val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
                 focusPending = touch
+                touchDragged = false
                 pendingFocus = if (touch) target else null
                 if (!touch) setFocus(target, visible = false)
             } else if (sharedWith == null && composition != null && chain.none { it.id == focused }) {
@@ -4278,7 +4295,11 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
             val tapped = pendingFocus
-            if (tapped != null && tapped == focused) {
+            if (touchDragged && chainAt(point).none { it.id == tapped }) {
+                // The finger went somewhere else: a swipe over free space beside a text field is
+                // no tap there and leaves its keyboard open, as a scroll does. One that slipped
+                // a little on what it pressed still means that.
+            } else if (tapped != null && tapped == focused) {
                 // The user closed the soft keyboard and the field kept focus: a tap asks for it again,
                 // as on a native text field.
                 if (elementOf(tapped)?.textInputHandler != null) host.setTextInputActive(true)
@@ -4349,12 +4370,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
-     * dragged down) has it, and what is under the finger when it lifts was not tapped. For
+     * dragged down) has it, and what is under the finger when it lifts was not tapped. As when a
+     * list scrolls, a finger then leaves focus, and with it the soft keyboard, where it is. For
      * gestures built from [Div.onMouseMove]; [Div.onDrag] does it by itself.
      */
     fun claimPress() {
         if (pressed.isEmpty()) return
         holdPress()
+        focusPending = false
+        pendingFocus = null
         pressClaimed = true
         bumpPressEpoch()
     }
@@ -4558,8 +4582,13 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key != null) host.takePlatformPress(key)
     }
 
+    /** The touch went too far for a tap and scrolls nothing: see [touchDragged]. */
+    internal fun touchBecameDrag() {
+        touchDragged = true
+    }
+
     internal fun wantsLongPress(x: Float, y: Float): Boolean =
-        chainAt(Point(x, y)).any { it.element.longPressHandler != null }
+        chainAt(Point(x, y)).any { it.element.longPressHandler != null || it.element.heldDragHandler != null }
 
     /** Gives the long press to the pressed elements; `true` when one took it. */
     internal fun dispatchLongPress(x: Float, y: Float): Boolean {
@@ -4569,6 +4598,10 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
+            if (element.heldDragHandler != null) {
+                if (!pressClaimed && startDrag(hitbox, held = true, Modifiers.None)) return true
+                continue
+            }
             val handler = element.longPressHandler ?: continue
             place(event, hitbox)
             event.window = this

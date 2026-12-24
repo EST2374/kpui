@@ -584,10 +584,10 @@ Clicks need press and release on the same element. While a button is held, move 
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
 
 A press of the left button moves focus to the focusable element under it, or takes it away; a
-touch does so only when the finger lifts, so one that becomes a scroll leaves focus and the soft
-keyboard alone. Focus that came by click or tap is not *visible* (`isFocusVisible`, the
-`focusVisible { }` style, like CSS's `:focus-visible`): components draw focus rings only after
-Tab, `focus(id)` or any key. Text sizes go through `SystemAppearance.fontScale` (the system font
+touch does so only when the finger lifts, so one that becomes a scroll, or a swipe that ends
+beside what it pressed, leaves focus and the soft keyboard alone. Focus that came by click or
+tap is not *visible* (`isFocusVisible`, the `focusVisible { }` style, like CSS's
+`:focus-visible`): components draw focus rings only after Tab, `focus(id)` or any key. Text sizes go through `SystemAppearance.fontScale` (the system font
 size on Android) in the window's text cache; a change lays every text out again.
 
 Scroll containers paint their scrollbars while the pointer is over them, and a press there goes
@@ -929,8 +929,10 @@ Android can end.
 
 A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
-`~/Library/Application Support` or `%APPDATA%`). The native desktop and the browser keep
-settings in memory and have no secrets yet.
+`~/Library/Application Support` or `%APPDATA%`). So does a page, with
+`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
+no place for secrets, since what a script can read, any script of the site can. The native
+desktop keeps settings in memory and has no secrets yet.
 
 ### Actions and key bindings (roadmap A1)
 
@@ -1047,6 +1049,9 @@ a pager around it does not take the release for a flick, and a finger's drag lea
 it is. `canScroll` walks the same elements, so an element that drags wins over the lists
 around it and a list over the draggable panel it is in. An `onMouseDown` further in that
 consumed the press keeps it from the elements around, as a slider in a draggable page does.
+`onDragAfterLongPress` is the same drag begun by the long press's time instead of the slop: it
+stands where `onLongPress` would, so a list scrolls until the finger has rested; a mouse, which
+has no long press, begins it like any drag.
 
 A `TextInput` reads `MouseEvent.pointer` to treat a finger as Android's fields do (roadmap I5):
 a press does nothing until it lifts without having moved past the slop (a tap, which places the
@@ -1858,8 +1863,7 @@ and keep AWT's 1. When kpui's scale differs from AWT's, `DesktopWindow` divides 
 positions by the difference and multiplies the sizes it gives AWT (window, input method,
 accessibility) by it.
 
-Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), deferred to
-roadmap M5b, and letting go of images a window no longer shows.
+Still to come: a surface for macOS (a `CAMetalLayer`), deferred to roadmap M5b, and letting go of images a window no longer shows.
 
 ### On Kotlin/Native
 
