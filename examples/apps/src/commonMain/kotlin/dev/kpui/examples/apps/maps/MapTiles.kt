@@ -51,8 +51,9 @@ object MapDefaults {
     const val SEARCH = "https://nominatim.openstreetmap.org"
 
     /**
-     * Transitous's MOTIS server, for routes by public transport across Europe. Its
-     * [usage policy](https://transitous.org/api/) is kept in [Transitous].
+     * Transitous's MOTIS server, for routes by public transport across Europe and for places
+     * while they are typed. Its [usage policy](https://transitous.org/api/) is kept in
+     * [Transitous] and [PlaceSuggestions].
      */
     const val ROUTES = Transitous.SERVER
 

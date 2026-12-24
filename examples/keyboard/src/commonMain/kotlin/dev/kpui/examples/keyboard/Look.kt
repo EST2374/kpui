@@ -4,7 +4,7 @@ import dev.kpui.*
 
 // The keyboard is an app of its own (it may not go online, so it is not part of the
 // development APK), and these few pieces of the apps' look are copied from
-// examples/apps' Look.kt, Common.kt and Confirm.kt rather than pulling in every app with them.
+// examples/apps' Look.kt and Common.kt rather than pulling in every app with them.
 
 /** The shapes the keys can have, by the names kpui's apps keep them under (their `AppShape`). */
 enum class KeyShape(val title: String, val corners: CornerStyle) {

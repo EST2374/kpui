@@ -59,9 +59,37 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The message whose code was copied last, whose chip says so for a moment (S1).
     private var copiedCode by state<String?>(null)
 
+    // The question before something is lost, or before a sender no longer reaches the user.
+    private var asking by state<Confirmation?>(null)
+
+    // Leaves the conversation; one with a voice message that was not sent asks first.
+    private fun leaveConversation(leave: () -> Unit) {
+        if (!model.holdsVoiceMessage) leave()
+        else askVoiceMessage("It is not sent yet.", leave)
+    }
+
+    private fun askVoiceMessage(detail: String, run: () -> Unit) {
+        asking = Confirmation("Delete the voice message?", detail, "Delete", cancel = "Keep it", run = run)
+    }
+
+    private fun askBlock(conversation: Conversation) {
+        asking = Confirmation(
+            "Block ${conversation.title}?", "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".", "Block",
+        ) { model.block(conversation) }
+    }
+
+    private fun askSpam(conversation: Conversation) {
+        val blocks = model.canBlock && !conversation.group && !model.isBlocked(conversation)
+        asking = Confirmation(
+            "Report this as spam?",
+            "The conversation moves to the spam folder and no longer notifies." + if (blocks) " Its number is blocked too: calls from it no longer reach you." else "",
+            "Report",
+        ) { model.reportSpam(conversation) }
+    }
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav) { screen ->
+        navHost(model.nav, back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true }) { screen ->
             when (screen) {
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
@@ -74,6 +102,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
         }
         chosenSheet()
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -258,7 +287,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
         topBar(
-            conversation.title, onBack = { model.close() }, subtitle = number,
+            conversation.title, onBack = { leaveConversation { model.close() } }, subtitle = number,
             leading = { portrait(conversation, 36.px) },
             style = { borderB(1.px); borderColor(palette.border) },
         ) {
@@ -275,13 +304,13 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
                 if (blockable) {
                     if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
-                    else item("Block number") { model.block(conversation) }
+                    else item("Block number") { askBlock(conversation) }
                 }
                 // Archiving is kpui's own mark: the phone's messages stay as they are (S1).
                 if (model.isArchived(conversation)) item("Unarchive") { model.unarchive(conversation) }
                 else item("Archive") { model.archive(conversation) }
                 if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
-                else item("Report spam") { model.reportSpam(conversation) }
+                else item("Report spam") { askSpam(conversation) }
             }
         }
         val messages = model.messages
@@ -399,7 +428,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     role(Role.Button); label("Cancel recording")
                     size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
                     active { bg(palette.surfacePressed) }
-                    onClick { model.cancelRecording() }
+                    onClick {
+                        if (model.worthAsking) askVoiceMessage("It is still being recorded.") { model.cancelRecording() } else model.cancelRecording()
+                    }
                     icon(AppIcons.Close) { size(20.px); stroke(2f); color(palette.textMuted) }
                 }
                 div {
@@ -582,7 +613,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
                 bg(Color.Black.withAlpha(0.55f))
                 keepFocus()
-                onClick { model.detach(attachment) }
+                onClick {
+                    if (model.isRecording(attachment)) askVoiceMessage("It is taken out of this message for good.") { model.detach(attachment) } else model.detach(attachment)
+                }
                 icon(AppIcons.Close) { size(14.px); stroke(2.5f); color(Color.White) }
             }
         }
@@ -1218,23 +1251,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             div {
                 col(); flex1(); minW(0.px); gap(6.px)
-                fun seekTo(event: MouseEvent) {
-                    if (duration <= 0) return
-                    val at = (event.localPosition.x / event.bounds.width).coerceIn(0f, 1f)
-                    model.voice.seek(part, (at * duration).toLong())
-                }
-                div {
-                    id("seek-${part.key}")
-                    h(20.px); flex(); itemsCenter(); cursorPointer()
-                    role(Role.Slider); label("Position"); valueText(clipTime(position))
-                    onMouseDown { seekTo(it) }
-                    onMouseMove { if (it.isDragging) seekTo(it) else it.propagate() }
-                    div {
-                        grow(); h(4.px); roundedFull(); overflowHidden()
-                        bg(ink.withAlpha(0.25f))
-                        div { hFull(); w(Fraction(fraction)); bg(if (outgoing) palette.onAccent else palette.accent) }
-                    }
-                }
+                slider(
+                    fraction, showThumb = false, track = ink.withAlpha(0.25f), fill = if (outgoing) palette.onAccent else palette.accent,
+                    style = { id("seek-${part.key}"); label("Position"); valueText(clipTime(position)) },
+                ) { at -> if (duration > 0) model.voice.seek(part, (at * duration).toLong()) }
                 val time = when {
                     failed -> "Can't play this sound"
                     loaded && (playing || position > 0) -> "${clipTime(position)} / ${clipTime(duration)}"

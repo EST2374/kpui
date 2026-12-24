@@ -423,8 +423,11 @@ class AndroidMedia(
     }
 
     // Android's geocoder where the phone has one (Google's on most phones, which asks its
-    // server); without one the places keep their coordinates.
+    // server); without one the places keep their coordinates. The model asks only once the user
+    // turned the towns' names on.
     private val geocoder: Geocoder? by lazy { if (Geocoder.isPresent()) Geocoder(context, Locale.getDefault()) else null }
+
+    override val canNameTowns: Boolean get() = geocoder != null
 
     override suspend fun townAt(position: Position): String? {
         val coder = geocoder ?: return null
