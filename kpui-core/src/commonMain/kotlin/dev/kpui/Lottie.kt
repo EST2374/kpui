@@ -22,17 +22,18 @@ import kotlin.math.tan
  * rectangles, ellipses, stars and polygons, groups, fills, strokes with their dashes, ends and
  * corners, gradients, trim paths, merged paths, repeaters), text layers with the animators that move their
  * letters, solid, null and image layers, parents, precompositions with their time stretched or
- * remapped, masks and track mattes, and every property's keyframes with their easing, held or
- * moving along a curve.
+ * remapped, masks, track mattes, the layers' blend modes, and every property's keyframes with
+ * their easing, held or moving along a curve.
  *
  * Text is drawn with the letters' shapes that the file brings ("Glyphs" in Bodymovin's
  * settings). Letters it has no shape of come from the system's fonts, the one the file names if
  * it is installed: filled only, never mirrored or skewed, and cut by the box around a mask.
  *
- * Not drawn: text along a path, images that are not in the file itself, effects and blend
- * modes. Masks and mattes cut along the shapes they are made of: a mask's feather and expansion
- * are left out, and where shapes of different opacity make one mask or matte, it lets everything
- * through as the strongest of them does. An image is cut by the box around a mask.
+ * Not drawn: text along a path, images that are not in the file itself, effects, and the blend
+ * mode "hard mix", which lies over what is below it. Masks and mattes cut along the shapes they
+ * are made of: a mask's feather and expansion are left out, and where shapes of different opacity
+ * make one mask or matte, it lets everything through as the strongest of them does. An image is
+ * cut by the box around a mask.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
     /** The width of the animation's stage. */
@@ -497,11 +498,15 @@ internal class LottieLayer(
     val image: LottieImage?,
     val text: LottieText?,
     val hidden: Boolean,
+    val blend: BlendMode,
 )
 
 internal class LottieComp(val width: Int, val height: Int, val inPoint: Float, val outPoint: Float, val frameRate: Float) {
     var layers: List<LottieLayer> = emptyList()
     val byIndex = HashMap<Int, LottieLayer>()
+
+    /** Whether any of its layers mixes with those below it: they are a group of their own then. */
+    val blends: Boolean by lazy { layers.any { it.blend != BlendMode.Normal } }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -604,6 +609,8 @@ private class LottieReader(private val json: String) {
             image = if (type == IMAGE && refId != null) image(refId) else null,
             text = if (type == TEXT) (map["t"] as? Map<*, *>)?.let { text(it) } else null,
             hidden = map["hd"] == true,
+            // In the order of the format's numbers; "hard mix", 17, is the one that is not known.
+            blend = BlendMode.entries.getOrNull(int(map["bm"]) ?: 0) ?: BlendMode.Normal,
         )
     }
 
@@ -1033,6 +1040,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     private var clips: List<PathClip> = emptyList()
 
     fun comp(comp: LottieComp, frame: Float, matrix: Matrix2D) {
+        if (comp.blends) scene.pushLayer(1f)
         // The first layer is on top: drawn last.
         for (i in comp.layers.indices.reversed()) {
             val layer = comp.layers[i]
@@ -1040,6 +1048,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             if (frame < layer.inPoint || frame >= layer.outPoint) continue
             layer(comp, i, frame, matrix)
         }
+        if (comp.blends) scene.popLayer()
     }
 
     private fun layer(comp: LottieComp, index: Int, frame: Float, base: Matrix2D) {
@@ -1055,8 +1064,8 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             if (opacity <= 0f || region.isEmpty) return
             clips = outer + region.clips()
         }
-        val layered = opacity < 1f
-        if (layered) scene.pushLayer(opacity)
+        val layered = opacity < 1f || layer.blend != BlendMode.Normal
+        if (layered) scene.pushLayer(opacity, layer.blend)
         when (layer.type) {
             0 -> layer.comp?.let { inner ->
                 val innerFrame = innerFrame(layer, inner, frame)

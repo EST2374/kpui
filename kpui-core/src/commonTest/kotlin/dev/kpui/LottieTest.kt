@@ -262,6 +262,32 @@ class LottieTest {
 
     private val black = """{"ty":"fl","c":{"k":[0,0,0,1]},"o":{"k":100}}"""
 
+    /** The layers that [layers] push, by opacity and blend mode. */
+    private fun pushed(layers: String, assets: String = ""): List<Pair<Float, BlendMode>> {
+        val scene = Scene()
+        Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[$assets],"layers":[$layers]}""")
+            .paint(scene, 0f, 0f, 0f, 100f, 100f)
+        return scene.ops.filterIsInstance<DrawOp.PushLayer>().map { it.opacity to it.blend }
+    }
+
+    @Test
+    fun aLayerMixesWithThoseBelowItInAGroupOfTheirOwn() {
+        assertEquals(emptyList(), pushed(square(black)))
+        assertEquals(
+            listOf(1f to BlendMode.Normal, 1f to BlendMode.Multiply),
+            pushed(square(black, extra = ""","bm":1""") + "," + square(black, ind = 2)),
+        )
+        // "Hard mix" is not known, so the layer lies over the others.
+        assertEquals(emptyList(), pushed(square(black, extra = ""","bm":17""")))
+    }
+
+    @Test
+    fun aPrecompositionKeepsTheMixingToItself() {
+        val inside = """{"id":"in","layers":[${square(black, extra = ""","bm":16""")}]}"""
+        val layer = """{"ty":0,"ind":1,"refId":"in","w":100,"h":100,"ip":0,"op":30,"st":0,"ks":{}}"""
+        assertEquals(listOf(1f to BlendMode.Normal, 1f to BlendMode.Add), pushed(layer, inside))
+    }
+
     @Test
     fun aGradientTakesStopsOfItsColoursAndOfItsOpacity() {
         // Red to blue with a hard edge in the middle, faded towards the end.

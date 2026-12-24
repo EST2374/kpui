@@ -1662,6 +1662,10 @@ counting the lines on the way out of it tells for each shape. Every piece knows 
 curve, so what comes out are curves again, and as few as went in. Two circles take about 0.1 ms on the
 desktop. A fill's rule is the path's own (`Path.evenOdd`), which each renderer passes on.
 
+A layer with a blend mode is a scene layer with that mode, and its composition is a layer around
+all of its own, so a mode mixes within the animation or the precomposition it is in, as in After
+Effects, and never with the page below. Files without a blend mode have neither.
+
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A

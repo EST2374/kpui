@@ -6,7 +6,7 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, and merged paths.
+the even-odd rule, merged paths, and blend modes.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -548,9 +548,34 @@ def merge():
     return comp("merge", 400, 250, [shape_layer(1, "merged", parts, layer_transform()), solid(2, "#ffffff", 400, 250)])
 
 
+def blend():
+    """A layer in each blend mode over stripes of all colours, faded ones, and one in a precomposition."""
+    stripes = ((0.91, 0.34, 0.31), (0.31, 0.64, 0.48), (0.25, 0.49, 0.84), (0.98, 0.78, 0.3), (0.12, 0.12, 0.15), (0.6, 0.6, 0.6))
+    backdrop = shape_layer(20, "stripes", [
+        group(box(200, 14 + 70 * row + 10 * k, 400, 10), fill(*color)) for row in range(4) for k, color in enumerate(stripes)
+    ], layer_transform())
+    layers = []
+    for k in range(16):
+        x, y = 50 + 100 * (k % 4), 40 + 70 * (k // 4)
+        body = [group(box(0, 0, 76, 56, 8), gradient("gf", moving((0, [-38, 0]), (59, [0, 0])), fixed(38, 28), SUNSET))]
+        # The faded ones in the last column: a mode and an opacity at once.
+        layer = shape_layer(k + 1, f"mode {k + 1}", body, layer_transform(p=(x, y), o=60 if k % 4 == 3 else 100))
+        layer["bm"] = k + 1
+        layers.append(layer)
+    # In a precomposition the mode mixes with what is in it.
+    dot = shape_layer(1, "dot", [group(circle(0, 0, 50), fill(0.2, 0.75, 0.9))], layer_transform(p=(60, 35)))
+    dot["bm"] = 1
+    asset = {"id": "inside", "layers": [dot, shape_layer(2, "card", [group(box(50, 35, 90, 56, 10), fill(0.98, 0.78, 0.3))], layer_transform())]}
+    inside = {"ddd": 0, "ind": 17, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 70,
+              "ip": 0, "op": 600, "st": 0, "bm": 0, "ks": layer_transform(p=(50, 320), a=(50, 35))}
+    masked = shape_layer(18, "masked", [group(box(0, 0, 90, 60), fill(0.91, 0.34, 0.31))], layer_transform(p=(150, 320)))
+    masked.update(hasMask=True, masksProperties=[round_mask("a", 0, 0, 26)], bm=10)
+    return comp("blend", 400, 360, layers + [inside, masked, backdrop, solid(30, "#f4f1ea", 400, 360)], assets=[asset])
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, even_odd, merge):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, even_odd, merge, blend):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

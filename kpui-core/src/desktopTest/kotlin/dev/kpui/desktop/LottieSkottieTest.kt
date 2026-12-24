@@ -126,6 +126,9 @@ class LottieSkottieTest {
     @Test
     fun mergedPaths() = compare("merge", floatArrayOf(0f, 12.5f, 30f, 45f, 59f))
 
+    @Test
+    fun layersThatMixWithThoseBelow() = compare("blend", floatArrayOf(0f, 30f, 59f))
+
     private companion object {
         // How far a channel may be off, of 255, before a pixel counts as wrong.
         const val FAR = 48
