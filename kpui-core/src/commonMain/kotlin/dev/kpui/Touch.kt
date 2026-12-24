@@ -317,7 +317,10 @@ internal class TouchRecognizer(private val window: Window) {
                 return
             }
         }
-        sample(time, x, y)
+        // A busy app gets the last part of the way with the lift alone, or all of it: without this
+        // a page let go of past its middle went back, and a quick swipe was a tap. The end of an
+        // element's drag says itself where it is.
+        if ((x != lastX || y != lastY) && !window.isDragging) move(id, x, y, time) else sample(time, x, y)
         // Whatever the touch became, a lift closes the popovers it landed outside of; a scroll
         // has no mouseUp to do it.
         window.touchLifted()

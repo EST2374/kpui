@@ -128,6 +128,42 @@ class PagerTest {
         assertEquals(listOf(1), clicks, "a finger that trembles taps")
     }
 
+    private fun turning() = window { view ->
+        pager(count = 9, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index -> text("Page $index") }
+    }
+
+    @Test
+    fun whereTheFingerLiftsCountsWithoutAMoveThere() {
+        val (window, view, _) = turning()
+        window.touchDown(0, 180f, 30f, 1_000)
+        window.touchMove(0, 120f, 30f, 1_300)
+        window.touchUp(0, 40f, 30f, 2_500)
+        assertEquals(1, view.page, "past the middle where it lifted")
+        window.redraw(3_000)
+        window.redraw(4_000)
+        // Nothing at all between the touch and the lift.
+        window.touchDown(0, 180f, 30f, 5_000)
+        window.touchUp(0, 40f, 30f, 6_500)
+        assertEquals(2, view.page)
+    }
+
+    @Test
+    fun aFlickThatCatchesThePagerOnItsWayTurnsTheNextPage() {
+        val (window, view, _) = turning()
+        fun flick(by: Float, at: Long) {
+            window.touchDown(0, 100f, 30f, at)
+            for (step in 1..3) window.touchMove(0, 100f + by * step / 3f, 30f, at + step * 10)
+            window.touchUp(0, 100f + by, 30f, at + 30)
+            window.redraw(at + 31)
+        }
+        window.redraw(1_000)
+        // A short way each time, begun long before the page before it is in place.
+        for (n in 0 until 4) flick(-30f, 1_000L + n * 60)
+        assertEquals(4, view.page)
+        for (n in 0 until 3) flick(30f, 1_300L + n * 60)
+        assertEquals(1, view.page, "and back")
+    }
+
     // -----------------------------------------------------------------------------------------
     // What is shown and what is built
     // -----------------------------------------------------------------------------------------
