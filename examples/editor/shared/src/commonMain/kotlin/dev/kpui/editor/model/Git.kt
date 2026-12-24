@@ -56,6 +56,20 @@ interface Git {
     suspend fun createBranch(root: String, name: String): String? =
         throw UnsupportedOperationException("Branches cannot be made here")
 
+    /**
+     * The commits that led to where the project at [root] is, the last one first: [count] of
+     * them after the first [skip]. With a [search] only those with it in their message, and the
+     * one whose id starts so; with a [path] only those that changed this file, under the names it
+     * had before, too.
+     */
+    suspend fun log(root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null): List<GitCommit> = emptyList()
+
+    /** The files of the project at [root] that [commit] changed; of a merge, what it brought to the branch it went into. */
+    suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = emptyList()
+
+    /** The text of the file at [path] in the project at [root] as the commit [id] has it, or `null` when it has no such file. */
+    suspend fun textAt(root: String, path: String, id: String): String? = null
+
     /** The message of the last commit of the project at [root], or `null` before the first. */
     suspend fun lastMessage(root: String): String? = null
 }
@@ -72,6 +86,29 @@ data class GitBranch(
     val upstream: String? = null,
     val age: String = "",
 )
+
+/**
+ * A commit: its [id], those before it ([parents], two for a merge), who made it and how long ago
+ * ([age], as Git writes it), what points to it ([names]: "main", "origin/main", "v1.0"), the
+ * [subject] and the rest of its message. [path] is the file whose history was asked for, by the
+ * name it had then.
+ */
+data class GitCommit(
+    val id: String,
+    val parents: List<String> = emptyList(),
+    val author: String = "",
+    val age: String = "",
+    val names: List<String> = emptyList(),
+    val subject: String = "",
+    val body: String = "",
+    val path: String? = null,
+) {
+    /** The start of [id] that is enough to tell it from others. */
+    val shortId: String get() = id.take(8)
+}
+
+/** A file that a commit changed, and the path it had before when it was renamed. */
+data class GitCommitFile(val path: String, val change: GitChange, val was: String? = null)
 
 /** How a file differs from the last commit. */
 enum class GitChange {
@@ -288,6 +325,61 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
 
     override suspend fun createBranch(root: String, name: String): String? = refusal(root, "checkout", "--quiet", "-b", name)
 
+    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> {
+        val arguments = ArrayList<String>()
+        // A signature is printed in between where the user's settings ask for it.
+        arguments += listOf("log", "-z", "--no-show-signature", "--max-count=$count", "--skip=$skip", LOG_FORMAT)
+        if (search.isNotEmpty()) arguments += listOf("--regexp-ignore-case", "--fixed-strings", "--grep=$search")
+        if (path != null) arguments += listOf("--follow", "--name-only", "--relative", "--", spec(root, path))
+        val found = logged(root, git(root, *arguments.toTypedArray()).orEmpty())
+        val byId = search.length >= SHORTEST_ID && search.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } && skip == 0 && path == null
+        if (!byId) return found
+        val one = logged(root, git(root, "log", "-z", "--no-show-signature", "--max-count=1", LOG_FORMAT, search, "--").orEmpty())
+        return one.filter { it.id.startsWith(search, ignoreCase = true) } + found
+    }
+
+    // Eight fields for each commit, an empty one, and after a line break the file's name where one was asked for.
+    private fun logged(root: String, printed: String): List<GitCommit> {
+        val parts = printed.split('\u0000')
+        val out = ArrayList<GitCommit>()
+        var at = 0
+        while (at + FIELDS < parts.size) {
+            val (id, parents, author, age, names) = parts.subList(at, at + 5)
+            val subject = parts[at + 5]
+            val body = parts[at + 6]
+            at += FIELDS + 1
+            val name = parts.getOrNull(at)?.takeIf { it.startsWith('\n') }
+            if (name != null) at++
+            out += GitCommit(
+                id, parents.split(' ').filter { it.isNotEmpty() }, author, age,
+                names.split(", ").map { it.removePrefix("HEAD -> ").removePrefix("tag: ") }.filter { it.isNotEmpty() && it != "HEAD" && !it.endsWith("/HEAD") },
+                subject, body.trim(), name?.let { PathText.child(root, it.drop(1)) },
+            )
+        }
+        return out
+    }
+
+    override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> {
+        val what = commit.parents.firstOrNull()?.let { listOf(it, commit.id) } ?: listOf("--root", "--no-commit-id", commit.id)
+        val parts = git(root, "diff-tree", "-r", "-z", "-M", "--name-status", "--relative", *what.toTypedArray()).orEmpty().split('\u0000').iterator()
+        val out = ArrayList<GitCommitFile>()
+        while (parts.hasNext()) {
+            // R094 old new; the others have one name.
+            val kind = parts.next().ifEmpty { return out }
+            val first = PathText.child(root, parts.next())
+            out += when (kind[0]) {
+                'R', 'C' -> GitCommitFile(PathText.child(root, parts.next()), GitChange.Modified, first)
+                'A' -> GitCommitFile(first, GitChange.Added)
+                'D' -> GitCommitFile(first, GitChange.Deleted)
+                else -> GitCommitFile(first, GitChange.Modified)
+            }
+        }
+        return out
+    }
+
+    override suspend fun textAt(root: String, path: String, id: String): String? =
+        git(root, "cat-file", "blob", id + ":./" + path.substring(root.trimEnd('/', '\\').length + 1))
+
     override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
 
     // A file as Git's commands take it: by its name, in which a star is a star.
@@ -308,6 +400,13 @@ class GitProgram(private val run: suspend (arguments: List<String>, complaints: 
         // Takes no lock to read, so that a commit made at the same moment does not fail on the
         // editor, and starts no file watcher that the repository's settings name.
         val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false")
+
+        // Id, parents, author, age, names, subject, body.
+        const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"
+        const val FIELDS = 7
+
+        // Fewer letters are more likely a word than a commit's id.
+        const val SHORTEST_ID = 5
 
         const val HEADS = "refs/heads/"
         const val REMOTES = "refs/remotes/"

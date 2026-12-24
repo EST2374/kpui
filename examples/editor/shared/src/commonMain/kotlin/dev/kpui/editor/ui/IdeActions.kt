@@ -202,6 +202,16 @@ object PullCommits : Action {
     override val label: String get() = "Pull"
 }
 
+/** Shows the project's commits in the tool window under the editors, or hides them (IntelliJ's Alt+9). */
+object ToggleLog : Action {
+    override val label: String get() = "Git log"
+}
+
+/** Shows the commits that changed the file in front, or the one selected in the project's tree. */
+object FileHistory : Action {
+    override val label: String get() = "Git history of the file"
+}
+
 /** Asks the remotes what is new, without changing a file, in the terminal. */
 object FetchCommits : Action {
     override val label: String get() = "Fetch"
@@ -338,6 +348,7 @@ object IdeKeys {
             bind("alt-shift-,", ZoomOut)
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
+            bind("alt-9", ToggleLog)
             bind("alt-f12", ToggleTerminal)
             bind("shift-f10", RunAgain)
             bind("ctrl-shift-f10", RunAtCaret)
@@ -409,6 +420,7 @@ object IdeKeys {
             bind("ctrl-shift-tab", PreviousTab)
             bind("alt-1", ToggleProjectTool)
             bind("alt-6", ToggleProblems)
+            bind("alt-9", ToggleLog)
             bind("primary-shift-a", ToggleCommandPalette)
             bind("primary-shift-n", GoToFile)
             bind("primary-shift-f", FindInFilesAction)

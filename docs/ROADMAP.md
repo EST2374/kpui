@@ -3197,7 +3197,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
     A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
     Git can ask for a password. In the JVM's and the native program; not yet from a phone in a
-    project on a computer. Not done: choosing single lines of a file, the log.
+    project on a computer. Not done: choosing single lines of a file.
     Pictures `commit-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
@@ -3209,6 +3209,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     wrote before it stopped (`kotlin-lsp` builds expire some weeks after their release), or how
     to install it, and starts it again, as "Restart language server" does for one that is
     stuck. A server on another computer says it too. Pictures `server-*`.
+  - [x] The log (Alt+9, the stripe's "L", the Git menu) in the tool window under the editors: the
+    commits with the branches and tags at them, found by a word of their message or by their id;
+    the selected one's message and files, and what it changed in a file over the editors. "Git
+    history" in the tree's menu and in the Git menu shows one file's commits, through its
+    renames. Not done: the lines between the commits, other branches than the current one,
+    taking a commit back, who wrote a line. Pictures `log-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

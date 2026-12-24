@@ -5,6 +5,8 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
@@ -26,7 +28,7 @@ import kotlin.test.assertTrue
 
 /**
  * Git's commands in the editor: the commit (Ctrl+K) with its files and their ticks, what
- * changed in them, the message, the push; and the branches.
+ * changed in them, the message, the push; the branches; and the log.
  */
 class GitCommandsTest {
     private var host: HeadlessWindow? = null
@@ -76,6 +78,25 @@ class GitCommandsTest {
         }
 
         val asked = ArrayList<String>()
+
+        // More than one page of them.
+        val story = listOf(
+            GitCommit("a1b2c3d4e5", listOf("b1", "b2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
+            GitCommit("b1c2d3e4f5", listOf("c1"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
+            GitCommit("c1d2e3f4a5", listOf("d1"), "Jon", "3 days ago", listOf("main", "v1.2"), "Name the items of the cart"),
+        ) + (1..220).map { GitCommit("d$it", listOf("d${it + 1}"), "Jon", "$it weeks ago", subject = "Step $it") }
+
+        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
+            story.filter { search.lowercase() in it.subject.lowercase() && (path == null || !it.id.startsWith("a")) }
+                .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
+
+        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = listOf(
+            GitCommitFile("$root/src/Cart.kt", GitChange.Modified), GitCommitFile("$root/src/Coupon.kt", GitChange.Added),
+            GitCommitFile(notes, GitChange.Modified, "$root/ideas.md"),
+        )
+
+        override suspend fun textAt(root: String, path: String, id: String): String? =
+            "package shop\n\nclass Cart(val items: List<Item>) {\n    val total = items.sumOf { it.price }${if (id == "b1c2d3e4f5") " - discount" else ""}\n}\n"
 
         override suspend fun branches(root: String): List<GitBranch> = listOf(
             GitBranch("feat/discount", isCurrent = true, upstream = "origin/feat/discount", age = "2 hours ago"),
@@ -347,6 +368,84 @@ class GitCommandsTest {
     }
 
     @Test
+    fun showsTheCommitsAndWhatTheyChanged() {
+        val (ide, window) = open(commit = false)
+        window.window.keyDown("9", Modifiers(alt = true))
+        assertEquals(BottomTool.Log, ide.bottomTool)
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() }
+        assertEquals(200, log.commits.size)
+        // The list has the focus: the arrows go through the commits.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        window.window.keyDown(Keys.Down)
+        until(window, "the files") { log.files.size == 3 }
+        assertEquals("b1c2d3e4f5", log.selected?.id)
+        assertNull(log.shown, "the editors stay until a file is chosen")
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("+1") && window.shows("−1") }
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertNull(log.shown)
+        window.clickText("todo.md")
+        until(window, "another file") { log.shown?.was == "$root/ideas.md" }
+        window.click("openFile")
+        until(window, "the file") { ide.files.activePath == notes }
+        assertNull(log.shown)
+        // One that was deleted since cannot be opened.
+        window.clickText("Coupon.kt")
+        until(window, "the third file") { log.shown?.change == GitChange.Added }
+        window.click("openFile")
+        until(window, "the word on it") { window.shows("Coupon.kt is not there any more") }
+        window.click("copyId")
+        assertEquals("b1c2d3e4f5", window.window.clipboardText)
+        // A search while it is typed, and all of them again.
+        window.click("logQuery")
+        window.window.textInput("discount")
+        until(window, "the matches") { log.commits.size == 1 }
+        log.search("nothing like it")
+        until(window, "no match") { window.shows("No commit says that") }
+        assertNull(log.selected)
+        log.search("")
+        until(window, "all") { log.commits.size == 200 }
+        // The next page is behind the last row.
+        window.window.dispatch(ToggleLog)
+        assertNull(ide.bottomTool)
+        ide.bottomHeight = 600f
+        window.window.dispatch(ToggleLog)
+        window.renderFrame()
+        window.click("commits")
+        window.window.keyDown(Keys.End)
+        until(window, "the rest") { log.commits.size == git.story.size }
+    }
+
+    @Test
+    fun showsTheHistoryOfOneFile() {
+        val (ide, window) = open(commit = false)
+        ide.open(cart)
+        until(window, "the file") { ide.files.activePath == cart }
+        window.window.dispatch(FileHistory)
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() }
+        assertEquals(cart, log.file)
+        assertTrue(window.shows("History of Cart.kt"))
+        // Here a commit shows at once what it did to the file.
+        window.window.keyDown(Keys.Down)
+        until(window, "the comparison") { log.shown?.path == cart && window.shows("−1") }
+        window.click("logAll")
+        until(window, "all commits") { log.commits.firstOrNull()?.id == "a1b2c3d4e5" }
+        assertNull(log.file)
+        assertNull(log.shown)
+        window.click("closeBottom")
+        assertNull(ide.bottomTool)
+        // A new file has none.
+        ide.open(notes)
+        until(window, "the new file") { ide.files.activePath == notes }
+        window.renderFrame()
+        assertFalse(window.window.isActionAvailable(FileHistory))
+    }
+
+    @Test
     fun pullsAndFetchesInTheTerminal() {
         val shells = FakeShells()
         val (ide, window) = open(shells = shells, commit = false)
@@ -432,7 +531,8 @@ class GitCommandsTest {
             file.writeText("other\n")
             until(window, "the text from disk") { code.document.rope.toString() == "other\n" && tool.status!!.changes.isNotEmpty() }
             tool.show(file.toString())
-            tool.askRollback(file.toString())
+            window.renderFrame()
+            window.click("rollbackFile")
             pass(window, 400)
             window.click("rollbackYes")
             until(window, "the rollback") { code.document.rope.toString() == "zero\none\ntwo\n" }
@@ -477,6 +577,17 @@ class GitCommandsTest {
             window.window.textInput("ca")
             pass(window, 600)
             window.screenshot(File(out, "branches-$name.png"))
+            ide.branches!!.close()
+            window.window.keyDown("9", Modifiers(alt = true))
+            until(window, "the log") { ide.log?.commits?.isNotEmpty() == true }
+            window.window.keyDown(Keys.Down)
+            window.renderFrame()
+            window.window.keyDown(Keys.Down)
+            until(window, "the files of the commit") { ide.log!!.files.isNotEmpty() }
+            ide.log!!.show(ide.log!!.files.first())
+            until(window, "the comparison") { window.shows("−1") }
+            pass(window, 600)
+            window.screenshot(File(out, "log-$name.png"))
         }
     }
 }

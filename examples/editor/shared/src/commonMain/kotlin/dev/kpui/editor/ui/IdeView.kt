@@ -16,6 +16,7 @@ import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.NavigationHistory
@@ -493,9 +494,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Its index and its HEAD are written by every commit, checkout and "git add".
             gitWatch = status?.let { fs.watch(it.folder) { launch { followGit() } } }
         }
+        val before = gitStatus
         gitStatus = status
         // The repository went away.
-        if (status == null) commitOpen = false
+        if (status == null) {
+            commitOpen = false
+            if (bottomTool == BottomTool.Log) bottomTool = null
+        }
+        // A commit, another branch, a push: the list says all of them.
+        if (status != null && (status.commit != before?.commit || status.branch != before?.branch || status.ahead != before.ahead || status.behind != before.behind)) log?.refresh()
         for (path in editors.keys.toList()) compare(path, git, status)
     }
 
@@ -547,6 +554,38 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val push = git.files(root)?.push
             if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
         }
+    }
+
+    /** The project's commits, from the first time they are asked for. */
+    var log: LogTool? by state(null)
+        private set
+
+    /** Shows the commits in the tool window under the editors: those that changed the file at [path], or all. */
+    fun openLog(path: String? = null) {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (gitStatus == null) return
+        val tool = log ?: LogTool(fs, git, root).also {
+            it.onOpen = { file ->
+                it.show(null)
+                open(file)
+                focusCode()
+            }
+            log = it
+        }
+        bottomTool = BottomTool.Log
+        tool.open(path, settings)
+    }
+
+    // A file that is new to Git has none yet.
+    private fun hasHistory(path: String): Boolean {
+        val status = gitStatus ?: return false
+        return fs.git?.commits == true && PathText.isInside(path, root) && path != root && status.of(path) != GitChange.Untracked
+    }
+
+    private fun hideLog() {
+        log?.show(null)
+        bottomTool = null
+        focusCode()
     }
 
     /** The project's branches, from the first time they are asked for. */
@@ -1772,6 +1811,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (gitStatus != null && fs.git?.commits == true) {
                     onAction<OpenCommit> { openCommit() }
                     onAction<OpenBranches> { openBranches() }
+                    onAction<ToggleLog> { if (bottomTool == BottomTool.Log) hideLog() else openLog(log?.file) }
+                    files.activePath?.takeIf { hasHistory(it) }?.let { file -> onAction<FileHistory> { openLog(file) } }
                     if (shells != null) {
                         onAction<PushCommits> { pushCommits() }
                         onAction<PullCommits> { runGit("git pull") }
@@ -2027,6 +2068,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
             }
+            if (gitStatus != null && fs.git?.commits == true) {
+                stripeButton(this, "L", "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
+                    if (bottomTool == BottomTool.Log) hideLog() else openLog()
+                }
+            }
             if (shells != null) {
                 stripeButton(this, ">_", "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
                     if (bottomTool == BottomTool.Terminal) hideTerminal() else showTerminal()
@@ -2221,6 +2267,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     action(OpenCommit, mnemonic = 'c')
                     if (hasShells) action(PushCommits, mnemonic = 'u')
                     separator()
+                    action(ToggleLog, mnemonic = 'o')
+                    action(FileHistory, mnemonic = 'h')
+                    separator()
                     action(OpenBranches, mnemonic = 'b')
                     if (hasShells) {
                         action(PullCommits, mnemonic = 'l')
@@ -2325,6 +2374,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (managesFiles) onLongPress { openMenu(it.position) }
             tree()
             val hasShells = shells != null
+            val past = selected?.takeIf { hasHistory(it) && this@IdeView.tree.entryAt(it)?.isDirectory == false }
+            if (past != null) onAction<FileHistory> { openLog(past) }
             contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
                 action(NewFile, mnemonic = 'n')
                 action(NewFolder, mnemonic = 'f')
@@ -2333,6 +2384,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
                 separator()
                 action(CopyPath, mnemonic = 'c')
+                if (past != null) action(FileHistory, label = "Git history", mnemonic = 'h')
                 if (hasShells) action(OpenInTerminal, mnemonic = 't')
             }
         }
@@ -2342,8 +2394,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun mainArea(box: Div, bottom: BottomTool?) {
         box.div {
             col(); flex1(); minW(0.px); minH(0.px)
-            val compared = commits?.takeIf { commitOpen && it.shown != null }
-            div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared.comparison) else editorArea(this) }
+            val compared = commits?.takeIf { commitOpen && it.shown != null }?.comparison
+                ?: log?.takeIf { bottom == BottomTool.Log && it.shown != null }?.comparison
+            div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)
         }
     }
@@ -2399,11 +2452,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
+                if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
                 if (tool == BottomTool.Terminal) terminalTabs(this)
                 spacer()
                 val summary = when (tool) {
-                    BottomTool.Terminal -> ""
+                    BottomTool.Terminal, BottomTool.Log -> ""
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -2418,10 +2472,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     } ?: if (finding) "Looking…" else ""
                 }
                 text(summary) { textColor(palette.textMuted) }
-                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { if (tool == BottomTool.Terminal) hideTerminal() else bottomTool = null } }
+                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { 
+                    when (tool) {
+                        BottomTool.Terminal -> hideTerminal()
+                        BottomTool.Log -> hideLog()
+                        else -> bottomTool = null
+                    }
+                } }
             }
             when (tool) {
                 BottomTool.Terminal -> terminals?.let { child(it) }
+                BottomTool.Log -> log?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
                 BottomTool.Find -> findPanel(this)
@@ -3774,7 +3835,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Find, Terminal }
+enum class BottomTool { Problems, Usages, Find, Log, Terminal }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

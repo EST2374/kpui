@@ -145,4 +145,42 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     run("git checkout -q -- app/One.kt && touch side")
     assertNull(git.switch(root, GitBranch("side")))
     assertEquals("side\n", fs.read("$app/One.kt"))
+    checkLog(git, root, ::run)
+}
+
+// The log, in the repository that [run] runs commands in.
+private suspend fun checkLog(git: Git, root: String, run: (command: String) -> Unit) {
+    val app = "$root/app"
+    // Messages with lines of their own, a merge, a file under both its names.
+    run("git checkout -q --orphan story && git rm -rfq . && mkdir -p app && seq 1 20 > app/old.kt && echo x > beside && git add -A && git commit -q -m 'Start here'")
+    run("git mv app/old.kt 'app/new ä*.kt' && echo 21 >> 'app/new ä*.kt' && git commit -q -am 'Rename it' -m 'Because of\n\ta reason' && git tag v1")
+    run("git checkout -q -b twig && echo t > app/twig.kt && git add -A && git commit -q -m 'On the twig' && git checkout -q story")
+    run("rm beside && git commit -q -am 'Outside of the project' && git merge -q --no-ff -m 'Merge the twig' twig")
+    run("git config log.showSignature true")
+    val commits = git.log(app, 10)
+    assertEquals(setOf("Merge the twig", "Outside of the project", "On the twig", "Rename it", "Start here"), commits.map { it.subject }.toSet())
+    val (merge) = commits
+    assertEquals(listOf(2, listOf("story"), "Merge the twig"), listOf(merge.parents.size, merge.names, merge.subject))
+    val renamed = commits.single { it.subject == "Rename it" }
+    assertEquals(listOf("Because of\n\ta reason", listOf("v1"), 40), listOf(renamed.body, renamed.names, renamed.id.length))
+    assertEquals(true, renamed.author.isNotEmpty() && renamed.age.endsWith(" ago"))
+    val first = commits.last()
+    assertEquals(emptyList(), first.parents)
+    assertEquals(listOf(GitCommitFile("$app/new ä*.kt", GitChange.Modified, "$app/old.kt")), git.changes(app, renamed))
+    assertEquals(listOf(GitCommitFile("$app/old.kt", GitChange.Added)), git.changes(app, first))
+    assertEquals(listOf(GitCommitFile("$app/twig.kt", GitChange.Added)), git.changes(app, merge))
+    assertEquals(listOf(GitCommitFile("$root/beside", GitChange.Deleted)), git.changes(root, commits.single { it.subject.startsWith("Outside") }))
+    val numbers = (1..20).joinToString("") { "$it\n" }
+    assertEquals(numbers, git.textAt(app, "$app/old.kt", first.id))
+    assertEquals(numbers + "21\n", git.textAt(app, "$app/new ä*.kt", renamed.id))
+    assertNull(git.textAt(app, "$app/old.kt", renamed.id))
+    // In pages, by a word in any case, by an id's start.
+    assertEquals(commits.drop(1).take(2).map { it.id }, git.log(app, 2, skip = 1).map { it.id })
+    assertEquals(listOf("On the twig", "Merge the twig").sorted(), git.log(app, 10, search = "TWIG").map { it.subject }.sorted())
+    assertEquals(listOf(renamed.id), git.log(app, 10, search = renamed.id.take(7).uppercase()).map { it.id })
+    assertEquals(emptyList(), git.log(app, 10, search = "a.reason"))
+    assertEquals(
+        listOf("Rename it" to "$app/new ä*.kt", "Start here" to "$app/old.kt"),
+        git.log(app, 10, path = "$app/new ä*.kt").map { it.subject to it.path },
+    )
 }

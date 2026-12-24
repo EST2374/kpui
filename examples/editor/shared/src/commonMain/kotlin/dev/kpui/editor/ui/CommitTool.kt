@@ -1,21 +1,14 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
-import dev.kpui.editor.model.DiffRow
 import dev.kpui.editor.model.EditorSettings
-import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
-import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
-import dev.kpui.editor.model.Tokenizer
-import dev.kpui.editor.model.Tokens
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
 
 /**
  * What goes into the next commit of the project at [root], in the place of its tree (Ctrl+K):
@@ -25,6 +18,25 @@ import kotlinx.coroutines.withContext
  * closed. A push runs in the terminal ([onPush]), where Git can ask for a password.
  */
 class CommitTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
+    // What the comparison shows, and its buttons.
+    private val compared = object : DiffSource {
+        override val path: String? get() = shown
+        override val fontSize: Float get() = this@CommitTool.fontSize
+        override val tabSize: Int get() = this@CommitTool.tabSize
+        override fun close() = show(null)
+
+        override fun buttons(row: Div) {
+            val path = shown ?: return
+            val change = status?.changes?.get(path)
+            if (change != null && change != GitChange.Untracked && status?.merging != true) row.button("Rollback…", ButtonVariant.Ghost) {
+                id("rollbackFile"); h(26.px); shrink0(); onClick { asked = path }
+            }
+            if (change != GitChange.Deleted) row.button("Open file", ButtonVariant.Ghost) {
+                id("openFile"); h(26.px); shrink0(); onClick { onOpen(path) }
+            }
+        }
+    }
+
     /** What changed, with every new file on its own; `null` until Git has said it. */
     var status: GitStatus? by state(null)
         private set
@@ -53,10 +65,8 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         private set
 
     // The size of the code in the comparison, and how wide its tabs are.
-    internal var fontSize: Float by state(13f)
-        private set
-    internal var tabSize: Int by state(4)
-        private set
+    private var fontSize: Float by state(13f)
+    private var tabSize: Int by state(4)
 
     /** Writes what is unsaved in the files about to be committed; says why one cannot be, or `null`. */
     internal var save: suspend (paths: List<String>) -> String? = { null }
@@ -74,7 +84,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     internal var onPush: ((command: String) -> Unit)? by state(null)
 
     /** What changed in the file [shown]; lies over the editors. */
-    internal val comparison = DiffView(this)
+    internal val comparison = DiffView(compared)
 
     // The ticks the user set or took away, by path.
     private var chosen: Map<String, Boolean> by state(emptyMap())
@@ -149,17 +159,11 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         if (!same) comparison.clear()
         comparing = launch {
             val change = now.changes[path]
-            try {
-                val old = if (change == GitChange.Untracked || change == GitChange.Added) "" else git.committed(path, now).orEmpty()
-                val new = if (change == GitChange.Deleted) "" else fs.read(path)
-                if ('\u0000' in old || '\u0000' in new) return@launch comparison.say("Not a text")
-                val diff = withContext(Dispatchers.Default) { FileDiff(old, new) }
-                comparison.show(diff, PathText.name(path), keepOpened = same)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                comparison.say(failure.message ?: "Could not read ${PathText.name(path)}")
-            }
+            comparison.compare(
+                PathText.name(path), keepOpened = same,
+                old = { if (change == GitChange.Untracked || change == GitChange.Added) "" else git.committed(path, now).orEmpty() },
+                new = { if (change == GitChange.Deleted) "" else fs.read(path) },
+            )
         }
     }
 
@@ -376,11 +380,6 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         onOpen(path)
     }
 
-    // The button above the comparison: what can be taken back, after a question.
-    internal fun askRollback(path: String) {
-        asked = path
-    }
-
     private fun rollbackDialog(box: Div) {
         val path = asked
         val change = path?.let { status?.changes?.get(it) }
@@ -413,129 +412,5 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         // The same row whatever is in it: a selection stays through a change of the files.
         override fun equals(other: Any?): Boolean = other is Group && other.new == new
         override fun hashCode(): Int = new.hashCode()
-    }
-}
-
-/**
- * What changed in a file since the last commit, over the editors: the lines that are gone and
- * those in their place one under the other, with the number of each in the old and the new text.
- * Lines far from a change are left out behind a row that shows them with a click.
- */
-internal class DiffView(private val tool: CommitTool) : View() {
-    private var diff: FileDiff? by state(null)
-    private var said: String? by state(null)
-    private var opened: Set<Int> by state(emptySet())
-    private var rows: List<DiffRow> = emptyList()
-    private var oldCode: Highlighter? = null
-    private var newCode: Highlighter? = null
-    private val tokens = Tokens()
-    private val scratch = StringBuilder()
-
-    fun clear() {
-        diff = null
-        said = null
-    }
-
-    fun say(text: String) {
-        diff = null
-        said = text
-    }
-
-    fun show(found: FileDiff, name: String, keepOpened: Boolean) {
-        val tokenizer = Tokenizer.forFile(name)
-        oldCode = Highlighter(found.old, tokenizer)
-        newCode = Highlighter(found.new, tokenizer)
-        if (!keepOpened) opened = emptySet()
-        rows = found.rows(opened = opened)
-        said = if (rows.isEmpty()) "The text is the same" else null
-        diff = found
-    }
-
-    private fun open(gap: DiffRow.Gap) {
-        opened = opened + gap.new
-        rows = diff?.rows(opened = opened).orEmpty()
-    }
-
-    override fun render(): Element {
-        val palette = theme.palette
-        val path = tool.shown
-        val found = diff
-        val note = said
-        val change = path?.let { tool.status?.changes?.get(it) }
-        opened
-        return div {
-            id("comparison")
-            col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.surface)
-            label("Changes in ${path?.let { PathText.name(it) }.orEmpty()}")
-            if (path == null) return@div
-            div {
-                row(); itemsCenter(); gap(8.px); h(32.px); pl(12.px); pr(6.px); shrink0(); borderB(1.px); borderColor(palette.border)
-                text(PathText.name(path)) { medium(); maxLines(1); minW(0.px); ellipsis() }
-                if (found != null) {
-                    val colors = CodeColors.forTheme(theme)
-                    if (found.added > 0) text("+${found.added}") { textColor(colors.addedName); shrink0(); textSize(12.px) }
-                    if (found.removed > 0) text("−${found.removed}") { textColor(palette.danger); shrink0(); textSize(12.px) }
-                }
-                spacer()
-                if (change != null && change != GitChange.Untracked && tool.status?.merging != true) button("Rollback…", ButtonVariant.Ghost) {
-                    id("rollbackFile"); h(26.px); shrink0(); onClick { tool.askRollback(path) }
-                }
-                if (change != GitChange.Deleted) button("Open file", ButtonVariant.Ghost) {
-                    id("openFile"); h(26.px); shrink0(); onClick { tool.onOpen(path) }
-                }
-                button("×", ButtonVariant.Ghost) { id("closeComparison"); label("Back to the editor"); h(26.px); shrink0(); onClick { tool.show(null) } }
-            }
-            if (found != null && rows.isNotEmpty()) lines(this, found)
-            else if (note != null) div { flex1(); center(); text(note) { textColor(palette.textMuted) } }
-        }
-    }
-
-    private fun lines(box: Div, found: FileDiff) {
-        val palette = theme.palette
-        val colors = CodeColors.forTheme(theme)
-        val size = tool.fontSize
-        val tab = tool.tabSize
-        val shownRows = rows
-        val lineHeight = size * 1.5f
-        val digits = maxOf(found.old.lineCount, found.new.lineCount).toString().length
-        val numberWidth = (digits * size * 0.62f + 14f).px
-        val newBack = colors.added.withAlpha(if (theme.isDark) 0.16f else 0.2f)
-        val goneBack = palette.danger.withAlpha(if (theme.isDark) 0.16f else 0.1f)
-        box.uniformList(shownRows.size, lineHeight.px, block = {
-            // The keys stay with the list of files, whose next file they show.
-            id("diffLines"); keepFocus(); flex1(); minH(0.px); overflowXScroll(); py(4.px)
-            fontFamily("monospace"); textSize(size.px)
-        }) { index ->
-            row(); itemsCenter(); h(lineHeight.px); minW(100.percent)
-            when (val line = shownRows[index]) {
-                is DiffRow.Gap -> {
-                    id("gap-${line.new}")
-                    px(12.px); bg(palette.window); cursorPointer(); keepFocus()
-                    role(Role.Button); label("Show ${line.count} lines")
-                    hover { bg(palette.surfaceHover) }
-                    text("⋯ ${line.count} lines") { textColor(palette.textMuted); singleLine() }
-                    onClick { open(line) }
-                }
-                is DiffRow.Line -> {
-                    if (line.isAdded) bg(newBack) else if (line.isRemoved) bg(goneBack)
-                    number(this, line.old, numberWidth, colors)
-                    number(this, line.new, numberWidth, colors)
-                    // The sign says it as well, for whoever does not tell the colours apart.
-                    text(if (line.isAdded) "+" else if (line.isRemoved) "−" else " ") {
-                        w((size * 1.4f).px); shrink0(); textCenter(); textColor(if (line.isAdded) colors.addedName else palette.danger)
-                    }
-                    val code = if (line.isRemoved) oldCode else newCode
-                    if (code != null) addPieces(this, code.tokens(if (line.isRemoved) line.old else line.new, tokens), tokens, colors, tab, scratch)
-                    div { w(12.px); shrink0() }
-                }
-            }
-        }
-    }
-
-    private fun number(row: Div, line: Int, width: Px, colors: CodeColors) {
-        row.div {
-            row(); justifyEnd(); w(width); shrink0()
-            if (line >= 0) text("${line + 1}") { textColor(colors.gutter); singleLine() }
-        }
     }
 }
