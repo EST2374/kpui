@@ -44,11 +44,7 @@ fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
  * keeps clear. [windowSize] is all of the window, bars and all; on a phone that drawn edge to
  * edge it is taller than the map by both bars, and what is laid out by it slides under them.
  */
-internal fun mapBox(): Size {
-    val size = windowSize()
-    val safe = SystemAppearance.safeArea
-    return Size((size.width - safe.horizontal).coerceAtLeast(0f), (size.height - safe.vertical).coerceAtLeast(0f))
-}
+internal fun mapBox(): Size = contentSize()
 
 /** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object MapsIcons {

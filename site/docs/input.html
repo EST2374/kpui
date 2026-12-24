@@ -161,6 +161,9 @@ itself while the pointer rests on its entry or a key asks for it.</p>
 drags it down to close it), and
 <code>commandPalette</code> lists the actions that the focused element can take, with their
 keys.</p>
+<p>What fades out is still there for a moment. <code>inert(!open)</code> takes it and everything
+in it out of input meanwhile, so that a tap reaches what comes up under it; focus, back and
+screen readers pass it by as well.</p>
 
 <h2 id="screens">Screens and back</h2>
 <p>An app with more than one screen keeps them in a <code>Nav</code>: a stack of plain values,

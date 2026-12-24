@@ -347,6 +347,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Div;
 	public final fun imeEditable (Ldev/kpui/ImeEditable;)Ldev/kpui/Div;
+	public final fun inert (Z)Ldev/kpui/Div;
+	public static synthetic fun inert$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
@@ -1303,10 +1305,13 @@ public final class dev/kpui/LookupKt {
 	public static final fun click (Ldev/kpui/Window;FF)V
 	public static final fun click (Ldev/kpui/Window;Ldev/kpui/Found;)V
 	public static final fun click (Ldev/kpui/Window;Ljava/lang/Object;)V
-	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;)V
+	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;)V
+	public static synthetic fun clickText$default (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public static final fun dragFiles (Ldev/kpui/Window;Ljava/lang/Object;)Z
 	public static final fun dropFiles (Ldev/kpui/Window;Ljava/lang/Object;[Ljava/lang/String;)Z
+	public static final fun find (Ldev/kpui/Window;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static final fun find (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
+	public static synthetic fun find$default (Ldev/kpui/Window;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static final fun hoverText (Ldev/kpui/Window;Ljava/lang/String;)V
 	public static final fun shows (Ldev/kpui/Window;Ljava/lang/String;)Z
@@ -3630,6 +3635,7 @@ public final class dev/kpui/WindowInfo {
 }
 
 public final class dev/kpui/WindowInfoKt {
+	public static final fun contentSize ()Ldev/kpui/Size;
 	public static final fun windowActive ()Z
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;

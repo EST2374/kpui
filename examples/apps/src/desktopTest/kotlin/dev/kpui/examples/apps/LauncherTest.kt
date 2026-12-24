@@ -35,6 +35,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -247,6 +248,23 @@ class LauncherTest {
         settle()
         assertTrue(window.shows("09:41"))
         assertFalse(window.shows("Search apps"))
+    }
+
+    @Test
+    fun aDrawerOnItsWayOutTakesNoTaps() {
+        fun keys() = window.find { it.key is String && it.isVisible }.map { it.key!! }
+        val home = keys()
+        openDrawer()
+        val onlyInDrawer = keys().first { it !in home }
+        val inDrawer = window.boundsOf("sample.browser")
+        assertTrue(window.back())
+        host.advance(50)
+        assertTrue(host.shows("Search apps"), "it still fades")
+        val error = assertFailsWith<NoSuchElementException> { host.click(onlyInDrawer) }
+        assertTrue("inert" in error.message!!, error.message)
+        // A tap where an app still shows opens nothing.
+        host.click(inDrawer.center.x, inDrawer.center.y)
+        assertEquals(emptyList<String>(), catalog.launched)
     }
 
     @OptIn(InternalKpuiApi::class)

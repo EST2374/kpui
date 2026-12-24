@@ -259,6 +259,9 @@ class HeadlessWindow(
     /** What the window shows that [predicate] accepts; see [Window.find]. */
     fun find(predicate: (Found) -> Boolean = { true }): List<Found> = current().find(predicate)
 
+    /** What [find] finds inside the element that was given `id(within)`; see [Window.find]. */
+    fun find(within: Any, predicate: (Found) -> Boolean = { true }): List<Found> = current().find(within, predicate)
+
     /** Where the element that was given `id(key)` is; see [Window.boundsOf]. */
     fun boundsOf(key: Any): Rect = current().boundsOf(key)
 
@@ -268,8 +271,8 @@ class HeadlessWindow(
     /** Clicks the middle of what [found] is. */
     fun click(found: Found) = input { current().click(found) }
 
-    /** Clicks the line of text that reads [text], and what is under it; see [Window.clickText]. */
-    fun clickText(text: String) = input { current().clickText(text) }
+    /** Clicks the text that reads [text], [within] an element if given, and what is under it; see [Window.clickText]. */
+    fun clickText(text: String, within: Any? = null) = input { current().clickText(text, within) }
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
@@ -329,7 +332,7 @@ class HeadlessWindow(
     // no double tap with an imagined one at time 0.
     private fun touchMillis(): Long = TOUCH_EPOCH_MILLIS + timeNanos / 1_000_000L
 
-    /** Whether a visible line of text contains [text]. */
+    /** Whether a visible text contains [text], across the lines it wraps into; see [Window.shows]. */
     fun shows(text: String): Boolean = current().shows(text)
 
     /**

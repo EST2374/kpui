@@ -422,6 +422,45 @@ class WindowTest {
     }
 
     @Test
+    fun aLookupLooksInsideAnElement() {
+        val (window, view, _) = window {
+            div {
+                row()
+                for (side in listOf("left", "right")) div {
+                    id(side); w(60.px); h(40.px); overflowYScroll()
+                    for (i in 0 until 4) div { id("$side-$i"); h(20.px); onClick { log.add("$side $i") }; text("$i") }
+                }
+            }
+        }
+        assertFailsWith<IllegalStateException> { window.clickText("1") }
+        window.clickText("1", within = "right")
+        window.clickText("1", within = "left")
+        assertEquals(listOf("right 1", "left 1"), view.log)
+        // Elements are the ones inside, not the container; texts the ones that show in it.
+        assertEquals(listOf("right-0", "right-1", "right-2", "right-3"), window.find(within = "right") { it.text == null }.map { it.key })
+        assertEquals(listOf("0", "1"), window.find(within = "right") { it.text != null }.map { it.text })
+        val none = assertFailsWith<NoSuchElementException> { window.clickText("3", within = "right") }
+        assertTrue("in \"right\"" in none.message!! && "\"0\"" in none.message!!, none.message)
+        assertFailsWith<NoSuchElementException> { window.find(within = "middle") }
+        window.dispose()
+    }
+
+    @Test
+    fun aLookupSaysWhyAnElementThatTakesInputIsNotSeen() {
+        val (window, _, _) = window {
+            div {
+                div { id("flat"); h(0.px); onClick {} }
+                div { id("list"); h(40.px); overflowYScroll(); for (i in 0 until 4) div { id("row-$i"); h(20.px); onClick {} } }
+            }
+        }
+        val flat = assertFailsWith<NoSuchElementException> { window.click("flat") }.message!!
+        assertTrue("is laid out" in flat && "takes no input" !in flat, flat)
+        val away = assertFailsWith<NoSuchElementException> { window.click("row-3") }.message!!
+        assertTrue("outside of the element" in away && "list" in away, away)
+        window.dispose()
+    }
+
+    @Test
     fun popoversAreFoundAboveTheTree() {
         val (window, view, _) = window {
             div {
@@ -2941,6 +2980,24 @@ class WindowTest {
         } finally {
             Kpui.breakpoints = Breakpoints()
         }
+        window.dispose()
+    }
+
+    @Test
+    fun theContentHasWhatTheSystemsBarsLeave() {
+        val sizes = ArrayList<Size>()
+        val reader = CountingView { div { sizes.add(contentSize()) } }
+        val (window, _) = open(reader)
+        window.draw(390f, 800f)
+        try {
+            SystemAppearance.safeArea = Edges(30f, 0f, 48f, 0f)
+            window.draw(390f, 800f)
+            SystemAppearance.safeArea = Edges(30f, 10f, 900f, 10f)
+            window.draw(390f, 800f)
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+        assertEquals(listOf(Size(390f, 800f), Size(390f, 722f), Size(370f, 0f)), sizes.takeLast(3))
         window.dispose()
     }
 

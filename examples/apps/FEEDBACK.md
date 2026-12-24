@@ -229,6 +229,7 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
 12. **A fading overlay still takes input.** While the drawer glides out at a low opacity, its
     apps keep their hitboxes over the home screen. *Would help:* a way to make an element and
     its children take no input (`pointerEvents(false)`), as CSS has.
+    *Done:* `inert(!open)`, which the drawer now has on its way out.
 13. **`boundsOf` finds only elements with input.** A test could not ask where the drawer's grid
     or a page is, only where an app or a cell is (things with handlers or an id given to an
     interactive element). The error lists what it knows, which made this quick to see.
@@ -673,7 +674,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     visible line, so a status of two lines ("The app may not read where the photos were
     taken. Allow it …") is not found whole, and the test checks its first words. Nothing
     said why it was false. *Would help:* `shows` matching across the lines of one `Text`, or
-    its KDoc saying "line" more loudly than it does.
+    its KDoc saying "line" more loudly than it does. *Done:* `shows` and `clickText` match the
+    whole text across its lines, as far as they show.
 58. **A pushed screen is not shown until it has slid in.** Right after `nav.push`, the
     search screen is still outside the window, and `shows`/`click` find none of it; each
     test advances its clock by 600 ms first. Each gallery test file has its own private
@@ -694,6 +696,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Notification.group`'s KDoc saying what happens without one.
 61. **57 again.** The conversation's "To reply, make kpui your messages app." wraps beside its
     button, and `shows` with the whole sentence was false; the test checks its first words.
+    *Done* with 57.
 62. **The role's answer had no way back.** `RoleModel.request()` launched and returned; S2
     wants to ask for notifications once the role is granted, and the first version polled
     `role.asking`. Fixed in the example: `request(then)` passes the answer on. *Would help:*
@@ -780,7 +783,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     be changed through the theme's `slider.track` and `slider.fill` rules, for every slider at
     once, but not for one. Workaround: a bar of two `div`s with `onMouseDown` and a dragging
     `onMouseMove`, as `slider` does inside. *Would help:* colour parameters on `slider`, or its
-    `style` block reaching the track and the fill.
+    `style` block reaching the track and the fill. *Done:* `slider(track = ..., fill = ...)`, and
+    the voice message's bar is a slider, so that keys and screen readers move it too.
 79. **No figures of one width.** The stopwatch's hundredths and the timer's digits jumped
     sideways as they counted: kpui's text has no tabular figures (`font-variant-numeric`,
     OpenType `tnum`). Workaround: each character in its own box of a fixed width
@@ -819,7 +823,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
 85. **`shows` finds a wrapped text by its lines.** `HeadlessWindow.shows("Composting at home")`
     was false for a slide title that wraps over two lines, because `shows` compares each laid
     out line; the test checks `"Composting at"`. *Would help:* a `shows` that also matches a
-    whole text, or saying so in its KDoc.
+    whole text, or saying so in its KDoc. *Done* with 57.
 86. **What made the reader easy:** `overflowXScroll()` on a row was all a wide table needed,
     `onKey(Keys.Right)` with `autoFocus()` gave the presentation its keys, and `navHost`
     handled back out of the slides like any other screen.
@@ -929,7 +933,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and `window.shows(theWholeSentence)` was false while the model held it: lookup reports
     each line as a text of its own. Workaround: look for the first line, and check the whole
     sentence on the model. *Would help:* `shows` matching across the lines of one `Text`, or
-    its KDoc saying that it does not.
+    its KDoc saying that it does not. *Done* with 57.
 105. **A press the system took away never told the element.** The launcher follows a pull of
     the drawer with `onMouseDown`, `onMouseMove` and `onMouseUp`. When Android cancelled the
     touch (a widget under the finger kept it), no `onMouseUp` came, the pull stayed half done
@@ -1172,7 +1176,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
 136. **`find` and `clickText` cannot be told where to look (W11).** The grid shows "3" as a
     row number, as an id and as a table's row count; the test had to pick the right one by
     comparing bounds with those of the rows' container. *Would help:*
-    `find(within = "rows") { ... }` and `clickText("3", within = "rows")`.
+    `find(within = "rows") { ... }` and `clickText("3", within = "rows")`. *Done,* both.
 137. **The frame scenarios cannot draw an example app (W11).** `benchmarks/` also runs on
     Kotlin/Native, the example apps are built for the JVM and Android, so the million-line
     measurement is a program of its own in `examples/desktop` with a second, smaller copy of
@@ -1451,7 +1455,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `find { true }`, which listed the keys. *Would help:* the lookup's error telling the two
     apart ("has a hitbox, but is laid out 0 × 0" or "is clipped away by `route-suggestions`").
     Related: `shows` looks at one line of text, so a sentence that wraps is not found whole;
-    the KDoc says "a line", which was read only after the test failed.
+    the KDoc says "a line", which was read only after the test failed. *Done:* the error says
+    that it is laid out 0 high, or which element it lies outside of.
 176. **What a panel covers is a guess (W8).** A route is fitted into the part of the map that
     the directions' card, sheet and the map's buttons leave free, so the model needs their
     sizes. A sheet's height is the view's own number, but the card's comes from its content,
@@ -1557,7 +1562,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the safe area, everywhere the map measured itself; a test at the S24's size with its bars.
     *Would help:* a `contentSize()` beside `windowSize()` (what the surface leaves), or
     `windowSize()`'s KDoc saying that it includes the bars; with `onLayout` (176) the question
-    would not come up.
+    would not come up. *Done:* `contentSize()`, which `mapBox()` now is.
 192. **No way to keep the screen on (W8).** A journey must keep the screen on, like the
     slides of the notes, the clock's alarm and a call. Each does it in its activity with
     `FLAG_KEEP_SCREEN_ON`, through a callback of its own (`MapsPlatform.keepScreenOn` here).
@@ -1581,7 +1586,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and, on screen, the platform's number stood alone. Workaround: the text in two (the time,
     then where from), and a no-break space in "Platform 1". *Would help:* `shows` matching the
     whole text of a `text(...)` across its lines, and a word-joining helper or a note in the
-    text docs that `\u00A0` keeps words together.
+    text docs that `\u00A0` keeps words together. *Done* with 57 for `shows`, and `text`'s KDoc
+    says it.
 195. **Both system bars get the same signs (isle).** `reportContentBehindBars(dark, color)`
     speaks for the status bar and the navigation bar together. Isle's sky wants white signs
     above while its bar below is white by day, so the three buttons were white on white (seen on
@@ -1637,6 +1643,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     looked for the names' canvas by its `id` and got an empty list; `boundsOf` on the same id
     explains why (no hitbox, so lookups do not see it). *Would help:* the same explanation
     from `find` when a predicate on a key matches nothing but an element with that id exists.
+    *Now:* `find`'s KDoc says that such an element is not among what it finds, and that
+    `boundsOf` tells why; the predicate itself does not show which key it looks for.
 203. **A model that waits from its first moment on waits by the wrong clock in a test (W8).**
     A kept journey starts its ticker in the model's constructor. `Entity.launch` takes
     `Kpui.uiDispatcher` as it is at the first `launch`, and a `HeadlessWindow` installs its
@@ -1991,7 +1999,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
     elements at an opacity of 0 having no hitboxes. *Now:* `if (t == 0f) hidden() else opacity(t)`
     in the block of `animate` does it without a coroutine, and `animate`'s KDoc says so. An
-    opacity of 0 keeps its hitbox: something shown only under the pointer needs it.
+    opacity of 0 keeps its hitbox: something shown only under the pointer needs it. While it
+    still fades, `inert(!open)` keeps it from taking the finger.
 240. **A home-screen widget made with kpui is a picture, and its rows are written twice (calendar).**
     `renderBitmap` draws the widget, but Android wants every tap and every spoken row as a view
     of its own in a `RemoteViews`. The calendar lays invisible rows over the picture, with the

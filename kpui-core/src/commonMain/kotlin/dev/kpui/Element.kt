@@ -432,6 +432,10 @@ open class Div : Element(), Styled, ParentElement {
     private var revealsOnShow = false
         private set
     private var occluding = false
+
+    /** Set by [inert]: the element and what is in it take no input. */
+    internal var isInert = false
+        private set
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
@@ -566,6 +570,7 @@ open class Div : Element(), Styled, ParentElement {
         if (autoFocus) into.add("autoFocus")
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
+        if (isInert) into.add("inert")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
@@ -649,6 +654,27 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
+
+    /**
+     * Takes the element and everything inside it out of input while [value] is `true`; it is
+     * still drawn. The pointer reaches what is behind it, Tab passes it by, focus inside it
+     * goes, its back handlers and access keys are not asked and screen readers do not read it.
+     * For what is on its way out: a panel that fades is still there for a moment, and a tap
+     * then means what comes to light under it.
+     *
+     * ```
+     * div {
+     *     inert(!open)
+     *     animate(if (open) 1f else 0f) { t -> if (t == 0f) hidden() else opacity(t) }
+     * }
+     * ```
+     *
+     * A press that began before still has its moves and its release, so a panel can become inert
+     * while a finger drags it away; it is no click any more. A popover opened from inside keeps
+     * its input. An element that should show that it cannot be used is not inert but not
+     * [enabled].
+     */
+    fun inert(value: Boolean = true): Div = apply { isInert = value }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 
@@ -1204,7 +1230,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
-            keepsScreenOn || revealsOnShow ||
+            keepsScreenOn || revealsOnShow || isInert ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||

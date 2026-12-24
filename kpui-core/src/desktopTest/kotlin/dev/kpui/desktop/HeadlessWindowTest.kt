@@ -9,6 +9,7 @@ import dev.kpui.ScrollHandle
 import dev.kpui.overflowYScroll
 import dev.kpui.View
 import dev.kpui.VirtualClock
+import dev.kpui.col
 import dev.kpui.div
 import dev.kpui.h
 import dev.kpui.px
@@ -97,6 +98,36 @@ class HeadlessWindowTest {
             assertTrue(window.shows("Re: Hi"))
             assertEquals(2_000L, clock.nowMillis)
             assertTrue(clock.isIdle)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun aTextThatWrapsIsFoundWhole() {
+        var clicks = 0
+        val notice = "The app may not read where the photos were taken. Allow it in the settings."
+        val window = HeadlessWindow(200, 400) {
+            object : View() {
+                override fun render(): Element = div {
+                    col()
+                    div { id("allow"); w(160.px); onClick { clicks++ }; text(notice) }
+                    div { w(160.px); text("The app may not read where the photos were taken either, says this one.") { maxLines(2); ellipsis() } }
+                    div { id("list"); w(160.px); h(20.px); overflowYScroll(); text("This one scrolls and shows its first line of several.") }
+                }
+            }
+        }
+        try {
+            assertTrue(window.find { it.text != null }.none { it.text == notice }, "it takes several lines")
+            assertTrue(window.shows(notice))
+            assertTrue(window.shows("photos were taken. Allow it"))
+            window.clickText(notice)
+            assertEquals(1, clicks, "in its middle")
+            // Only what shows counts: not what an ellipsis stands for, nor what is scrolled away.
+            assertTrue(window.shows("The app may not read"))
+            assertFalse(window.shows("says this one"))
+            assertTrue(window.shows("This one"))
+            assertFalse(window.shows("line of several"))
         } finally {
             window.dispose()
         }

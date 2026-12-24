@@ -1128,7 +1128,10 @@ fun ParentElement.div(block: Div.() -> Unit = {}): Div = add(Div().apply(block))
 /** Creates a standalone [Text]. */
 fun text(content: String, block: Text.() -> Unit = {}): Text = Text(content).apply(block)
 
-/** Adds a [Text] to this element. */
+/**
+ * Adds a [Text] to this element. It wraps at spaces where its box ends; a no-break space
+ * (`\u00A0`) keeps two words on one line, a number and its unit for instance.
+ */
 fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = add(Text(content).apply(block))
 
 /**

@@ -1416,6 +1416,8 @@ class LauncherView(
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
+        // On its way out it is only seen: a tap must not open an app that is already fading.
+        inert(!model.drawerOpen && pull < 0f)
         textColor(Color.White)
         if (!shown) hidden()
         val safe = SystemAppearance.safeArea
@@ -1438,14 +1440,13 @@ class LauncherView(
     private inner class DrawerContent : View() {
         override fun render(): Element = div {
             flex1(); col(); minH(0.px); relative()
-            val safe = SystemAppearance.safeArea
-            val size = windowSize()
+            val room = contentSize()
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
             val results = model.searchResults
             if (!bottomSearch) searchBar()
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
-            drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight)
+            drawerPager(room.width, room.height - resultsHeight)
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
             model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }

@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
+  panel that fades out no longer takes the taps meant for what is under it.
+- `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's
+  bars and the keyboard.
+- `kpui-components`: `slider(track = ..., fill = ...)` colours the bar of one slider; the theme's
+  rules are for all of them.
+- `kpui-core` for tests: `shows` and `clickText` find a text that wraps by its whole sentence;
+  `find(within = "rows") { }` and `clickText("3", within = "rows")` look inside one element; and a
+  lookup that fails says when the element is there but has no size, is scrolled away or is inert.
 - `kpui-core`: `img(picture) { tint() }` draws the picture's shape in the colour of the text around
   it, as `icon` does, and `tint(color)` in that colour; `Scene.picture` and `SceneVisitor.picture`
   take a `tint` for it.
