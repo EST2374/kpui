@@ -335,6 +335,29 @@ class ComponentsTest {
     }
 
     @Test
+    fun aSliderHasColoursOfItsOwnOverTheThemesRules() {
+        fun bars(track: Color?, fill: Color?): List<Color> {
+            val window = HeadlessWindow(200, 40) {
+                object : View() {
+                    override fun render(): Element = surface {
+                        themed(theme.styled { rule("slider.track") { bg(rgb(0x111111)) } }) {
+                            slider(0.5f, showThumb = false, track = track, fill = fill) {}
+                        }
+                    }
+                }
+            }
+            return try {
+                window.renderPng()
+                window.window.scene.ops.filterIsInstance<DrawOp.Quad>().takeLast(2).map { it.fill as Color }
+            } finally {
+                window.dispose()
+            }
+        }
+        assertEquals(listOf(rgb(0x111111), Theme.light().palette.accent), bars(null, null))
+        assertEquals(listOf(rgb(0x222222), rgb(0x333333)), bars(rgb(0x222222), rgb(0x333333)))
+    }
+
+    @Test
     fun textFieldTypesWithRealTextMetrics() {
         host.click("name")
         for (char in "kpui") window.textInput(char.toString())

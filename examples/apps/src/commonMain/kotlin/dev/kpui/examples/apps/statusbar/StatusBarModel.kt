@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.statusbar
 import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.SettingsStore
+import dev.kpui.Spring
 import dev.kpui.examples.apps.settings.Change
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
@@ -32,12 +33,6 @@ data class BarStatus(
     val muted: Boolean = false,
 )
 
-/**
- * A notification's small icon in the two inks a bar writes with: kpui draws a picture as it is
- * and cannot tint it (FEEDBACK.md), so the platform draws it twice.
- */
-class Glyph(val onDark: Image, val onLight: Image)
-
 /** A notification as the bar and the panel show it; [key] names it to the platform. */
 data class BarNotification(
     val key: String,
@@ -46,7 +41,7 @@ data class BarNotification(
     val text: String = "",
     /** When it came, in words: "now", "5 min". */
     val age: String = "",
-    val glyph: Glyph? = null,
+    val glyph: Image? = null,
     /** The sender's picture or a cover, where the app gives one. */
     val picture: Image? = null,
     /** Its buttons, by label; those that want text typed are left out. */
@@ -57,7 +52,7 @@ data class BarNotification(
      * The pictures of [actions], by their place, where the app shows its buttons as pictures: a
      * player's "previous", "pause", "next", whose words do not fit side by side.
      */
-    val actionGlyphs: List<Glyph?> = emptyList(),
+    val actionGlyphs: List<Image?> = emptyList(),
     /**
      * What it belongs to, where its app posts several of a kind (a chat's messages, a shop's
      * parcels): those with the same name share a card until it is unfolded. Empty for one that
@@ -85,7 +80,7 @@ data class NoteStack(val key: String, val notes: List<BarNotification>) {
 }
 
 /** A button of a player beyond the usual three, as its app drew it: "like", "shuffle". */
-data class MediaButton(val name: String, val glyph: Glyph)
+data class MediaButton(val name: String, val glyph: Image)
 
 /** The buttons every player has. */
 enum class MediaKey { Previous, PlayPause, Next }
@@ -285,6 +280,10 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     var pull: Float by state(-1f)
         private set
 
+    /** The speed the finger let go of the panel at, in panels a second, opening being positive. */
+    var speed: Float by state(0f)
+        private set
+
     /** Whether the panel is on the screen at all: open, held by a finger, or still closing. */
     var showing: Boolean by state(false)
         private set
@@ -309,7 +308,7 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     fun release(velocity: Float) {
         if (pull < 0f) return
         val far = if (open) pull > 1f - TURN else pull > TURN
-        settle(if (velocity > FLING) true else if (velocity < -FLING) false else far)
+        settle(if (velocity > FLING) true else if (velocity < -FLING) false else far, velocity / screenHeight)
     }
 
     /** The system took the finger away: the panel goes back to where it was. */
@@ -348,7 +347,8 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         followMedia()
     }
 
-    private fun settle(open: Boolean) {
+    private fun settle(open: Boolean, speed: Float = 0f) {
+        this.speed = speed
         pull = -1f
         this.open = open
         closing?.cancel()
@@ -614,8 +614,11 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     }
 
     companion object {
-        /** How long the panel glides the rest of its way. */
-        const val GLIDE_MILLIS = 240
+        /** How long the panel glides the rest of its way, whatever speed the finger gave it. */
+        const val GLIDE_MILLIS = 320
+
+        /** Takes the panel in or out, from a finger's speed or from rest. */
+        val SPRING = Spring(GLIDE_MILLIS)
 
         const val DEFAULT_BAR_HEIGHT = 28f
         private const val DEFAULT_SCREEN_HEIGHT = 800f

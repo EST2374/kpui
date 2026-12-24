@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <meta name="description" content="kpui Editor in the browser: a code editor for Kotlin, C# and C++, on a sample project or on a folder of yours. The files stay on your computer.">
+    <title>kpui Editor</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #f3f4f6; }
+        @media (prefers-color-scheme: dark) { html, body { background: #18181b; } }
+        #kpui-editor { display: block; width: 100%; height: 100%; outline: none; }
+        #message {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            font: 15px/1.5 system-ui, sans-serif; color: #6b7280; padding: 24px; text-align: center; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+<canvas id="kpui-editor"></canvas>
+<div id="message">Loading…</div>
+<script src="kpui-editor.js"></script>
+</body>
+</html>

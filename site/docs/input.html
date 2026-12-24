@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html" aria-current="page">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -72,6 +73,34 @@ event unless it calls <code>event.propagate()</code>.</p>
 press and release on the same element; while a button is held, moves go to the element it was
 pressed on, which is what lets a slider be dragged past its ends. Touches scroll with fling;
 a touch that turns into a scroll is not a click.</p>
+<p><code>onDrag { }</code> makes one gesture of a press that moves: a start, steps with how far
+the pointer went, and an end with the finger's speed. No click follows a drag, and nothing
+scrolls under it. With <code>DragAxis.Horizontal</code> or <code>DragAxis.Vertical</code> only
+a drag that way is taken, so a row that is pushed aside leaves its list scrolling.
+<code>onDragAfterLongPress { }</code> waits until a finger has rested on the element, for what is
+picked up out of a list.</p>
+<pre class="code"><code class="language-kotlin">class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag -&gt;
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled &amp;&amp; (drag.movedX &gt; 100f || drag.velocityX &gt; 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
+        }
+    }
+}</code></pre>
+<p><code>onLongPress</code>, <code>onDoubleTap</code> and <code>onPinch</code> are a finger's
+gestures, and <code>onContextMenu</code> is the right mouse button and Shift+F10.
+<code>pager</code> shows pages side by side that a drag turns, and <code>zoomPan</code> a
+picture that a pinch enlarges.</p>
 <p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
 dragged out of a file manager and let go over the element. It bubbles like a click, so a
 handler on a window's root takes whatever no pane inside it asks for. While they hover, the
@@ -161,6 +190,9 @@ itself while the pointer rests on its entry or a key asks for it.</p>
 drags it down to close it), and
 <code>commandPalette</code> lists the actions that the focused element can take, with their
 keys.</p>
+<p>What fades out is still there for a moment. <code>inert(!open)</code> takes it and everything
+in it out of input meanwhile, so that a tap reaches what comes up under it; focus, back and
+screen readers pass it by as well.</p>
 
 <h2 id="screens">Screens and back</h2>
 <p>An app with more than one screen keeps them in a <code>Nav</code>: a stack of plain values,
@@ -228,18 +260,19 @@ or a path, not content: a model whose screens need loading passes its own
 <h2 id="scrolling">Scrolling from code</h2>
 <p>A <code>ScrollHandle</code> kept in a view and given to a container with
 <code>trackScroll(handle)</code> scrolls it (<code>scrollTo</code>,
-<code>scrollToTop</code>, <code>scrollToBottom</code>). <code>stickToBottom()</code> keeps a chat or a log at its newest
+<code>scrollToTop</code>, <code>scrollToBottom</code>), or glides to an element inside it:
+<code>handle.reveal("warnings")</code> shows what was given <code>id("warnings")</code>.
+<code>revealOnShow()</code> on a row opens a long list there. <code>stickToBottom()</code> keeps a chat or a log at its newest
 line as content arrives.</p>
 
 <h2 id="text">Text entry</h2>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard
-and input methods on the desktop; on Android the soft keyboard opens and the field stays in
-view above it. <code>textArea</code> edits several lines, with the look of a text field: Enter breaks the line and Ctrl+Enter calls
+and input methods, whose unfinished text shows in place, on the desktop as on Android. On a
+phone the soft keyboard opens and the field stays in view above it. <code>textArea</code> edits several lines, with the look of a text field: Enter breaks the line and Ctrl+Enter calls
 <code>onSubmit</code>, Up and Down keep the caret's column, Home and End go to the ends of the
 line on screen, Page Up and Page Down move by what shows. It is <code>minLines</code> tall,
 grows with its text and scrolls once it reaches a height or maximum height you give it; lines
-wrap at its width unless you call <code>wrap(false)</code>. Composing text on Android is an
-open item of the roadmap.</p>
+wrap at its width unless you call <code>wrap(false)</code>.</p>
 <p>A field that opens with something to overwrite, a name to change or a line number,
 calls <code>selectAllOnFocus()</code>: whenever it takes focus by a key or from code (Tab, a
 dialog that opens, <code>autoFocus()</code>, a <code>FocusHandle</code>) its text is selected
@@ -279,7 +312,7 @@ letter with its accents, a flag are one step, one click target and one press of 
 Backspace takes a whole emoji but only the last accent of a letter. Code that keeps a caret of
 its own asks <code>Graphemes</code> for the same places (<code>next</code>,
 <code>previous</code>, <code>isBoundary</code>, <code>backspace</code>).</p>
-<p class="next">Next: <a href="testing.html">Testing</a></p>
+<p class="next">Next: <a href="system.html">Settings, files and the system</a></p>
     </main>
   </div>
 

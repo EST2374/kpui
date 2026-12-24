@@ -1157,23 +1157,68 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 TextDirection.Rtl -> true
                 TextDirection.Auto -> startsRightToLeft(text, start, end)
             }
-            val fontRuns = when {
-                end <= start -> null
-                faces == null -> fontRuns(text, start, end, font)
-                else -> fontRuns(text, start, end, font, faces)
-            }
-            val even = if (tabularNums && fontRuns != null) shapeEvenly(text, start, end, fontRuns, size, rtl) else null
-            val runs = even ?: when {
-                fontRuns == null -> emptyList()
-                // A shaper from before paragraphs had a direction has only the first of the two.
-                rtl -> shaper.shape(text, start, end, fontRuns, size, rtl = true)
-                else -> shaper.shape(text, start, end, fontRuns, size)
-            }
+            val tab = text.indexOf('\t', start)
+            val runs = if (tab < 0 || tab >= end) shapePart(text, start, end, font, size, faces, rtl, tabularNums)
+            else shapeWithTabs(text, start, end, font, size, faces, rtl, tabularNums)
             result.add(ShapedParagraph(text, start, end, runs, shaper, rtl))
             if (newline < 0) break
             start = newline + 1
         }
         return result.toTypedArray()
+    }
+
+    // The characters from start up to end, which have no tab among them, in the fonts that have them.
+    private fun shapePart(
+        text: String, start: Int, end: Int, font: FontId, size: Float, faces: List<Int>?, rtl: Boolean, tabularNums: Boolean,
+    ): List<GlyphRun> {
+        if (end <= start) return emptyList()
+        val fontRuns = if (faces == null) fontRuns(text, start, end, font) else fontRuns(text, start, end, font, faces)
+        val even = if (tabularNums) shapeEvenly(text, start, end, fontRuns, size, rtl) else null
+        return even
+            // A shaper from before paragraphs had a direction has only the first of the two.
+            ?: if (rtl) shaper.shape(text, start, end, fontRuns, size, rtl = true) else shaper.shape(text, start, end, fontRuns, size)
+    }
+
+    /**
+     * A paragraph with tabs, for which fonts have no glyph but the box of a missing one. A tab is
+     * a gap up to the next multiple of [TAB_SPACES] spaces from where the paragraph starts, as in
+     * a browser, so that columns stand below each other from one line to the next. On a line that
+     * the paragraph was wrapped into the gaps stay as they are. The parts between tabs are shaped
+     * each for itself: neither letters nor directions reach across one.
+     */
+    private fun shapeWithTabs(
+        text: String, start: Int, end: Int, font: FontId, size: Float, faces: List<Int>?, rtl: Boolean, tabularNums: Boolean,
+    ): List<GlyphRun> {
+        val space = shaper.shape(" ", 0, 1, fontRuns(" ", 0, 1, font), size).firstOrNull()
+        if (space == null || space.advance <= 0f) return shapePart(text, start, end, font, size, faces, rtl, tabularNums)
+        val stop = space.advance * TAB_SPACES
+        val runs = ArrayList<GlyphRun>()
+        var x = 0f
+        var at = start
+        while (at < end) {
+            if (text[at] != '\t') {
+                val tab = text.indexOf('\t', at)
+                val next = if (tab < 0 || tab > end) end else tab
+                for (run in shapePart(text, at, next, font, size, faces, rtl, tabularNums)) {
+                    runs.add(run)
+                    x += run.advance
+                }
+                at = next
+                continue
+            }
+            var next = (floor(x / stop) + 1f) * stop
+            // A gap that nobody would see is none.
+            if (next - x < space.advance / 2f) next += stop
+            runs.add(
+                GlyphRun(
+                    text, at, at + 1, space.font, size, if (rtl) 1 else 0,
+                    space.glyphs, space.positions, IntArray(space.glyphs.size) { _ -> at }, next - x,
+                ),
+            )
+            x = next
+            at++
+        }
+        return runs
     }
 
     /**
@@ -1320,6 +1365,9 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private companion object {
         const val ELLIPSIS = "…"
         const val DIGITS = "0123456789"
+
+        /** How many spaces apart tabs stop, as in a browser and a terminal. */
+        const val TAB_SPACES = 8
 
         /** How many fonts and sizes [figures] knows before it starts over. */
         const val MAX_FIGURES = 64

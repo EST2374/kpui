@@ -8,7 +8,6 @@ import dev.kpui.examples.apps.contacts.ContactDraft
 import dev.kpui.examples.apps.contacts.ContactLabels
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumber
-import dev.kpui.examples.apps.sync.SyncedText
 import java.util.Base64
 
 /**
@@ -358,7 +357,7 @@ internal class VCard(val text: String) {
             return ICalendar.write(IcalComponent("VCARD", lines))
         }
 
-        /** Two versions of one card in one, as [SyncedText.merge] has it. */
+        /** Two versions of one card in one, both made from [base]; `null` where both changed the same thing, or one of them cannot be read. */
         fun merge(base: String, local: String, remote: String): String? {
             if (local == remote || local == base) return remote
             if (remote == base) return local
@@ -386,15 +385,4 @@ internal class VCard(val text: String) {
             return write(out)
         }
     }
-}
-
-/** The contract's rules for `contacts`. */
-internal object VCardText : SyncedText {
-    override fun uid(text: String): String? = VCard(text).uid
-
-    // `REV` with and without the dashes and colons.
-    override fun changedAt(text: String): String =
-        ICalendar.read(text)?.line("REV")?.value?.filter { it.isLetterOrDigit() }?.uppercase().orEmpty()
-
-    override fun merge(base: String, local: String, remote: String): String? = VCard.merge(base, local, remote)
 }

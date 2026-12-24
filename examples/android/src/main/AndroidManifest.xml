@@ -109,10 +109,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <!-- Other home screens, which have a place in the screen time too. -->
+        <!-- Other home screens and keyboards, which need no icon: "Your apps" lists them, and the screen time the home screens. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
         </intent>
         <!-- Apps with widgets, for the names of the apps in the widget picker. -->
         <intent>

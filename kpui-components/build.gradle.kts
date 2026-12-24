@@ -52,6 +52,14 @@ kotlin {
     }
 }
 
+// SitePagesTest reads the site and the documents: a change to them alone runs the tests again.
+tasks.named<Test>("desktopTest") {
+    inputs.files(rootProject.fileTree("site") { include("**/*.html") }, rootProject.fileTree("docs") { include("*.md") })
+        .withPropertyName("pages").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(listOf("README.md", "AGENTS.md", "CONTRIBUTING.md", "CHANGELOG.md", "examples/apps/AGENTS.md").map(rootProject::file))
+        .withPropertyName("documents").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 mavenPublishing {
     pom {
         name.set("kpui-components")
