@@ -20,6 +20,9 @@ import kotlin.test.assertTrue
  *     ./gradlew :examples:backend-client:desktopTest --tests '*BackendIntegrationTest*'
  * ```
  *
+ * With `KPUI_BACKEND_CERTIFICATE`, the SHA-256 of the server's own certificate in hexadecimal
+ * digits, the address may be that of a server at home (`https://192.168.1.5:8443`).
+ *
  * It writes notes into the account, signs two devices in, and deletes its notes again at the end.
  */
 class BackendIntegrationTest {
@@ -29,7 +32,7 @@ class BackendIntegrationTest {
 
     // The network, with a switch to take a device offline.
     private class Switch(server: String) : HttpTransport {
-        private val real = UrlTransport(server)
+        private val real = UrlTransport(server, System.getenv("KPUI_BACKEND_CERTIFICATE"))
         var online = true
         override suspend fun send(request: HttpRequest): HttpResponse =
             if (online) real.send(request) else throw IOException("offline")
