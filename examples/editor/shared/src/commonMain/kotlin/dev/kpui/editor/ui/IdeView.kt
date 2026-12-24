@@ -3556,6 +3556,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                             textColor(if (type) palette.accent else palette.textMuted)
                         }
                         text(symbol.name) { maxLines(1) }
+                        val owner = symbol.owner
+                        if (owner != null) text("in $owner") { shrink0(); textColor(palette.textMuted); textSize(12.px) }
                         onClick { pick(symbol) }
                     }
                 }

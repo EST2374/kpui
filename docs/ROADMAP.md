@@ -3069,11 +3069,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
     `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] The declarations of C and C++ (`COutline`), for the file structure, Go to Class, Go to
+    Symbol, Ctrl+B and Ctrl+Q without `clangd`: classes, structs, unions and enums, functions in
+    a header and in a source (`Cart::total` knows its class, and Ctrl+B goes from the one to the
+    other), fields and variables, `typedef` and `using` names, macros that stand for something.
+    It reads tokens and knows no macro, so it takes a line like `EXPORT_BEGIN(4251)` for one by
+    its shape; of an `#if` and its `#else` a half function counts once. Compared with
+    `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
+    names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
@@ -3086,8 +3094,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `ide-search-everywhere*`.
   - [x] Without a language server (none is installed on most machines the editor is tried
     on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
-    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
-    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`),
+    this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
     every place the name is written as a whole word, in the Usages tool window. They go by
