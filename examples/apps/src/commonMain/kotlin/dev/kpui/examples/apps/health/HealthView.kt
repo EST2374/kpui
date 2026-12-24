@@ -4,9 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -36,7 +34,7 @@ class HealthView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         navHost(model.nav) { screen ->
             when (screen) {
                 HealthScreen.Today -> overview()
@@ -136,7 +134,7 @@ class HealthView(
             val hours = today?.hours
             if (hours != null && today.seconds > 0) {
                 div { h(12.px); flexNone() }
-                hourBars(hours, 40f, model.time)
+                hourBars(hours, 40f, model.time) { useName(it) }
             }
         }
     }
@@ -223,7 +221,7 @@ class HealthView(
         val hours = use?.hours
         if (hours != null && use.seconds > 0) {
             div { h(16.px); flexNone() }
-            hourBars(hours, 72f, model.time)
+            hourBars(hours, 72f, model.time) { useName(it) }
         }
         val unlocks = use?.unlocks ?: 0
         val night = use?.night
@@ -340,7 +338,7 @@ class HealthView(
 
     private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = button(name, ButtonVariant.Ghost) {
         id(key); h(44.px); selfStart(); mt(4.px); textColor(theme.palette.danger)
-        onClick { asking = Confirmation("$name?", says) { then() } }
+        onClick { asking = Confirmation("$name?", says, "Delete") { then() } }
     }
 
     // -----------------------------------------------------------------------------------------

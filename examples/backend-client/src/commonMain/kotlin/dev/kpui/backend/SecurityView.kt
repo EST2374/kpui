@@ -20,6 +20,9 @@ internal class SecurityView(private val backend: Backend) : View() {
     private var others by state(false)
     private var code by state("")
     private var setup: TotpSetup? by state(null)
+
+    // Made with the setup, not anew for each digit typed below it.
+    private var setupCode: QrCode? = null
     private var codes: List<String> by state(emptyList())
     private var copied by state(false)
     private var busy by state(false)
@@ -99,9 +102,9 @@ internal class SecurityView(private val backend: Backend) : View() {
         val palette = theme.palette
         val made = setup ?: return
         text("Add kpui to your authenticator app") { size(16.px); weight(FontWeight.SemiBold) }
-        QrCode.of(made.uri)?.let {
+        setupCode?.let {
             text("Scan this with the app, or with the camera of the phone that has it:") { size(13.px); color(palette.textMuted) }
-            qrCode(it, "QR code for the authenticator app. The key below is the same.")
+            qrCode(it, "QR code for the authenticator app. The key below is the same.", 220.px)
         }
         text("Is the app on this device? Then enter this key there by hand:") { size(13.px); color(palette.textMuted) }
         text(made.secret.chunked(4).joinToString(" ")) { size(15.px); weight(FontWeight.SemiBold) }
@@ -173,6 +176,7 @@ internal class SecurityView(private val backend: Backend) : View() {
         step = Step.None
         password = ""; new = ""; code = ""
         setup = null
+        setupCode = null
         codes = emptyList()
         shown = false; others = false; copied = false
         error = null
@@ -194,7 +198,7 @@ internal class SecurityView(private val backend: Backend) : View() {
                 }
             }
             Step.TurnOn -> if (password.isNotEmpty()) run {
-                setup = backend.startTotp(password)
+                setup = backend.startTotp(password).also { setupCode = QrCode.of(it.uri) }
                 password = ""
                 step = Step.Scan
                 firstField.focus()

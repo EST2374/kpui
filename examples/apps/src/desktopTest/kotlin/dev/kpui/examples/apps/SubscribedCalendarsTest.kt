@@ -405,7 +405,7 @@ class SubscribedCalendarsTest {
             picture("calendar-web-name")
             tap("calendar-delete")
             assertTrue(window.shows("Remove “Class 4b”?"))
-            tap("confirm-delete")
+            tap("confirm-action")
             assertFalse(window.shows("school.example.org · today at 7:00"))
             assertFalse(source.any)
         } finally {
