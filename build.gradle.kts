@@ -178,7 +178,8 @@ tasks.register("verify") {
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
         ":examples:editor:shared:linuxX64Test",
-        ":examples:editor:desktop:compileKotlin",
+        // The desktop program, whose tests run real shells at a terminal.
+        ":examples:editor:desktop:test",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
         // The released apps (UPDATES-ROADMAP.md, R1): that they build, shrunk as they are shipped,
