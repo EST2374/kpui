@@ -49,7 +49,9 @@ private fun Div.applySurface() {
  * colour, size and font for everything inside. Use it as the outermost element of `render()`.
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
  * on Android; add your own padding on an inner element. The background of an element that ends at
- * one of the bars, a header or a [navigationBar], goes on behind it.
+ * one of the bars, a header or a [navigationBar], goes on behind it. An `absolute()` child is
+ * placed from the surface's edge, padding or not, as in CSS, and so lies under the bars: put what
+ * floats, and what it floats over, into a `relative()` box that fills the surface.
  */
 fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()

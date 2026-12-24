@@ -130,8 +130,14 @@ class Text(content: String) : Element(), Styled {
     fun weight(value: FontWeight): Text = apply { style.fontWeight = value }
     fun maxLines(count: Int): Text = apply { maxLines = count }
 
-    /** Keeps the text on one line and cuts it off with "…" when it does not fit. */
-    fun ellipsis(): Text = apply { maxLines = 1; ellipsis = true }
+    /**
+     * Cuts the text off with "…" when it does not fit: on one line, or on as many as [maxLines]
+     * says, whichever of the two is called first.
+     */
+    fun ellipsis(): Text = apply {
+        if (maxLines == Int.MAX_VALUE) maxLines = 1
+        ellipsis = true
+    }
 
     /**
      * Keeps the text on one line, however narrow its box, and makes it exactly as wide as its

@@ -45,6 +45,31 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   shown and whenever layout gives it another size. A state it sets is drawn before the frame
   shows. `windowSize()` stood in for it, which holds the system's bars and the panels beside the
   element, too.
+- `kpui-core`: once an element's `onDrag` has begun, the other elements that had the press hear
+  `onPressCancel` and not the release. A flick on an element in a `pager` turned the page as
+  well. A finger's drag also leaves focus, and with it the soft keyboard, where it is.
+- `kpui-core`: a pager whose press a list on its page takes over glides back onto its page. It
+  stayed the few pixels off that the finger had moved it before the list scrolled.
+- `kpui-core` (Android): a scroller of Android's around a `KpuiView` leaves a drag that an
+  element has taken with `onDrag` to it, as it does a scroll.
+- `kpui-core`: `Div.onDrag(axis) { }`, a drag as one gesture for a finger and the mouse: its
+  start, every step and its end with how far it went (`DragEvent.deltaX`, `movedX`), the
+  finger's speed when it lifted and whether it was cancelled. It begins once the pointer has
+  moved a little in the direction of the `DragAxis`, makes no click and keeps lists from
+  scrolling. `Window.claimPress()` is public, for a gesture built from `onMouseMove`: it holds
+  the press as `holdPress()` does and takes its click away.
+- `kpui-core`: `tabularNums()` (`Style.tabularNums`, `TextStyle.tabularNums`), digits that are
+  all as wide as the widest, so that a number that counts does not shift: in every font, also in
+  one without such figures of its own.
+- `kpui-core`: `ellipsis()` keeps a `maxLines(...)` given before it. It set the text back to one
+  line, so only the other order cut off after several.
+- `kpui-core`: `VirtualList.fillFromBottom()` puts the rows of a `list` that do not fill it at its
+  bottom, as a chat shows its first messages above the composer. They were always at its top.
+- `kpui-components`: a menu's entries can have a picture in front of their label:
+  `item`, `action` and `submenu` of `MenuScope` take `icon = { }`, a block that draws it. Style
+  rule `menu.icon` for its room.
+- `kpui-core`: `flexWeight(3f)` gives an element three times the share of the free space that
+  `flex1()` gives its sibling, and `Color` times a number is that colour dimmer or brighter.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

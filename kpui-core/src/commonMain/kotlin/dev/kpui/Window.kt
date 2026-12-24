@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -457,6 +458,17 @@ class Window(private val host: WindowHost, private val root: View) {
     private var pressHeld = false
     // Whether an element claimed the press (claimPress): it then makes no click.
     private var pressClaimed = false
+    // Where the press began, and the innermost element whose onMouseDown took it: elements
+    // around that one do not drag with it.
+    private var pressX = 0f
+    private var pressY = 0f
+    private var pressTaker: ElementId? = null
+    // Whether the press moved far enough to be a drag, the element that has it ([Div.onDrag]),
+    // and where the pointer was at that element's last event.
+    private var dragDecided = false
+    private var dragging: ElementId? = null
+    private var dragX = 0f
+    private var dragY = 0f
     // The platform view that shares the press, which then makes no click, and whether an
     // element took it from that view (holdPress).
     private var platformPress: Any? = null
@@ -3967,18 +3979,22 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
-    private inline fun <E : InputEvent> bubble(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Boolean {
+    private inline fun <E : InputEvent> bubble(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Boolean =
+        taker(chain, event, handler) != null
+
+    /** Hands [event] up [chain]; the element that took it (or that is disabled, and ends the way), `null` for none. */
+    private inline fun <E : InputEvent> taker(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Hitbox? {
         for (hitbox in chain) {
             val element = hitbox.element
-            if (!element.enabled) return true
+            if (!element.enabled) return hitbox
             val callback = handler(element) ?: continue
             place(event, hitbox)
             event.window = this
             event.propagating = false
             callback(event)
-            if (!event.propagating) return true
+            if (!event.propagating) return hitbox
         }
-        return false
+        return null
     }
 
     private fun updateHover() {
@@ -4031,8 +4047,118 @@ class Window(private val host: WindowHost, private val root: View) {
             dragScrollbar(dragged, point)
             return
         }
+        if (dragging != null) {
+            sendDrag(GesturePhase.Move, x, y, modifiers)
+            return
+        }
         val chain = if (pressed.isNotEmpty()) pressed.mapNotNull { hitbox(it) } else chainAt(point)
+        if (pressed.isNotEmpty() && beginDrag(chain, x, y, modifiers)) return
         bubble(chain, MouseEvent(point, MouseButton.Left, modifiers, isDragging = pressed.isNotEmpty(), pointer = pointerKind)) { it.mouseMoveHandler }
+    }
+
+    /**
+     * Gives a press that has just moved far enough to the innermost element of [chain] that
+     * drags that way ([Div.onDrag]); `true` when one took it. That is asked once a press: one
+     * that began up a list does not become a swipe because it bends later.
+     */
+    private fun beginDrag(chain: List<Hitbox>, x: Float, y: Float, modifiers: Modifiers): Boolean {
+        if (dragDecided || pressClaimed) return false
+        val dx = x - pressX
+        val dy = y - pressY
+        val slop = if (pointerKind == PointerKind.Touch) touchSettings.slop else MOUSE_DRAG_SLOP
+        if (hypot(dx, dy) <= slop) return false
+        dragDecided = true
+        for (hitbox in chain) {
+            val element = hitbox.element
+            if (!element.enabled) return false
+            val handler = element.dragHandler
+            if (handler != null && dragFits(hitbox, dx, dy)) {
+                val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
+                handler(event)
+                // The handler may have ended the press itself, by closing what it is in.
+                if (pressed.isEmpty()) return true
+                if (!event.propagating) {
+                    dragging = hitbox.id
+                    dragX = pressX
+                    dragY = pressY
+                    claimPress()
+                    leavePressTo(hitbox.id)
+                    // One that let go may have ended the press, as the handler may.
+                    if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
+                    return true
+                }
+            }
+            if (hitbox.id == pressTaker) return false
+        }
+        return false
+    }
+
+    /**
+     * The press is the drag of [element] from here on, and of nothing else: the other elements
+     * that had it let go, as they do when a list scrolls. Otherwise a pager around the element
+     * would take the speed of its release for a flick of its own.
+     */
+    private fun leavePressTo(element: ElementId) {
+        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
+        focusPending = false
+        pendingFocus = null
+        val others = pressed.filter { it != element }
+        pressed = listOf(element)
+        for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
+        active = setOf(element)
+        requestFrame()
+        for (id in others) elementOf(id)?.pressCancelHandler?.invoke()
+    }
+
+    /** `true` while an element's drag ([Div.onDrag]) has the press. */
+    internal val isDragging: Boolean get() = dragging != null
+
+    /** Tells the element that is dragged about the pointer at ([x], [y]); nobody, if it is not shown any more. */
+    private fun sendDrag(
+        phase: GesturePhase,
+        x: Float,
+        y: Float,
+        modifiers: Modifiers = Modifiers.None,
+        velocityX: Float = 0f,
+        velocityY: Float = 0f,
+        cancelled: Boolean = false,
+    ) {
+        val dx = x - dragX
+        val dy = y - dragY
+        dragX = x
+        dragY = y
+        val hitbox = hitbox(dragging ?: return) ?: return
+        val handler = hitbox.element.dragHandler ?: return
+        handler(dragEvent(hitbox, phase, x, y, dx, dy, velocityX, velocityY, cancelled, modifiers))
+    }
+
+    /** A [DragEvent] for the element of [hitbox], with everything as it is for an element painted turned. */
+    private fun dragEvent(
+        hitbox: Hitbox, phase: GesturePhase, x: Float, y: Float, dx: Float, dy: Float,
+        velocityX: Float, velocityY: Float, cancelled: Boolean, modifiers: Modifiers,
+    ): DragEvent {
+        val turn = hitbox.turn
+        hitboxes.toLocal(turn, x, y, clipped = false)
+        val position = if (turn < 0) Point(x, y) else Point(hitboxes.mappedX, hitboxes.mappedY)
+        val step = turned(turn, dx, dy)
+        val moved = turned(turn, x - pressX, y - pressY)
+        val speed = turned(turn, velocityX, velocityY)
+        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, pointerKind, modifiers)
+        event.bounds = hitbox.bounds
+        event.window = this
+        return event
+    }
+
+    /** Whether a pointer that moved by ([dx], [dy]) went the way the element of [hitbox] drags, along its own axes. */
+    private fun dragFits(hitbox: Hitbox, dx: Float, dy: Float): Boolean {
+        val moved = turned(hitbox.turn, dx, dy)
+        return hitbox.element.dragAxis.fits(moved.x, moved.y)
+    }
+
+    private fun turned(turn: Int, dx: Float, dy: Float): Point {
+        if (turn < 0) return Point(dx, dy)
+        hitboxes.toLocalDistance(turn, dx, dy)
+        return Point(hitboxes.mappedX, hitboxes.mappedY)
     }
 
     fun mouseExit() {
@@ -4075,6 +4201,10 @@ class Window(private val host: WindowHost, private val root: View) {
             pressed = chain.map { it.id }
             bumpPressEpoch()
             pressHeld = false
+            pressX = x
+            pressY = y
+            pressTaker = null
+            dragDecided = false
             platformPress = sharedWith
             platformPressTaken = false
             active = pressed.toSet()
@@ -4093,7 +4223,8 @@ class Window(private val host: WindowHost, private val root: View) {
             }
         }
         val kind = if (touch) PointerKind.Touch else pointerKind
-        bubble(chain, MouseEvent(point, button, modifiers, clickCount, pointer = kind)) { it.mouseDownHandler }
+        val taker = taker(chain, MouseEvent(point, button, modifiers, clickCount, pointer = kind)) { it.mouseDownHandler }
+        if (button == MouseButton.Left) pressTaker = taker?.id
         if (button == MouseButton.Right) bubble(chain, MouseEvent(point, button, modifiers, clickCount, pointer = kind)) { it.contextMenuHandler }
     }
 
@@ -4124,6 +4255,10 @@ class Window(private val host: WindowHost, private val root: View) {
             }
             pendingFocus = null
         }
+        if (button == MouseButton.Left && dragging != null) {
+            sendDrag(GesturePhase.End, x, y, modifiers, releaseVelocityX, releaseVelocityY)
+            dragging = null
+        }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
         val release = MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)
@@ -4152,6 +4287,10 @@ class Window(private val host: WindowHost, private val root: View) {
         focusPending = false
         pendingFocus = null
         val wasPressed = pressed
+        if (dragging != null) {
+            sendDrag(GesturePhase.End, dragX, dragY, cancelled = true)
+            dragging = null
+        }
         releasePress()
         // The elements that had the press hear that it ended, innermost first, as a release
         // would bubble: without it a gesture they follow would stay half done.
@@ -4178,9 +4317,10 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
-     * dragged down) has it, and what is under the finger when it lifts was not tapped.
+     * dragged down) has it, and what is under the finger when it lifts was not tapped. For
+     * gestures built from [Div.onMouseMove]; [Div.onDrag] does it by itself.
      */
-    internal fun claimPress() {
+    fun claimPress() {
         if (pressed.isEmpty()) return
         holdPress()
         pressClaimed = true
@@ -4192,6 +4332,8 @@ class Window(private val host: WindowHost, private val root: View) {
         pressHeld = false
         platformPress = null
         platformPressTaken = false
+        dragging = null
+        pressTaker = null
         pressed = emptyList()
         bumpPressEpoch()
         if (active.isNotEmpty()) {
@@ -4561,12 +4703,17 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Whether a scroll by the given delta at this point would move anything; used for touch
-     * gestures. Always `false` while a press is held ([holdPress]).
+     * gestures. Always `false` while a press is held ([holdPress]), and for a press that an
+     * element inside the container takes as a drag ([Div.onDrag]).
      */
     fun canScroll(x: Float, y: Float, deltaX: Float, deltaY: Float): Boolean {
         if (pressHeld) return false
+        // An element that would take the press as a drag comes before the containers around it.
+        var mayDrag = pressed.isNotEmpty() && !dragDecided
         for (hitbox in chainAt(Point(x, y))) {
             val element = hitbox.element
+            if (mayDrag && element.enabled && element.dragHandler != null && dragFits(hitbox, deltaX, deltaY)) return false
+            if (!element.enabled || hitbox.id == pressTaker) mayDrag = false
             if (element.scrollHandler != null && element.scrollFingers) return true
             val state = states[hitbox.id] ?: continue
             if (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
@@ -5301,6 +5448,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** How far the pointer may drift during a wheel gesture before it ends it. */
         private const val LATCH_MOVE_SLOP = 6f
+
+        /** How far a mouse may drift during a click before it drags ([Div.onDrag]). */
+        private const val MOUSE_DRAG_SLOP = 3f
 
         /** Changed entities a window keeps between two frames before it looks at every cache instead. */
         const val MAX_CHANGED_ENTITIES = 4096

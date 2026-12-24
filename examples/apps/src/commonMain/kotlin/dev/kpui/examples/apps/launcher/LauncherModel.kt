@@ -26,9 +26,9 @@ data class LauncherApp(
 
 /**
  * A shortcut into an app, such as "New message": what Android shows in a launcher's menu on the
- * app. [id] is the app's own name for it.
+ * app. [id] is the app's own name for it, [icon] its picture; without one the app's stands for it.
  */
-data class AppShortcut(val id: String, val label: String)
+data class AppShortcut(val id: String, val label: String, val icon: Image? = null)
 
 /**
  * Where the apps come from and how they start: the platform's half of the launcher. On Android
@@ -1224,10 +1224,7 @@ class LauncherModel(
      */
     fun checkContactsAccess() {
         val access = contactsAccess ?: return
-        access.check()
-        launch {
-            // The look answers at once on every platform; wait for it, then read if allowed.
-            while (access.access == Access.Unknown || access.access == Access.Asking) delay(50)
+        access.check {
             if (!access.allowed) {
                 contacts = null
                 contactsWatch?.cancel()
@@ -1239,13 +1236,7 @@ class LauncherModel(
     }
 
     private fun askForContacts() {
-        val access = contactsAccess ?: return
-        access.request()
-        launch {
-            // AccessModel says how a request ended only through its state.
-            while (access.access == Access.Asking) delay(50)
-            readContacts()
-        }
+        contactsAccess?.request { readContacts() }
     }
 
     /** Reads the contacts once the launcher may, and again whenever they change. */

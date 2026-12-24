@@ -937,7 +937,7 @@ class KpuiView @JvmOverloads constructor(
                 for (i in 0 until event.pointerCount) {
                     current.touchMove(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density, time)
                 }
-                if (current.isTouchScrolling) parent?.requestDisallowInterceptTouchEvent(true)
+                if (current.isTouchScrolling || current.isDragging) parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val i = event.actionIndex

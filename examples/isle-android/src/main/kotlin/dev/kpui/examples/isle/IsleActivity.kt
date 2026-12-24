@@ -151,7 +151,10 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds
         var found = emptyList<AppShortcut>()
         quietly {
             found = launcherApps.getShortcuts(query, user).orEmpty().filter { it.isEnabled }.sortedBy { it.rank }
-                .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+                .map { info ->
+                    val icon = runCatching { launcherApps.getShortcutIconDrawable(info, activity.resources.displayMetrics.densityDpi) }.getOrNull()
+                    AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon?.toImage((24 * density).toInt()))
+                }
         }
         return found
     }
