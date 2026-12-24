@@ -4,4 +4,6 @@ Sie zeigt sie nach Tagen und Alben, zoomt, spielt Videos ab und öffnet Bilder a
 
 Sie hat keine Internet-Berechtigung, es kann also kein Bild dein Telefon über sie verlassen. Keine Cloud, kein Konto, keine Werbung, kein Tracking.
 
+Die Suche findet auch Orte. Wo deine Fotos entstanden sind, bleibt auf deinem Telefon, und die Orte erscheinen als Koordinaten. Willst du lieber die Namen der Städte sehen, schalte in der Suche „Show town names“ ein. Dann schlägt Android sie nach, auf den meisten Telefonen bei Google. Es erfährt, wo deine Fotos entstanden sind, bekommt aber keine Fotos. Das ist aus, bis du es einschaltest.
+
 Die Oberfläche ist zurzeit auf Englisch.

@@ -3,8 +3,8 @@
 The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
-the work can be picked up later. Little of it is implemented in `kpui-components` yet (see "Where
-motion stands" and "Where it stands" below).
+the work can be picked up later. The apps have it today ("Where it stands" below), and
+`kpui-components` brings the shape and the motion for anyone's theme.
 
 ## The signature: the drop ("Tropfen")
 
@@ -170,13 +170,19 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
-- A sheet or drawer let go to close carries on from under the finger, at least as fast as the
-  finger was; it does not yet keep the finger's exact speed all the way.
+- What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
+  `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
+  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  round without a jerk when the target changes, and is on its way in the first frame after the
+  finger lifted. A spring's time runs until it is a thousandth from its target, so one of
+  320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.
+  What opens by a tap keeps its `Easing`; springs are for what fingers move.
 - The system's wish for less motion is read on Android (an animator duration scale of 0), in
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
 - An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion; a snackbar gets its line in `Theme.motion` when it lands.
+  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+  `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
   Skia and Android scale the canvas, the GPU renderers sample the layer's texture. Only the
@@ -201,14 +207,17 @@ rounded cards with a coloured left border, emoji as icons.
 
 ## Where it stands
 
-A first try lives on the branch `feat/fase-theme-phone`, the phone app only: the drop as a
-local helper `drop(fill, radius)` in `PhoneView.kt`, the colours above in `phoneThemes`.
+Every default app has the look. The shape is `Metrics.cornerStyle` in `kpui-components`, the
+drop one of five; the apps' colours are `kpuiThemes()` in `Common.kt` and their shared helper is
+`drop(radius)`. What the user picks instead is `AppLook` (`Look.kt`, "The user's own shape and
+colour" above). What each app was missing on the way is in [DESIGN-ROADMAP.md](DESIGN-ROADMAP.md),
+which is done, and the rules for new screens are in [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md).
 
 ## Next steps
 
 1. Done: `Metrics.cornerStyle` is the shape of a theme, the drop one of five.
 2. Done: buttons, fields, cards, menus and dialogs take it from there.
-3. One shared theme for the default apps with the colours above; each app keeps only its
-   accent.
-4. Move the apps over one by one, the launcher last; check each on the phone, light and dark.
-5. An app icon or logo from the same shape: a drop with the "k" in it.
+3. Done: one shared theme for the default apps, `kpuiThemes()`; each app keeps only its accent.
+4. Done: every app is over, the launcher and the keyboard too.
+5. Open: a glow in the colour of what heads a screen (above).
+6. Open: an app icon or logo from the same shape: a drop with the "k" in it.

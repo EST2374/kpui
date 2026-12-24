@@ -298,7 +298,7 @@ class GalleryOwnAlbumsTest {
         window.clickText("Delete album")
         window.settle()
         assertEquals(1, model.ownAlbums.size, "it asks first")
-        window.tap("confirm-delete")
+        window.tap("confirm-action")
         assertEquals(emptyList<Album>(), model.ownAlbums)
         assertNull(model.album)
     }

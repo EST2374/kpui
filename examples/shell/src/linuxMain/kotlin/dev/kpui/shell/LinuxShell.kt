@@ -34,6 +34,11 @@ internal class LinuxShell : ShellSystem {
     private val stateFile = (environment("XDG_STATE_HOME") ?: "$home/.local/state") + "/kpui-shell/settings"
     // One per Wayland session, as the shell is: a second session of the same user must not clear the first one's.
     private val clipFolder = "${environment("XDG_RUNTIME_DIR") ?: "/tmp"}/kpui-shell-${environment("WAYLAND_DISPLAY") ?: "wayland-0"}"
+    /** The folder kpui Calendar is installed with, and where that program remembers what is switched off in it. */
+    private val calendar = CalendarFolder(
+        (environment("XDG_DATA_HOME") ?: "$home/.local/share") + "/kpui/calendar",
+        (environment("XDG_CONFIG_HOME") ?: "$home/.config") + "/kpui-examples/calendar-own.properties",
+    )
     private val pictureFolder = userDirectory(readText((environment("XDG_CONFIG_HOME") ?: "$home/.config") + "/user-dirs.dirs").orEmpty(), "PICTURES", home) ?: "$home/Pictures"
     private lateinit var model: ShellModel
     private lateinit var scope: CoroutineScope
@@ -65,7 +70,9 @@ internal class LinuxShell : ShellSystem {
         model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
         model.ownWallpapers = saved["wallpapers"].orEmpty().split('\t').filter { '=' in it }
             .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
-        SCHEMES.find { it.name == saved["scheme"] }?.let { model.scheme = it.name }
+        saved["scheme"]?.takeIf { name -> name == WALLPAPER_SCHEME || SCHEMES.any { it.name == name } }?.let { model.scheme = it }
+        model.wallpaperColor = colorOf(saved["wallpaperColor"].orEmpty())
+        saved["wallpaperMinutes"]?.toIntOrNull()?.takeIf { it in WALLPAPER_MINUTES }?.let { model.wallpaperMinutes = it }
         model.accent = colorOf(saved["accent"].orEmpty())
         ShellShape.entries.find { it.name == saved["shape"] }?.let { model.shape = it }
         model.wear(look)
@@ -101,7 +108,7 @@ internal class LinuxShell : ShellSystem {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, machine, ::onUi)
-        followClock { model.followNight() }
+        followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
@@ -119,6 +126,7 @@ internal class LinuxShell : ShellSystem {
         // The position of what plays, and a keyboard's light, tell nobody that they changed.
         whileShown(Page.Media, Page.Home, millis = 1_000) { readPlayer() }
         whileShown(Page.Display, millis = 2_000) { readLights() }
+        whileShown(Page.Calendar, millis = 5_000) { readEntries() }
 
         notifier = Notifier(model, scope, session, pictures, { readMedia() }, onCommand)
         notifier.start { read -> watcher(read = read) }
@@ -154,6 +162,7 @@ internal class LinuxShell : ShellSystem {
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
+        if (model.wallpaperColor == null) model.readWallpaperColor()
         if (locker == null) scope.launch { guardSession() }
         model.followNight()
         setIdle(model.idleLock, model.idleOff)
@@ -191,6 +200,14 @@ internal class LinuxShell : ShellSystem {
                 withTimeoutOrNull(millis) { turned.receive() }
             }
         }
+    }
+
+    override fun readCalendar() { if (looking == Page.Calendar) look(looking) }
+
+    private suspend fun readEntries() {
+        val days = withContext(Kpui.uiDispatcher) { model.monthDays }
+        val entries = calendar.entries(days)
+        onUi { model.entries = entries }
     }
 
     private fun look(page: Page?) {
@@ -430,6 +447,10 @@ internal class LinuxShell : ShellSystem {
     }
 
     override fun picture(source: String): ImageRequest? = pictures.request(source)
+
+    override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {
+        scope.launch { withContext(Threads.picture()) { pictures.color(wallpaper.path) }?.let(then) }
+    }
 
     // -----------------------------------------------------------------------------------------
     // Sound
@@ -791,11 +812,7 @@ internal class LinuxShell : ShellSystem {
         return weather != null
     }
 
-    private fun zone(): String = memScoped {
-        val path = allocArray<ByteVar>(512)
-        val length = readlink("/etc/localtime", path, 511u).toInt()
-        if (length <= 0) "" else path.readBytes(length).decodeToString().substringAfter("zoneinfo/")
-    }
+    private fun zone(): String = linkTarget("/etc/localtime")?.substringAfter("zoneinfo/").orEmpty()
 
     override fun findPlace(name: String) = aside {
         val answer = output("curl -fsS --max-time 20 --url ${quote("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encoded(name)}")}")

@@ -44,7 +44,7 @@ class PinRequestView(
             onClick { answer(false) }
         }
         div {
-            id("pin-card")
+            id("pin-card"); modal()
             col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
             drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
             shadow(Color.Black.withAlpha(0.5f), 24.px)

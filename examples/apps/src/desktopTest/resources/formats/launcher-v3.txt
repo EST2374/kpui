@@ -1,0 +1,10 @@
+kpui-launcher 3
+dock sample.phone sample.messages sample.camera
+page - - - - sample.maps - - - - sample.notes folder:1
+page
+widgets clock:0:3 weather:1:0:2:3:2
+folder folder:1 n:Trips%20and%20maps sample.weather sample.gallery
+set grid 5x6
+launches sample.maps:12 sample.notes:3
+drawer sample.notes sample.maps
+kids on 1234 sample.calculator sample.camera
