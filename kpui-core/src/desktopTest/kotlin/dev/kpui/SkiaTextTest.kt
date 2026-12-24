@@ -140,6 +140,22 @@ class SkiaTextTest {
     }
 
     @Test
+    fun aTabIsAGapInRealFonts() {
+        for (style in styles) {
+            val space = shaped("a a", style).let { it.caretX(2) - it.caretX(1) }
+            val text = shaped("a\tb\nabc\tb", style)
+            // The same stop in both lines, eight spaces in or a multiple of it.
+            val stops = text.lines.map { it.start }.map { start -> text.caretX(text.text.indexOf('\t', start) + 1) }
+            assertClose(stops[0], stops[1], "$style")
+            assertClose(0f, (stops[0] / (8 * space)).let { it - kotlin.math.round(it) }, "$style")
+            // Nothing is drawn there.
+            val glyphs = text.lines[0].runs.map { it.glyphs.toList() }
+            assertEquals(shaped("a b", style).lines[0].runs.flatMap { it.glyphs.toList() }, glyphs.flatten())
+        }
+        assertEquals(listOf("one\t", "two"), shaped("one\ttwo", TextStyle(), 50f).let { layout -> layout.lines.map { layout.text.substring(it.start, it.end) } })
+    }
+
+    @Test
     fun textTakesTheRoomItTookAsASkiaParagraph() {
         for (style in styles) for (text in texts) for (width in widths) {
             val what = "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, in $width"
