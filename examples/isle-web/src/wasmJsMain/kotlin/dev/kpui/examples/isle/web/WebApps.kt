@@ -2,12 +2,10 @@ package dev.kpui.examples.isle.web
 
 import dev.kpui.*
 import dev.kpui.examples.apps.PlatformAsker
-import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
-import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
@@ -35,12 +33,9 @@ import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
-import dev.kpui.examples.apps.notes.MemoryNoteStore
-import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
-import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
 import dev.kpui.examples.apps.pdf.PdfSource
@@ -114,9 +109,10 @@ internal class WebApp(
 /**
  * The example apps that run in a browser. What a phone or a computer does for an app is made up
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
- * and gone when the page is loaded again. The calculator counts, the clock and the calendar go
- * by the browser's time, and the weather and the map are the real ones unless the page is opened
- * with `?sample`.
+ * and gone when the page is loaded again. The notes and the calendar begin with samples too, and
+ * keep what is written into them in the browser ([KeptFiles]). The calculator counts, the clock
+ * and the calendar go by the browser's time, and the weather and the map are the real ones unless
+ * the page is opened with `?sample`.
  *
  * Not here: the code editor, and what needs a phone (the status bar, the keyboard).
  */
@@ -137,9 +133,9 @@ internal val webApps: List<WebApp> = listOf(
         CalendarLink.observe { model.setLinked(it) }
         RunningApp(ClockView(model), resume = { model.refresh(); model.resume() }, pause = model::pause)
     },
-    WebApp(entry("calendar", "Calendar", "Month, week, day and list, with made-up events", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
+    WebApp(entry("calendar", "Calendar", "Month, week, day and list, kept in this browser", ToolboxIcons.Calendar, "events", "dates"), "Tools", 5f, wide = true) { host ->
         val today = WallTime.day(WallTime.of(BrowserTime.now(), BrowserTime.zone))
-        val model = CalendarModel(MemoryCalendars.sample(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
+        val model = CalendarModel(keptCalendars(today), host.asker, BrowserTime, Kpui.settings("calendar"), CalendarLink)
         RunningApp(CalendarView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("maps", "Maps", "OpenStreetMap with search and public transport", ToolboxIcons.Maps, "osm", "route", "navigation"), "Tools", 155f, wide = true) { host ->
@@ -150,14 +146,15 @@ internal val webApps: List<WebApp> = listOf(
         val model = SampleUse.model(BrowserTime)
         RunningApp(HealthView(model), resume = model::resume, pause = model::pause)
     },
-    WebApp(entry("notes", "Notes", "Notes in Markdown, with made-up ones", ToolboxIcons.Notes, "markdown", "tasks"), "Tools", 45f) {
-        // As old as the samples say, counted from today.
-        fun fresh(notes: List<Note>) = notes.map { it.copy(modified = it.modified + now() - SampleDates.DEC_6_2026_NOON) }
+    WebApp(entry("notes", "Notes", "Notes in Markdown, kept in this browser", ToolboxIcons.Notes, "markdown", "tasks"), "Tools", 45f) {
+        val settings = Kpui.settings("notes")
         val platform = object : NotesPlatform {
             override fun openLink(url: String) = openAddress(url)
         }
-        val model = NotesModel(MemoryNoteStore(fresh(SampleNotes.notes), fresh(SampleNotes.trash)), dates = BrowserDates, platform = platform)
-        RunningApp(NotesView(model), resume = model::start)
+        val model = NotesModel(keptNotes(settings), settings, BrowserDates, platform)
+        // What another page of the site wrote meanwhile is read when this one is looked at again.
+        onPage(shown = model::start, hidden = model::saveNow)
+        RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
         val model = PhoneModel(host.asker, settings = Kpui.settings("phone"))

@@ -27,6 +27,10 @@
             body[data-shape="phone"] #kpui-isle { width: min(440px, 50vh); min-width: 360px; }
             body[data-shape="wide"] #kpui-isle { width: calc(100% - 48px); max-width: 1280px; border-radius: 12px; }
         }
+        #notice { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #3b2f0b; color: #fde68a; }
+        #notice[hidden] { display: none; }
+        #notice span { flex: 1; }
+        #notice button { font: inherit; color: inherit; background: none; border: 1px solid currentColor; border-radius: 6px; padding: 2px 10px; cursor: pointer; }
         #message {
             position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
             padding: 24px; text-align: center; pointer-events: none;
@@ -35,6 +39,7 @@
 </head>
 <body>
 <header><a href="./">All apps</a><span id="app-name"></span></header>
+<div id="notice" role="status" hidden><span></span><button type="button" onclick="this.parentNode.hidden = true">Close</button></div>
 <main>
     <canvas id="kpui-isle"></canvas>
     <div id="message">Loading…</div>

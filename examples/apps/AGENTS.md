@@ -35,6 +35,8 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
   to the stand-ins what is small and exact (`JavaMathTest` and `JavaStandInsTest` hold them to
   the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
+  Files below `/home` stay in the browser (`KeptFiles`); the rest of its `java.io.File` is the
+  page's memory.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

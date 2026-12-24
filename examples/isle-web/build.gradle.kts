@@ -16,10 +16,9 @@ val appSources = listOf(
     "maps/**", "health/**", "steps/**",
 )
 
-// Of these apps, what keeps contacts, calendars and notes in files and in step with a server.
+// Of these apps, what keeps contacts in files, and calendars and notes in step with a server.
 val jvmSources = listOf(
-    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/StoredCalendars.kt",
-    "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/*Contacts.kt", "contacts/stored/P*.kt", "contacts/stored/VCard.kt",
+    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/*Contacts.kt", "contacts/stored/P*.kt", "contacts/stored/VCard.kt",
 )
 
 kotlin {
@@ -41,7 +40,7 @@ kotlin {
             // the few classes of Java's library they use in src/commonMain/kotlin/java, and in
             // their packages what the JVM brings into a file unasked (JavaLang.kt).
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
-            kotlin.include("java/**", "kotlinx/**", "dev/kpui/backend/**", "dev/kpui/examples/apps/sync/No*.kt")
+            kotlin.include("java/**", "kotlinx/**", "dev/kpui/backend/**", "dev/kpui/examples/apps/sync/FolderStore.kt", "dev/kpui/examples/apps/sync/JavaLang.kt")
             kotlin.include(appSources.map { "dev/kpui/examples/apps/$it" })
             // What needs the JVM's files and sockets; No*.kt stand in for what the views name of it.
             kotlin.exclude(jvmSources.map { "dev/kpui/examples/apps/$it" })
@@ -79,4 +78,13 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
         into("viewer-samples")
         exclude("*.py", "*.webp")
     }
+}
+
+// `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names (karma.config.d/firefox.js).
+val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
+val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+    environment("KPUI_WEB_BROWSER", webBrowser.get())
+    firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
+    inputs.property("kpui.webBrowser", webBrowser)
 }
