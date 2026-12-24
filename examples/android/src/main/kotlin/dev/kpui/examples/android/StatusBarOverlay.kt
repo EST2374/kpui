@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.hardware.camera2.CameraCharacteristics
@@ -51,7 +50,6 @@ import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
-import dev.kpui.examples.apps.statusbar.Glyph
 import dev.kpui.examples.apps.statusbar.MediaCardView
 import dev.kpui.examples.apps.statusbar.MediaKey
 import dev.kpui.examples.apps.statusbar.ShadePanelView
@@ -82,7 +80,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     // What reads the notifications' icons, off the main thread: loading one opens its app's
     // resources.
     private val worker = Executors.newSingleThreadExecutor()
-    private val glyphs = HashMap<String, Glyph>()
+    private val glyphs = HashMap<String, Image>()
 
     // The notifications as posted, by key, for their intents. Main thread only.
     private var posted: Map<String, StatusBarNotification> = emptyMap()
@@ -707,16 +705,18 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
 
     private fun appName(sbn: StatusBarNotification): String =
         sbn.notification.extras.getString(EXTRA_SUBSTITUTE_NAME)
+            // One of kpui's own apps, which share a package in the development build.
+            ?: sbn.notification.extras.getString(AppNotifications.EXTRA_APP).takeIf { sbn.packageName == service.packageName }
             ?: appInfo(sbn)?.let { quiet { service.packageManager.getApplicationLabel(it).toString() } }
             ?: sbn.packageName
 
-    /** [icon] of [sbn]'s app in the bar's two inks: its small icon, or a button's. */
-    private fun glyph(sbn: StatusBarNotification, icon: Icon): Glyph? {
+    /** [icon] of [sbn]'s app: its small icon, or a button's. */
+    private fun glyph(sbn: StatusBarNotification, icon: Icon): Image? {
         val name = if (Build.VERSION.SDK_INT >= 28 && icon.type == Icon.TYPE_RESOURCE) "${sbn.packageName}/${icon.resId}" else null
         if (name != null) glyphs[name]?.let { return it }
         val drawable = load(sbn, icon) ?: return null
         val side = (GLYPH_SIDE * density).toInt()
-        return drawable.toGlyph(side).also { if (name != null) glyphs[name] = it }
+        return drawable.toImage(side).also { if (name != null) glyphs[name] = it }
     }
 
     private fun picture(sbn: StatusBarNotification, icon: Icon): Image? = load(sbn, icon)?.toImage((PICTURE_SIDE * density).toInt())
@@ -858,16 +858,6 @@ private object SignalWatcher {
         phone.registerTelephonyCallback(context.mainExecutor, callback)
         return { phone.unregisterTelephonyCallback(callback) }
     }
-}
-
-/** The drawable in the bar's two inks: only its shape counts. */
-internal fun Drawable.toGlyph(side: Int): Glyph {
-    fun inked(color: Int): Image {
-        val copy = mutate()
-        copy.setColorFilter(color, PorterDuff.Mode.SRC_IN)
-        return copy.toImage(side)
-    }
-    return Glyph(onDark = inked(0xFFFFFFFF.toInt()), onLight = inked(0xFF111111.toInt()))
 }
 
 internal inline fun <T> quiet(read: () -> T?): T? = try {

@@ -361,7 +361,7 @@ class CalendarSyncTest {
             tap("name-own:$school")
             tap("calendar-delete")
             assertTrue(window.shows("Every event in it is deleted too, on all your"))
-            tap("confirm-delete")
+            tap("confirm-action")
             phone.syncNow(); pc.syncNow()
             assertTrue(pc.shows().none { "Maths" in it })
         } finally {

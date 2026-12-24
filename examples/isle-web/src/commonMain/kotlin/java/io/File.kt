@@ -3,7 +3,8 @@ package java.io
 /**
  * A file by its path, by Java's name, on a disk that is the page's memory: a page has no files of
  * the computer it is on. The files app, the notes and what else keeps something in files work on
- * it as on a real one, and it is empty again when the page is loaded anew.
+ * it as on a real one. It is empty again when the page is loaded anew, but for what its [FileKeeper]
+ * put away and brings back.
  *
  * What Kotlin's library adds to Java's class for the JVM ([readText], [walkBottomUp], ...) are
  * members here, since only that library may put functions into its packages.
@@ -50,6 +51,7 @@ class File(path: String) {
     fun setLastModified(millis: Long): Boolean {
         val node = node ?: return false
         node.modified = millis
+        tell(key, node)
         return true
     }
 
@@ -73,9 +75,14 @@ class File(path: String) {
     fun delete(): Boolean {
         val node = node ?: return false
         if (key == "/" || !node.children.isNullOrEmpty()) return false
+        remove()
+        if (node.children == null) keeper?.removed(key)
+        return true
+    }
+
+    private fun remove() {
         disk.remove(key)
         disk[parentKey()]?.children?.remove(key.substringAfterLast('/'))
-        return true
     }
 
     fun deleteRecursively(): Boolean {
@@ -89,10 +96,16 @@ class File(path: String) {
         if (to.key == key) return true
         if (to.isDirectory || !to.parentIsFolder() || to.key.startsWith("$key/")) return false
         to.delete()
-        for (old in disk.keys.filter { it.startsWith("$key/") }) disk[to.key + old.substring(key.length)] = disk.remove(old)!!
-        disk.remove(key)
-        disk[parentKey()]?.children?.remove(key.substringAfterLast('/'))
+        for (old in disk.keys.filter { it.startsWith("$key/") }) moved(disk.remove(old)!!, old, to.key + old.substring(key.length))
+        remove()
+        moved(node, key, to.key)
         return to.put(node)
+    }
+
+    private fun moved(node: Node, from: String, to: String) {
+        disk[to] = node
+        if (node.children == null) keeper?.removed(from)
+        tell(to, node)
     }
 
     fun relativeTo(base: File): File {
@@ -132,6 +145,7 @@ class File(path: String) {
 
     fun readText(): String = readBytes().decodeToString()
     fun readLines(): List<String> = readText().removeSuffix("\n").let { if (it.isEmpty()) emptyList() else it.lines() }
+    fun <T> useLines(read: (Sequence<String>) -> T): T = read(readLines().asSequence())
     fun forEachLine(action: (String) -> Unit) = readLines().forEach(action)
     fun writeBytes(bytes: ByteArray) = write(bytes, bytes.size.toLong())
     fun writeText(text: String) = writeBytes(text.encodeToByteArray())
@@ -154,6 +168,11 @@ class File(path: String) {
         node.bytes = bytes
         node.length = length
         node.modified = System.currentTimeMillis()
+        tell(key, node)
+    }
+
+    private fun tell(path: String, node: Node) {
+        if (node.children == null) keeper?.wrote(path, node.bytes, node.modified)
     }
 
     private fun parentKey() = key.substringBeforeLast('/').ifEmpty { "/" }
@@ -182,7 +201,37 @@ class File(path: String) {
         private const val TOTAL = 128_000_000_000L
         private val slashes = Regex("/{2,}")
         private val disk = hashMapOf("/" to Node(LinkedHashSet()))
+
+        /** Hears of every file that is written or gone from now on. */
+        internal var keeper: FileKeeper? = null
+
+        /** Puts back a file the [keeper] kept, with the folders it is in, without telling it. */
+        internal fun restore(path: String, bytes: ByteArray, modified: Long) = untold {
+            val file = File(path)
+            file.canonicalFile.parentFile.mkdirs()
+            file.writeBytes(bytes)
+            file.setLastModified(modified)
+        }
+
+        /** Takes a file away that is no longer kept, without telling the [keeper]. */
+        internal fun forget(path: String) = untold { File(path).delete() }
+
+        private fun untold(change: () -> Unit) {
+            val told = keeper
+            keeper = null
+            try {
+                change()
+            } finally {
+                keeper = told
+            }
+        }
     }
+}
+
+/** Keeps files for longer than the page's memory lasts; paths are from the root, without `.` and `..`. */
+internal interface FileKeeper {
+    fun wrote(path: String, bytes: ByteArray, modified: Long)
+    fun removed(path: String)
 }
 
 /** A file opened to be made as long as wanted, which is all the apps use of Java's class. */

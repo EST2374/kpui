@@ -63,6 +63,11 @@ class MessagesBlockingTest {
         window.clickText("Block number")
         window.advance(0)
         window.renderFrame()
+        assertTrue(window.shows("Block Jonas Anders?"))
+        assertTrue(blocker.list.isEmpty(), "asked first")
+        window.click("confirm-action")
+        window.advance(0)
+        window.renderFrame()
         assertEquals(listOf("0170 9876543"), blocker.list)
         assertTrue(window.shows("You blocked this number"))
 

@@ -132,21 +132,11 @@ class StepsWidget(private val says: StepsWidgetContent, private val width: Float
             text(says.distance) { size(18.px); weight(FontWeight.Medium); lineHeight(1.2f); ellipsis() }
             text(says.left) { size(12.px); lineHeight(1.3f); color(palette.textMuted); ellipsis() }
         }
-        val accent = palette.accent
-        val quiet = palette.surface.mix(accent, 0.42f)
-        val empty = palette.track
-        val line = palette.borderStrong
-        canvas({ flex1(); minH(0.px); wFull(); mt(10.px) }) {
-            val goal = height * (1f - says.goalSteps / says.top.toFloat())
-            quad(Rect(0f, goal, width, 1f), line)
-            val slot = width / says.days.size
-            val thick = minOf(slot * 0.6f, 18f)
-            for ((i, day) in says.days.withIndex()) {
-                val tall = if (day.steps == 0) 3f else (height * day.steps / says.top).coerceAtLeast(5f)
-                val color = if (day.steps == 0) empty else if (i == says.days.lastIndex) accent else quiet
-                quad(Rect(slot * i + (slot - thick) / 2f, height - tall, thick, tall), color, radius = minOf(thick / 3f, tall / 2f))
-            }
-        }
+        barChart(
+            says.days.map { it.steps.toFloat() }, selected = says.days.lastIndex,
+            goal = says.goalSteps.toFloat(), max = says.top.toFloat(),
+            style = { flex1(); minH(0.px); mt(10.px) },
+        )
         div {
             row(); mt(3.px); flexNone()
             for ((i, day) in says.days.withIndex()) text(day.letter) {

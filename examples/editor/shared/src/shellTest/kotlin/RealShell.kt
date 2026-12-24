@@ -27,6 +27,10 @@ internal suspend fun checkShells(folder: String, start: (command: List<String>, 
     assertEquals("xterm-256color\n" to 0, printed(*(command.dropLast(1) + listOf("sh", "-c", "echo \$TERM")).toTypedArray()))
     assertEquals(127, printed(*PtyShell.command(folder, "/no/such/shell").toTypedArray()).second)
 
+    // One command, in the words of `sh` whatever shell starts it.
+    val line = "out='a b'; echo \"\$out\" \"it's\" \$((1+2)); test -t 0 && exit 3"
+    assertEquals("a b it's 3\n" to 3, printed(*PtyShell.command(folder, "/bin/sh", line).toTypedArray()))
+
     // Typed at, made larger, and interrupted.
     coroutineScope {
         val shell = start(command, 80, 24)
