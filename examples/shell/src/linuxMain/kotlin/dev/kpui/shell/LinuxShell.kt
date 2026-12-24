@@ -65,7 +65,9 @@ internal class LinuxShell : ShellSystem {
         model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
         model.ownWallpapers = saved["wallpapers"].orEmpty().split('\t').filter { '=' in it }
             .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
-        SCHEMES.find { it.name == saved["scheme"] }?.let { model.scheme = it.name }
+        saved["scheme"]?.takeIf { name -> name == WALLPAPER_SCHEME || SCHEMES.any { it.name == name } }?.let { model.scheme = it }
+        model.wallpaperColor = colorOf(saved["wallpaperColor"].orEmpty())
+        saved["wallpaperMinutes"]?.toIntOrNull()?.takeIf { it in WALLPAPER_MINUTES }?.let { model.wallpaperMinutes = it }
         model.accent = colorOf(saved["accent"].orEmpty())
         ShellShape.entries.find { it.name == saved["shape"] }?.let { model.shape = it }
         model.wear(look)
@@ -101,7 +103,7 @@ internal class LinuxShell : ShellSystem {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, machine, ::onUi)
-        followClock { model.followNight() }
+        followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
@@ -154,6 +156,7 @@ internal class LinuxShell : ShellSystem {
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
+        if (model.wallpaperColor == null) model.readWallpaperColor()
         if (locker == null) scope.launch { guardSession() }
         model.followNight()
         setIdle(model.idleLock, model.idleOff)
@@ -430,6 +433,10 @@ internal class LinuxShell : ShellSystem {
     }
 
     override fun picture(source: String): ImageRequest? = pictures.request(source)
+
+    override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {
+        scope.launch { withContext(Threads.picture()) { pictures.color(wallpaper.path) }?.let(then) }
+    }
 
     // -----------------------------------------------------------------------------------------
     // Sound

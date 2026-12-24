@@ -2,6 +2,7 @@ package dev.kpui.shell
 
 import dev.kpui.*
 import dev.kpui.native.HeadlessWindow
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.abs
 import kotlin.test.*
 
@@ -17,6 +18,11 @@ class DesktopTest {
         override fun setIdle(lock: Int, off: Int) { calls.add("idle $lock $off") }
         override fun setDark(dark: Boolean?) { calls.add("dark $dark") }
         override fun save(key: String, value: String) { saved[key] = value }
+        /** Who waits for the colour of which picture. */
+        val asked = ArrayList<Pair<Wallpaper, (Color) -> Unit>>()
+        override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) { asked.add(wallpaper to then) }
+        val pictures = HashMap<String, ImageRequest>()
+        override fun picture(source: String): ImageRequest? = pictures[source]
     }
 
     private val system = FakeSystem()
@@ -222,6 +228,149 @@ class DesktopTest {
     }
 
     @Test
+    fun thePicturesColorIsTheOneMostOfItHas() {
+        fun picture(vararg parts: Pair<Int, Int>) = parts.flatMap { (color, count) -> List(count) { color } }.toIntArray()
+        /** 0 to 360, as on a colour wheel. */
+        fun hue(color: Color): Int {
+            val parts = listOf(color.red, color.green, color.blue)
+            val most = parts.max()
+            val strength = (most - parts.min()).toFloat()
+            val sixth = when (most) { color.red -> (color.green - color.blue) / strength + 6; color.green -> (color.blue - color.red) / strength + 2; else -> (color.red - color.green) / strength + 4 }
+            return (sixth * 60).toInt() % 360
+        }
+        // A blue sky with a small sun; then the sun over a grey town.
+        assertTrue(hue(mainColor(picture(0x4C7FC0 to 800, 0xF0A030 to 60, 0x202020 to 300))) in 205..225)
+        assertTrue(hue(mainColor(picture(0x707274 to 800, 0xF0A030 to 60, 0x202020 to 300))) in 30..40)
+        // Shades of red on both sides of where the circle of hues begins belong together.
+        assertTrue(hue(mainColor(picture(0xC02030 to 300, 0xC03020 to 300, 0x20A040 to 400))).let { it < 15 || it > 345 })
+        // A dark blue ground, as many wallpapers have, is a colour, however close to black.
+        assertTrue(hue(mainColor(picture(0x2E3440 to 900, 0xECEFF4 to 100))) in 210..230)
+        // A pale picture still gives a colour one can see, and one without any a grey.
+        mainColor(picture(0xB0A890 to 500, 0xA09878 to 500)).let { assertTrue(maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) > 100) }
+        assertEquals(rgb(0x808080), mainColor(picture(0x101010 to 500, 0xE8E8EA to 500)))
+        assertEquals(rgb(0x808080), mainColor(IntArray(0)))
+    }
+
+    @Test
+    fun theSchemeFollowsTheWallpaper() {
+        val look = look()
+        val (sea, dunes) = listOf("sea", "dunes").map { Wallpaper("/w/$it.png") }
+        model.wallpapers = listOf(sea, dunes)
+        model.chooseWallpaper(sea)
+        // Nobody asked for its colour, so nobody looks for it.
+        assertEquals(0, system.asked.size)
+        model.toggle(Panel.Settings)
+        val window = HeadlessWindow(520, 860) { Framed(SettingsPanel(model, look), look) }
+        window.render()
+        window.click("scheme-Wallpaper")
+        assertEquals("Wallpaper", system.saved["scheme"])
+        assertEquals(sea, system.asked.single().first)
+        // Until it is known, the colours are kpui's own.
+        assertEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
+        system.asked.single().second(rgb(0x3070D0))
+        assertEquals(wallpaperScheme(rgb(0x3070D0)).dark.accent, look.dark.palette.accent)
+        assertEquals(wallpaperScheme(rgb(0x3070D0)).light.window, look.light.palette.window)
+        assertEquals("#3070D0", system.saved["wallpaperColor"])
+        assertEquals(wallpaperScheme(rgb(0x3070D0)).light.accent.hex(), system.saved["appColor"])
+        window.picture("settings-wallpaper")
+
+        // The next picture brings its own; an answer about one that is gone again is not taken.
+        model.chooseWallpaper(dunes)
+        model.chooseWallpaper(sea)
+        system.asked[1].second(rgb(0xD09030))
+        assertEquals("#3070D0", system.saved["wallpaperColor"])
+        model.chooseWallpaper(dunes)
+        system.asked.last().second(rgb(0xD09030))
+        assertEquals(wallpaperScheme(rgb(0xD09030)).dark.accent, look.dark.palette.accent)
+        // An accent somebody chose stays above it.
+        window.click("accent-Blue")
+        assertEquals(rgb(0x4C8DF5), look.dark.palette.accent)
+        assertEquals(wallpaperScheme(rgb(0xD09030)).dark.window, look.dark.palette.window)
+        val before = system.asked.size
+        window.click("scheme-Nord")
+        model.chooseWallpaper(sea)
+        assertEquals(before, system.asked.size)
+        window.dispose()
+    }
+
+    @Test
+    fun theWallpaperChangesByItself() {
+        val all = listOf("a", "b", "c").map { Wallpaper("/w/$it.png") }
+        model.wallpapers = all
+        model.chooseWallpaper(all[0])
+        repeat(100) { model.followMinute() }
+        assertEquals(all[0], model.wallpaper)
+        model.toggle(Panel.Wallpapers)
+        val look = look()
+        val window = HeadlessWindow(600, 560) { Panelled(WallpaperPanel(model), look) }
+        window.render()
+        window.clickText("5")
+        assertEquals("5", system.saved["wallpaperMinutes"])
+        window.picture("wallpapers-timed")
+        window.dispose()
+        repeat(4) { model.followMinute() }
+        assertEquals(all[0], model.wallpaper)
+        model.followMinute()
+        val second = model.wallpaper
+        assertNotEquals(all[0], second)
+        // One chosen by hand stays for the whole time.
+        repeat(4) { model.followMinute() }
+        model.chooseWallpaper(all[2])
+        repeat(4) { model.followMinute() }
+        assertEquals(all[2], model.wallpaper)
+        // A monitor with a picture of its own keeps having one, and gets another one too.
+        model.chooseWallpaper(all[1], on = "left")
+        model.nextWallpaper()
+        assertNotEquals(all[2], model.wallpaper)
+        assertNotEquals(all[1], model.wallpaperOn("left"))
+        assertEquals(setOf("left"), model.ownWallpapers.keys)
+        // With a single picture there is no other.
+        model.wallpapers = all.take(1)
+        model.chooseWallpaper(all[0])
+        model.nextWallpaper()
+        assertEquals(all[0], model.wallpaper)
+    }
+
+    /** A picture of one colour that is read when the test says so. */
+    private class Slow(override val key: String, private val color: Int) : ImageRequest() {
+        val read = CompletableDeferred<Unit>()
+        override suspend fun load(width: Int, height: Int): Image {
+            read.await()
+            return Image(4, 4, ByteArray(64) { if (it % 4 == 3) -1 else (color shr (16 - it % 4 * 8)).toByte() })
+        }
+    }
+
+    @Test
+    fun aWallpaperFadesInOnceItIsRead() {
+        val (sea, dunes) = listOf("fade-sea", "fade-dunes").map(::Wallpaper)
+        val pictures = listOf(Slow(sea.path, 0x3070D0), Slow(dunes.path, 0xD09030)).onEach { system.pictures[it.key] = it }
+        pictures[0].read.complete(Unit)
+        model.chooseWallpaper(sea)
+        lateinit var view: WallpaperView
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) { WallpaperView(model, shellThemes(ThemeMode.Dark)).also { view = it } }
+        window.render()
+        window.advance(200)
+        assertFalse(view.isChanging)
+        model.chooseWallpaper(dunes)
+        window.advance(3_000)
+        // Still being read: the one before stays all that time.
+        assertTrue(view.isChanging)
+        window.picture("wallpaper-before")
+        pictures[1].read.complete(Unit)
+        window.advance(FADE_MILLIS / 3L)
+        assertTrue(view.isChanging)
+        window.picture("wallpaper-fading")
+        window.advance(FADE_MILLIS + 200L)
+        assertFalse(view.isChanging)
+        window.picture("wallpaper-after")
+        window.dispose()
+    }
+
+    private class Panelled(private val panel: View, private val look: Themes) : View() {
+        override fun render() = themed(look) { sizeFull(); bg(theme.palette.window); textColor(theme.palette.text); textSize(13.px); child(panel) }
+    }
+
+    @Test
     fun aShapeIsForEverythingAndKept() {
         val look = look()
         model.toggle(Panel.Settings)
@@ -322,7 +471,9 @@ class DesktopTest {
     @Test
     fun everySchemeCanBeRead() {
         val poor = ArrayList<String>()
-        for (scheme in SCHEMES) for ((name, colors) in listOf("dark" to scheme.dark, "light" to scheme.light)) {
+        // Those of wallpapers too, for every hue, pale and strong, and for no hue at all.
+        val made = listOf(0xE03030, 0xE08030, 0xD0D030, 0x70D030, 0x30D070, 0x30D0D0, 0x3070D0, 0x3030E0, 0x8030E0, 0xE030A0, 0x808080, 0x9A8F7A).map { wallpaperScheme(rgb(it)) }
+        for (scheme in SCHEMES + made) for ((name, colors) in listOf("dark" to scheme.dark, "light" to scheme.light)) {
             fun check(what: String, on: Color, color: Color, least: Double) {
                 val found = contrast(on, color)
                 if (found < least) poor.add("${scheme.name} $name: $what ${(found * 100).toInt() / 100.0}")

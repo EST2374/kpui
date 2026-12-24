@@ -15,7 +15,7 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Control center:** Home, Media, Audio, Display, System, Power, Network, Bluetooth, Weather,
   Calendar and Notifications, with night light, caffeine, do not disturb and power profiles.
 - **Settings** (the gear in the control center): light, dark or as the system, a colour scheme and
-  any accent colour, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
+  any accent colour, or the colours of the wallpaper, which change with it, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
   or the controls of Material 3), when the night light comes on (at sunset or at set times) and how warm it is,
   after how many minutes without a key or the pointer to lock and to switch the screens off, the
   dock and the desktop's widgets. A right click on the bar opens them too.
@@ -135,7 +135,8 @@ the swapchain back stops it.
 Every monitor has a bar and a wallpaper, also one that is plugged in later. A bar shows the
 workspaces and the window's title of its own monitor, and a panel hangs from the bar it was
 opened at. What comes up by itself, a panel opened with a key, a notification or a level, is on
-the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one.
+the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one,
+and after how many minutes another one of the folder fades in by itself (`wallpaper-next` does so at once).
 
 ## What is missing
 
