@@ -165,6 +165,65 @@ class OfflineNavigationTest {
         assertTrue(window.shows("Rename needs a language server, and none runs for this file"))
     }
 
+    private val source = "/work/shop/src/cart.cpp"
+    private val header = "/work/shop/src/cart.h"
+
+    private fun shop() = MemoryFs(
+        header to "#pragma once\n#include <vector>\n\nnamespace shop {\n\nstruct Item {\n    double price;\n};\n\nclass Cart {\npublic:\n    explicit Cart(int size);\n    ~Cart();\n\n    // The sum of all prices.\n    double total() const;\n\nprivate:\n    std::vector<Item> items;\n};\n\n}\n",
+        source to "#include \"cart.h\"\n\n#define LARGEST 100\n\nnamespace shop {\n\nCart::Cart(int size) : items(size) {}\n\nCart::~Cart() = default;\n\ndouble Cart::total() const {\n    double sum = 0;\n    for (const Item& item : items) sum += item.price;\n    return sum;\n}\n\n}\n",
+        "/work/shop/src/main.cpp" to "#include \"cart.h\"\n\nint main() {\n    shop::Cart cart(2);\n    return cart.total() > 0;\n}\n",
+    )
+
+    @Test
+    fun cppGoesFromACallToTheHeaderAndTheSource() {
+        val ide = IdeView(shop(), "/work/shop")
+        val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        settle(window)
+        ide.open("/work/shop/src/main.cpp")
+        settle(window)
+        // A class in its header, then a function there, and on to what it does.
+        caretOn(ide, "Cart ").goToDeclaration()
+        settle(window)
+        assertEquals(header, ide.files.activePath)
+        val code = caretOn(ide, "total")
+        code.showHoverAtCaret()
+        settle(window)
+        settle(window)
+        assertTrue(window.shows("double total() const;") && window.shows("The sum of all prices."))
+        code.goToDeclaration()
+        settle(window)
+        assertEquals(source, ide.files.activePath)
+        // The file's own functions, with the class that they belong to.
+        ide.openStructure()
+        settle(window)
+        assertTrue(window.shows("LARGEST") && window.shows("~Cart") && window.shows("in Cart"))
+        window.window.keyDown(Keys.Escape)
+        ide.openGoToSymbol()
+        ide.searchSymbol("Cart.tot")
+        settle(window)
+        assertEquals(listOf("src/cart.cpp", "src/cart.h"), ide.symbolMatches().map { it.symbol.file.relative })
+    }
+
+    @Test
+    fun picturesOfCpp() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            val ide = IdeView(shop(), "/work/shop")
+            val window = HeadlessWindow(1100, 700, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            settle(window)
+            ide.open(source)
+            settle(window)
+            ide.openStructure()
+            settle(window)
+            window.advance(400)
+            window.screenshot(File(out, "ide-structure-cpp-$name.png"))
+            window.dispose()
+            host = null
+        }
+    }
+
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }

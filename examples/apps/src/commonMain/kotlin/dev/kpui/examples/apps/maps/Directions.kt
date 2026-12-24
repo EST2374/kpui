@@ -18,7 +18,8 @@ enum class RouteEnd { From, To }
  * APPS-ROADMAP.md). The ends are places of the search, the phone's place or a point pressed on
  * the map; the routes come from [MapsModel.routes] (Transitous unless the settings say
  * otherwise). Routes are asked for only when something the user did changes the question,
- * never per key: the ends, the way of travelling, the time.
+ * never per key: the ends, the way of travelling, the time. The places for an end show while it
+ * is typed, as in the map's search ([PlaceFinder]).
  *
  * What the user sees, in order: the two ends and how and when ([from], [to], [travel],
  * [timeMode]); the ways found ([plan], [options]); one of them in detail ([chosen]). The map
@@ -54,17 +55,20 @@ class Directions internal constructor(
     var editing: RouteEnd? by state(null)
         private set
 
-    /** Whether the search for an end is on its way. */
-    var searching: Boolean by state(false)
-        private set
+    // What was found for its words.
+    private val finder = PlaceFinder(maps)
 
-    /** What the search for the field found; `null` before it was sent off. */
-    var results: List<MapPlace>? by state(null)
-        private set
+    /** Whether places for the field are on their way. */
+    val searching: Boolean get() = finder.searching
 
-    /** Why the search found nothing, in words. */
-    var searchNote: String? by state(null)
-        private set
+    /** The places found for the field's words; `null` while there are none. */
+    val results: List<MapPlace>? get() = finder.results
+
+    /** Why there are none, in words. */
+    val searchNote: String? get() = finder.note
+
+    /** Whom [results] are owed to. */
+    val searchCredit: String? get() = finder.credit
 
     /** How the route may go. */
     var travel: TravelMode by state(TravelMode.Transit)
@@ -123,6 +127,25 @@ class Directions internal constructor(
         private set
 
     /**
+     * When the route in detail was saved, while its times are from then ([openSaved]); `null`
+     * once the server has said how it runs now, and for a route found just now.
+     */
+    var savedAt: Long? by state(null)
+        private set
+
+    /** Whether the server is being asked how the saved route runs now. */
+    var checking: Boolean by state(false)
+        private set
+
+    /** Why the saved route's times are still those of [savedAt], in words; `null` while nothing is wrong. */
+    var savedNote: String? by state(null)
+        private set
+
+    /** Whether [save] was pressed for the route in detail: the view then says so. */
+    var told: Boolean by state(false)
+        private set
+
+    /**
      * Whether the sheet of routes is down to its header, so that the map shows past it: a tap on
      * the map or a drag puts it there, a tap on its header or a drag up brings it back.
      */
@@ -149,7 +172,13 @@ class Directions internal constructor(
     // The question the routes shown answer, to ask for the page before or after it.
     private var asked: RouteRequest? = null
     private var planJob: Job? = null
-    private var searchJob: Job? = null
+    private var checkJob: Job? = null
+
+    // Whether the one route there is was opened from the saved ones, not found by a search.
+    private var alone = false
+
+    // The place without a name that typing took out of its field, until something else is chosen.
+    private var typedOver: Pair<RouteEnd, MapPlace>? = null
     private var answeredAt = 0L
 
     // -----------------------------------------------------------------------------------------
@@ -173,8 +202,7 @@ class Directions internal constructor(
             to == null -> RouteEnd.To
             else -> null
         }
-        results = null
-        searchNote = null
+        finder.clear()
         plan()
     }
 
@@ -186,10 +214,11 @@ class Directions internal constructor(
         editing = null
         timeOpen = false
         chosen = null
+        letGoOfSaved()
+        maps.savedRoutes.forgetRemoved()
         planJob?.cancel()
-        searchJob?.cancel()
+        finder.stop()
         planning = false
-        searching = false
         waiting = false
     }
 
@@ -197,17 +226,15 @@ class Directions internal constructor(
     fun edit(end: RouteEnd) {
         if (editing == end) return
         editing = end
-        results = null
-        searchNote = null
-        searchJob?.cancel()
-        searching = false
+        finder.clear()
+        // Words left there half typed go on where they were.
+        finder.type(typed(end))
     }
 
     /** Leaves the fields: the suggestions go. */
     fun stopEditing() {
         editing = null
-        searchJob?.cancel()
-        searching = false
+        finder.stop()
     }
 
     /**
@@ -221,23 +248,33 @@ class Directions internal constructor(
     fun unnamed(end: RouteEnd): MapPlace? =
         (if (end == RouteEnd.From) from else to)?.takeIf { it.kind == PlaceKind.Here || it.kind == PlaceKind.Pin }
 
-    /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
+    /** What was typed into [end]'s field and names no place yet; empty while a place is chosen there. */
+    fun typed(end: RouteEnd): String = if ((if (end == RouteEnd.From) from else to) != null) "" else words(end).trim()
+
+    /**
+     * The words of [end]'s field changed to [text]; the place chosen there goes when they no
+     * longer name it. One that the field left out ([unnamed]) comes back when all of what was
+     * typed instead is deleted: the field looks then as it did before.
+     */
     fun type(end: RouteEnd, text: String) {
         // A keyboard that lets go of a word reports the text as it was: nobody typed.
         if (text == words(end)) return
+        val before = typedOver?.takeIf { it.first == end }?.second
         val place = if (end == RouteEnd.From) from else to
-        if (end == RouteEnd.From) fromText = text else toText = text
-        if (place != null && text != place.name) {
-            if (end == RouteEnd.From) from = null else to = null
+        if (text.isEmpty() && before != null) {
+            setEnd(end, before)
+        } else {
+            unnamed(end)?.let { typedOver = end to it }
+            if (end == RouteEnd.From) fromText = text else toText = text
+            if (place != null && text != place.name) {
+                if (end == RouteEnd.From) from = null else to = null
+            }
         }
         editing = end
-        results = null
-        searchNote = null
-        searchJob?.cancel()
-        searching = false
+        finder.type(text)
     }
 
-    /** Searches for what [end]'s field says, as the map's search does: only when sent off. */
+    /** Sends what [end]'s field says off to the search, as Enter in the map's field does. */
     fun submit(end: RouteEnd) {
         val words = words(end).trim()
         if (words.isEmpty()) return
@@ -246,28 +283,7 @@ class Directions internal constructor(
             pick(end, MapPlace("Coordinates", point.label(), point, kind = PlaceKind.Pin))
             return
         }
-        val search = maps.placeSearch
-        if (search == null) {
-            results = null
-            searchNote = "The search is switched off in the settings."
-            return
-        }
-        searchJob?.cancel()
-        searching = true
-        searchNote = null
-        searchJob = launch {
-            try {
-                val found = search.search(words)
-                results = found
-                searchNote = if (found.isEmpty()) "Nothing found for \"$words\"." else null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = null
-                searchNote = "The search did not answer."
-            }
-            searching = false
-        }
+        finder.submit(words)
     }
 
     /** Takes [place] as [end] and looks for routes once both ends are there. */
@@ -275,10 +291,7 @@ class Directions internal constructor(
         setEnd(end, place)
         if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) maps.remember(place)
         editing = null
-        results = null
-        searchNote = null
-        searching = false
-        searchJob?.cancel()
+        finder.clear()
         plan()
     }
 
@@ -296,11 +309,13 @@ class Directions internal constructor(
         fromText = toText
         to = start
         toText = startText
+        typedOver = null
         editing = null
         plan()
     }
 
     private fun setEnd(end: RouteEnd, place: MapPlace) {
+        if (typedOver?.first == end) typedOver = null
         if (end == RouteEnd.From) {
             from = place
             fromText = place.name
@@ -414,6 +429,8 @@ class Directions internal constructor(
             moment(), timeMode, travel,
         )
         planJob?.cancel()
+        checkJob?.cancel()
+        checking = false
         planning = true
         paging = null
         note = null
@@ -422,9 +439,11 @@ class Directions internal constructor(
                 val found = source.plan(request)
                 asked = request
                 plan = found
+                alone = false
                 answeredAt = clock()
                 keptAt = null
                 chosen = null
+                letGoOfSaved()
                 expanded = emptySet()
                 note = if (found.all.isEmpty()) nothingFound() else null
                 found.all.firstOrNull()?.box?.let(maps::fitRoute)
@@ -508,6 +527,7 @@ class Directions internal constructor(
     fun choose(index: Int) {
         val route = options.getOrNull(index) ?: return
         chosen = index
+        told = false
         collapsed = false
         expanded = emptySet()
         route.box?.let(maps::fitRoute)
@@ -519,11 +539,129 @@ class Directions internal constructor(
         val route = chosen?.let(options::getOrNull) ?: return
         editing = null
         timeOpen = false
-        val end = to
-        val name = end?.name?.takeIf { end.kind != PlaceKind.Here }
-            ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
-            ?: "Destination"
-        maps.journey.start(route, name, asked)
+        maps.journey.start(route, destinationOf(route), asked)
+    }
+
+    private fun destinationOf(route: Itinerary): String = to?.takeIf { it.kind != PlaceKind.Here }?.name
+        ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
+        ?: "Destination"
+
+    // -----------------------------------------------------------------------------------------
+    // Saved routes
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the route in detail is among the saved ones. */
+    val isSaved: Boolean get() = chosen?.let(options::getOrNull)?.let(maps.savedRoutes::holds) == true
+
+    /**
+     * Saves the route in detail for where there is no connection, and the map along it where
+     * its server allows that ([OfflineMap]).
+     */
+    fun save() {
+        val route = chosen?.let(options::getOrNull) ?: return
+        told = true
+        // A saved one opened without a connection is no newer for being saved again.
+        if (savedAt == null || !isSaved) keep(route)
+        if (maps.offline.available) maps.offline.save()
+    }
+
+    private fun keep(route: Itinerary) = maps.savedRoutes.save(SavedJourney(route, destinationOf(route), asked, from, to))
+
+    /**
+     * Shows the route saved as [id] in detail, with the times it was saved with, and asks the
+     * server how it runs now. A walk or a drive has no times: it starts now.
+     */
+    fun openSaved(id: String) {
+        val entry = maps.savedRoutes.list.firstOrNull { it.id == id } ?: return
+        val saved = maps.savedRoutes.read(id) ?: return maps.savedRoutes.remove(id)
+        planJob?.cancel()
+        planning = false
+        waiting = false
+        finder.clear()
+        val route = if (saved.route.direct) saved.route.startingAt(clock()) else saved.route
+        // Another search from here looks at the time the route has, not at the one it was found at.
+        val question = saved.question
+        if (question != null && question.timeMode != TimeMode.Now && question.time > clock()) setTime(question.timeMode, question.time) else timeMode = TimeMode.Now
+        restore(SavedJourney(route, saved.destination, question, saved.from, saved.to))
+        answeredAt = entry.savedAt
+        alone = true
+        told = false
+        savedNote = null
+        route.box?.let(maps::fitRoute)
+        if (route.direct) return
+        savedAt = entry.savedAt
+        if (route.end < clock()) savedNote = "This one ran ${dayOf(route.start).replaceFirstChar(Char::lowercase)}." else check()
+    }
+
+    /** Asks the server how the saved route runs now: one tap, one question. */
+    fun check() {
+        val route = chosen?.let(options::getOrNull) ?: return
+        val question = asked
+        val source = maps.routes
+        if (savedAt == null || checking) return
+        if (source == null || question == null) {
+            savedNote = "Routes are switched off in the settings."
+            return
+        }
+        checking = true
+        savedNote = null
+        checkJob?.cancel()
+        checkJob = launch {
+            try {
+                val current = source.again(route, question)
+                if (current == null) {
+                    savedNote = "The timetable does not list this connection any more."
+                } else {
+                    plan = RoutePlan(listOf(current), emptyList())
+                    answeredAt = clock()
+                    if (maps.savedRoutes.holds(route)) keep(current)
+                    letGoOfSaved()
+                    maps.offline.look(current)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RouteException) {
+                savedNote = e.message ?: "The route server refused."
+            } catch (e: IOException) {
+                savedNote = "No connection to the route server."
+            }
+            checking = false
+        }
+    }
+
+    /** Whether the saved route in detail has arrived long since: only another one helps. */
+    val savedIsOver: Boolean get() = savedAt != null && (chosen?.let(options::getOrNull)?.end ?: Long.MAX_VALUE) < clock()
+
+    /** Looks for routes between the saved route's ends that leave now. */
+    fun lookAnew() {
+        timeMode = TimeMode.Now
+        plan()
+    }
+
+    private fun letGoOfSaved() {
+        checkJob?.cancel()
+        checking = false
+        savedAt = null
+        savedNote = null
+        told = false
+    }
+
+    /** The day of [millis] as one says it: "Today", "Yesterday", "24 Dec". */
+    fun dayOf(millis: Long): String {
+        val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        return when (date.toEpochDay() - today.toEpochDay()) {
+            0L -> "Today"
+            1L -> "Tomorrow"
+            -1L -> "Yesterday"
+            else -> "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+        }
+    }
+
+    /** [millis] as [clockTime], with its day when that is not today: "09:45", "24 Dec, 09:45". */
+    fun momentOf(millis: Long): String {
+        val day = dayOf(millis)
+        return if (day == "Today") clockTime(millis) else "${day.replaceFirstChar(Char::lowercase)}, ${clockTime(millis)}"
     }
 
     /**
@@ -568,18 +706,18 @@ class Directions internal constructor(
         chosen = null
         collapsed = false
         setEnd(RouteEnd.From, stop ?: HERE)
-        val at = time?.takeIf { it > clock() }?.let { Instant.ofEpochMilli(it).atZone(zone) }
-        if (at == null) {
-            timeMode = TimeMode.Now
-        } else {
-            timeMode = TimeMode.DepartAt
-            day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
-            hour = at.hour
-            minute = at.minute
-        }
+        if (time == null || time <= clock()) timeMode = TimeMode.Now else setTime(TimeMode.DepartAt, time)
         // The old ways lead from where the traveller was.
         plan = null
         plan()
+    }
+
+    private fun setTime(mode: TimeMode, millis: Long) {
+        val at = Instant.ofEpochMilli(millis).atZone(zone)
+        timeMode = mode
+        day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
+        hour = at.hour
+        minute = at.minute
     }
 
     /** Puts the route of [journey] back into its details, where the journey's end leads to. */
@@ -602,7 +740,8 @@ class Directions internal constructor(
 
     /** Back from a route's details to the list. */
     fun unchoose() {
-        chosen = null
+        // A saved one was opened by itself: the list is asked for now that somebody wants it.
+        if (alone) choices() else chosen = null
     }
 
     /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
@@ -637,6 +776,11 @@ class Directions internal constructor(
         return true
     }
 
+    override fun release() {
+        finder.release()
+        super.release()
+    }
+
     companion object {
         /** The start or end that is wherever the phone is. */
         val HERE = MapPlace("Your location", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Here)
@@ -645,6 +789,8 @@ class Directions internal constructor(
         const val OLD_MILLIS = 5 * 60_000L
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
         /** "2 h 42 min", "33 min", "under a minute". */
         fun duration(millis: Long): String {

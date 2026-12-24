@@ -6,6 +6,9 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.calculatorThemes
 import dev.kpui.examples.apps.camera.cameraThemes
+import dev.kpui.examples.apps.chat.ChatColors
+import dev.kpui.examples.apps.chat.ChatModel
+import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.isle.IsleAccent
@@ -147,6 +150,41 @@ class LookTest {
         AppLook.reset()
         assertNull(store["shape"])
         assertNull(store["color"])
+    }
+
+    @Test
+    fun aBubbleCanBeReadInEveryLook() {
+        val colors = listOf("its own" to null) + AppColor.named + (0 until 360 step 30).map { "hue $it" to AppColor.ofHue(it.toFloat()) }
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) for (shape in listOf(AppShape.Drop, AppShape.Material)) for ((name, color) in colors) {
+            AppLook.choose(shape)
+            AppLook.choose(color)
+            val theme = chatThemes(mode).current
+            val chat = ChatColors.of(theme)
+            val pairs = listOf(
+                "words on the user's own" to contrast(theme.palette.text, chat.mine), "its time" to contrast(chat.mineMeta, chat.mine),
+                "its quote" to contrast(theme.palette.text, chat.mineQuote), "a second button" to contrast(theme.palette.text, chat.quiet),
+                "the others' time" to contrast(theme.palette.textMuted, theme.palette.surface),
+            ) + (0 until 360 step 30).map { "a name at hue $it" to contrast(chat.name(it.toFloat()), theme.palette.surface) }
+            for ((what, value) in pairs) assertTrue(value >= 4.5, "$mode, $shape, $name, $what: $value")
+        }
+    }
+
+    @Test
+    fun theMessengerKeepsItsLayoutInEveryShape() {
+        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select(1) }, chatThemes(ThemeMode.Light)) }
+        window = open
+        open.renderPng()
+        val bubble = open.boundsOf(6)
+        val send = open.boundsOf("record")
+        var before = open.renderPng()
+        for (shape in AppShape.entries - AppShape.Drop) {
+            AppLook.choose(shape)
+            val now = open.renderPng()
+            assertFalse(before.contentEquals(now), "$shape shows in the open chat")
+            assertEquals(bubble, open.boundsOf(6), "$shape")
+            assertEquals(send, open.boundsOf("record"), "$shape")
+            before = now
+        }
     }
 
     @Test

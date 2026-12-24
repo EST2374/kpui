@@ -1,7 +1,6 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -78,12 +77,7 @@ class AndroidMessagePictures(private val activity: Activity, private val view: (
             .setDataAndType(uri, activity.contentResolver.getType(uri) ?: "image/*")
             .setClass(activity, PhotoViewerActivity::class.java)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            activity.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            // The viewer is part of this app; a build without it shows nothing.
-        } catch (e: SecurityException) {
-            // A picture whose access went (the picker's grant ends with the process).
-        }
+        // Refused for a picture whose access went: the picker's grant ends with the process.
+        startOrTell(activity, "This picture can no longer be opened from here. Choose it again", intent)
     }
 }

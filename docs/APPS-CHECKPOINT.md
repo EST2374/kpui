@@ -5,6 +5,8 @@ uses on the Galaxy S24, and what is left; then the open points of
 [FEEDBACK.md](../examples/apps/FEEDBACK.md), grouped by what they ask of the framework and
 ordered by how many apps they hold back. It describes `main` at 520bb459. Branches that were
 finished but not merged that day are named where they change the picture. C2 takes it from here.
+Since then those branches were merged, and the calendar (W12), kpui Health (W13) and the first
+points of C2 came in; [APPS-ROADMAP.md](APPS-ROADMAP.md) is up to date, this page is not updated.
 
 ## In short
 
