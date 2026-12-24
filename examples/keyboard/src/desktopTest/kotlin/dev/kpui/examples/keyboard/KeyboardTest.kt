@@ -704,6 +704,33 @@ class KeyboardTest {
         assertEquals("schon müssen ", field.value, "the dots added")
     }
 
+    /** "zusammengefasst" ran over its neighbour's place and the edge of the screen. */
+    @Test
+    fun longWordsStayWithinTheirPlaces() {
+        val words = listOf("zusammengefasst", "zusammenzufassen", "zusammengehörigkeitsgefühl", "zusammenkommen", "zusammen")
+        for (pair in words.chunked(2)) {
+            val keyboard = KeyboardModel(background = clock)
+            keyboard.wordLists = mapOf(KeyboardLanguage.German to WordList(pair.map { it to 150 }))
+            keyboard.start(KeyboardField(capitals = Capitals.None), FakeField())
+            for (c in "zusa") keyboard.tap(keyboard.rows.flatten().first { it.id == "key-$c" }, 0)
+            val host = HeadlessWindow(360, 400, clock = clock) { KeyboardView(keyboard) }
+            host.advance(50)
+            host.renderFrame()
+            for (word in pair) {
+                val at = keyboard.suggestions.indexOfFirst { it.word == word }
+                val place = host.find { it.key == "suggestion-$at" }.single().bounds
+                // Found by the text as it was painted: the painter would have cut one that is too wide.
+                val written = host.find { it.text == fitted(word) }.single().bounds
+                assertTrue(written.x >= place.x && written.x + written.width <= place.x + place.width, "$word: $written in $place")
+            }
+            host.screenshot(java.io.File("build/keyboard", "strip-long-${pair[0].length}.png"))
+            host.dispose()
+        }
+        assertEquals("zusammengefasst", fitted("zusammengefasst"), "smaller, but whole")
+        val shown = fitted("zusammengehörigkeitsgefühl")
+        assertTrue(shown.startsWith("zusam\u2026") && shown.endsWith("gefühl"), "$shown: such words are told apart by their ends")
+    }
+
     @Test
     fun theStripHasTheWordsThatGoOnBeforeTheNearOnes() {
         val field = FakeField()

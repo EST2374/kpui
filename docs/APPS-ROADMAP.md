@@ -2864,6 +2864,9 @@ among what replaces Samsung's apps; this builds it.
   death have none. Words of two and three letters wait for their space, since "bee" is mostly the beginning of "been". The
   emoji list is loaded when the first such word is typed, not with the keyboard. A switch in the settings turns it off.
   `EmojiForWordsTest`.
+- **Long words in the strip** (2026-12-24, sprint 7; found on the emulator). "zusammengefasst" ran over its neighbour's place
+  and the edge of the screen. A word too long for its third is written smaller, down to 11 px; of one that is too long
+  even so ("Zusammengehörigkeitsgefühl") the middle goes, since such words are told apart by their ends.
 
 ### W11 · Log viewer and database client
 
