@@ -1710,8 +1710,9 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun isDarkBehindNavigationBar(): Boolean? {
         val said = contentIsDarkBehindButtons ?: contentIsDark ?: SystemAppearance.contentIsDark
         return when {
-            // The keyboard is part of the safe area; the bar is at the foot of it.
-            barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
+            // The keyboard is part of the safe area; the bar is at the foot of it, or at a side
+            // and nothing but the keyboard is at the foot.
+            barBottom + SystemAppearance.keyboardHeight < height - 0.5f -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
             barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             else -> said

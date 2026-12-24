@@ -283,6 +283,25 @@ class SystemBarsTest {
     }
 
     @Test
+    fun withTheKeyboardOpenTheButtonsAtASideStillFollowWhatIsBehindThem() {
+        // On its side: the buttons at the right, and at the foot nothing but the keyboard.
+        SystemAppearance.safeArea = Edges(20f, 30f, 80f, 0f)
+        SystemAppearance.keyboardHeight = 80f
+        val (window, _) = window {
+            div {
+                row(); sizeFull(); bg(page)
+                div { flex1() }
+                div { w(30.px); bg(head) }
+            }
+        }
+        assertEquals(true, window.isDarkBehindNavigationBar())
+        // Upright they are at the foot of the keyboard, whose height is without them.
+        SystemAppearance.safeArea = Edges(20f, 0f, 110f, 0f)
+        window.redraw()
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
     fun aHostCanAskForTheColourAtTheFoot() {
         val (window, screen) = window {
             div { col(); sizeFull(); div { flex1() }; div { h(50.px); bg(if (flag) head else foot) } }
