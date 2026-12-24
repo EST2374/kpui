@@ -1738,7 +1738,7 @@ class LauncherView(
             }
         }
         val apps = model.widgetApps
-        if (apps.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        if (apps.isEmpty()) text("No widgets to add. They come with apps: install one that has a widget, and it shows up here.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
         div {
             // A new list for every app opened, so it starts at its top and not where the last one
             // was scrolled to; the list of apps keeps its place.

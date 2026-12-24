@@ -3,9 +3,7 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
@@ -23,6 +21,10 @@ private val moonColor = rgb(0x9AA8C4)
 
 /** Rain and snow, and the chance of them. */
 private val rainColor = rgb(0x3E8ED0)
+
+/** What the app says when the location is allowed and the phone still does not know where it is. */
+private const val LOCATION_NOT_FOUND =
+    "Your place could not be found. Check that the location is on in the phone's settings, or find a place by its name."
 
 /** How much room the day's scene keeps below the weather's type, for its house, train or park. */
 private const val SCENE_STAGE = 228
@@ -148,7 +150,7 @@ class WeatherView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The units the user picked; render reads them, so a change draws the page again.
@@ -182,7 +184,7 @@ class WeatherView(
                 WeatherScreen.Places -> placesScreen()
             }
         }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     private fun Div.home() {
@@ -239,6 +241,9 @@ class WeatherView(
                 else -> "No weather yet."
             }
             text(what) { color(palette.textMuted); textCenter() }
+            if (place.id !in model.loading) {
+                div { mt(8.px); pill("try-again", "Try again", filled = true) { model.refresh() } }
+            }
         }
     }
 
@@ -251,9 +256,18 @@ class WeatherView(
             text("Where would you like the weather for?") { color(palette.textMuted); textCenter() }
             if (model.canLocate) {
                 pill("use-location", if (model.locating) "Finding you..." else "Use my location", filled = true) { model.useLocation() }
+                whyNotHere()?.let { why -> text(why) { size(14.px); color(palette.textMuted); textCenter() } }
             }
             pill("find-place", "Find a place", filled = !model.canLocate) { model.openPlaces() }
         }
+    }
+
+    /** Why the page still asks for a place although "Use my location" was tapped; `null` before that. */
+    private fun whyNotHere(): String? = when {
+        model.locating -> null
+        model.location == PermissionState.DeniedForGood -> "The app may not use your location. The button opens the settings, where you can allow it."
+        model.locateFailed -> LOCATION_NOT_FOUND
+        else -> null
     }
 
     private fun Div.now(place: Place, forecast: Forecast, at: Long) {
@@ -523,14 +537,18 @@ class WeatherView(
         val palette = theme.palette
         if (model.canLocate && model.here == null) {
             div {
-                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); px(16.px); h(64.px); cursorPointer(); drop(palette.surface, 18f)
+                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); px(16.px); py(8.px); minH(64.px); cursorPointer(); drop(palette.surface, 18f)
                 active { bg(palette.surfacePressed) }
                 onClick { model.useLocation() }
                 icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
                 div {
                     col(); flex1()
                     text(if (model.locating) "Finding you..." else "Use my location") { size(16.px) }
-                    val why = if (model.location == PermissionState.DeniedForGood) "Allow the location in the settings" else "The weather where you are"
+                    val why = when {
+                        model.location == PermissionState.DeniedForGood -> "Allow the location in the settings"
+                        model.locateFailed && !model.locating -> LOCATION_NOT_FOUND
+                        else -> "The weather where you are"
+                    }
                     text(why) { size(13.px); color(palette.textMuted) }
                 }
             }

@@ -3,10 +3,8 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -65,7 +63,7 @@ class CalendarView(
     internal val hours = ScrollHandle()
     internal var hoursPlaced = false
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     internal var asking: Confirmation? by state(null)
 
     // The question which times of a series are meant, and what to do with the answer.
@@ -92,7 +90,7 @@ class CalendarView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
         subscribeDialog(model)
@@ -118,7 +116,7 @@ class CalendarView(
         val editor = model.editor
         if (model.nav.top == CalendarScreen.Edit && editor != null && editor.changed) {
             asking = Confirmation(
-                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard",
+                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard", cancel = "Keep editing",
             ) { model.closeEditor() }
             return true
         }

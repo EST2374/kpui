@@ -1200,7 +1200,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the label, a row that adds one, the caret in a new row) with two copies of the view and the
     model's five functions each. *Would help:* a component for an editable list of labelled
     values, or at least an example of the pattern with a generic row type.
-142. **What made T7 easy:** `confirmDialog` from the apps' `Confirm.kt` gave deleting a contact
+142. **What made T7 easy:** `confirmDialog` (then in the apps, now in kpui-components) gave deleting a contact
     the same question as every other app in one line; `chip` made the labels; and
     `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
     a failed write.
@@ -1429,7 +1429,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in
     `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
-    kpui-components, so that apps need no shared module of their own for them.
+    kpui-components, so that apps need no shared module of their own for them. *Done:*
+    `corners(radius)` cuts the corners as the theme says, and `confirmDialog(asking, onClose)`
+    is in kpui-components. The keyboard and all the apps use them; `Confirm.kt` keeps only the
+    words of a question asked often (`discardChanges`).
 173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
     Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
     only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the

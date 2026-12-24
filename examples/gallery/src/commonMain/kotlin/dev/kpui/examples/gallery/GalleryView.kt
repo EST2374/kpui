@@ -112,7 +112,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private var pills by state(false)
     private var rtl by state(rightToLeft)
     private var menuOpen by state(false)
-    private var dialogOpen by state(false)
+    private var asking by state<Confirmation?>(null)
     private var sheetOpen by state(false)
     private var contextAt by state<Point?>(null)
     private var picked by state("Nothing chosen yet.")
@@ -248,15 +248,12 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                 }
             }
             button("Dialog") {
-                onClick { dialogOpen = true }
-                dialog(dialogOpen, onClose = { dialogOpen = false }, title = "Discard the draft?") {
-                    caption("The changes since it was last saved are lost.")
-                    div {
-                        row(); gap(8.px); justifyEnd()
-                        button("Keep editing") { onClick { dialogOpen = false } }
-                        button("Discard", ButtonVariant.Danger) { onClick { picked = "Discard"; dialogOpen = false } }
-                    }
+                onClick {
+                    asking = Confirmation(
+                        "Discard the draft?", "The changes since it was last saved are lost.", "Discard", cancel = "Keep editing",
+                    ) { picked = "Discard" }
                 }
+                confirmDialog(asking, onClose = { asking = null })
             }
             button("Sheet") {
                 onClick { sheetOpen = true }

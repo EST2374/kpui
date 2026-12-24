@@ -9,6 +9,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-web`: `Window.pickFiles` opens the browser's file picker and `Window.shareFiles` its share
   sheet, or downloads the files where the browser shares none of that kind. So far both did
   nothing in a page.
+- `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
+  done, with the question as a value (`Confirmation`: title, detail, the name of the action and
+  what it does). The focus starts on the button that leaves things as they are.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

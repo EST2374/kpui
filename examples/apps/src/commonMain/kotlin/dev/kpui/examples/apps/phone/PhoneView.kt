@@ -3,13 +3,13 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
@@ -78,10 +78,7 @@ class PhoneView(
     // Made when it is first looked at.
     private val accountPage by lazy { account?.view(onBack = { syncing = false }) }
 
-    /** Whether "Discard your changes?" is up over the contact editor. */
-    private var discarding: Boolean by state(false)
-
-    /** "Delete this contact?" while it is asked, over the contact editor. */
+    /** "Delete this contact?" or "Discard your changes?" while it is asked, over the contact editor. */
     private var confirming: Confirmation? by state(null)
 
     /** Opens the screen of the contacts' account. */
@@ -261,10 +258,8 @@ class PhoneView(
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(if (contacts.query.isBlank()) "No contacts yet." else "No contact matches.") {
-                    color(palette.textMuted)
-                }
+                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
+                else emptyPage("No contact matches.")
             }
             return
         }
@@ -477,7 +472,8 @@ class PhoneView(
     private fun ParentElement.contactEditor(editor: ContactEditorModel) {
         val palette = theme.palette
         fun leave() {
-            if (editor.changed) discarding = true else editor.close()
+            if (!editor.changed) editor.close()
+            else confirming = discardChanges(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.") { editor.close() }
         }
         div {
             col(); flex1(); minH(0.px)
@@ -540,7 +536,14 @@ class PhoneView(
                 if (!model.contactsOnly) div {
                     id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
                     role(Role.Button); active { opacity(0.6f) }
-                    onClick { model.editElsewhere() }
+                    onClick {
+                        // The number goes along; anything else that was typed does not.
+                        val typed = editor.draft
+                        if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
+                        else confirming = discardChanges(
+                            "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
+                        ) { model.editElsewhere() }
+                    }
                     text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
                 }
                 if (editor.id != null) {
@@ -551,7 +554,7 @@ class PhoneView(
                         onClick {
                             if (editor.canDelete) {
                                 val who = editor.name.trim().ifEmpty { "This contact" }
-                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.") { editor.delete() }
+                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
                             }
                         }
                         text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
@@ -559,21 +562,7 @@ class PhoneView(
                 }
             }
         }
-        confirmDialog(confirming) { confirming = null }
-        dialog(discarding, onClose = { discarding = false }, title = "Discard your changes?") {
-            caption(if (editor.id == null) "The new contact is not saved yet." else "What you changed is not saved yet.")
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Keep editing") { onClick { discarding = false } }
-                button("Discard", ButtonVariant.Danger) {
-                    id("editor-discard")
-                    onClick {
-                        discarding = false
-                        editor.close()
-                    }
-                }
-            }
-        }
+        confirmDialog(confirming, onClose = { confirming = null })
     }
 
     /** A row that adds an empty number or address to the editor. */
@@ -799,12 +788,11 @@ class PhoneView(
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(when {
-                    calls.calls.isEmpty() -> "No calls yet."
-                    calls.query.isNotBlank() -> "No call matches."
-                    else -> "No missed calls."
-                }) { color(palette.textMuted) }
+                when {
+                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
+                    calls.query.isNotBlank() -> emptyPage("No call matches.")
+                    else -> emptyPage("No missed calls.")
+                }
             }
             return
         }

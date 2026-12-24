@@ -1,8 +1,6 @@
 package dev.kpui.examples.isle.web
 
 import dev.kpui.*
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import java.io.File
@@ -136,7 +134,8 @@ internal class BackupView(val model: BackupModel) : View() {
                     "Replace",
                 ) { model.start { replace(backup) } }
             },
-        ) { model.leave() }
+            onClose = model::leave,
+        )
         div {
             // The default apps' header (docs/LOOK.md).
             row(); itemsCenter(); h(60.px); px(20.px); flexNone()

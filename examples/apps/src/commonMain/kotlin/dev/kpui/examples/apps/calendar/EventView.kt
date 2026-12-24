@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
@@ -119,7 +118,7 @@ private fun askDelete(view: CalendarView, event: EventDraft) {
     val scopes = EventEditorModel.scopesOf(event)
     val what = if (event.task != null) "task" else if (event.isReminder) "reminder" else "event"
     if (scopes.isEmpty()) {
-        view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }) { view.model.deleteOpened(EditScope.All) }
+        view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }, "Delete") { view.model.deleteOpened(EditScope.All) }
     } else {
         view.askingScope = ScopeQuestion("Delete which?", scopes) { view.model.deleteOpened(it) }
     }
@@ -406,7 +405,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
                         return@onClick
                     }
                     val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
-                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where") { view.model.deleteCalendar(old.id) }
+                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where", "Delete") { view.model.deleteCalendar(old.id) }
                 }
             }
             div { flex1() }
