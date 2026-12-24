@@ -1107,7 +1107,16 @@ class TextInput internal constructor(
         return !event.propagating
     }
 
-    private fun singleLine(text: String): String = text.filter { it != '\n' && it != '\r' && it != '\t' }
+    /**
+     * What typing adds to a single line. A break at an end is an Enter and goes with nothing in
+     * its place; one between words comes from more than a key, such as a keyboard's clipboard or
+     * its suggestions, and becomes a space as in [pastedText].
+     */
+    private fun singleLine(text: String): String {
+        if (text.none { it == '\n' || it == '\r' || it == '\t' }) return text
+        val words = text.trim { it == '\n' || it == '\r' || it == '\t' }
+        return joinedLines(words).replace('\t', ' ')
+    }
 
     /** Line breaks as one line feed, as a text area keeps them, whatever the platform sends. */
     private fun lineFeeds(text: String): String =
@@ -1118,7 +1127,9 @@ class TextInput internal constructor(
 
     /** What pasting adds: on a single line, the lines of the pasted text with spaces between them. */
     private fun pastedText(text: String): String =
-        if (isMultiLine) lineFeeds(text) else text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+        if (isMultiLine) lineFeeds(text) else joinedLines(text)
+
+    private fun joinedLines(text: String): String = text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
 
     /**
      * What an input method composes replaces the selection on screen, not in the value: the

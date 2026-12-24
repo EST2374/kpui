@@ -1718,6 +1718,24 @@ class WindowTest {
     }
 
     @Test
+    fun linesThatReachASingleLineAtOnceKeepTheirWordsApart() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        host.clipboardText = "Mill Road 5\r\n1040 Vienna"
+        window.keyDown("v", Modifiers(control = true))
+        assertEquals("Mill Road 5 1040 Vienna", view.text)
+        // A soft keyboard's own clipboard commits its text like a word that was typed.
+        window.redraw()
+        window.textInput("\nMill Road 5\r\n1040\tVienna\n")
+        assertEquals("Mill Road 5 1040 ViennaMill Road 5 1040 Vienna", view.text)
+        window.redraw()
+        window.textInput("\n")
+        assertEquals("Mill Road 5 1040 ViennaMill Road 5 1040 Vienna", view.text, "a line break alone types nothing")
+    }
+
+    @Test
     fun altGrWithALetterTypesItAndIsNoShortcut() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px) } }
