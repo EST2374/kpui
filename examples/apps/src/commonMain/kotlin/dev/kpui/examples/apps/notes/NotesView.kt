@@ -1,9 +1,9 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
-import dev.kpui.examples.apps.Confirmation
+import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
@@ -49,7 +49,7 @@ class NotesView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The open note's editor is a view of its own: typing renders it and not the list.
@@ -75,7 +75,7 @@ class NotesView(
                 NotesScreen.Account -> account?.let { child(it) }
             }
         }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -116,6 +116,7 @@ class NotesView(
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }
+        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         val columns = if (windowSize().width >= 640f) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes
@@ -210,7 +211,6 @@ class NotesView(
     // The trash
     // -----------------------------------------------------------------------------------------
 
-    private var confirmingEmpty by state(false)
 
     private fun Div.trashScreen() {
         val palette = theme.palette
@@ -222,7 +222,11 @@ class NotesView(
                 div {
                     id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
                     active { bg(palette.surfacePressed) }
-                    onClick { confirmingEmpty = true }
+                    onClick {
+                        asking = Confirmation(
+                            "Empty the trash?", "${model.trash.size} ${if (model.trash.size == 1) "note is" else "notes are"} deleted for good.", "Delete",
+                        ) { model.emptyTrash() }
+                    }
                     text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
                 }
             }
@@ -249,17 +253,9 @@ class NotesView(
                     text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
                     smallButton("restore-${note.name}", "Restore", palette.accent) { model.restore(note) }
                     smallButton("delete-${note.name}", "Delete", palette.danger) {
-                        asking = Confirmation("Delete this note for good?", "${title.ifEmpty { "The note" }} cannot be brought back.") { model.deleteForever(note) }
+                        asking = Confirmation("Delete this note for good?", "${title.ifEmpty { "The note" }} cannot be brought back.", "Delete") { model.deleteForever(note) }
                     }
                 }
-            }
-        }
-        dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
-            text("${trash.size} ${if (trash.size == 1) "note is" else "notes are"} deleted for good.") { color(palette.textMuted) }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { onClick { confirmingEmpty = false } }
-                button("Delete", ButtonVariant.Danger) { id("confirm-empty"); onClick { model.emptyTrash(); confirmingEmpty = false } }
             }
         }
     }
@@ -287,7 +283,7 @@ class NotesView(
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // Which toggle lists the reading view has folded; a change renders the note again.
@@ -299,7 +295,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
@@ -385,7 +381,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         bottomBar()
         insertFab()
         // Above the bar with "Checklist" and the time of the last edit.
-        model.exported?.let { exportBar(it, above = 64f) }
+        val removed = draft.removed
+        val exported = model.exported
+        if (removed != null) {
+            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(64.px) })
+        } else if (exported != null) exportBar(exported, above = 64f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -634,9 +634,7 @@ private fun TextInput.bareField(palette: Palette, placeholder: String) {
 /** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
 private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     val palette = theme.palette
-    // The drop at a small size: its square corner shrinks with the box below 20 px.
-    val r = (side * 0.3f).px
-    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
+    size(side.px); flexNone(); row(); center(); tickCorners(side)
     if (checked) {
         bg(palette.accent)
         icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }
@@ -662,7 +660,7 @@ private fun Div.exportBar(result: ExportResult, above: Float = 28f) {
         else -> "${result.written} $notes exported"
     }
     snackbar(message, style = { id("export-bar"); right(96.px); bottom(above.px) }) {
-        // Why, as the platform said it: a full disk, a folder that is gone.
-        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
+        // Why, and what to do about it: a full disk, a folder that is gone.
+        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(4) }
     }
 }

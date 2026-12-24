@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.camera
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
 import kotlin.math.PI
@@ -13,17 +16,18 @@ private val White = Color.White
 private val Dim = rgba(255, 255, 255, 0.7f)
 private val Chip = rgba(255, 255, 255, 0.14f)
 private val Shade = rgba(0, 0, 0, 0.45f)
-private val Accent = KpuiGreen.Dark
+private val Accent get() = AppLook.color?.dark ?: KpuiGreen.Dark
 
 /** Text on [Accent], which is light enough to need dark type (6.9:1). */
-private val OnAccent = KpuiGreen.OnDark
+private val OnAccent get() = AppLook.color?.onDark ?: KpuiGreen.OnDark
 private val Sun = rgb(0xF2C14E)
 private val Record = rgb(0xE5484D)
 
 /** The camera's theme: dark whatever the system says, as a viewfinder is. */
-fun cameraThemes(): Themes = Themes(
-    light = Theme.dark().withAccent(Accent, onAccent = OnAccent),
-    dark = Theme.dark().withAccent(Accent, onAccent = OnAccent),
+fun cameraThemes(): Themes = AppThemes(
+    light = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark),
+    dark = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark),
+    follows = Follows.ShapeAndColour,
     mode = ThemeMode.Dark,
 )
 
@@ -437,6 +441,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             col(); flex1(); center(); gap(12.px); px(32.px)
             icon(CameraIcons.Camera) { size(64.px); stroke(1.4f); color(Dim) }
             text(reason) { color(White); textCenter() }
+            div {
+                col(); itemsCenter(); gap(12.px); mt(8.px)
+                pill("camera-again", "Try again", filled = true) { model.tryAgain() }
+                if (model.canStartOver) pill("camera-back", "Take photos with the back camera", filled = false) { model.startOver() }
+            }
         }
     }
 

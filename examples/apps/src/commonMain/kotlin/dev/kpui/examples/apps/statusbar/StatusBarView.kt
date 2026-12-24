@@ -17,8 +17,14 @@ private const val SWIPE_AWAY = 0.33f
 /** The same for a flick, in logical pixels a second. */
 private const val SWIPE_FLING = 500f
 
+/** Takes a card back that a finger swiped less far. */
+private val CARD_SPRING = Spring(240)
+
 /** The widest the song's pill gets, and how long it takes to come and go. */
 private const val PILL_WIDTH = 104f
+
+/** The widest a pill with a few letters gets: "12 stops" fits. */
+private const val LIVE_WIDTH = 96f
 private const val PILL_MILLIS = 220
 
 /** How many notifications the bar has room for beside the clock; the rest are a dot. */
@@ -94,8 +100,48 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
         }
         barSides(model) {
             text(model.status.time) { size(13.px); weight(FontWeight.Medium); flexNone() }
+            livePill()
             pill()
             glyphs()
+        }
+    }
+
+    // What the pill of something going on says while it goes, once the model has none.
+    private var goingOn: BarNotification? = null
+
+    /**
+     * What goes on right now, in the few letters it has for the bar, on a drop as the song's:
+     * a journey's next departure. A tap opens it. It keeps its width: letters cut short would
+     * say nothing.
+     */
+    private fun ParentElement.livePill() {
+        val live = model.live
+        val note = live?.also { goingOn = it } ?: goingOn ?: return
+        div {
+            id("live-pill")
+            role(Role.Button); label("${note.app}, ${note.title}, ${note.live}")
+            row(); itemsCenter(); h(100.percent); flexNone(); overflowHidden(); cursorPointer()
+            animate(if (live != null) 1f else 0f, PILL_MILLIS, Easing.EaseOut, from = 0f) { t ->
+                maxW((LIVE_WIDTH * t).px); opacity(t)
+            }
+            active { opacity(0.7f) }
+            onClick { if (!pulling) model.live?.let(model::open) }
+            pillBox {
+                note.glyph?.let { img(it) { size(13.px); flexNone(); tint() } }
+                text(note.live) { size(12.px); weight(FontWeight.Medium); flexNone() }
+            }
+        }
+    }
+
+    // What a pill's words stand on. White ones need something dark behind them on any wallpaper.
+    private fun ParentElement.pillBox(content: Div.() -> Unit) {
+        val palette = theme.palette
+        val dark = model.backdrop?.light == false
+        div {
+            row(); itemsCenter(); gap(5.px); h(20.px); minW(0.px); shrink(); pl(3.px); pr(8.px)
+            rounded(8.px, 2.px, 8.px, 8.px)
+            bg(if (dark) Color.Black.withAlpha(0.42f) else palette.text.withAlpha(0.12f))
+            content()
         }
     }
 
@@ -109,7 +155,6 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
     private fun ParentElement.pill() {
         val media = model.media?.also { song = it } ?: song ?: return
         val palette = theme.palette
-        val backdrop = model.backdrop
         div {
             id("media-pill")
             role(Role.Button); label("${media.title}, ${media.artist}")
@@ -120,22 +165,21 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
             }
             active { opacity(0.7f) }
             onClick { if (!pulling && model.pill) model.toggleMedia() }
-            div {
-                row(); itemsCenter(); gap(5.px); h(20.px); minW(0.px); shrink(); pl(3.px); pr(8.px)
-                rounded(8.px, 2.px, 8.px, 8.px)
-                // White words need something dark behind them on any wallpaper.
-                bg(if (backdrop?.light == false) Color.Black.withAlpha(0.42f) else palette.text.withAlpha(0.12f))
+            pillBox {
                 val cover = media.cover
                 if (cover != null) img(cover) { size(14.px); rounded(5.px, 1.px, 5.px, 5.px); fit(ObjectFit.Cover); flexNone() }
                 else icon(NOTE) { size(13.px); stroke(2.2f); color(palette.text); flexNone() }
-                text(media.title) { size(12.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
+                // Beside something going on, only the cover has room: of the name a letter would be left.
+                if (model.live != null) pr(3.px)
+                else text(media.title) { size(12.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
             }
         }
     }
 
     private fun ParentElement.glyphs() {
-        val withIcon = (if (model.pill) model.listed else model.notifications).filter { it.glyph != null }.distinctBy { it.app }
-        for (notification in withIcon.take(BAR_GLYPHS)) img(glyphFor(notification.glyph!!)) { size(15.px); flexNone() }
+        val live = model.live
+        val withIcon = (if (model.pill) model.listed else model.notifications).filter { it.glyph != null && it !== live }.distinctBy { it.app }
+        for (notification in withIcon.take(BAR_GLYPHS)) img(notification.glyph!!) { size(15.px); flexNone(); tint() }
         if (withIcon.size > BAR_GLYPHS) div { id("more-glyphs"); size(4.px); roundedFull(); bg(theme.palette.text); flexNone() }
     }
 }
@@ -154,8 +198,6 @@ private fun ParentElement.barSides(model: StatusBarModel, start: Div.() -> Unit)
         signs(model.status)
     }
 }
-
-internal fun glyphFor(glyph: Glyph): Image = if (theme.isDark) glyph.onDark else glyph.onLight
 
 /** The phone's signs, from the quietest to the battery. */
 private fun ParentElement.signs(status: BarStatus) {
@@ -255,22 +297,22 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         onMouseUp { event -> end(event.velocityX, event.velocityY) }
         onPressCancel { cancel() }
         val target = if (model.pull >= 0f) model.pull else if (model.open) 1f else 0f
-        val millis = if (model.pull >= 0f) 0 else StatusBarModel.GLIDE_MILLIS
+        val held = model.pull >= 0f
         // What is below the panel's edge: dimmed, as under a sheet.
         div {
             id("shade-scrim")
             absolute(); inset(0.px)
-            animate(target, millis, Easing.EaseOut, from = 0f) { t -> bg(Color.Black.withAlpha(0.45f * t)) }
+            animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> bg(Color.Black.withAlpha(0.45f * t)) }
         }
         // A blind: the box slides down and what is in it slides up by as much, so that the
         // content stands still while the edge passes over it. Nothing is laid out again.
         div {
             id("shade-blind")
             absolute(); inset(0.px); overflowHidden(); drop(28f)
-            animate(target, millis, Easing.EaseOut, from = 0f) { t -> translate(0.px, (-(1f - t) * height).px) }
+            animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> translate(0.px, (-(1f - t) * height).px) }
             div {
                 absolute(); inset(0.px); col(); bg(theme.palette.window)
-                animate(target, millis, Easing.EaseOut, from = 0f) { t -> translate(0.px, ((1f - t) * height).px) }
+                animate(target, StatusBarModel.SPRING, held, model.speed, from = 0f) { t -> translate(0.px, ((1f - t) * height).px) }
                 child(content)
             }
         }
@@ -310,6 +352,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             Gesture.Swipe -> {
                 val far = abs(content.swipe) > width * SWIPE_AWAY || abs(velocityX) > SWIPE_FLING
                 if (far) pressed?.let { model.dismiss(it) }
+                content.swipeSpeed = velocityX
                 content.swiped = null
                 content.swipe = 0f
             }
@@ -338,6 +381,9 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         /** The card under a sideways finger, by its stack's key, and how far it is. */
         var swiped: String? by state(null)
         var swipe: Float by state(0f)
+
+        // How fast the finger let go of the card, in pixels a second.
+        var swipeSpeed: Float by state(0f)
 
         override fun render(): Element = div {
             id("shade-content")
@@ -501,7 +547,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         /** A card follows the finger that swipes it, and fades as it goes. */
         private fun Div.slides(key: String) {
             val moved = swiped == key
-            animate(if (moved) swipe else 0f, if (moved) 0 else 180, Easing.EaseOut) { x ->
+            animate(if (moved) swipe else 0f, CARD_SPRING, held = moved, velocity = swipeSpeed) { x ->
                 translate(x.px, 0.px)
                 if (x != 0f) opacity((1f - abs(x) / width.coerceAtLeast(1f)).coerceIn(0f, 1f))
             }
@@ -512,7 +558,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             val palette = theme.palette
             size(32.px); roundedFull(); row(); center(); flexNone(); bg(palette.text.withAlpha(0.08f))
             val glyph = notification.glyph
-            if (glyph != null) img(glyphFor(glyph)) { size(18.px) }
+            if (glyph != null) img(glyph) { size(18.px); tint() }
             else icon(SettingsIcons.Bell) { size(18.px); stroke(1.8f); color(palette.text) }
         }
 
@@ -549,7 +595,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                         onClick { if (!dragged) model.act(notification, i) }
                         if (pictures) {
                             size(40.px); row(); center(); flexNone(); roundedFull(); bg(palette.text.withAlpha(0.08f))
-                            img(glyphFor(notification.actionGlyphs[i]!!)) { size(20.px) }
+                            img(notification.actionGlyphs[i]!!) { size(20.px); tint() }
                         } else {
                             h(36.px); px(12.px); row(); itemsCenter(); minW(0.px); drop(palette.accent.withAlpha(0.14f), 12f)
                             text(name) { size(13.px); color(palette.accent); ellipsis() }

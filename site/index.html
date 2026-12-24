@@ -21,6 +21,7 @@
         <a href="#apps">Apps</a>
         <a href="#numbers">Numbers</a>
         <a href="#status">Status</a>
+        <a href="guide/">Using the apps</a>
         <a class="keep" href="docs/">Docs</a>
         <a class="keep" href="components/">Components</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -38,11 +39,14 @@
           the Zed editor, to Kotlin: state in entities, views that are reused when nothing
           changed, a flat display list and a GPU renderer of its own. One code base runs on the
           desktop, as a native program, on Android, including plain Android projects, and in the
-          browser. A code editor and thirteen example apps are built on it, and they are what decides
+          browser. A code editor and more than twenty example apps are built on it, and they are what decides
           what comes next.
         </p>
+        <p class="more">Here for the apps, not for the code? <a href="guide/">Using the kpui apps</a>
+          says in plain words what there is and how to try it.</p>
         <div class="actions">
           <a class="btn primary" href="docs/getting-started.html">Get started</a>
+          <a class="btn" href="try/">Try the apps</a>
           <a class="btn" href="gallery/">Try the gallery</a>
           <a class="btn" href="docs/">Documentation</a>
           <a class="btn" href="https://github.com/EST2374/kpui">View on GitHub</a>
@@ -113,7 +117,7 @@
         <h2>The same counter, live</h2>
         <p>
           This is not a picture: kpui draws the counter from the code above in this page,
-          compiled to WebAssembly and drawn with WebGPU. Click it, or Tab to it and press Space.
+          compiled to WebAssembly and drawn with WebGPU, or WebGL 2 where there is none. Click it, or Tab to it and press Space.
           The <a href="components/">components</a> have a live demo each, and the
           <a href="gallery/">gallery</a> shows all of them in one window.
         </p>
@@ -156,14 +160,14 @@
       </article>
       <article>
         <h3><a href="components/">Components</a></h3>
-        <p>Buttons, switches, sliders, text fields, menus, dialogs, sheets, a drawer, a command
-          palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
+        <p>Buttons, switches, sliders, text fields, date and time pickers, menus, dialogs, sheets,
+          snackbars, a drawer, a command palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
           for custom drawing.</p>
       </article>
       <article>
         <h3>Its own GPU renderer</h3>
-        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into four kinds of
-          instances with a glyph atlas, and WGSL shaders draw them with WebGPU.</p>
+        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into a few kinds
+          of instances with a glyph atlas, and shaders draw them with WebGPU or WebGL 2.</p>
       </article>
       <article>
         <h3>The platform, from common code</h3>
@@ -174,7 +178,8 @@
       <article>
         <h3>Screen readers</h3>
         <p>Roles, labels, values and actions on elements; TalkBack on Android, AT-SPI on Linux
-          through AccessKit, and the JVM's accessibility API, down to the lines of an editor.</p>
+          through AccessKit, the JVM's accessibility API down to the lines of an editor, and
+          ARIA in the browser.</p>
       </article>
       <article>
         <h3>Tests that look</h3>
@@ -190,7 +195,7 @@
           <article>
             <h3>Desktop, JVM</h3>
             <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code>
-              (Linux for now).</p>
+              (Linux and Windows).</p>
             <span class="tag ok">Linux · Windows · macOS</span>
           </article>
           <article>
@@ -226,45 +231,75 @@
       <h2>Built with kpui</h2>
       <p class="sub">The example apps are written the way an app developer would use kpui, and
         every rough edge they hit becomes an item on the roadmap. On Android they take over the
-        system's roles: home screen, phone, SMS, camera.</p>
+        system's roles: home screen, phone, SMS, camera. In the browser each one runs on its own,
+        with made-up contacts, photos and files: <a href="try/">see them all</a> or open one below.
+        <a href="guide/">Using the kpui apps</a> says what each one does and what it may see, without
+        any code.</p>
       <div class="apps">
         <figure>
-          <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
-               alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
-          <figcaption><strong>Launcher</strong> Pages, folders, widgets, search, a kids' mode</figcaption>
+          <a href="try/?app=launcher" tabindex="-1">
+            <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
+                 alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
+          </a>
+          <figcaption><strong><a href="try/?app=launcher">Launcher</a></strong> Pages, folders, widgets, search, a kids' mode</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
-                 alt="The notes app: pinned notes with checklists, and other notes below.">
-          </picture>
-          <figcaption><strong>Notes</strong> Markdown, tables, callouts, slides</figcaption>
+          <a href="try/?app=notes" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
+                   alt="The notes app: pinned notes with checklists, and other notes below.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=notes">Notes</a></strong> Markdown, tables, callouts, slides</figcaption>
         </figure>
         <figure>
-          <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
-               alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
-          <figcaption><strong>Weather</strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
+          <a href="try/?app=weather" tabindex="-1">
+            <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
+                 alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
+          </a>
+          <figcaption><strong><a href="try/?app=weather">Weather</a></strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
-                 alt="The files app: recent files, categories such as images and documents, and the storage.">
-          </picture>
-          <figcaption><strong>Files</strong> Folders, previews, sharing, a trash with undo</figcaption>
+          <a href="try/?app=files" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
+                   alt="The files app: recent files, categories such as images and documents, and the storage.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=files">Files</a></strong> Folders, previews, sharing, a trash with undo</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
-                 alt="The calculator: 12 × 37 with the result 444 above the keys.">
-          </picture>
-          <figcaption><strong>Calculator</strong> Scientific, programmer's mode, units</figcaption>
+          <a href="try/?app=calculator" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
+                   alt="The calculator: 12 × 37 with the result 444 above the keys.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=calculator">Calculator</a></strong> Scientific, programmer's mode, units</figcaption>
         </figure>
       </div>
-      <p class="more">Also: phone with call screen, messages with SMS and MMS, contacts, photos with
-        videos and an editor, camera, clock, music player and chat. Pictures rendered headless by
+      <ul class="try-row" aria-label="More apps to try in the browser">
+        <li><a href="try/?app=isle">Isle</a></li>
+        <li><a href="try/?app=phone">Phone</a></li>
+        <li><a href="try/?app=contacts">Contacts</a></li>
+        <li><a href="try/?app=messages">Messages</a></li>
+        <li><a href="try/?app=chat">Chat</a></li>
+        <li><a href="try/?app=calendar">Calendar</a></li>
+        <li><a href="try/?app=clock">Clock</a></li>
+        <li><a href="try/?app=photos">Photos</a></li>
+        <li><a href="try/?app=camera">Camera</a></li>
+        <li><a href="try/?app=music">Music</a></li>
+        <li><a href="try/?app=pdf">PDF reader</a></li>
+        <li><a href="try/?app=settings">Settings</a></li>
+        <li><a href="try/?app=viewer">Animation viewer</a></li>
+        <li><a href="try/?app=logs">Log viewer</a></li>
+        <li><a href="try/?app=database">Database</a></li>
+      </ul>
+      <p class="more">Isle is a second launcher, on an island in 3D. On Android the apps are the real ones:
+        calls, SMS and MMS, videos, widgets. Pictures rendered headless by
         <code>./gradlew :examples:desktop:appImages</code>.</p>
 
       <div class="editor-card">
@@ -274,6 +309,8 @@
             a file tree, tabs, split panes, go to file, a command palette and language servers
             for diagnostics and completion. On a phone it edits with touch, completes offline
             and opens projects served from a desktop.</p>
+          <p class="more"><a href="editor/">Try it in the browser</a> with a small sample project
+            or a folder of your own, which stays on your computer.</p>
         </div>
         <dl class="stats compact">
           <div><dt>Native, 100,000-line file on screen</dt><dd>243<span> ms</span></dd><p>JVM: 1.65 s</p></div>
@@ -326,14 +363,13 @@
         <h2>Early, and honest about it</h2>
         <p>
           kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API
-          can still change. About 1,200 tests run on the JVM, on Kotlin/Native, in a headless
-          Chrome and under qemu for ARM64.
+          can still change. About 1,400 tests of the libraries run on the JVM, on Kotlin/Native, in a
+          headless Chrome and under qemu for ARM64, and 1,900 more cover the example apps.
         </p>
         <p>
-          Still open, each with a design and an issue: GPU and native windows on macOS and
-          Windows, screen readers there, Linux phones on real hardware, iOS, and Safari, which
-          is unchecked. Further out: a component set on par with
-          Material, navigation, and the phone apps on F-Droid.
+          Still open: GPU and native windows on macOS, screen readers on macOS and Windows, Linux
+          phones on real hardware, iOS, and Safari, which is unchecked. The phone apps are
+          not released yet; until then you can <a href="try/">try them in the browser</a>.
         </p>
         <div class="actions">
           <a class="btn primary" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
@@ -39,7 +40,7 @@ private class ChatColors(
  * is darker on light pages and lighter on dark ones, with white or near-black on it, so that
  * both the accent as text and the text on it reach 4.5:1 (docs/DESIGN-STANDARDS.md).
  */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(rgb(0x0C7D5E), onAccent = Color.White),
     dark = Theme.dark().withAccent(rgb(0x23C498), onAccent = rgb(0x06231B)),
     mode = mode,
@@ -120,7 +121,7 @@ class ChatView(
             col(); flex1(); overflowYScroll()
             val chats = model.visibleChats
             if (chats.isEmpty()) {
-                div { p(24.px); justifyCenter(); row(); caption("No chats match “${model.search.trim()}”.") }
+                div { p(24.px); justifyCenter(); row(); caption(if (model.search.isBlank()) "No chats yet." else "No chats match “${model.search.trim()}”.") }
             }
             for ((index, chat) in chats.withIndex()) {
                 // No line under the last row, nor at either edge of the chosen one, whose own

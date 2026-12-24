@@ -1,11 +1,10 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -26,13 +25,18 @@ object CalendarIcons {
     const val Month = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4"
     const val Week = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM9.3 5.5V20M14.7 5.5V20"
     const val Day = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM7.5 9.5h9v5h-9z"
+    const val Tasks = "M3.5 7.5l2 2 3.5-4M3.5 16.5l2 2 3.5-4M12.5 8h8M12.500 17h8"
     const val List = "M9 6.5h11M9 12h11M9 17.5h11M4 6.5h1M4 12h1M4 17.5h1"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
     const val Alarm = "M12 7v5l3 2M12 4.5a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM4 5l3-2.5M20 5l-3-2.5"
     const val Place = "M12 21c-4-4.6-6.5-8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 13 16 16.4 12 21zM12 7.500a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.600z"
     const val Notes = "M5 6.5h14M5 11h14M5 15.500h9"
     const val Trash = "M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7"
+    const val Person = "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.5 20a7.5 7.5 0 0 1 15 0"
     const val Minus = "M5 12h14"
+    const val Open = "M6 9l6 6 6-6"
+    const val Closed = "M9 6l6 6-6 6"
     const val Calendars = "M4 7.500h16M4 12h16M4 16.500h16"
 }
 
@@ -44,7 +48,7 @@ internal fun Theme.eventGround(color: Color): Color = palette.surface.mix(color,
 
 /**
  * The calendar app's screen (APPS-ROADMAP.md, W12): a month over the chosen day, the hours of a
- * week or a day, and a list of what comes, switched by the bar at the bottom; an event's page,
+ * week or a day, a list of what comes and the tasks, switched by the bar at the bottom; an event's page,
  * its editor, the search and the calendars over them.
  */
 class CalendarView(
@@ -59,7 +63,7 @@ class CalendarView(
     internal val hours = ScrollHandle()
     internal var hoursPlaced = false
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     internal var asking: Confirmation? by state(null)
 
     // The question which times of a series are meant, and what to do with the answer.
@@ -75,16 +79,21 @@ class CalendarView(
         sync?.let { own(it.backend.onAccountChange(model::accountChanged)) }
     }
 
+    // Whether the tasks page lists what is done.
+    internal var showsDone: Boolean by state(false)
+
     private var menuOpen by state(false)
 
-    // The editor's list that is open: "repeat", "month", "end", "notify", "ring", "calendar".
+    // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
+    // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
+        subscribeDialog(model)
         navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 CalendarScreen.Pages -> pages()
@@ -92,11 +101,13 @@ class CalendarView(
                 CalendarScreen.Edit -> model.editor?.let { eventEditor(this@CalendarView, it) }
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
+                CalendarScreen.Import -> model.importing?.let { importPage(this@CalendarView, it) }
                 CalendarScreen.Account -> account?.let { child(it) }
             }
         }
         model.problem?.let { problem ->
-            snackbar(problem, action = "OK", onAction = { model.problem = null }, style = { id("problem"); bottom(28.px) })
+            val undo = model.undo
+            snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() }, style = { id("problem"); bottom(28.px) })
         }
     }
 
@@ -105,7 +116,7 @@ class CalendarView(
         val editor = model.editor
         if (model.nav.top == CalendarScreen.Edit && editor != null && editor.changed) {
             asking = Confirmation(
-                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard",
+                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard", cancel = "Keep editing",
             ) { model.closeEditor() }
             return true
         }
@@ -116,14 +127,16 @@ class CalendarView(
 
     private fun Div.pages() {
         header()
+        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         // The app's own calendars need no permission; without it only the phone's are missing.
         if (model.reads && !model.access.allowed) page() else accessGate(
             model.access, "Your calendar",
             "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
             CalendarIcons.Month,
-            // The calendars on the user's server are the app's own and need no permission.
-            instead = if (sync == null) null else {
-                { button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } } }
+            // The calendars on the user's server are the app's own, and like those from the web they need no permission.
+            instead = {
+                if (sync != null) button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } }
+                if (model.subscribes) button("Add a calendar from the web", ButtonVariant.Ghost) { id("access-web"); onClick { model.askSubscribe() } }
             },
         ) { page() }
         navigationBar {
@@ -131,25 +144,36 @@ class CalendarView(
             tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
             tab("tab-day", CalendarIcons.Day, CalendarPage.Day)
             tab("tab-list", CalendarIcons.List, CalendarPage.List)
+            if (model.keepsTasks) tab("tab-tasks", CalendarIcons.Tasks, CalendarPage.Tasks)
         }
     }
 
     private fun Div.page() = div {
         val palette = theme.palette
         relative(); col(); flex1(); minH(0.px)
+        // An empty day would look as if nothing were planned on the phone either.
+        if (model.noticesPhone) div {
+            id("phone-missing"); row(); itemsCenter(); flexNone(); mx(12.px); mb(8.px); pl(16.px); pr(4.px); minH(52.px)
+            drop(palette.surface, 16f)
+            text("The calendars on this phone do not show here.") { flex1(); minW(0.px); py(8.px); size(14.px) }
+            allowPhone(model)
+            iconButton("phone-missing-close", AppIcons.Close, "Leave it so") { model.hidePhoneNotice() }
+        }
         when (model.page) {
             CalendarPage.Month -> monthPage(this@CalendarView)
             CalendarPage.Week -> hoursPage(this@CalendarView, 7)
             CalendarPage.Day -> hoursPage(this@CalendarView, 1)
             CalendarPage.List -> agendaPage(this@CalendarView)
+            CalendarPage.Tasks -> tasksPage(this@CalendarView)
         }
-        if (model.writable.isNotEmpty()) div {
+        val tasks = model.page == CalendarPage.Tasks
+        if (tasks || model.writable.isNotEmpty()) div {
             id("new-event"); absolute(); right(20.px); bottom(16.px); size(60.px); row(); center(); cursorPointer()
             drop(22f); bg(palette.accent)
             if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
             active { opacity(0.8f) }
-            label("New event")
-            onClick { model.newEvent() }
+            label(if (tasks) "New task" else "New event")
+            onClick { if (tasks) model.newTask() else model.newEvent() }
             icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
     }
@@ -174,6 +198,9 @@ class CalendarView(
             menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                 item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
+                if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
+                if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }
@@ -182,6 +209,7 @@ class CalendarView(
     // The month shown, with its year when it is another one: "December", "Jan 2027".
     private fun title(): String {
         if (model.page == CalendarPage.List) return "Coming up"
+        if (model.page == CalendarPage.Tasks) return "Tasks"
         val date = CalendarDate.ofEpochDay(model.day)
         val name = CalendarText.month(date)
         return if (date.year == model.thisYear) name else "${name.take(3)} ${date.year}"
@@ -271,7 +299,7 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
     val today = day == model.today
     id("day-$day"); col(); itemsCenter(); flex1(); minW(0.px); minH(0.px); cursorPointer(); overflowHidden()
     if (titles) px(2.px)
-    label(CalendarText.long(day, null) + if (events.isEmpty()) "" else ", " + if (events.size == 1) "1 event" else "${events.size} events")
+    label(CalendarText.long(day, null) + count(events.count { it.task == null }, "event") + count(events.count { it.task != null }, "task"))
     selected(chosen)
     onClick { event ->
         // A second click, as on a desktop's calendars, writes an event into the day.
@@ -293,18 +321,24 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
             col(); gap(2.px); pt(3.px); wFull(); flex1(); minH(0.px); overflowHidden()
             for (event in events.take(MOST_TITLES)) div {
                 px(5.px); py(1.px); flexNone(); rounded(5.px, 2.px, 5.px, 5.px); bg(theme.eventGround(eventColor(model.colorOf(event))))
-                text(event.title.ifBlank { "Untitled" }) { size(11.px); ellipsis() }
+                text(event.title.ifBlank { "Untitled" }) { size(11.px); ellipsis(); if (event.isDone) { lineThrough(); color(palette.textMuted) } }
             }
         }
     } else {
-        div {
-            row(); gap(3.px); h(6.px); mt(2.px); itemsCenter()
-            for (event in events.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
-        }
+        div { h(6.px); mt(2.px); dots(model, events) }
     }
 }
 
+/** A dot for each calendar that has something open among [events], in its colour. */
+internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>) {
+    row(); gap(3.px); center()
+    for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
+}
+
 private const val MOST_TITLES = 8
+
+// ", 2 tasks", or nothing where there is none.
+private fun count(count: Int, one: String): String = if (count == 0) "" else ", $count $one" + if (count == 1) "" else "s"
 
 // The chosen day and what takes place on it.
 private fun Div.chosenDay(view: CalendarView) {
@@ -314,7 +348,9 @@ private fun Div.chosenDay(view: CalendarView) {
     text(dayHeading(model, model.day)) { px(20.px); pt(12.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
     div {
         id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); pb(88.px)
-        if (events.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
+        val late = if (model.day == model.today) model.overdue else emptyList()
+        if (events.isEmpty() && late.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
+        for (task in late) eventRow(model, task, model.day, taskTime(model, task))
         for (event in events) eventRow(model, event, model.day)
     }
 }
@@ -327,22 +363,53 @@ internal fun dayHeading(model: CalendarModel, day: Long): String = when (day - m
     else -> ""
 } + CalendarText.long(day, model.thisYear)
 
-/** One event in a list of the [day]: its time, a dot in its calendar's colour, what and where. */
+/** One event in a list of the [day]: its time, a dot in its calendar's colour, what and where. A task has a box to tick in the dot's place. */
 internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, day: Long, under: String? = null) = div {
     val palette = theme.palette
-    id("event-${event.id}-${event.start}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(12.px); minH(52.px); flexNone(); cursorPointer()
+    val late = event.task?.dated == true && !event.isDone && event.lastDay < model.today
+    id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(8.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
+    if (event.task != null) { gap(2.px); pl(4.px); py(4.px) } else { gap(12.px); pl(16.px); py(12.px) }
     drop(palette.surface, 18f)
     active { bg(palette.surfacePressed) }
     onClick { model.open(event) }
-    div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
+    if (event.task != null) tickBox(model, event) else div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
     div {
         col(); flex1(); minW(0.px); gap(2.px)
-        val over = event.lastDay < model.today || !event.allDay && maxOf(event.end, event.start) <= model.now
-        text(event.title.ifBlank { "Untitled" }) { size(16.px); color(if (over) palette.textMuted else palette.text); ellipsis() }
+        // A task is not over with its time, only when it is done.
+        val over = if (event.task != null) event.isDone else event.lastDay < model.today || !event.allDay && maxOf(event.end, event.start) <= model.now
+        text(event.title.ifBlank { "Untitled" }) { size(16.px); color(if (over) palette.textMuted else palette.text); ellipsis(); if (event.isDone) lineThrough() }
         val line = under ?: dayTime(event, day, model.is24Hour)
-        text(if (event.location.isBlank()) line else "$line · ${event.location}") { size(13.px); color(palette.textMuted); ellipsis() }
+        if (line.isNotEmpty() || event.location.isNotBlank()) text(listOf(line, event.location).filter { it.isNotBlank() }.joinToString(" · ")) { size(13.px); color(if (late) palette.danger else palette.textMuted); ellipsis() }
     }
-    if (event.isReminder) icon(CalendarIcons.Bell) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+    if (event.task != null) {
+        if (event.repeats) icon(AppIcons.Repeat) { size(16.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+    } else if (event.isReminder) icon(CalendarIcons.Bell) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+}
+
+/** The box that ticks [task] off, in its calendar's colour. */
+private fun ParentElement.tickBox(model: CalendarModel, task: CalendarEvent) = div {
+    val palette = theme.palette
+    val tint = eventColor(model.colorOf(task))
+    val writes = model.calendar(task.calendar)?.writable == true
+    id("tick-${task.id}"); size(44.px); row(); center(); flexNone(); roundedFull()
+    role(Role.Checkbox); checked(task.isDone); label("Done: " + task.title.ifBlank { "Untitled" })
+    if (writes) {
+        cursorPointer(); active { bg(palette.surfacePressed) }
+        onClick { model.tick(task) }
+    }
+    div {
+        size(24.px); row(); center(); drop(9f)
+        if (task.isDone) bg(tint) else border(2.px, tint)
+        if (task.isDone) icon(AppIcons.Check) { size(16.px); stroke(2.6f); color(palette.surface) }
+    }
+}
+
+/** When something found or late is or was: "Fri, 4 Dec · 9:00", and of a task without a day that it has none. */
+internal fun taskTime(model: CalendarModel, event: CalendarEvent): String {
+    if (event.task?.dated == false) return "No date"
+    val day = CalendarText.medium(event.firstDay, model.thisYear)
+    return if (event.task == null) day + " · " + CalendarWords.hours(event, model.is24Hour)
+    else "Due " + day + if (event.allDay) "" else ", " + CalendarWords.hours(event, model.is24Hour)
 }
 
 // The time of an event on one of its days: "9:00 – 10:30", "until 2:00", "All day · day 2 of 3".
@@ -373,9 +440,76 @@ private fun Div.agendaPage(view: CalendarView) {
         val (day, events) = days[index]
         col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
         text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
+        if (day == model.today) for (task in model.overdue) eventRow(model, task, day, taskTime(model, task))
         for (event in events) eventRow(model, event, day)
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The tasks
+// ---------------------------------------------------------------------------------------------
+
+private fun Div.tasksPage(view: CalendarView) {
+    val model = view.model
+    val open = model.openTasks
+    val done = model.doneTasks
+    if (open.isEmpty() && done.isEmpty()) {
+        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. The plus adds one.") else div { flex1() }
+        return
+    }
+    val today = model.today
+    // The groups that have something in them, in the order one has to do with them.
+    val groups = open.groupBy { task ->
+        when {
+            task.task?.dated == false -> "No date"
+            task.lastDay < today -> "Overdue"
+            task.firstDay <= today -> "Today"
+            task.firstDay == today + 1 -> "Tomorrow"
+            task.firstDay < today + 7 -> "In the next days"
+            else -> "Later"
+        }
+    }
+    val rows = ArrayList<Any>()
+    for ((name, tasks) in groups) {
+        rows.add(name)
+        rows.addAll(tasks)
+    }
+    if (open.isEmpty()) rows.add(NOTHING_OPEN)
+    if (done.isNotEmpty()) {
+        rows.add(DONE)
+        if (view.showsDone) rows.addAll(done)
+    }
+    list(
+        count = rows.size, key = { index -> rows[index].let { if (it is CalendarEvent) it.id else it } }, estimatedHeight = 60.px,
+        block = { id("tasks"); flex1(); px(12.px); pb(88.px) },
+    ) { index ->
+        val palette = theme.palette
+        when (val row = rows[index]) {
+            is CalendarEvent -> {
+                val time = if (row.allDay) null else CalendarWords.hours(row, model.is24Hour)
+                val under = when {
+                    row.task?.done?.let { it > 0L } == true -> "Done on " + CalendarText.medium(WallTime.day(row.task.done), model.thisYear)
+                    row.isDone || row.task?.dated == false -> ""
+                    // The heading says the day.
+                    row.firstDay == today || row.firstDay == today + 1 -> time.orEmpty()
+                    else -> taskTime(model, row)
+                }
+                eventRow(model, row, row.firstDay, listOf(under, model.calendar(row.calendar)?.name.orEmpty().takeIf { model.taskCalendars.size > 1 }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "))
+            }
+            NOTHING_OPEN -> text("Everything is done.") { px(8.px); pt(12.px); pb(4.px); size(15.px); color(palette.textMuted) }
+            DONE -> div {
+                id("show-done"); row(); itemsCenter(); gap(6.px); h(48.px); px(8.px); cursorPointer(); role(Role.Button); expanded(view.showsDone)
+                onClick { view.showsDone = !view.showsDone }
+                text("Done · ${done.size}") { size(14.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                icon(if (view.showsDone) CalendarIcons.Open else CalendarIcons.Closed) { size(16.px); stroke(2f); color(palette.textMuted) }
+            }
+            else -> text(row.toString()) { px(8.px); pt(if (index == 0) 4.px else 12.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (row == "Overdue") palette.danger else if (row == "Today") palette.accent else palette.textMuted) }
+        }
+    }
+}
+
+private const val NOTHING_OPEN = "nothing open"
+private const val DONE = "done"
 
 internal fun ParentElement.nothing(path: String, words: String) = div {
     col(); flex1(); center(); gap(12.px); px(32.px)
@@ -500,9 +634,10 @@ private fun ParentElement.block(model: CalendarModel, event: CalendarEvent, minu
         if (minutes < 45) justifyCenter()
         rounded(8.px, 3.px, 8.px, 8.px); bg(theme.eventGround(eventColor(model.colorOf(event))))
         active { opacity(0.7f) }
-        label(event.title + ", " + CalendarWords.hours(event, model.is24Hour))
+        label(event.title + ", " + CalendarWords.hours(event, model.is24Hour) + if (event.isDone) ", done" else "")
         onClick { model.open(event) }
-        text(event.title.ifBlank { "Untitled" }) {
+        text((if (event.task != null) if (event.isDone) "✓ " else "○ " else "") + event.title.ifBlank { "Untitled" }) {
+            if (event.isDone) lineThrough()
             size(if (small) 10.px else if (compact) 12.px else 14.px); if (!small) weight(FontWeight.Medium); color(palette.text)
             if (minutes >= 45 && compact) maxLines((minutes * HOUR / 60f / 15f).toInt().coerceAtLeast(1)) else ellipsis()
         }

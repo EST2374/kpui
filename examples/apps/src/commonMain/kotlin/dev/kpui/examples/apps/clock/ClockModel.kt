@@ -206,6 +206,12 @@ class ClockModel(
     var draftIsNew: Boolean by state(false)
         private set
 
+    // The draft as the editor opened on it.
+    private var draftBefore: Alarm? = null
+
+    /** Whether something in the [draft] was changed since the editor opened: closing it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
+
     /** What rings now, or `null`. */
     var ringing: Ringing? by state(null)
         private set
@@ -218,6 +224,7 @@ class ClockModel(
     fun newAlarm() {
         val next = (hourOf(now) + 1) % 24
         draft = Alarm(id = (alarms.maxOfOrNull { it.id } ?: 0) + 1, hour = next, minute = 0)
+        draftBefore = draft
         draftIsNew = true
         nav.push(ClockScreen.EditAlarm)
     }
@@ -225,6 +232,7 @@ class ClockModel(
     /** Opens the editor on [alarm]. */
     fun edit(alarm: Alarm) {
         draft = alarm
+        draftBefore = alarm
         draftIsNew = false
         nav.push(ClockScreen.EditAlarm)
     }
@@ -341,6 +349,7 @@ class ClockModel(
             store()
         } else {
             draft = alarm
+            draftBefore = alarm
             draftIsNew = same == null
             if (nav.top != ClockScreen.EditAlarm) nav.push(ClockScreen.EditAlarm)
         }

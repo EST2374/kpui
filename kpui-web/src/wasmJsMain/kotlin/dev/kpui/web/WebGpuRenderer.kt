@@ -3,6 +3,7 @@ package dev.kpui.web
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.ImageTextures
 import dev.kpui.gpu.Shaders
 import kotlinx.coroutines.await
 import kotlin.math.max
@@ -21,7 +22,7 @@ import kotlin.math.max
 class WebGpuRenderer(
     private val context: WebGpuContext,
     private val atlas: GlyphAtlas,
-    private val images: ImageStore? = null,
+    images: ImageStore? = null,
     internal val format: String = "rgba8unorm",
 ) {
     private val device = context.device
@@ -40,6 +41,13 @@ class WebGpuRenderer(
     private val trianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
     private val depthTrianglePipeline =
         jsDepthPipeline(device, plainLayout, module, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, format)
+    private val pictureTrianglePipeline =
+        pipeline(texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT)
+    private val depthPictureTrianglePipeline =
+        jsDepthPipeline(device, texturedLayout, module, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT, format)
+    private val finishTrianglePipeline = pipeline(texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT)
+    private val depthFinishTrianglePipeline =
+        jsDepthPipeline(device, texturedLayout, module, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT, format)
 
     // The depth buffer of triangles with depths, as large as the last frame that had them.
     private var depthTexture: JsAny? = null
@@ -47,6 +55,8 @@ class WebGpuRenderer(
     private var depthWidth = 0
     private var depthHeight = 0
     private val layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
+    private val blendPipeline =
+        pipeline(jsPipelineLayout(device, instanceLayout, textureLayout, textureLayout), Shaders.LAYER_VERTEX, Shaders.BLEND_FRAGMENT)
 
     private val viewport = jsCreateBuffer(device, 16, BUFFER_UNIFORM or BUFFER_COPY_DST)
     private val viewportSize = FloatArray(4)
@@ -77,14 +87,17 @@ class WebGpuRenderer(
     private val glyphs = Instances()
     private val pictures = Instances()
     private val triangles = Instances()
+    private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
     private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
     private val pageTextures = ArrayList<Texture>()
-    private val imageTextures = ArrayList<Texture?>()
+    private val imageTextures = ImageTextures(images, ::imageTexture) { jsRelease(it.texture) }
     private val layerTextures = ArrayList<Texture>()
+    private var spareTexture: Texture? = null
 
     private class Texture(val texture: JsAny, val view: JsAny, val group: JsAny, val width: Int, val height: Int)
 
@@ -98,14 +111,17 @@ class WebGpuRenderer(
     /** Draws [frame] into [view], a view of a texture of [format] as large as the frame. */
     internal fun render(frame: GpuFrame, view: JsAny, clear: FloatArray?) {
         uploadAtlas()
+        imageTextures.releaseForgotten()
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
+        pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTextures.prepare(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
                 if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
                 frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
@@ -134,19 +150,39 @@ class WebGpuRenderer(
                     jsDraw(pass, pipeline, glyphs.group!!, pageTextures[page.id].group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_IMAGES -> {
-                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    val texture = imageTextures[frame.texture(c)] ?: continue
                     jsDraw(pass, imagePipeline, pictures.group!!, texture.group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_TRIANGLES ->
                     jsDraw(pass, trianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
-                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
-                    // A pass of their own onto the same target, with the depth buffer cleared.
+                GpuFrame.DRAW_PICTURE_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    jsDraw(pass, pictureTrianglePipeline, pictureTriangles.group!!, texture.group, frame.first(c), frame.count(c))
+                }
+                GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    jsDraw(pass, finishTrianglePipeline, finishTriangles.group!!, texture.group, frame.first(c), frame.count(c))
+                }
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
+                    // Those of one operation get a pass of their own onto the same target, with
+                    // the depth buffer cleared.
                     val target = targets[targets.size - 1]
-                    jsEnd(pass)
-                    pass = jsBeginDepthPass(encoder, target, depthView(frame.width, frame.height))
-                    jsDraw(pass, depthTrianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
-                    jsEnd(pass)
-                    pass = beginPass(encoder, target, null)
+                    if (!frame.sharesDepth(c)) {
+                        jsEnd(pass)
+                        pass = jsBeginDepthPass(encoder, target, depthView(frame.width, frame.height))
+                    }
+                    val texture = if (frame.drawsImage(c)) imageTextures[frame.texture(c)] else null
+                    if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                        jsDraw(pass, depthFinishTrianglePipeline, finishTriangles.group!!, texture.group, frame.first(c), frame.count(c))
+                    } else if (texture != null) {
+                        jsDraw(pass, depthPictureTrianglePipeline, pictureTriangles.group!!, texture.group, frame.first(c), frame.count(c))
+                    } else if (!frame.drawsImage(c)) {
+                        jsDraw(pass, depthTrianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
+                    }
+                    if (!frame.sharesDepth(c + 1)) {
+                        jsEnd(pass)
+                        pass = beginPass(encoder, target, null)
+                    }
                 }
                 GpuFrame.BEGIN_LAYER -> {
                     jsEnd(pass)
@@ -160,9 +196,21 @@ class WebGpuRenderer(
                     jsEnd(pass)
                     targets.removeAt(targets.size - 1)
                     val texture = layerTextures[targets.size - 1]
-                    pass = beginPass(encoder, targets[targets.size - 1], null)
                     val index = layerIndices.removeAt(layerIndices.size - 1)
-                    jsDraw(pass, layerPipeline, layerOpacities.group!!, texture.group, index, 1)
+                    if (opacities[GpuFrame.LAYER_FLOATS * index + GpuFrame.LAYER_BLEND] > 0f) {
+                        // Mixed with the outer layer into another texture, which takes its place.
+                        val below = targets.size - 2
+                        val outer = layerTextures[below]
+                        val mixed = spareTexture(frame.width, frame.height)
+                        pass = beginPass(encoder, mixed.view, TRANSPARENT)
+                        jsDraw(pass, blendPipeline, layerOpacities.group!!, texture.group, index, 1, outer.group)
+                        layerTextures[below] = mixed
+                        targets[below + 1] = mixed.view
+                        spareTexture = outer
+                    } else {
+                        pass = beginPass(encoder, targets[targets.size - 1], null)
+                        jsDraw(pass, layerPipeline, layerOpacities.group!!, texture.group, index, 1)
+                    }
                 }
             }
         }
@@ -199,16 +247,12 @@ class WebGpuRenderer(
         atlas.markUploaded()
     }
 
-    /** The texture of image [id], made and filled the first time a frame draws the image. */
-    private fun imageTexture(id: Int): Texture? {
-        val store = images ?: return null
-        while (imageTextures.size <= id) imageTextures.add(null)
-        imageTextures[id]?.let { return it }
+    /** A texture with the pixels of image [id] of [store]. */
+    private fun imageTexture(store: ImageStore, id: Int): Texture {
         val width = store.width(id)
         val height = store.height(id)
         val made = texture(width, height, "rgba8unorm", TEXTURE_BINDING or TEXTURE_COPY_DST)
         writeTexture(queue, made.texture, store.pixels(id), 0, width * height * 4, width * 4, 0, 0, width, height)
-        imageTextures[id] = made
         return made
     }
 
@@ -233,9 +277,21 @@ class WebGpuRenderer(
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
         existing?.let { jsRelease(it.texture) }
-        val made = texture(width, height, format, TEXTURE_RENDER_ATTACHMENT or TEXTURE_BINDING)
+        val made = layerTexture(width, height)
         if (depth < layerTextures.size) layerTextures[depth] = made else layerTextures.add(made)
         return made
+    }
+
+    private fun layerTexture(width: Int, height: Int): Texture =
+        texture(width, height, format, TEXTURE_RENDER_ATTACHMENT or TEXTURE_BINDING)
+
+    /** What a layer that mixes with the one around it is drawn into. */
+    private fun spareTexture(width: Int, height: Int): Texture {
+        spareTexture?.let {
+            if (it.width == width && it.height == height) return it
+            jsRelease(it.texture)
+        }
+        return layerTexture(width, height).also { spareTexture = it }
     }
 
     private fun texture(width: Int, height: Int, format: String, usage: Int): Texture {
@@ -251,9 +307,10 @@ class WebGpuRenderer(
     fun close() {
         for (texture in pageTextures) jsRelease(texture.texture)
         for (texture in layerTextures) jsRelease(texture.texture)
-        for (texture in imageTextures) texture?.let { jsRelease(it.texture) }
+        jsRelease(spareTexture?.texture)
+        imageTextures.close()
         jsRelease(depthTexture)
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) instances.release()
         jsRelease(viewport)
     }
 
