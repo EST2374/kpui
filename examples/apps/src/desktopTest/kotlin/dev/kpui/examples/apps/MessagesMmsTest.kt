@@ -52,6 +52,9 @@ class MessagesMmsTest {
     private class Recorder : MessageRecorder {
         var next: Attachment? = null
         var started = 0
+
+        /** Whether [start] gets the microphone. */
+        var starts = true
         var stopped = 0
         var cancelled = 0
         val discarded = ArrayList<String>()
@@ -66,7 +69,7 @@ class MessagesMmsTest {
             started++
             limits = maxMillis to maxBytes
             starting?.await()
-            return true
+            return starts
         }
 
         override suspend fun stop(): Attachment? {
@@ -550,5 +553,38 @@ class MessagesMmsTest {
         window.advance(0)
         assertFalse(model.recording, "no room for five seconds")
         assertTrue(window.shows("No room is left in this message for a voice message."))
+    }
+
+    @Test
+    fun aRecordingThatCannotBeSaysWhy() {
+        val recorder = Recorder()
+        val (window, model) = open(recorder = recorder)
+        window.openConversation(2)
+        fun answer(state: PermissionState) {
+            window.answerRequests = { r ->
+                if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { state }) else roleHeld
+            }
+        }
+        fun tapped(): String? {
+            window.click("record")
+            window.advance(0)
+            assertFalse(model.recording)
+            return model.notice
+        }
+        answer(PermissionState.Denied)
+        assertEquals("A voice message needs the microphone. Tap it again and allow it.", tapped())
+        // Android shows no question any more.
+        answer(PermissionState.DeniedForGood)
+        assertEquals("A voice message needs the microphone. Allow it for this app in the phone's settings.", tapped())
+        assertTrue(window.shows("A voice message needs the microphone."))
+        assertEquals(0, recorder.started)
+        answer(PermissionState.Granted)
+        recorder.starts = false
+        assertEquals("The microphone did not start. Another app may be using it, a call for example.", tapped())
+        // It ran, but gave nothing.
+        recorder.starts = true
+        window.record(model)
+        assertEquals("Nothing was recorded. Try again, and speak a little longer.", model.notice)
+        assertTrue(model.attachments.isEmpty())
     }
 }

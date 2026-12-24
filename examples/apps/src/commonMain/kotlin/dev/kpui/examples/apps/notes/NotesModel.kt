@@ -7,6 +7,8 @@ import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
+import dev.kpui.examples.apps.readingMillis
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -454,7 +456,7 @@ class NotesModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showExported(ExportResult(written, total, e.message ?: e::class.simpleName ?: "error"))
+                showExported(ExportResult(written, total, reasonOf(e)))
             } finally {
                 exporting = false
             }
@@ -465,7 +467,7 @@ class NotesModel(
         exported = result
         exportMessageJob?.cancel()
         exportMessageJob = launch {
-            delay(EXPORT_MESSAGE_MILLIS)
+            delay(readingMillis(result.failed.orEmpty(), EXPORT_MESSAGE_MILLIS))
             exported = null
         }
     }

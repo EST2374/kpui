@@ -408,8 +408,10 @@ class AccountView(
                                 backend.revoke(device); null
                             } catch (e: CancellationException) {
                                 throw e
+                            } catch (e: ProblemException) {
+                                "${device.name} could not be signed out. ${backend.wordsFor(e.problem)}"
                             } catch (e: Exception) {
-                                "${device.name} could not be signed out: ${e.message ?: "no connection"}"
+                                "${device.name} could not be signed out. The server cannot be reached. Check the connection and try again."
                             }
                         }
                     }

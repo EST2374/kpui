@@ -663,7 +663,7 @@ private fun Div.exportBar(result: ExportResult, above: Float = 28f) {
         else -> "${result.written} $notes exported"
     }
     snackbar(message, style = { id("export-bar"); right(96.px); bottom(above.px) }) {
-        // Why, as the platform said it: a full disk, a folder that is gone.
-        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
+        // Why, and what to do about it: a full disk, a folder that is gone.
+        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(4) }
     }
 }

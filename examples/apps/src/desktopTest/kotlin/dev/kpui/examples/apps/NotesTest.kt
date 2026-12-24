@@ -936,17 +936,17 @@ class NotesTest {
         val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
         window.export()
         val total = SampleNotes.notes.size
-        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertEquals(ExportResult(2, total, "There is not enough free space. Delete something you no longer need and try again."), model.exported)
         assertTrue(window.shows("Export failed after 2 of $total"))
-        assertTrue(window.shows("No space left"))
+        assertTrue(window.shows("enough free space."))
         assertFalse(model.exporting)
         // The picker itself failing is reported the same way, and the next export can start.
         val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
         window2.export()
-        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertEquals(ExportResult(0, total, "Something unexpected went wrong (No picker)."), model2.exported)
         assertFalse(model2.exporting)
         assertTrue(window2.shows("Export failed after 0 of $total"))
-        assertTrue(window2.shows("No picker"))
+        assertTrue(window2.shows("went wrong"))
     }
 
     @Test

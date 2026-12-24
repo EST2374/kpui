@@ -519,7 +519,7 @@ class MapsTest {
         val tiles = WebTiles(MapDefaults.TILES, server, null, clock = { now })
         server.refusal = 429
         assertNull(tiles.bytes(TileId(15, 1, 1)))
-        assertEquals("The map server answered 429", tiles.trouble)
+        assertEquals("The map server is busy. The map comes back by itself", tiles.trouble)
         server.refusal = 0
         assertNull(tiles.bytes(TileId(15, 2, 1)))
         assertNull(tiles.bytes(TileId(15, 3, 1)))

@@ -165,7 +165,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             if (model.index == null) {
                 text("Looking through the storage...") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
             } else if (recent.isEmpty()) {
-                text("No files yet.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+                text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
             } else {
                 div {
                     row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
@@ -316,7 +316,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         })
         fileList(screen, empty = when {
             model.query.isNotBlank() -> "Nothing matches."
-            screen is FilesScreen.Folder -> "This folder is empty."
+            screen is FilesScreen.Folder -> model.unreadable[screen.path] ?: "This folder is empty."
             else -> "No files of this kind."
         })
     }
