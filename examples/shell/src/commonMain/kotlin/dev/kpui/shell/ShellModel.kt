@@ -686,9 +686,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var toasts by state(emptyList<Notice>())
         private set
 
-    /** The [toasts], or none while a panel is open in their corner: they would cover it, and come up again after it. */
+    /** The [toasts], or none while a panel is open on their side: they would cover it, and come up again after it. */
     val shownToasts: List<Notice>
-        get() = if (panel == null || panelSide != BarSide.End) toasts else emptyList()
+        get() = if (panel == null || panelSide != toastCorner.side) toasts else emptyList()
     var history by state(emptyList<Notice>())
         private set
     var quiet by state(false)
@@ -696,7 +696,43 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var unread by state(0)
         private set
 
+    var toastCorner by state(ToastCorner.TopRight)
+    /** How many seconds a notification shows, one of [TOAST_SECONDS]; 0 until it is closed. */
+    var toastSeconds by state(5)
+    /** Whether [toastSeconds] goes for those too whose application asked for another time. */
+    var toastsAlike by state(false)
+
+    fun changeToasts(corner: ToastCorner = toastCorner, seconds: Int = toastSeconds, alike: Boolean = toastsAlike) {
+        toastCorner = corner
+        toastSeconds = seconds
+        toastsAlike = alike
+        system.save("toasts", "$corner $seconds $alike")
+    }
+
+    private fun millisOf(notice: Notice): Long = when {
+        // What cannot wait, and a question, are there until somebody saw to them.
+        notice.urgent || notice.id == PAIRING -> notice.millis ?: 0
+        else -> notice.millis?.takeUnless { toastsAlike } ?: (toastSeconds * 1_000L)
+    }
+
     private val expiries = HashMap<Int, Job>()
+    private var held = false
+
+    /** None goes by itself while the pointer is on them ([hold]); after that each has its whole time again. */
+    fun holdToasts(hold: Boolean) {
+        if (hold == held) return
+        held = hold
+        for (toast in toasts) expire(toast)
+    }
+
+    private fun expire(notice: Notice) {
+        expiries.remove(notice.id)?.cancel()
+        val millis = millisOf(notice)
+        if (millis > 0 && !held) expiries[notice.id] = launch {
+            delay(millis)
+            leave(notice.id, CloseReason.Expired)
+        }
+    }
 
     /** Shows [notice]; one with the id of an earlier one takes its place. */
     fun notify(notice: Notice) {
@@ -708,10 +744,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
         // While quiet, only what cannot wait comes up.
         if (quiet && !notice.urgent) return
         toasts = (listOf(timed) + toasts).take(MOST_TOASTS)
-        if (notice.millis > 0) expiries[notice.id] = launch {
-            delay(notice.millis)
-            leave(notice.id, CloseReason.Expired)
-        }
+        expire(timed)
     }
 
     private val looking: Boolean get() = panel == Panel.Control && page == Page.Notifications

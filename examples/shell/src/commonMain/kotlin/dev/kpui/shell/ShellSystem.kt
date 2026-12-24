@@ -122,9 +122,17 @@ data class Notice(
     val urgent: Boolean = false,
     val actions: List<Pair<String, String>> = emptyList(),
     val time: String = "",
-    /** How long it shows, in milliseconds; 0 until it is closed. */
-    val millis: Long = 5_000,
+    /** How long it shows, in milliseconds; 0 until it is closed, null for as long as was set for all. */
+    val millis: Long? = null,
 )
+
+/** Where on the screen notifications come up. */
+enum class ToastCorner(val title: String, val side: BarSide, val bottom: Boolean) {
+    TopLeft("Top left", BarSide.Start, false),
+    TopRight("Top right", BarSide.End, false),
+    BottomLeft("Bottom left", BarSide.Start, true),
+    BottomRight("Bottom right", BarSide.End, true),
+}
 
 /** Why a notification closed, as the desktop's specification numbers it. */
 enum class CloseReason(val code: Int) { Expired(1), Dismissed(2), ClosedByApp(3) }

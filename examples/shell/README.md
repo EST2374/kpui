@@ -30,7 +30,8 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Desktop:** a clock, the weather and what plays on the wallpaper, dragged where they should be.
 - **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
   or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
-- **Notifications** come up in the corner, with their buttons, and stay in the history.
+- **Notifications** come up in a corner, with their buttons, and stay in the history. The settings say
+  which corner, and after how many seconds they go; none goes while the pointer is on them.
 
 ```bash
 ./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs="--wallpaper"

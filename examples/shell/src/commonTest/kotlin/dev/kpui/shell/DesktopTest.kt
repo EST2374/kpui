@@ -294,6 +294,65 @@ class DesktopTest {
     }
 
     @Test
+    fun whereAndHowLongNotificationsShowIsSet() {
+        val look = look()
+        model.toggle(Panel.Settings)
+        val window = HeadlessWindow(520, 1500) { Framed(SettingsPanel(model, look), look) }
+        window.render()
+        window.window.scroll(260f, 600f, 0f, 360f)
+        window.render()
+        window.click("corner-BottomLeft")
+        assertEquals(ToastCorner.BottomLeft, model.toastCorner)
+        window.render()
+        window.clickText("3")
+        window.render()
+        window.click("toasts alike")
+        assertEquals("BottomLeft 3 true", system.saved["toasts"])
+        window.picture("settings-notifications")
+        window.dispose()
+    }
+
+    @Test
+    fun aNotificationGoesAfterTheTimeThatWasSet() {
+        val look = look()
+        val clock = VirtualClock()
+        // The model waits on the clock of the window it is drawn in.
+        val window = HeadlessWindow(TOAST_WIDTH, 400, clock = clock) { ToastView(model, look) }
+        fun notice(id: Int, millis: Long? = null, urgent: Boolean = false) = Notice(id, "Chat", "Anna $id", "", urgent = urgent, millis = millis)
+        fun left() = model.toasts.map { it.id }.sorted()
+        model.changeToasts(seconds = 3)
+        model.notify(notice(1))
+        model.notify(notice(2, millis = 10_000))
+        model.notify(notice(3, urgent = true))
+        window.render()
+        clock.advance(3_100)
+        assertEquals(listOf(2, 3), left())
+        clock.advance(7_000)
+        assertEquals(listOf(3), left())
+        // With one time for all it is the application's wish that does not count; an urgent one stays still.
+        model.changeToasts(alike = true)
+        model.notify(notice(2, millis = 10_000))
+        clock.advance(3_100)
+        assertEquals(listOf(3), left())
+        // Under the pointer none goes, and after it each has its time again.
+        model.notify(notice(4))
+        window.render()
+        window.hoverText("Anna 4")
+        clock.advance(20_000)
+        assertEquals(listOf(3, 4), left())
+        model.holdToasts(false)
+        clock.advance(2_000)
+        assertEquals(listOf(3, 4), left())
+        clock.advance(1_100)
+        assertEquals(listOf(3), left())
+        model.changeToasts(seconds = 0)
+        model.notify(notice(5))
+        clock.advance(60_000)
+        assertEquals(listOf(3, 5), left())
+        window.dispose()
+    }
+
+    @Test
     fun theWallpaperChangesByItself() {
         val all = listOf("a", "b", "c").map { Wallpaper("/w/$it.png") }
         model.wallpapers = all

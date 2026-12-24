@@ -84,6 +84,11 @@ internal class LinuxShell : ShellSystem {
         }
         saved["nightKelvin"]?.toIntOrNull()?.let { model.nightKelvin = it.coerceIn(2_500, 6_000) }
         saved["idle"]?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (lock, off) -> model.idleLock = lock; model.idleOff = off }
+        saved["toasts"]?.split(' ')?.takeIf { it.size == 3 }?.let { (corner, seconds, alike) ->
+            ToastCorner.entries.find { it.name == corner }?.let { model.toastCorner = it }
+            seconds.toIntOrNull()?.takeIf { it in TOAST_SECONDS }?.let { model.toastSeconds = it }
+            model.toastsAlike = alike == "true"
+        }
         saved["bar"]?.takeIf { it.isNotEmpty() }?.let { model.bar = barOf(it) }
         model.dock = saved["dock"] == "true"
         model.kept = saved["kept"].orEmpty().split('\t').filter { it.isNotEmpty() }
@@ -314,7 +319,7 @@ internal class LinuxShell : ShellSystem {
             for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
             if (output("loginctl lock-session") != null) return
         }
-        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
+        onUi { model.notify(Notice(-4, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
     }
 
     /** Whether the lock screen is up; only the UI thread touches it. */

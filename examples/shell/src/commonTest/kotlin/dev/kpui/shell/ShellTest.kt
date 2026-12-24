@@ -487,6 +487,28 @@ class ShellTest {
     }
 
     @Test
+    fun theLeftCornersKeepClearOfThePanelsThere() {
+        model.notify(notice(1))
+        model.changeToasts(corner = ToastCorner.BottomLeft)
+        model.open(Panel.Clipboard)
+        assertEquals(1, model.shownToasts.size)
+        model.open(Panel.Launcher)
+        assertTrue(model.shownToasts.isEmpty())
+    }
+
+    @Test
+    fun theNewestNotificationIsNextToTheEdge() {
+        for (id in 1..2) model.notify(notice(id))
+        val window = HeadlessWindow(TOAST_WIDTH, 300) { ToastView(model, shellThemes(ThemeMode.Dark)) }
+        window.render()
+        assertTrue(window.boundsOf("close-2").y < window.boundsOf("close-1").y)
+        model.changeToasts(corner = ToastCorner.BottomRight)
+        window.render()
+        assertTrue(window.boundsOf("close-2").y > window.boundsOf("close-1").y)
+        window.dispose()
+    }
+
+    @Test
     fun aNotificationsButtonsAnswerItsApplication() {
         model.notify(notice(4))
         val window = HeadlessWindow(TOAST_WIDTH, 300) { ToastView(model, shellThemes(ThemeMode.Dark)) }

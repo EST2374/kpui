@@ -106,7 +106,7 @@ internal class Notifier(
         model.notify(
             Notice(
                 id, args[0] as String, plainText(args[3] as String), plainText(args[4] as String), icon, urgency == 2, named,
-                millis = if (timeout == 0 || timeout < 0 && urgency == 2) 0L else if (timeout < 0) 5_000L else timeout.toLong().coerceAtLeast(1_500L),
+                millis = if (timeout < 0) null else if (timeout == 0) 0L else timeout.toLong().coerceAtLeast(1_500L),
             ),
         )
     }

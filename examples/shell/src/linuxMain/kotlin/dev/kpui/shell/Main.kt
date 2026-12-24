@@ -112,6 +112,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private var toasts: SdlWindow? = null
     private var osd: SdlWindow? = null
     private var shown = emptyList<Notice>()
+    private var corner = model.toastCorner
 
     init {
         followScreens()
@@ -181,18 +182,21 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private val inUse: String? get() = model.focusedScreen.takeIf { it.isNotEmpty() && it in bars }
 
     private fun followToasts() {
-        if (model.shownToasts == shown) return
+        if (model.shownToasts == shown && model.toastCorner == corner) return
         shown = model.shownToasts
         // Not here: the press that closed the last one is still being handled by its window.
         launch { fitToasts() }
     }
 
     private suspend fun fitToasts() {
-        if (shown.isEmpty()) {
+        if (shown.isEmpty() || model.toastCorner != corner) {
             toasts?.close()
             toasts = null
-            return
+            corner = model.toastCorner
+            // A window that is gone does not tell that the pointer left it.
+            model.holdToasts(false)
         }
+        if (shown.isEmpty()) return
         // A first guess, since the compositor would scale what it shows on the way from a small
         // window to the right size: most have one line of text and no buttons.
         val window = toasts ?: openToasts(8 + shown.sumOf { notice -> if (notice.actions.any { it.first != "default" }) 121 else 87 }) ?: return
@@ -204,7 +208,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     }
 
     private fun openToasts(height: Int): SdlWindow? {
-        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, setOf(LayerEdge.Top, LayerEdge.Right), TOAST_WIDTH, height, screen = inUse)
+        val edges = setOf(if (corner.bottom) LayerEdge.Bottom else LayerEdge.Top, if (corner.side == BarSide.Start) LayerEdge.Left else LayerEdge.Right)
+        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, edges, TOAST_WIDTH, height, screen = inUse)
         return layer(options) { ToastView(model, look) }?.also { window ->
             toasts = window
             window.onClosed = { if (toasts === window) toasts = null }

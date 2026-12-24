@@ -4,11 +4,15 @@ import dev.kpui.*
 
 const val TOAST_WIDTH = 380
 
-/** The notifications that just came, in the corner of the screen; as tall as they are. */
+/** The seconds to choose from for how long a notification shows; 0 until it is closed. */
+val TOAST_SECONDS = listOf(3, 5, 10, 30, 0)
+
+/** The notifications that just came, in the corner of the screen and the newest next to its edge; as tall as they are. */
 class ToastView(private val model: ShellModel, private val look: Themes) : View() {
     override fun render(): Element = themed(look) {
         col(); gap(8.px); w(TOAST_WIDTH.px); p(8.px); textColor(theme.palette.text); textSize(13.px)
-        for (notice in model.shownToasts) div {
+        id("toasts"); onHover { model.holdToasts(it) }
+        for (notice in model.shownToasts.let { if (model.toastCorner.bottom) it.asReversed() else it }) div {
             id("toast-${notice.id}")
             animate(1f, 180, from = 0f) { opacity(it) }
             drop(18f); bg(theme.palette.window); border(1.px, if (notice.urgent) theme.palette.danger else theme.palette.border); shadowLg()
