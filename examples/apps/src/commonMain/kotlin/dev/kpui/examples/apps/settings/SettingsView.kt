@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.settings
 import dev.kpui.*
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
@@ -194,7 +195,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
             text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
         }

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
 import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
@@ -96,7 +97,7 @@ class NotesView(
         // The screen's box is absolute already, which places the button and the bar below.
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone(); awayWhileTyping()
             text("Notes") { size(24.px); weight(FontWeight.Medium) }
             div { flex1() }
             child(feedback)

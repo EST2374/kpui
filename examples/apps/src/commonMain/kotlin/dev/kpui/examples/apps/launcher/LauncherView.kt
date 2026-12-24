@@ -699,6 +699,9 @@ class LauncherView(
     private fun ParentElement.pager(width: Float, ink: Color) = div {
         id("pager")
         flex1(); col(); relative(); overflowHidden()
+        // On its side the phone has its bars at the sides. A box that ends right at one shows what
+        // is in it there too (Window.intoBars), here the pages beside this one: a hair of a margin.
+        if (landscape) mx(1.px)
         // Where a dragged app is, for the strips at the sides that turn the page.
         onHover { inside -> overPager = inside }
         child("strip", { homeStrip }) {
@@ -1560,6 +1563,7 @@ class LauncherView(
         div {
             id("apps")
             flex1(); col(); relative(); overflowHidden()
+            if (landscape) mx(1.px) // As the home screen's pager.
             // Where a moved app is, for the strips at the sides that turn the drawer's page.
             onHover { inside -> overDrawerPages = inside }
             if (apps.isEmpty()) {

@@ -10,7 +10,9 @@ import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -241,7 +243,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.albumList() {
         val albums = model.shownAlbums
         val hidden = model.hiddenAlbums
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (albums.size + columns - 1) / columns
@@ -385,7 +387,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             return
         }
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(4, (width / MIN_CELL).toInt())
         val side = (width - GAP * (columns - 1)) / columns
         val rows = (items.size + columns - 1) / columns
@@ -624,7 +626,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             PlacesState.Done -> if (places.isEmpty()) "None of the photos says where it was taken." else null
             else -> if (model.placesTotal > 0) "Finding places: ${model.placesRead} of ${model.placesTotal} photos read." else null
         }
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (places.size + columns - 1) / columns
@@ -664,7 +666,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
      * and drag, a fast scroller along the right edge, and a pinch that changes the columns.
      */
     private fun Div.mediaGrid(key: String, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = model.columnsFor(width, MIN_CELL)
         val side = cellSide(width, columns)
         val rows = rowsFor(columns)
@@ -855,7 +857,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             else -> return
         }
         pinchScale = 1f
-        val width = windowSize().width
+        val width = pageWidth()
         val before = model.columnsFor(width, MIN_CELL)
         val y = event.position.y - event.bounds.top
         val anchor = itemIndexAt(rowsFor(before), cellSide(width, before), handle, event.position.x - event.bounds.left, y)
@@ -1581,7 +1583,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 id("edit-save")
-                h(44.px); px(18.px); center()
+                h(44.px); px(14.px); center(); flexNone()
                 // Off is neutral on the editor's dark ground, as the components' disabled
                 // primary buttons are, not a faded accent whose text no longer reads.
                 val enabled = !edit.isNone && !editor.saving
@@ -1602,33 +1604,39 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         // the stage clips them otherwise.
         val areaW = (editStage.width - HANDLE - 8f).coerceAtLeast(0f)
         val areaH = (editStage.height - HANDLE - 8f).coerceAtLeast(0f)
+        // Held sideways the panel stands beside the picture: under it, it left a stamp of it.
+        val sideways = heldSideways()
         div {
-            id("edit-stage")
-            flex1(); center(); overflowHidden()
-            onSizeChange { editStage = it }
-            when {
-                editor.failed -> text("This picture cannot be read.") { color(Dim) }
-                editor.previewWidth == 0 -> text("Opening…") { color(Dim) }
-                else -> {
-                    val scale = minOf(areaW / editor.previewWidth, areaH / editor.previewHeight)
-                    val w = editor.previewWidth * scale
-                    val h = editor.previewHeight * scale
-                    div {
-                        size(w.px, h.px); flexNone()
-                        val picture = editor.preview
-                        if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
-                        if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
+            if (sideways) row() else col()
+            flex1(); minH(0.px)
+            div {
+                id("edit-stage")
+                flex1(); center(); overflowHidden()
+                onSizeChange { editStage = it }
+                when {
+                    editor.failed -> text("This picture cannot be read.") { color(Dim) }
+                    editor.previewWidth == 0 -> text("Opening…") { color(Dim) }
+                    else -> {
+                        val scale = minOf(areaW / editor.previewWidth, areaH / editor.previewHeight)
+                        val w = editor.previewWidth * scale
+                        val h = editor.previewHeight * scale
+                        div {
+                            size(w.px, h.px); flexNone()
+                            val picture = editor.preview
+                            if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
+                            if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
+                        }
                     }
                 }
             }
-        }
-        div {
-            col(); h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
-            if (editor.tool == EditTool.Crop) cropPanel(editor) else adjustPanel(editor)
             div {
-                row(); justifyCenter(); gap(8.px)
-                tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
-                tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
+                col(); if (sideways) w(SIDE_PANEL.px) else h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
+                if (editor.tool == EditTool.Crop) cropPanel(editor) else adjustPanel(editor)
+                div {
+                    row(); justifyCenter(); gap(8.px)
+                    tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
+                    tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
+                }
             }
         }
     }
@@ -1813,6 +1821,7 @@ private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
 private const val MIN_ALBUM = 170f
 private const val PANEL = 190f
+private const val SIDE_PANEL = 360f
 private const val HANDLE = 36f
 private val Black = rgb(0x000000)
 private val White = rgb(0xFFFFFF)
