@@ -2,7 +2,10 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.Brackets
+import dev.kpui.editor.model.Conflict
+import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
@@ -14,6 +17,11 @@ import dev.kpui.editor.model.CSharpTokenizer
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.Generate
 import dev.kpui.editor.model.Generated
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.LineAuthors
+import dev.kpui.editor.model.LineChange
+import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
 import dev.kpui.editor.model.KotlinCode
 import dev.kpui.editor.model.KotlinTokenizer
@@ -27,12 +35,18 @@ import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.RunKind
+import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.TestResult
+import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.Words
+import dev.kpui.editor.model.mapThrough
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspDocument
@@ -96,7 +110,28 @@ class CodeColors(
     val warning: Color = rgb(0xC98A12),
     /** The same, straight and thin, for a piece of information. */
     val information: Color = rgb(0x3B7FC4),
+    /** Beside lines that are new since the last commit. */
+    val added: Color = rgb(0x7DBB90),
+    /** Beside lines that changed since then. */
+    val changed: Color = rgb(0x82AEDD),
+    /** Where lines were taken out. */
+    val removed: Color = rgb(0x9AA0A6),
+    /** The name of a file that changed since the last commit. */
+    val changedName: Color = rgb(0x2B65AD),
+    /** The name of a new file that Git was told of. */
+    val addedName: Color = rgb(0x22764A),
+    /** The name of a new file that Git does not know. */
+    val untrackedName: Color = rgb(0xA4502A),
 ) {
+    /** The colour of the name of a file that differs from the last commit by [change]. */
+    fun of(change: GitChange): Color = when (change) {
+        GitChange.Modified -> changedName
+        GitChange.Added -> addedName
+        GitChange.Untracked -> untrackedName
+        GitChange.Conflicted -> error
+        GitChange.Deleted -> removed
+    }
+
     /** The colour of a problem of [severity]. */
     fun of(severity: Severity): Color = when (severity) {
         Severity.Error -> error
@@ -139,6 +174,8 @@ class CodeColors(
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
             match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF),
             fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
+            added = rgb(0x4E8F64), changed = rgb(0x4B7DB5), removed = rgb(0x7D838C),
+            changedName = rgb(0x7CB0E8), addedName = rgb(0x6CC894), untrackedName = rgb(0xE0946E),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -148,6 +185,14 @@ class CodeColors(
 
 // The id of the element that holds a document's rows, distinct from any child's index.
 private data class DocumentKey(val key: Any)
+
+/**
+ * A declaration the IDE knows without a language server ([CodeView.declared]): [here] with its
+ * [offset] when it is in the file asking, its [location] to open it, [where] it is in words
+ * ("class in KeyboardModel · src/main/Keys.kt") and what it says about itself ([doc], from
+ * [dev.kpui.editor.model.QuickDoc]).
+ */
+class Declared(val here: Boolean, val offset: Int, val location: LspLocation, val where: String, val doc: String)
 
 /**
  * The code text area of the editor: the text of a [Document] with line numbers and
@@ -227,6 +272,120 @@ class CodeView : View() {
     /** The problems to mark in the text: a wavy line under each, and the colour of its line number. */
     var diagnostics: List<Diagnostic> by state(emptyList())
 
+    /**
+     * The file's text in the last commit: a strip beside the line numbers marks the lines that
+     * differ from it, a click on it shows what stood there and rolls it back, and Alt+F3 goes
+     * from one to the next. `null` marks nothing.
+     */
+    var committed: String? by state(null)
+
+    // The changes since committed, found once per text.
+    private var changes: List<LineChange> = emptyList()
+    private var changesFor: Pair<Rope, String>? = null
+
+    /** The lines that differ from [committed], from the top. */
+    fun lineChanges(): List<LineChange> {
+        val before = committed
+        val text = document.rope
+        if (before == null || max(text.length, before.length) > MAX_COMPARED) return emptyList()
+        val known = changesFor
+        if (known == null || known.first !== text || known.second !== before) {
+            changes = lineChanges(before, text.toString())
+            changesFor = text to before
+        }
+        return changes
+    }
+
+    /**
+     * Whether Git has the file as one that a merge changed on both sides: the lines of each lie
+     * on a colour of their own then, and [resolveConflict] keeps one of them, or both. Elsewhere
+     * such marks are only text, as in a test's or a guide's sample.
+     */
+    var inConflict: Boolean by state(false)
+
+    // The conflicts, found once per text.
+    private var conflicts: List<Conflict> = emptyList()
+    private var conflictsFor: Rope? = null
+
+    /** The conflicts that are left in the text, from the top; none unless [inConflict]. */
+    fun conflicts(): List<Conflict> {
+        track()
+        val text = document.rope
+        if (!inConflict || text.length > MAX_COMPARED) return emptyList()
+        if (conflictsFor !== text) {
+            conflicts = Conflict.allIn(text.toString())
+            conflictsFor = text
+        }
+        return conflicts
+    }
+
+    /** The conflict that the caret is in, or `null`. */
+    fun conflictAtCaret(): Conflict? {
+        val all = conflicts()
+        if (all.isEmpty()) return null
+        val line = document.rope.lineOf(document.primary.head)
+        return all.firstOrNull { line >= it.fromLine && line < it.toLine }
+    }
+
+    /** Puts the caret into the next conflict, or into the one before, going round at the ends. */
+    fun goToConflict(forward: Boolean = true) {
+        val all = conflicts()
+        if (all.isEmpty()) return
+        val line = document.rope.lineOf(document.primary.head)
+        val target = if (forward) all.firstOrNull { it.fromLine > line } ?: all.first()
+        else all.lastOrNull { it.toLine <= line } ?: all.last()
+        showConflict(target)
+    }
+
+    private fun showConflict(conflict: Conflict) {
+        document.setCaret(document.rope.lineStart(conflict.fromLine))
+        refresh(reveal = true)
+    }
+
+    /** Leaves of the conflict at the caret what [side] says, as one step to undo, and goes to the next one. */
+    fun resolveConflict(side: ConflictSide) {
+        val conflict = conflictAtCaret() ?: return
+        if (readOnly) return
+        document.replaceRanges(listOf(conflict.start until conflict.end), listOf(conflict.keep(side)))
+        val rest = conflicts()
+        val next = rest.firstOrNull { it.start >= conflict.start } ?: rest.firstOrNull()
+        if (next != null) return showConflict(next)
+        document.setCaret(conflict.start)
+        refresh(reveal = true)
+    }
+
+    /**
+     * Who wrote the lines, in a column before their numbers: the day and the author of the commit
+     * that has the line as it is, and more of it under the pointer. `null` shows no column.
+     */
+    var authors: LineAuthors? by state(null)
+
+    /** Called with a click on the author of a line. */
+    var onAuthor: ((GitCommit) -> Unit)? = null
+
+    // The commit of each line, found once per text.
+    private var authorsNow: List<GitCommit?> = emptyList()
+    private var authorsFor: Pair<Rope, LineAuthors>? = null
+
+    /** The commit that wrote each line, `null` for one that changed since; empty without [authors]. */
+    fun lineAuthors(): List<GitCommit?> {
+        val all = authors
+        val text = document.rope
+        if (all == null || max(text.length, all.base.length) > MAX_COMPARED) return emptyList()
+        val known = authorsFor
+        if (known == null || known.first !== text || known.second !== all) {
+            val changes = if (all.base == committed) lineChanges() else lineChanges(all.base, text.toString())
+            authorsNow = all.of(changes, text.lineCount)
+            authorsFor = text to all
+        }
+        return authorsNow
+    }
+
+    // The card that shows what stood where the lines changed: on the row it hangs from.
+    private class ChangeCard(val at: Spot, val change: LineChange)
+
+    private var changeCard: ChangeCard? by state(null)
+
     /** The language server's colouring, laid over the tokenizer's where it says more. */
     var semanticTokens: SemanticTokens by state(SemanticTokens.Empty)
 
@@ -235,6 +394,50 @@ class CodeView : View() {
      * usages in this file are selected, each with a caret of its own.
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
+
+    /**
+     * Starts what a line has to run ([RunPlaces]): with a handler, an arrow takes the place of
+     * the line's number at a `main` function, a test and a class of tests.
+     */
+    var onRun: ((RunPlace) -> Unit)? by state(null)
+
+    /** What the file is called: the language of what [onRun] starts comes from it. */
+    var fileName: String by state("")
+
+    /** How the tests of the file ended the last time they ran, by [testKey]; the arrows beside them say it. */
+    var testStates: Map<String, TestState> by state(emptyMap())
+
+    // A class is as good as the worst of its tests, those of the classes in it as well.
+    private fun stateOf(place: RunPlace): TestState? {
+        val key = testKey(place)
+        if (place.kind != RunKind.TestClass) return testStates[key]
+        val inside = testStates.filterKeys { it.startsWith("$key.") || it.startsWith("$key$") }.values
+        return if (TestState.Failed in inside) TestState.Failed else if (TestState.Passed in inside) TestState.Passed else null
+    }
+
+    // What each line drawn so far has to run, as long as the text stays the same.
+    private val runPlaces = HashMap<Int, RunPlace?>()
+    private var runPlacesFor: Rope? = null
+
+    private fun runPlaceAt(line: Int, lines: Highlighter): RunPlace? {
+        val rope = document.rope
+        if (runPlacesFor !== rope) {
+            runPlaces.clear()
+            runPlacesFor = rope
+        }
+        if (line !in runPlaces) runPlaces[line] = RunPlaces.at(fileName, rope, lines, line)
+        return runPlaces[line]
+    }
+
+    /** What to run with the caret where it is: the test or the class of tests around it, else the file's program. */
+    fun runPlaceAtCaret(): RunPlace? =
+        RunPlaces.around(fileName, document.rope, currentHighlighter(), document.rope.lineOf(document.primary.head))
+
+    /** Says [text] in a card at the caret, until typing goes on. */
+    fun say(text: String) = note(text, document.primary.head)
+
+    /** Called after each change of the text, typed or not: a file that saves itself waits from here. */
+    var onTextChanged: (() -> Unit)? = null
 
     /**
      * Makes the edits of a rename or a code action, which may reach into other files; returns
@@ -247,6 +450,21 @@ class CodeView : View() {
      * file in a tab; without a handler, or when it returns false, a note says where it is.
      */
     var onNavigate: ((LspLocation) -> Boolean)? = null
+
+    /**
+     * The declarations named [name] that are known without a language server, as the IDE reads
+     * them from the project's files ([dev.kpui.editor.model.ProjectSymbols]); the ones of this
+     * file first. Where no server runs for the file, Ctrl+B and Ctrl+click go to the first
+     * one, and Ctrl+Q and the pointer show what it says about itself. Without it they do
+     * nothing there.
+     */
+    var declared: (suspend (name: String) -> List<Declared>)? = null
+
+    /**
+     * Where the word [name] is written in the project's files: what Alt+F7 lists where no
+     * language server runs, which would know which of them mean the same thing.
+     */
+    var written: (suspend (name: String) -> List<LspLocation>)? = null
 
     // Where a popup hangs: at the row of the text it belongs to, [x] from the left of the code
     // area before any scrolling. A place in the document, not on screen: the popup follows
@@ -534,6 +752,9 @@ class CodeView : View() {
             EditCommand.NextProblem -> goToProblem(forward = true)
             EditCommand.PreviousProblem -> goToProblem(forward = false)
             EditCommand.ParameterInfo -> showParameterInfo()
+            EditCommand.NextChange -> goToChange(forward = true)
+            EditCommand.PreviousChange -> goToChange(forward = false)
+            EditCommand.RollbackLines -> rollbackLines()
         }
         refresh(reveal = true)
     }
@@ -656,7 +877,11 @@ class CodeView : View() {
     }
 
     init {
-        document.onTextChange = { rope, fromLine -> highlighter.edited(rope, fromLine) }
+        document.onTextChange = { rope, fromLine ->
+            highlighter.edited(rope, fromLine)
+            changeCard = null
+            onTextChanged?.invoke()
+        }
     }
 
     /** The height of a line, from the font size; rows are this tall. */
@@ -703,8 +928,10 @@ class CodeView : View() {
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
-        val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP + FOLD_WIDTH
-        gutterWidth = gutter
+        val numbers = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP
+        val authors = lineAuthors()
+        val authorsWidth = if (authors.isEmpty()) 0f else ceil(authorsLength(authors) * size * AUTHOR_SIZE * DIGIT_WIDTH) + GUTTER_PADDING
+        gutterWidth = authorsWidth + numbers + FOLD_WIDTH
         val tokens = Tokens()
         val pieces = StringBuilder()
         val key = documentKey
@@ -715,6 +942,7 @@ class CodeView : View() {
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
         val primaryRow = doc.rowOf(primary.head)
+        val primaryAuthor = authors.getOrNull(primaryLine)?.id
         val folded = doc.folds.isNotEmpty()
         val columns: ((Int) -> Int)? = if (folded) doc::rowColumn else null
         val more = Tokens()
@@ -731,6 +959,11 @@ class CodeView : View() {
         val parameters = parameterInfo
         val semantic = semanticTokens
         val overlaid = Tokens()
+        val changed = lineChanges()
+        val open = conflicts()
+        val here = conflictAtCaret()
+        val runs = onRun
+        val shownChange = changeCard
 
         val box = Div()
         box.apply {
@@ -764,11 +997,16 @@ class CodeView : View() {
                     uses = uses, guides = guideColumns(indent, indentStep),
                     columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
                 )
-                if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                // The caret's line stays in its side's colour: whose it is matters more there.
+                val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
+                if (fight != null) bg(conflictColor(fight, line, fight === here, colors))
+                else if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
-                text("${line + 1}") {
-                    w((gutter - FOLD_WIDTH).px); shrink0(); pr(NUMBER_GAP.px); textEnd()
+                val place = if (runs == null) null else runPlaceAt(line, lines)
+                if (place != null) runMarker(this, place, numbers, colors) else text("${line + 1}") {
+                    w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
                             worst >= 0 -> colors.of(SEVERITIES[worst])
@@ -780,7 +1018,11 @@ class CodeView : View() {
                 }
                 // The arrow that folds the block opening on the line, or opens the row's folds.
                 val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
-                foldMarker(this, line, foldable, segments != null, colors)
+                val marker = foldMarker(this, line, foldable, segments != null, colors)
+                if (changed.isNotEmpty()) {
+                    val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
+                    changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
+                }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
                 if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
@@ -818,6 +1060,9 @@ class CodeView : View() {
             popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (actionList != null) actionsBox(this, actionList, colors)
             }.at(actionList?.at)
+            popover(shownChange != null, onClose = { changeCard = null }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
+                if (shownChange != null) changeBox(this, shownChange.change, colors)
+            }.at(shownChange?.at)
             popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, takesFocus = true, gap = 2f) {
                 if (rename != null) renameBox(this, rename)
             }.at(rename?.at)
@@ -1170,7 +1415,7 @@ class CodeView : View() {
         hoverRange = range
         val problems = diagnosticsAt(offset)
         val blank = offset >= document.rope.length || document.rope[offset].let { it == ' ' || it == '\t' || it == '\n' }
-        if (problems.isEmpty() && (language == null || blank)) return
+        if (problems.isEmpty() && (language == null && declared == null || blank)) return
         val at = spotAt(from)
         hoverJob = launch {
             delay(HOVER_MILLIS)
@@ -1187,9 +1432,90 @@ class CodeView : View() {
         } catch (failure: Exception) {
             null
         }
+        // Without a server, what the project's own outline knows of the name.
+        val own = if (language == null) ownDocumentation(offset, asked = range == null) else null
         if (range != null && hoverRange != range) return
-        if (problems.isEmpty() && said == null) return
-        hoverCard = HoverCard(at, problems, said?.text)
+        if (problems.isEmpty() && said == null && own == null) return
+        hoverCard = HoverCard(at, problems, said?.text ?: own)
+    }
+
+    // The name at [offset], or null where there is none (an operator, a number, a blank).
+    private fun nameAt(offset: Int): String? {
+        val (start, end) = document.wordAt(offset)
+        if (end <= start) return null
+        val name = document.rope.substring(start, end)
+        return name.takeIf { it[0].isLetter() || it[0] == '_' }?.takeIf { it.all(::isNamePart) }
+    }
+
+    // What the declaration of the name at [offset] says about itself and where it is; [asked]
+    // (Ctrl+Q, not the pointer) gets a note when nothing is known.
+    private suspend fun ownDocumentation(offset: Int, asked: Boolean): String? {
+        val find = declared ?: return null
+        val name = nameAt(offset) ?: return null
+        if (name in tokenizer.keywords) return null
+        val found = try {
+            find(name)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            emptyList()
+        }
+        val first = found.firstOrNull() ?: return if (asked) "Nothing is known about $name: no language server runs for this file" else null
+        val more = if (found.size > 1) "\n${found.size - 1} more named $name: Ctrl+B goes through them" else ""
+        return first.doc + "\n\n" + first.where + more
+    }
+
+    // Ctrl+B without a server: to the declaration the project's outline has for the name, the
+    // next one when the caret is on one already.
+    private fun goToOwnDeclaration(offset: Int) {
+        val find = declared ?: return
+        val name = nameAt(offset)
+        if (name == null || name in tokenizer.keywords) {
+            note("Cannot find a declaration to go to", offset)
+            return
+        }
+        hideHover()
+        launch {
+            val found = try {
+                find(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            val start = document.wordAt(offset).first
+            val on = found.indexOfFirst { it.here && it.offset == start }
+            val target = if (found.isEmpty()) null else found[(on + 1) % found.size]
+            when {
+                target == null -> note("No declaration of $name in the project's files. A language server would look further", offset)
+                on >= 0 && found.size == 1 -> note("$name is declared here", offset)
+                target.here -> showOffset(target.offset)
+                onNavigate?.invoke(target.location) != true -> note("Declared in ${target.where}", offset)
+            }
+        }
+    }
+
+    // Alt+F7 without a server: every place the name is written in the project.
+    private fun findOwnUsages(offset: Int) {
+        val find = written ?: return
+        val show = onUsages ?: return
+        val name = nameAt(offset)
+        if (name == null) {
+            note("No name here to look for", offset)
+            return
+        }
+        hideHover()
+        closeCompletion()
+        launch {
+            val found = try {
+                find(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            if (found.isEmpty()) note("No usages of $name found", offset) else show(name, found)
+        }
     }
 
     /** Shows the card for the code at the primary caret, as Ctrl+Q does. */
@@ -1430,7 +1756,36 @@ class CodeView : View() {
         refresh()
     }
 
+    /**
+     * Shows the text after [edits] that another program made to the file, see
+     * [Document.takeOver]: the first line in sight stays where it is, however many lines came
+     * or went above it.
+     */
+    internal fun takeOver(edits: List<Edit>) {
+        val doc = document
+        val row = (scroll.scrollY / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
+        val top = doc.rope.lineStart(doc.lineAtRow(row))
+        // Their places in the text are not worth following into another program's text.
+        completion = null
+        snippet = null
+        doc.takeOver(edits)
+        val rows = doc.rowOf(mapThrough(top, edits)) - row
+        if (row > 0 && rows != 0) {
+            scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
+            for (spot in openSpots()) spot.row += rows
+        }
+        refresh()
+    }
+
     // Alt+Enter's imports for the name at [offset]: one for each thing that brings it.
+    // As the bar over the text has them, for the keys.
+    private fun conflictActions(): List<Pair<CodeAction, () -> Unit>> {
+        if (conflictAtCaret() == null) return emptyList()
+        return listOf("Keep my lines" to ConflictSide.Mine, "Keep their lines" to ConflictSide.Theirs, "Keep both" to ConflictSide.Both).map { (title, side) ->
+            CodeAction(title, "quickfix.conflict", false, null, null, null) to { resolveConflict(side) }
+        }
+    }
+
     private suspend fun importActions(offset: Int): List<Pair<CodeAction, () -> Unit>> {
         val lang = importLanguage ?: return emptyList()
         val (start, end) = document.wordAt(offset)
@@ -1673,7 +2028,12 @@ class CodeView : View() {
      * name there, as Shift+F6 does; a note says why when it cannot.
      */
     fun startRename(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language
+        if (lsp == null) {
+            // Renaming needs to know which places mean the same thing; a search by name does not.
+            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
+            return
+        }
         if (readOnly) return
         hideHover()
         closeCompletion()
@@ -2187,7 +2547,7 @@ class CodeView : View() {
         val before = document.version
         actionsJob = launch {
             // The editor's own first: the imports the name at the caret is missing.
-            val local = importActions(sel.head)
+            val local = conflictActions() + importActions(sel.head)
             val found = if (lsp == null) emptyList() else try {
                 lsp.codeActions(sel.start, sel.end)
             } catch (cancelled: CancellationException) {
@@ -2277,7 +2637,7 @@ class CodeView : View() {
 
     /** Asks the server where the name at [offset] is used, as Alt+F7 does; see [onUsages]. */
     fun findUsages(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language ?: return findOwnUsages(offset)
         hideHover()
         closeCompletion()
         val (start, end) = document.wordAt(offset)
@@ -2326,7 +2686,7 @@ class CodeView : View() {
      * file the caret moves there, another file goes to [onNavigate].
      */
     fun goToDeclaration(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language ?: return goToOwnDeclaration(offset)
         hideHover()
         launch {
             val found = try {
@@ -2399,7 +2759,7 @@ class CodeView : View() {
 
     // The popups that are open, by where they hang.
     private fun openSpots(): List<Spot> =
-        listOfNotNull(hoverCard?.at, completion?.at, renaming?.at, actions?.at, picker?.at, parameterInfo?.at)
+        listOfNotNull(hoverCard?.at, completion?.at, renaming?.at, actions?.at, picker?.at, parameterInfo?.at, changeCard?.at)
 
     // The list's own handlers: it takes focus, keys, typed text, the input method and the mouse.
     private fun codeArea(list: Div) {
@@ -2487,7 +2847,7 @@ class CodeView : View() {
             return
         }
         val offset = offsetAt(event)
-        if (event.modifiers.primary && event.clickCount == 1 && language != null) {
+        if (event.modifiers.primary && event.clickCount == 1 && (language != null || declared != null)) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
             document.setCaret(offset)
             refresh()
@@ -2792,6 +3152,10 @@ class CodeView : View() {
             closeParameterInfo()
             return
         }
+        if (event.key == Keys.Escape && changeCard != null && completion == null) {
+            changeCard = null
+            return
+        }
         // While the completion list is open, it takes the keys that move in it and choose.
         val open = completion
         if (open != null) {
@@ -2869,6 +3233,14 @@ class CodeView : View() {
                 edit(if (shift) EditCommand.PreviousProblem else EditCommand.NextProblem)
                 return
             }
+            event.key == "f3" && m.alt && !word -> {
+                edit(if (shift) EditCommand.PreviousChange else EditCommand.NextChange)
+                return
+            }
+            m.primary && m.alt && event.key == "z" && !shift -> {
+                edit(EditCommand.RollbackLines)
+                return
+            }
             event.key == Keys.Enter && m.alt && !word && !shift -> {
                 showActions()
                 return
@@ -2936,7 +3308,8 @@ class CodeView : View() {
                 jumpToBracket()
                 return
             }
-            (m.primary && event.key == "b" && !shift || event.key == "f12") && language != null -> {
+            // F12 alone: Ctrl+F12 is the file structure.
+            (m.primary && event.key == "b" && !shift || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null) -> {
                 goToDeclaration()
                 return
             }
@@ -3169,8 +3542,72 @@ class CodeView : View() {
         return out
     }
 
+    // How many characters the column of the authors needs: a day, a gap and the longest name.
+    private fun authorsLength(authors: List<GitCommit?>): Int {
+        var longest = 0
+        // The commits stand for many lines each, but looking at all of them costs next to nothing.
+        for (commit in authors) if (commit != null) longest = max(longest, commit.author.length)
+        return DAY_LENGTH + 1 + min(longest, MOST_OF_AUTHOR)
+    }
+
+    // Who wrote the line; those of the commit that wrote the caret's line stand out.
+    private fun authorOf(row: Div, commit: GitCommit?, line: Int, atCaret: String?, width: Float, colors: CodeColors) {
+        row.div {
+            id("author-$line")
+            row(); itemsCenter(); w(width.px); hFull(); shrink0(); pl((GUTTER_PADDING / 2).px); keepFocus()
+            // The list would move the caret to the press.
+            onMouseDown { }
+            if (commit == null) return@div
+            cursorPointer()
+            hover { bg(colors.currentLine) }
+            onClick { onAuthor?.invoke(commit) }
+            text("${commit.date} ${commit.author}") {
+                maxLines(1); ellipsis(); textSize((fontSize * AUTHOR_SIZE).px)
+                color(if (commit.id == atCaret) theme.palette.textMuted else colors.gutter)
+            }
+            popoverOnHover(HOVER_AUTHOR_MILLIS, Placement.BelowStart) {
+                col(); gap(2.px); maxW(420.px); px(10.px); py(8.px); textSize(12.px); fontFamily("sans-serif")
+                bg(theme.palette.surface); border(1.px); borderColor(theme.palette.border); rounded(6.px); shadowMd()
+                text(commit.subject) { medium() }
+                text("${commit.author}, ${commit.date}, ${commit.shortId}") { textColor(theme.palette.textMuted) }
+            }.motion(theme.motion.tooltip)
+        }
+    }
+
+    // The green arrow that starts what is on the line, two of them for all tests of a class.
+    private fun runMarker(row: Div, place: RunPlace, width: Float, colors: CodeColors) {
+        val state = if (testStates.isEmpty()) null else stateOf(place)
+        val failed = theme.palette.danger
+        row.div {
+            id("run-${place.line}")
+            w(width.px); hFull(); shrink0(); cursorPointer(); keepFocus()
+            role(Role.Button); label("Run ${place.name}" + if (state == null) "" else ", ${state.name.lowercase()} last time")
+            hover { bg(colors.currentLine) }
+            // The list would move the caret to the press.
+            onMouseDown { }
+            onClick { onRun?.invoke(place) }
+            val arrow = Canvas {
+                val a = 4.5f
+                val right = this.width - NUMBER_GAP
+                val cy = height / 2f
+                val ink = if (state == TestState.Failed) failed else colors.addedName
+                fun triangle(x: Float) = path(Path().moveTo(x, cy - a).lineTo(x + a * 1.6f, cy).lineTo(x, cy + a).close(), fill = ink)
+                triangle(right - a * 1.6f)
+                // A tick or a cross beside the arrow: red and green alone do not tell everyone.
+                val x = right - a * 3.6f
+                when (state) {
+                    TestState.Passed -> path(Path().moveTo(x, cy).lineTo(x + a * 0.55f, cy + a * 0.6f).lineTo(x + a * 1.5f, cy - a * 0.7f), stroke = ink, strokeWidth = 1.6f)
+                    TestState.Failed -> path(Path().moveTo(x, cy - a * 0.65f).lineTo(x + a * 1.3f, cy + a * 0.65f).moveTo(x + a * 1.3f, cy - a * 0.65f).lineTo(x, cy + a * 0.65f), stroke = ink, strokeWidth = 1.6f)
+                    else -> if (place.kind == RunKind.TestClass) triangle(right - a * 2.9f)
+                }
+            }
+            arrow.absolute(); arrow.inset(0.px)
+            add(arrow)
+        }
+    }
+
     // The gutter's column of arrows: down where a block can fold, right where a row has folds.
-    private fun foldMarker(row: Div, line: Int, foldable: Boolean, folded: Boolean, colors: CodeColors) {
+    private fun foldMarker(row: Div, line: Int, foldable: Boolean, folded: Boolean, colors: CodeColors): Div {
         val marker = Div()
         marker.apply {
             relative(); w(FOLD_WIDTH.px); hFull(); shrink0()
@@ -3194,53 +3631,157 @@ class CodeView : View() {
             }
         }
         row.add(marker)
+        return marker
     }
 
-    /**
-     * Adds the tokens of a line as texts, a space after a token in the same text as the token,
-     * so a line of code is a handful of elements and not one per space. With [from] and [to],
-     * only that part of the line, starting at [startColumn]; returns the column after it.
-     */
-    private fun addPieces(
-        row: Div,
-        line: String,
-        tokens: Tokens,
-        colors: CodeColors,
-        tab: Int,
-        scratch: StringBuilder,
-        from: Int = 0,
-        to: Int = line.length,
-        startColumn: Int = 0,
-    ): Int {
-        var column = startColumn
-        var index = 0
-        while (index < tokens.count) {
-            val start = max(tokens.start(index), from)
-            val end = min(tokens.end(index), to)
-            if (start >= end) {
-                index++
-                continue
-            }
-            scratch.setLength(0)
-            val kind = tokens.kind(index)
-            column = expand(line, start, end, column, tab, scratch)
-            index++
-            // Spaces before the first token are a piece of their own; after a token they join it.
-            if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
-                val spaceEnd = min(tokens.end(index), to)
-                if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
-                index++
-            }
-            val piece = Text(scratch.toString())
-            // Exactly as wide as its characters: rounded up, every piece would push the rest of
-            // the line a little to the right of where the caret and the selection are drawn.
-            piece.singleLine()
-            piece.shrink0()
-            if (kind == TokenKind.Comment) piece.italic()
-            piece.color(colors.of(kind))
-            row.add(piece)
+    // The change that shows at the lines first to last, those of one row.
+    private fun changeAt(changes: List<LineChange>, first: Int, last: Int): LineChange? {
+        // The last one that starts by then reaches furthest: they do not overlap.
+        var low = 0
+        var high = changes.size
+        while (low < high) {
+            val middle = (low + high) / 2
+            if (changes[middle].fromLine <= last) low = middle + 1 else high = middle
         }
-        return column
+        return changes.getOrNull(low - 1)?.takeIf { it.touches(first, last) }
+    }
+
+    // The strip at the gutter's edge beside a changed line; where lines are gone, a wedge at the
+    // top of the line that follows them. Easier to hit than to see: [hit] is wider than its colour,
+    // for a finger above all.
+    private fun changeStrip(marker: Div, change: LineChange, line: Int, hit: Float, colors: CodeColors) {
+        marker.div {
+            id("change-$line")
+            absolute(); top(0.px); right(0.px); bottom(0.px); w(hit.px)
+            cursorPointer(); keepFocus()
+            val color = if (change.isAdded) colors.added else if (change.isRemoved) colors.removed else colors.changed
+            if (change.isRemoved) {
+                val wedge = Canvas {
+                    val x = width - STRIP_WIDTH - STRIP_GAP
+                    path(Path().moveTo(x, 0f).lineTo(x + WEDGE, 0f).lineTo(x, WEDGE).close(), fill = color)
+                }
+                wedge.absolute(); wedge.inset(0.px)
+                add(wedge)
+            } else {
+                div { absolute(); top(0.px); bottom(0.px); right(STRIP_GAP.px); w(STRIP_WIDTH.px); bg(color) }
+            }
+            // The list would move the caret to the press.
+            onMouseDown { }
+            onClick {
+                // This may be the first thing done in this view: the card asks how wide it may be.
+                lastWindow = it.window
+                showChange(change, line)
+            }
+        }
+    }
+
+    // Whose the line is; the marks and what both had before are grey. The one that the bar's
+    // buttons mean, which the caret is in, stands out from the others.
+    private fun conflictColor(conflict: Conflict, line: Int, isHere: Boolean, colors: CodeColors): Color {
+        val alpha = if (isHere) 0.3f else 0.13f
+        return when (conflict.sideOf(line)) {
+            ConflictSide.Mine -> colors.changed.withAlpha(alpha)
+            ConflictSide.Theirs -> colors.added.withAlpha(alpha)
+            else -> colors.removed.withAlpha(alpha)
+        }
+    }
+
+    private fun showChange(change: LineChange, line: Int) {
+        hideHover()
+        changeCard = ChangeCard(Spot(gutterWidth, document.rowOf(document.rope.lineStart(line))), change)
+    }
+
+    /** Whether the card with the committed lines of a change is open. */
+    val changeOpen: Boolean get() = changeCard != null
+
+    /**
+     * Puts the caret on the next lines that differ from [committed], or on those before, going
+     * round at the ends; an open card goes along.
+     */
+    fun goToChange(forward: Boolean) {
+        val doc = document
+        val all = lineChanges()
+        val line = doc.rope.lineOf(doc.primary.head)
+        if (all.isEmpty()) {
+            note(if (committed == null) "No committed version of this file to compare with" else "No changes since the last commit", doc.primary.head)
+            return
+        }
+        val target = if (forward) all.firstOrNull { it.fromLine > line } ?: all.first()
+        else all.lastOrNull { it.fromLine < line } ?: all.last()
+        doc.setCaret(doc.rope.lineStart(target.fromLine))
+        refresh(reveal = true)
+        if (changeCard != null) {
+            changeCard = null
+            showChange(target, target.fromLine)
+        }
+    }
+
+    // Every change that a caret or a selection touches, as one step to undo.
+    private fun rollbackLines() {
+        val doc = document
+        val rope = doc.rope
+        val at = doc.selections.map { sel ->
+            // A selection that ends at the start of a line ends with the line before.
+            val last = rope.lineOf(sel.end)
+            rope.lineOf(sel.start) to if (sel.end > sel.start && sel.end == rope.lineStart(last)) last - 1 else last
+        }
+        rollback(lineChanges().filter { change -> at.any { (first, last) -> change.touches(first, last) } })
+    }
+
+    private fun rollback(changes: List<LineChange>) {
+        changeCard = null
+        if (changes.isEmpty() || readOnly) return
+        document.replaceRanges(changes.map { it.start until it.end }, changes.map { it.old })
+        refresh(reveal = true)
+    }
+
+    // What stood where the lines changed, and what can be done about it.
+    private fun changeBox(box: Div, change: LineChange, colors: CodeColors) {
+        val palette = theme.palette
+        val old = change.old.removeSuffix("\n").removeSuffix("\r").replace("\r\n", "\n")
+        box.apply {
+            id("change")
+            col(); w(min(CHANGE_CARD_WIDTH, (lastWindow?.width ?: CHANGE_CARD_WIDTH) - 16f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily("sans-serif"); textSize(12.px)
+            role(Role.Dialog); label("Change since the last commit")
+            div {
+                row(); itemsCenter(); gap(4.px); p(4.px); shrink0()
+                val count = if (change.isAdded) change.toLine - change.fromLine else old.count { it == '\n' } + 1
+                val lines = if (count == 1) "1 line" else "$count lines"
+                text(if (change.isAdded) "$lines new" else if (change.isRemoved) "$lines removed" else "Before, $lines") {
+                    px(4.px); flex1(); minW(0.px); textColor(palette.textMuted); maxLines(1); ellipsis()
+                }
+                cardButton(this, "Previous change", icon = UP_ICON) { goToChange(forward = false) }
+                cardButton(this, "Next change", icon = DOWN_ICON) { goToChange(forward = true) }
+                if (!change.isAdded) cardButton(this, "Copy") { lastWindow?.clipboardText = change.old }
+                if (!readOnly) cardButton(this, "Rollback") { rollback(listOf(change)) }
+            }
+            if (!change.isAdded) div {
+                id("changeOld")
+                col(); maxH((CHANGE_CARD_LINES * lineHeight).px); overflowYScroll(); overflowXScroll()
+                borderT(1.px); borderColor(palette.border); py(4.px); px(8.px)
+                fontFamily(MONOSPACE); textSize(fontSize.px); textColor(colors.text)
+                for (line in old.split('\n').take(MAX_CHANGE_LINES)) {
+                    text(expandLine(line, tabSize).ifEmpty { " " }) { singleLine(); shrink0(); h(lineHeight.px) }
+                }
+            }
+        }
+    }
+
+    private fun cardButton(box: Div, name: String, icon: String? = null, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(name)
+            h(24.px); center(); shrink0(); rounded(4.px); cursorPointer(); keepFocus()
+            if (icon == null) px(8.px) else w(24.px)
+            role(Role.Button); label(name)
+            hover { bg(palette.surfaceHover) }
+            active { bg(palette.surfacePressed) }
+            if (icon == null) text(name) { textColor(palette.text) }
+            else icon(icon) { size(14.px); stroke(2f); color(palette.textMuted) }
+            onClick { press() }
+        }
     }
 
     private companion object {
@@ -3251,6 +3792,28 @@ class CodeView : View() {
         // Between a line's number and the column of fold arrows, and that column's width.
         const val NUMBER_GAP = 4f
         const val FOLD_WIDTH = 14f
+
+        // The authors of the lines are smaller than the text, and long names cut off.
+        const val AUTHOR_SIZE = 0.85f
+        const val DAY_LENGTH = 10
+        const val MOST_OF_AUTHOR = 16
+        const val HOVER_AUTHOR_MILLIS = 400L
+
+        // The strip beside changed lines: its colour, the wedge where lines are gone, and what
+        // takes a click.
+        const val STRIP_WIDTH = 3f
+        const val STRIP_GAP = 3f
+        const val WEDGE = 6f
+        const val STRIP_HIT_WIDTH = 8f
+        const val CHANGE_CARD_WIDTH = 560f
+        const val CHANGE_CARD_LINES = 12
+        const val MAX_CHANGE_LINES = 400
+        const val UP_ICON = "M12 19V5M6 11l6-6 6 6"
+        const val DOWN_ICON = "M12 5v14M6 13l6 6 6-6"
+
+        // Comparing takes a desktop 2 ms a keystroke for 200,000 characters: a longer text than
+        // this would cost too much of a frame, and shows no marks.
+        const val MAX_COMPARED = 500_000
         const val BRACKET_SCAN = 20_000
         const val HOVER_MILLIS = 500L
         const val LEAVE_MILLIS = 300L
@@ -3562,6 +4125,53 @@ internal fun expandLine(line: String, tab: Int): String {
     return out.toString()
 }
 
+/**
+ * Adds the tokens of a line as texts, a space after a token in the same text as the token,
+ * so a line of code is a handful of elements and not one per space. With [from] and [to],
+ * only that part of the line, starting at [startColumn]; returns the column after it.
+ */
+internal fun addPieces(
+    row: Div,
+    line: String,
+    tokens: Tokens,
+    colors: CodeColors,
+    tab: Int,
+    scratch: StringBuilder,
+    from: Int = 0,
+    to: Int = line.length,
+    startColumn: Int = 0,
+): Int {
+    var column = startColumn
+    var index = 0
+    while (index < tokens.count) {
+        val start = max(tokens.start(index), from)
+        val end = min(tokens.end(index), to)
+        if (start >= end) {
+            index++
+            continue
+        }
+        scratch.setLength(0)
+        val kind = tokens.kind(index)
+        column = expand(line, start, end, column, tab, scratch)
+        index++
+        // Spaces before the first token are a piece of their own; after a token they join it.
+        if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
+            val spaceEnd = min(tokens.end(index), to)
+            if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
+            index++
+        }
+        val piece = Text(scratch.toString())
+        // Exactly as wide as its characters: rounded up, every piece would push the rest of
+        // the line a little to the right of where the caret and the selection are drawn.
+        piece.singleLine()
+        piece.shrink0()
+        if (kind == TokenKind.Comment) piece.italic()
+        piece.color(colors.of(kind))
+        row.add(piece)
+    }
+    return column
+}
+
 /** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */
 private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, out: StringBuilder): Int {
     var col = column
@@ -3578,3 +4188,10 @@ private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, ou
     }
     return col
 }
+
+/** A test's name in its file: the classes around it, a `$` between them, then the test; for a class of tests the class alone. */
+internal fun testKey(place: RunPlace): String =
+    (place.classes.joinToString("$") + if (place.kind == RunKind.TestClass) "$" else ".").trimStart('$', '.') + place.name
+
+/** The same of a [result]. */
+internal fun testKey(result: TestResult): String = "${result.simpleClass}.${result.method}"

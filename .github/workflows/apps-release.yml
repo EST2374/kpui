@@ -1,0 +1,128 @@
+name: Apps release
+
+# Releases one of the apps in examples/released-apps when its tag is pushed, such as
+# launcher-v1.2.0 (docs/UPDATES-ROADMAP.md, R2; the steps for the maintainer are in
+# docs/RELEASING.md). Started by hand, it goes as far as the unsigned APK: a rehearsal.
+#
+# The key is only in the second job, which runs apksigner and nothing of the build: Gradle's
+# plugins and the dependencies never run where it can be read.
+on:
+  push:
+    tags: ["launcher-v*", "calculator-v*", "clock-v*", "photos-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to rehearse, such as launcher-v1.2.0 (no tag is needed)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      app: ${{ steps.check.outputs.app }}
+      version: ${{ steps.check.outputs.version }}
+      code: ${{ steps.check.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag, to see that the version is above the released ones.
+          fetch-depth: 0
+
+      - name: The tag fits the version and its texts
+        id: check
+        run: python3 examples/released-apps/scripts/release.py check "$TAG"
+
+      # What is released has been through review and CI. A tag on another commit is refused.
+      - name: The commit is on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+
+      # No cache written by another run goes into a release.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: Rendering dependencies of the tests
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core
+
+      - name: Tests of the apps
+        run: ./gradlew :kpui-core:desktopTest :examples:apps:desktopTest --stacktrace
+
+      - name: The APK, built twice and compared
+        run: python3 examples/android/scripts/reproducible_check.py --app "${{ steps.check.outputs.app }}" --out unsigned.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: unsigned.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The key is a secret of this environment, which can ask the maintainer before each run.
+    environment: apps-release
+    permissions:
+      contents: write
+      # To publish the site again, with the new version in the project's F-Droid repository.
+      actions: write
+    env:
+      APP: ${{ needs.build.outputs.app }}
+      VERSION: ${{ needs.build.outputs.version }}
+      CODE: ${{ needs.build.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+
+      - name: Sign, and check the signature against the pinned certificate
+        run: python3 examples/released-apps/scripts/release.py sign "$APP" unsigned.apk "dev.kpui.${APP}_${CODE}.apk"
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+
+      - name: GitHub Release
+        run: |
+          apk="dev.kpui.${APP}_${CODE}.apk"
+          sha256sum "$apk" > "$apk.sha256"
+          texts="examples/released-apps/src/$APP/fastlane/metadata/android"
+          {
+            cat "$texts/en-US/changelogs/$CODE.txt"
+            printf '\n---\n\n'
+            cat "$texts/de-DE/changelogs/$CODE.txt"
+            printf '\nSHA-256 of the APK: `%s`\n' "$(cut -d' ' -f1 "$apk.sha256")"
+            printf 'Signed with the certificate `%s`\n' "$(cat examples/released-apps/release-certificate.sha256)"
+          } > notes.md
+          # Not "latest": that is the libraries' release.
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --verify-tag --latest=false \
+            --title "$(cat "$texts/en-US/title.txt") $VERSION" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # A release made with the workflow's own token starts no other workflow by itself.
+      - name: Publish the site with the new version in the F-Droid repository
+        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

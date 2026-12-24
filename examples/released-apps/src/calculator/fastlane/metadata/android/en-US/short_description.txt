@@ -1,0 +1,1 @@
+A calculator that needs no permission at all

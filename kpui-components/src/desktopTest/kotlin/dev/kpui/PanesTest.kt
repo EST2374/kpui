@@ -150,8 +150,11 @@ class PanesTest {
             Slider "Resize"
             TabList
               Tab "a.kt" selected
+              Button "Close a.kt"
               Tab "b.kt, modified"
+              Button "Close b.kt"
               Tab "c.kt"
+              Button "Close c.kt"
             """.trimIndent() + "\n",
             window.semantics().dump(),
         )

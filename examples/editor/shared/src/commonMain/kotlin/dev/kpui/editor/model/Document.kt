@@ -109,9 +109,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         onTextChange?.invoke(rope, 0)
     }
 
-    /** Tells that the text was written out as it is now: [isModified] is `false` until the next change. */
-    fun markSaved() {
-        finishComposition()
+    /**
+     * Tells that the text was written out as it is now: [isModified] is `false` until the next
+     * change. With [composing] an input method goes on with the word it is in the middle of,
+     * which a save that nobody asked for must not end.
+     */
+    fun markSaved(composing: Boolean = false) {
+        if (!composing) finishComposition()
         saved = rope
         version++
     }
@@ -861,6 +865,22 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val edits = ranges.mapIndexed { i, r -> Edit(r.first, r.last + 1, texts[i]) }
         val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
         commit(edits, after, primaryIndex, Group.None)
+    }
+
+    /**
+     * Makes [edits] (sorted, not overlapping), which another program made to the file: the text
+     * counts as saved, one step of undo brings back what was here, and the selections move with
+     * the text around them. It is no edit of the user's: [lastEditOffset] stays where it was.
+     */
+    fun takeOver(edits: List<Edit>) {
+        finishComposition()
+        val place = lastEditOffset
+        val time = lastEditTime
+        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
+        commit(edits, after, primaryIndex, Group.None)
+        lastEditOffset = if (place < 0) place else mapThrough(place, edits)
+        lastEditTime = time
+        markSaved()
     }
 
     // -----------------------------------------------------------------------------------------

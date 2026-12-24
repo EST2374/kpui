@@ -1,0 +1,7 @@
+Wecker, Timer, Stoppuhr und Weltuhr in einer App.
+
+Wecker klingeln pünktlich, auch wenn das Telefon schläft, und werden nach einem Neustart oder Update wieder gestellt. Andere Apps können damit Wecker und Timer stellen.
+
+Keine Internet-Berechtigung, keine Werbung, kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.

@@ -99,7 +99,7 @@ fun commandPalette(
                 id(action)
                 row(); itemsCenter(); gap(24.px)
                 h(metrics.controlHeight); px(10.px)
-                rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+                corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
                 cursorPointer()
                 focusable()
                 role(Role.MenuItem)

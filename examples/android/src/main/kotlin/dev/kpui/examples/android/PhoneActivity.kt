@@ -10,24 +10,30 @@ import android.os.Bundle
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.contacts.stored.PhoneContacts
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 
 /**
  * The phone app of APPS-ROADMAP.md: asks for contacts and calls (U1), lists the contacts (U3),
- * dials (T1) and shows the recent calls (T2).
+ * dials (T1) and shows the recent calls (T2). The contacts of the user's kpui-backend are among
+ * the phone's where the user wants it ([OwnContacts]).
  */
 class PhoneActivity : Activity() {
     private lateinit var view: KpuiView
     private val line by lazy { AndroidLine(this) { view } }
+    private val own by lazy { OwnContacts.of(this) }
+    private val onPhone by lazy { PhoneContacts(own.bridge, AndroidAsker(this) { view }) }
     private val model by lazy {
         PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), Kpui.settings("phone"))
     }
 
+    private val screen by lazy { PhoneView(model, account = own.sync.account(onPhone)) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { PhoneView(model) }
+        view = setKpuiContent { screen }
         dialFrom(intent)
     }
 
@@ -40,6 +46,12 @@ class PhoneActivity : Activity() {
     // Another app's "dial this" (ACTION_DIAL or a tel: link) puts the number on the keypad; the
     // user places the call, as with every phone app.
     private fun dialFrom(intent: Intent?) {
+        // The system's settings, where the user adds an account.
+        if (intent?.action == ACCOUNT) {
+            model.tab = PhoneTab.Contacts
+            screen.showAccount()
+            return
+        }
         val number = intent?.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart ?: return
         model.tab = PhoneTab.Keypad
         model.dial.enter(number)
@@ -50,6 +62,9 @@ class PhoneActivity : Activity() {
     override fun onResume() {
         super.onResume()
         model.resume()
+        own.sync.sync.start()
+        // What was changed while no process of the app was there to hear of it.
+        own.exchangeSoon()
         // The default phone app shows its calls as notifications, which Android 13 asks for.
         if (Build.VERSION.SDK_INT >= 33 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -58,9 +73,20 @@ class PhoneActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        own.sync.sync.pause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        onPhone.release()
         model.release()
         line.release()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Opens the account screen of the contacts. */
+        const val ACCOUNT = "dev.kpui.examples.android.CONTACTS_ACCOUNT"
     }
 }

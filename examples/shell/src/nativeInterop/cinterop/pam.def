@@ -1,0 +1,89 @@
+# Asking PAM whether a password is the user's, for the lock screen. libpam is loaded at run time
+# and the few declarations it takes are written out, so the build needs no headers and the shell
+# runs where there is none, only without a lock screen of its own.
+headerFilter = kpui_shell_none
+linkerOpts = -ldl
+
+---
+
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+
+struct pam_ask { int style; const char *text; };
+struct pam_answer { char *text; int unused; };
+struct pam_talk { int (*talk)(int, const struct pam_ask **, struct pam_answer **, void *); void *data; };
+
+static struct {
+    void *library;
+    int (*start)(const char *, const char *, const struct pam_talk *, void **);
+    int (*start_in)(const char *, const char *, const struct pam_talk *, const char *, void **);
+    int (*authenticate)(void *, int);
+    int (*refresh)(void *, int);
+    int (*end)(void *, int);
+    const char *(*error)(void *, int);
+} kpui_pam;
+
+/** Whether there is a libpam to ask. */
+static int kpui_pam_load(void) {
+    if (kpui_pam.library) return 1;
+    void *library = dlopen("libpam.so.0", RTLD_NOW);
+    if (!library) return 0;
+    kpui_pam.start = dlsym(library, "pam_start");
+    kpui_pam.start_in = dlsym(library, "pam_start_confdir");
+    kpui_pam.authenticate = dlsym(library, "pam_authenticate");
+    kpui_pam.refresh = dlsym(library, "pam_setcred");
+    kpui_pam.end = dlsym(library, "pam_end");
+    kpui_pam.error = dlsym(library, "pam_strerror");
+    if (!kpui_pam.start || !kpui_pam.authenticate || !kpui_pam.refresh || !kpui_pam.end || !kpui_pam.error) return 0;
+    kpui_pam.library = library;
+    return 1;
+}
+
+struct kpui_pam_call { const char *password; char *said; int size; int asked; };
+
+static int kpui_pam_talk(int count, const struct pam_ask **asks, struct pam_answer **answers, void *data) {
+    struct kpui_pam_call *call = data;
+    if (count <= 0 || count > 32) return 19; /* PAM_CONV_ERR */
+    struct pam_answer *all = calloc(count, sizeof(struct pam_answer));
+    if (!all) return 5; /* PAM_BUF_ERR */
+    for (int i = 0; i < count; i++) {
+        if (asks[i]->style == 1) { /* PAM_PROMPT_ECHO_OFF */
+            /* Asked again means that something other than the password is wanted, or that it was wrong. */
+            if (call->asked++) { for (int j = 0; j < i; j++) free(all[j].text); free(all); return 19; }
+            all[i].text = strdup(call->password);
+        } else if (asks[i]->style == 2) {
+            all[i].text = strdup("");
+        } else if (asks[i]->text) {
+            int used = strlen(call->said);
+            snprintf(call->said + used, call->size - used, "%s%s", used ? "\n" : "", asks[i]->text);
+        }
+    }
+    *answers = all; /* PAM frees them. */
+    return 0;
+}
+
+/**
+ * 0 if password is the one of user, as the PAM service says, whose file is in directory (NULL is
+ * the system's place). said gets what PAM had to say, such as how long an account stays locked.
+ */
+static int kpui_pam_check(const char *service, const char *directory, const char *user, const char *password, char *said, int size) {
+    if (size > 0) said[0] = 0;
+    if (!kpui_pam_load()) return -1;
+    if (directory && !kpui_pam.start_in) return -1;
+    struct kpui_pam_call call = { password, said, size, 0 };
+    struct pam_talk talk = { kpui_pam_talk, &call };
+    void *handle = NULL;
+    int result = directory ? kpui_pam.start_in(service, user, &talk, directory, &handle) : kpui_pam.start(service, user, &talk, &handle);
+    if (result != 0) return result;
+    result = kpui_pam.authenticate(handle, 0);
+    /* Tickets such as Kerberos' are renewed on this occasion; it does not matter whether that works. */
+    if (result == 0) kpui_pam.refresh(handle, 0x10); /* PAM_REFRESH_CRED */
+    kpui_pam.end(handle, result);
+    return result;
+}
+
+/** Neither a core file nor another program of the user can show this one's memory from now on. */
+static void kpui_hide_memory(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }

@@ -1,8 +1,11 @@
 package dev.kpui.examples.desktop
 
+import dev.kpui.Subscription
+import dev.kpui.examples.apps.calendar.CalendarPlatform
 import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockPlatform
 import dev.kpui.examples.apps.clock.ClockTime
+import dev.kpui.examples.apps.clock.LinkedAlarm
 import java.awt.Toolkit
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -67,5 +70,29 @@ class DesktopClockPlatform : ClockPlatform {
             isRepeats = false
             start()
         }
+    }
+}
+
+/**
+ * What the calendar's window asks the clock's to ring for: both run in this program (Toolbox.kt)
+ * and know nothing of each other. A calendar's events are made up anew at each start, so
+ * nothing of it is kept.
+ */
+object CalendarLink : CalendarPlatform {
+    private var alarms = emptyList<LinkedAlarm>()
+    private var listeners = emptyList<(List<LinkedAlarm>) -> Unit>()
+
+    override val canRing: Boolean get() = true
+
+    override fun ring(alarms: List<LinkedAlarm>) {
+        this.alarms = alarms
+        for (listener in listeners) listener(alarms)
+    }
+
+    /** Hands [listener] the alarms now and whenever they change. */
+    fun observe(listener: (List<LinkedAlarm>) -> Unit): Subscription {
+        listeners = listeners + listener
+        listener(alarms)
+        return Subscription { listeners = listeners - listener }
     }
 }

@@ -775,6 +775,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         val size: Float,
         val faces: List<Int>? = null,
         val direction: TextDirection = TextDirection.Ltr,
+        val tabularNums: Boolean = false,
     )
 
     // Two generations: when the newer one is full, the older one is dropped. What is still in
@@ -782,6 +783,9 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private var recent = HashMap<Key, ShapedText>()
     private var older = HashMap<Key, ShapedText>()
     private val ellipses = HashMap<Key, GlyphRun>()
+
+    // The digits of a font at a size, for [TextStyle.tabularNums].
+    private val figures = HashMap<Pair<FontId, Float>, Figures>()
 
     override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout =
         layoutStyled(text, style, null, maxWidth, maxLines, ellipsis)
@@ -805,7 +809,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     ): TextLayout {
         val font = fonts.font(style.fontFamily, style.fontWeight, style.italic)
         val metrics = fonts.metrics(font, style.fontSize)
-        val shaped = shape(text, font, style.fontSize, if (styles == null) null else faces(styles, font), style.direction)
+        val shaped = shape(text, font, style.fontSize, if (styles == null) null else faces(styles, font), style.direction, style.tabularNums)
         // One for every style that draws its stretch differently, made when a line first needs it.
         val paints = if (styles == null) null else arrayOfNulls<RunPaint>(styles.size)
         val bounded = maxWidth.isFinite()
@@ -1117,10 +1121,12 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         }
     }
 
-    private fun shape(text: String, font: FontId, size: Float, faces: List<Int>?, direction: TextDirection): ShapedText {
-        val key = Key(text, font, size, faces, direction)
+    private fun shape(
+        text: String, font: FontId, size: Float, faces: List<Int>?, direction: TextDirection, tabularNums: Boolean,
+    ): ShapedText {
+        val key = Key(text, font, size, faces, direction, tabularNums)
         recent[key]?.let { return it }
-        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces, direction))
+        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces, direction, tabularNums))
         if (recent.size >= GENERATION) {
             val dropped = older
             older = recent
@@ -1137,6 +1143,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         size: Float,
         faces: List<Int>?,
         direction: TextDirection,
+        tabularNums: Boolean,
     ): Array<ShapedParagraph> {
         val result = ArrayList<ShapedParagraph>(1)
         var start = 0
@@ -1150,22 +1157,133 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 TextDirection.Rtl -> true
                 TextDirection.Auto -> startsRightToLeft(text, start, end)
             }
-            val fontRuns = when {
-                end <= start -> null
-                faces == null -> fontRuns(text, start, end, font)
-                else -> fontRuns(text, start, end, font, faces)
-            }
-            val runs = when {
-                fontRuns == null -> emptyList()
-                // A shaper from before paragraphs had a direction has only the first of the two.
-                rtl -> shaper.shape(text, start, end, fontRuns, size, rtl = true)
-                else -> shaper.shape(text, start, end, fontRuns, size)
-            }
+            val tab = text.indexOf('\t', start)
+            val runs = if (tab < 0 || tab >= end) shapePart(text, start, end, font, size, faces, rtl, tabularNums)
+            else shapeWithTabs(text, start, end, font, size, faces, rtl, tabularNums)
             result.add(ShapedParagraph(text, start, end, runs, shaper, rtl))
             if (newline < 0) break
             start = newline + 1
         }
         return result.toTypedArray()
+    }
+
+    // The characters from start up to end, which have no tab among them, in the fonts that have them.
+    private fun shapePart(
+        text: String, start: Int, end: Int, font: FontId, size: Float, faces: List<Int>?, rtl: Boolean, tabularNums: Boolean,
+    ): List<GlyphRun> {
+        if (end <= start) return emptyList()
+        val fontRuns = if (faces == null) fontRuns(text, start, end, font) else fontRuns(text, start, end, font, faces)
+        val even = if (tabularNums) shapeEvenly(text, start, end, fontRuns, size, rtl) else null
+        return even
+            // A shaper from before paragraphs had a direction has only the first of the two.
+            ?: if (rtl) shaper.shape(text, start, end, fontRuns, size, rtl = true) else shaper.shape(text, start, end, fontRuns, size)
+    }
+
+    /**
+     * A paragraph with tabs, for which fonts have no glyph but the box of a missing one. A tab is
+     * a gap up to the next multiple of [TAB_SPACES] spaces from where the paragraph starts, as in
+     * a browser, so that columns stand below each other from one line to the next. On a line that
+     * the paragraph was wrapped into the gaps stay as they are. The parts between tabs are shaped
+     * each for itself: neither letters nor directions reach across one.
+     */
+    private fun shapeWithTabs(
+        text: String, start: Int, end: Int, font: FontId, size: Float, faces: List<Int>?, rtl: Boolean, tabularNums: Boolean,
+    ): List<GlyphRun> {
+        val space = shaper.shape(" ", 0, 1, fontRuns(" ", 0, 1, font), size).firstOrNull()
+        if (space == null || space.advance <= 0f) return shapePart(text, start, end, font, size, faces, rtl, tabularNums)
+        val stop = space.advance * TAB_SPACES
+        val runs = ArrayList<GlyphRun>()
+        var x = 0f
+        var at = start
+        while (at < end) {
+            if (text[at] != '\t') {
+                val tab = text.indexOf('\t', at)
+                val next = if (tab < 0 || tab > end) end else tab
+                for (run in shapePart(text, at, next, font, size, faces, rtl, tabularNums)) {
+                    runs.add(run)
+                    x += run.advance
+                }
+                at = next
+                continue
+            }
+            var next = (floor(x / stop) + 1f) * stop
+            // A gap that nobody would see is none.
+            if (next - x < space.advance / 2f) next += stop
+            runs.add(
+                GlyphRun(
+                    text, at, at + 1, space.font, size, if (rtl) 1 else 0,
+                    space.glyphs, space.positions, IntArray(space.glyphs.size) { _ -> at }, next - x,
+                ),
+            )
+            x = next
+            at++
+        }
+        return runs
+    }
+
+    /**
+     * [text] shaped so that no digit moves anything ([TextStyle.tabularNums]), or `null` where
+     * the font does not draw each digit by itself. All of them are shaped as zeros, each gets a
+     * room as wide as the font's widest digit, and the digit that is really there goes into the
+     * middle of it. A pair that a font sets closer together (a 7 and a full stop) would
+     * otherwise still shift the rest. Done here and not by the font's own `tnum` figures: it is
+     * the same on every platform, and works in a font that has none.
+     */
+    private fun shapeEvenly(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun>? {
+        var any = false
+        for (i in start until end) if (text[i] in '0'..'9') { any = true; break }
+        if (!any) return null
+        val zeros = buildString(text.length) { for (char in text) append(if (char in '0'..'9') '0' else char) }
+        val runs = if (rtl) shaper.shape(zeros, start, end, fonts, size, rtl = true) else shaper.shape(zeros, start, end, fonts, size)
+        return runs.map { withDigits(it, text, fonts) ?: return null }
+    }
+
+    /** [run], shaped with zeros from [fonts], with the digits of [text]; `null` where one is not a glyph of its own. */
+    private fun withDigits(run: GlyphRun, text: String, fonts: List<FontRun>): GlyphRun? {
+        val count = run.glyphs.size
+        val glyphs = run.glyphs.copyOf()
+        val positions = run.positions.copyOf()
+        var digits: Figures? = null
+        // How far what comes next has moved.
+        var shift = 0f
+        for (i in 0 until count) {
+            positions[2 * i] += shift
+            val offset = run.clusters[i]
+            val digit = text[offset] - '0'
+            if (digit !in 0..9) continue
+            // The font that was asked for, which on Android is not the one the glyphs are from.
+            val known = digits ?: (figures((fonts.firstOrNull { it.end > offset } ?: return null).font, run.size) ?: return null).also { digits = it }
+            if (known.font != run.font) return null
+            val before = if (i > 0) run.clusters[i - 1] else -1
+            val after = if (i + 1 < count) run.clusters[i + 1] else -1
+            // An accent on it, or a glyph for it and its neighbour: the cluster is not the digit alone.
+            if (before == offset || after == offset || (!run.isRtl && (if (after < 0) run.end else after) != offset + 1)) return null
+            glyphs[i] = known.glyphs[digit]
+            positions[2 * i] += (known.room - known.widths[digit]) / 2f
+            shift += known.room - known.widths[0]
+        }
+        return GlyphRun(text, run.start, run.end, run.font, run.size, run.level, glyphs, positions, run.clusters, run.advance + shift)
+    }
+
+    /** The digits of a font at a size, each by itself: its glyph in [font], its width, and the width of the widest. */
+    private class Figures(val font: FontId, val glyphs: IntArray, val widths: FloatArray, val room: Float)
+
+    private fun figures(font: FontId, size: Float): Figures? {
+        // An animated size asks for new ones with every frame.
+        if (figures.size >= MAX_FIGURES) figures.clear()
+        return figures.getOrPut(font to size) {
+            val glyphs = IntArray(10)
+            val widths = FloatArray(10)
+            var drawn = font
+            for (i in 0..9) {
+                val run = shaper.shape(DIGITS, i, i + 1, listOf(FontRun(i + 1, font)), size).singleOrNull() ?: return null
+                if (run.glyphs.size != 1 || (i > 0 && run.font != drawn)) return null
+                drawn = run.font
+                glyphs[i] = run.glyphs[0]
+                widths[i] = run.advance
+            }
+            Figures(drawn, glyphs, widths, widths.max())
+        }
     }
 
     /**
@@ -1246,6 +1364,13 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
 
     private companion object {
         const val ELLIPSIS = "…"
+        const val DIGITS = "0123456789"
+
+        /** How many spaces apart tabs stop, as in a browser and a terminal. */
+        const val TAB_SPACES = 8
+
+        /** How many fonts and sizes [figures] knows before it starts over. */
+        const val MAX_FIGURES = 64
 
         /** How many shaped texts one generation holds. */
         const val GENERATION = 2048

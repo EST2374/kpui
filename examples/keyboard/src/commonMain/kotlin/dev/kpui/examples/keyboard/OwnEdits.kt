@@ -77,6 +77,19 @@ class OwnEdits(private val keepMillis: Long = 2000) {
         expect(now)
     }
 
+    /**
+     * [length] of the text up to [end], where the field said its caret is once it has made
+     * every edit so far, became the composed word again.
+     */
+    fun takenUp(length: Int, end: Int, now: Long) {
+        // That answer settles what was not known ([lost]).
+        if (guessAt >= 0) count = guessAt
+        guessAt = -1
+        composingStart = end - length
+        caret = end
+        expect(now)
+    }
+
     /** [length] of text before the caret was deleted. */
     fun deleted(length: Int, now: Long) {
         if (caret < 0) return
@@ -178,6 +191,6 @@ fun KeyboardModel.fieldReported(
     // The report of Enter or an arrow, come after the next word was begun, does not end that word.
     val own = expected || edits.settled && composing.isNotEmpty() ||
         composing.isNotEmpty() && composingEnd >= 0 && selectionStart == composingEnd && selectionEnd == composingEnd
-    if (!own) selectionMoved(collapsed = selectionStart == selectionEnd)
+    if (!own) selectionMoved(collapsed = selectionStart == selectionEnd) else if (!expected) fieldChanged()
     return !own
 }

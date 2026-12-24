@@ -1,15 +1,26 @@
 package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
+import dev.kpui.editor.model.lsp.PosixLspTransport
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.cstr
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -24,23 +35,48 @@ import platform.linux.IN_MOVED_TO
 import platform.linux.inotify_add_watch
 import platform.linux.inotify_init1
 import platform.linux.inotify_rm_watch
+import platform.linux.posix_spawn
+import platform.linux.posix_spawn_file_actions_adddup2
+import platform.linux.posix_spawn_file_actions_addopen
+import platform.linux.posix_spawn_file_actions_destroy
+import platform.linux.posix_spawn_file_actions_init
+import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
 import platform.posix.DT_REG
+import platform.posix.EEXIST
 import platform.posix.EINTR
+import platform.posix.FD_CLOEXEC
+import platform.posix.FILE
+import platform.posix.F_SETFD
 import platform.posix.O_CLOEXEC
 import platform.posix.O_CREAT
+import platform.posix.O_EXCL
 import platform.posix.O_RDONLY
 import platform.posix.O_TRUNC
 import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
+import platform.posix.__environ
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fclose
+import platform.posix.fcntl
+import platform.posix.fflush
+import platform.posix.fileno
+import platform.posix.fwrite
+import platform.posix.lstat
+import platform.posix.mkdir
 import platform.posix.opendir
+import platform.posix.pipe
 import platform.posix.readdir
+import platform.posix.rewind
+import platform.posix.rmdir
 import platform.posix.stat
 import platform.posix.strerror
+import platform.posix.tmpfile
+import platform.posix.unlink
+import platform.posix.waitpid
 
 /**
  * [ProjectFs] on Linux's file system for the native editor (roadmap E4), through POSIX calls;
@@ -116,6 +152,102 @@ object PosixProjectFs : ProjectFs {
         }
     }
 
+    override val managesFiles: Boolean get() = true
+
+    // As in NioProjectFs: GNOME's `gio trash` where it is installed, else deleting is for good.
+    // Tests set it to null, so that nothing of theirs lands in someone's trash.
+    internal var gio: String? = PosixLspTransport.find("gio")
+
+    override val deletesToTrash: Boolean get() = gio != null
+
+    override suspend fun createFile(path: String) {
+        withContext(Dispatchers.IO) {
+            makeParents(path)
+            // O_EXCL makes it fail for anything that is there, a link that points nowhere too.
+            val fd = platform.posix.open(path, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 438u /* 0666, less the umask */)
+            if (fd < 0) fail("Cannot make", path)
+            close(fd)
+        }
+    }
+
+    override suspend fun createFolder(path: String) {
+        withContext(Dispatchers.IO) {
+            makeParents(path)
+            if (mkdir(path, FOLDER_MODE) != 0) fail("Cannot make", path)
+        }
+    }
+
+    // The missing folders above path, from the top; one that is there already is no failure.
+    private fun makeParents(path: String) {
+        val parent = PathText.parent(path) ?: return
+        if (isDirectory(parent)) return
+        makeParents(parent)
+        if (mkdir(parent, FOLDER_MODE) != 0 && errno != EEXIST) fail("Cannot make", parent)
+    }
+
+    override suspend fun rename(from: String, to: String) {
+        withContext(Dispatchers.IO) {
+            memScoped {
+                val old = alloc<stat>()
+                val new = alloc<stat>()
+                if (lstat(from, old.ptr) != 0) fail("Cannot rename", from)
+                // rename(2) replaces a file silently; nothing is replaced here. The same name in
+                // other letters is no other file where the disk ignores case.
+                if (lstat(to, new.ptr) == 0) {
+                    val sameName = from.equals(to, ignoreCase = true) && old.st_dev == new.st_dev && old.st_ino == new.st_ino
+                    if (!sameName) throw IllegalStateException("Cannot rename $from: $to is already there")
+                }
+            }
+            if (platform.posix.rename(from, to) != 0) fail("Cannot rename", from)
+        }
+    }
+
+    override suspend fun delete(path: String) {
+        withContext(Dispatchers.IO) {
+            if (kindOf(path) == null) fail("Cannot delete", path)
+            val trash = gio
+            if (trash == null) remove(path) else moveToTrash(trash, path)
+        }
+    }
+
+    // A link is removed, not what it points to.
+    private fun remove(path: String) {
+        if (kindOf(path) != S_IFDIR) {
+            if (unlink(path) != 0) fail("Cannot delete", path)
+            return
+        }
+        val dir = opendir(path) ?: fail("Cannot delete", path)
+        val names = ArrayList<String>()
+        try {
+            while (true) {
+                val name = (readdir(dir)?.pointed ?: break).d_name.toKString()
+                if (name != "." && name != "..") names.add(name)
+            }
+        } finally {
+            closedir(dir)
+        }
+        for (name in names) remove(if (path.endsWith('/')) path + name else "$path/$name")
+        if (rmdir(path) != 0) fail("Cannot delete", path)
+    }
+
+    // The path is an argument, never parsed by a shell.
+    private fun moveToTrash(gio: String, path: String) = memScoped {
+        val argv = allocArrayOf(listOf(gio, "trash", "--", path).map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
+        val child = alloc<IntVar>()
+        val started = posix_spawn(child.ptr, gio, null, null, argv, __environ)
+        if (started != 0) throw IllegalStateException("Cannot move $path to the trash: ${strerror(started)?.toKString()}")
+        val status = alloc<IntVar>()
+        while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) fail("Cannot move to the trash", path)
+        // Why it failed gio said on the program's error output; most often the disk has no trash.
+        if (status.value != 0) throw IllegalStateException("Cannot move $path to the trash")
+    }
+
+    // The type bits of what is at path itself, a link's own; null where nothing is.
+    private fun kindOf(path: String): Int? = memScoped {
+        val info = alloc<stat>()
+        if (lstat(path, info.ptr) != 0) null else info.st_mode.toInt() and S_IFMT
+    }
+
     override suspend fun isFolder(path: String): Boolean? = withContext(Dispatchers.IO) {
         memScoped {
             val info = alloc<stat>()
@@ -149,6 +281,84 @@ object PosixProjectFs : ProjectFs {
             }
             if (last) inotify_rm_watch(fd, wd)
         }
+    }
+
+    /** Through the `git` on the `PATH`. */
+    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { unlink(path) } }) { call ->
+        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(it, call) } }
+    }
+
+    // How the program ends and what it prints, or null when it does not start.
+    private fun answerOf(program: String, call: GitCall): GitAnswer? = memScoped {
+        val command = listOf(program) + call.arguments
+        // What it reads comes from a file without a name, not from a pipe: a program that ends
+        // before it has read all of it would end this one, too.
+        val input = call.input?.let { text -> unnamed(text.encodeToByteArray()) ?: return null }
+        val fds = allocArray<IntVar>(2)
+        if (pipe(fds) != 0) {
+            input?.let { fclose(it) }
+            return null
+        }
+        val from = fds[0]
+        val to = fds[1]
+        // Only the child's copy as its output stays open in it.
+        fcntl(from, F_SETFD, FD_CLOEXEC)
+        fcntl(to, F_SETFD, FD_CLOEXEC)
+        val actions = alloc<posix_spawn_file_actions_t>()
+        posix_spawn_file_actions_init(actions.ptr)
+        if (input == null) posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
+        else posix_spawn_file_actions_adddup2(actions.ptr, fileno(input), 0)
+        posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
+        if (call.complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
+        else posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
+        val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
+        val child = alloc<IntVar>()
+        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(call.environment))
+        posix_spawn_file_actions_destroy(actions.ptr)
+        input?.let { fclose(it) }
+        close(to)
+        if (started != 0) {
+            close(from)
+            return null
+        }
+        var bytes = ByteArray(64 * 1024)
+        var size = 0
+        while (true) {
+            if (size == bytes.size) bytes = bytes.copyOf(size * 2)
+            val count = bytes.usePinned { platform.posix.read(from, it.addressOf(size), (bytes.size - size).convert()) }
+            if (count < 0L && errno == EINTR) continue
+            if (count <= 0L) break
+            size += count.toInt()
+        }
+        close(from)
+        val status = alloc<IntVar>()
+        while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
+        GitAnswer(status.value == 0, bytes.decodeToString(0, size))
+    }
+
+    // This program's environment with [more] in it.
+    private fun MemScope.environmentWith(more: Map<String, String>): CPointer<CPointerVar<ByteVar>>? {
+        val own = __environ
+        if (more.isEmpty() || own == null) return own
+        val all = ArrayList<CPointer<ByteVar>?>()
+        // The first of two with one name counts.
+        for ((name, value) in more) all += "$name=$value".cstr.getPointer(this)
+        var at = 0
+        while (true) all += own[at++] ?: break
+        all += null
+        return allocArrayOf(all)
+    }
+
+    // An open file with [bytes] in it, at its start; it is gone when it is closed.
+    private fun unnamed(bytes: ByteArray): CPointer<FILE>? {
+        val file = tmpfile() ?: return null
+        val written = if (bytes.isEmpty()) 0uL else bytes.usePinned { fwrite(it.addressOf(0), 1u, bytes.size.convert(), file) }
+        if (written == bytes.size.toULong() && fflush(file) == 0) {
+            rewind(file)
+            return file
+        }
+        fclose(file)
+        return null
     }
 
     private inline fun update(change: (Map<Int, Watch>) -> Map<Int, Watch>) {
@@ -194,4 +404,7 @@ object PosixProjectFs : ProjectFs {
 
     private fun fail(what: String, path: String): Nothing =
         throw IllegalStateException("$what $path: ${strerror(errno)?.toKString() ?: "error $errno"}")
+
+    // 0777, less the umask.
+    private const val FOLDER_MODE = 511u
 }

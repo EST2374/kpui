@@ -1,0 +1,7 @@
+# The app's categories in F-Droid's client, separated by commas: names of
+# https://gitlab.com/fdroid/fdroiddata/-/blob/master/config/categories.yml, which the main
+# repository insists on.
+launcher Launcher
+calculator Calculator
+clock Alarm Clock, Clock, Stopwatch, Timer
+photos Gallery

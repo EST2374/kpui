@@ -19,6 +19,12 @@ import java.util.TimeZone
 /** The clock app's pages, as the bar at its bottom switches them. */
 enum class ClockTab { Alarms, World, Stopwatch, Timer }
 
+/** The ways to set an alarm's time: a hand on a clock's dial, or a wheel each for the hours and the minutes. */
+enum class TimeInput(val title: String) {
+    Dial("Dial"),
+    Wheels("Wheels"),
+}
+
 /** The screens over a page: an alarm being edited, or the list of cities to add one from. */
 sealed class ClockScreen {
     /** The four pages and their bar. */
@@ -147,6 +153,16 @@ class ClockModel(
 
     private var tabState: ClockTab by state(ClockTab.entries.firstOrNull { it.name == settings[TAB] } ?: ClockTab.Alarms)
 
+    /** How an alarm's time is set, on a dial or on wheels: the way the user chose last. */
+    var timeInput: TimeInput
+        get() = timeInputState
+        set(value) {
+            timeInputState = value
+            settings[TIME_INPUT] = value.name
+        }
+
+    private var timeInputState: TimeInput by state(TimeInput.entries.firstOrNull { it.name == settings[TIME_INPUT] } ?: TimeInput.Dial)
+
     /** The screens: the pages, and an editor or a list over them. */
     val nav = Nav<ClockScreen>(ClockScreen.Pages)
 
@@ -190,6 +206,12 @@ class ClockModel(
     var draftIsNew: Boolean by state(false)
         private set
 
+    // The draft as the editor opened on it.
+    private var draftBefore: Alarm? = null
+
+    /** Whether something in the [draft] was changed since the editor opened: closing it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
+
     /** What rings now, or `null`. */
     var ringing: Ringing? by state(null)
         private set
@@ -202,6 +224,7 @@ class ClockModel(
     fun newAlarm() {
         val next = (hourOf(now) + 1) % 24
         draft = Alarm(id = (alarms.maxOfOrNull { it.id } ?: 0) + 1, hour = next, minute = 0)
+        draftBefore = draft
         draftIsNew = true
         nav.push(ClockScreen.EditAlarm)
     }
@@ -209,6 +232,7 @@ class ClockModel(
     /** Opens the editor on [alarm]. */
     fun edit(alarm: Alarm) {
         draft = alarm
+        draftBefore = alarm
         draftIsNew = false
         nav.push(ClockScreen.EditAlarm)
     }
@@ -235,6 +259,45 @@ class ClockModel(
         store()
     }
 
+    /**
+     * Takes over the alarms the calendar asks for, in place of those it asked for before: one
+     * that is still wanted keeps what the user did with it (turned off, snoozed), one that is
+     * not goes. An alarm whose time has passed is not taken again.
+     */
+    fun setLinked(wanted: List<LinkedAlarm>) {
+        tick()
+        val before = alarms.filter { it.link.isNotEmpty() }.associateBy { it.link }
+        var id = alarms.maxOfOrNull { it.id } ?: 0
+        val now = wanted.distinctBy { it.link }.mapNotNull { ask ->
+            val old = before[ask.link]?.takeIf { it.date == ask.date && it.hour == ask.hour && it.minute == ask.minute }
+            old?.copy(label = ask.label) ?: Alarm(++id, ask.hour, ask.minute, label = ask.label, date = ask.date, link = ask.link)
+                .takeIf { it.next(this.now, time.zone) != null }
+        }
+        // One that rings or is snoozed stays until the user has seen to it, whatever became of its
+        // event; and one that is due this moment, which the calendar counts as past already.
+        val busy = before.values.filter { old ->
+            val at = Alarm.moment(old.date!!, old.hour, old.minute, time.zone)
+            val due = old.on && at <= this.now && at > this.now - LATE && old.rungAt < at
+            now.none { it.id == old.id } && (due || old.snoozedUntil > this.now || (ringing as? Ringing.AlarmRings)?.alarm?.id == old.id)
+        }
+        val all = sorted(alarms.filter { it.link.isEmpty() } + now + busy)
+        if (all == alarms) return
+        alarms = all
+        store()
+    }
+
+    /** The clock's own alarms, without the calendar's. */
+    val ownAlarms: List<Alarm> get() = alarms.filter { it.link.isEmpty() }
+
+    /** The calendar's alarms that are still to come, the next one first, and one for each event. */
+    val linkedAlarms: List<Alarm>
+        get() = alarms.filter { it.link.isNotEmpty() && (it.snoozedUntil > now || Alarm.moment(it.date!!, it.hour, it.minute, time.zone) > now) }
+            .sortedWith(compareBy({ it.date }, { it.hour }, { it.minute }))
+            .distinctBy { it.link.substringBefore('@') }
+
+    /** Shows the event an alarm of the calendar rings for, by its [Alarm.link]; the host sets it where it has a calendar. */
+    var openLinked: ((String) -> Unit)? = null
+
     /** Takes the [draft] out of the list, if it was in it, and closes the editor. */
     fun deleteDraft() {
         val gone = draft ?: return
@@ -246,9 +309,14 @@ class ClockModel(
 
     /**
      * Shows the page of [tab], over whatever was open: another app's `SHOW_ALARMS` or
-     * `SHOW_TIMERS`, the launcher's tap on the time. An unsaved alarm is dropped.
+     * `SHOW_TIMERS`, the launcher's tap on the time. An alarm somebody was setting stays open
+     * over it: they went to the home screen and came back, and did not give it up.
      */
     fun show(tab: ClockTab) {
+        if (draftChanged) {
+            this.tab = tab
+            return
+        }
         draft = null
         cityQuery = ""
         nav.reset(listOf(ClockScreen.Pages))
@@ -275,7 +343,7 @@ class ClockModel(
      */
     fun requestAlarm(hour: Int, minute: Int, days: Int = 0, label: String = "", vibrate: Boolean = true, skipUi: Boolean = false) {
         tab = ClockTab.Alarms
-        val same = alarms.firstOrNull { it.hour == hour && it.minute == minute && it.days == days && it.label == label }
+        val same = ownAlarms.firstOrNull { it.hour == hour && it.minute == minute && it.days == days && it.label == label }
         if (same != null && skipUi) {
             setOn(same, true)
             return
@@ -286,6 +354,7 @@ class ClockModel(
             store()
         } else {
             draft = alarm
+            draftBefore = alarm
             draftIsNew = same == null
             if (nav.top != ClockScreen.EditAlarm) nav.push(ClockScreen.EditAlarm)
         }
@@ -330,7 +399,9 @@ class ClockModel(
         when (val what = ringing) {
             is Ringing.AlarmRings -> {
                 val alarm = alarms.firstOrNull { it.id == what.alarm.id }
-                if (alarm != null) replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
+                // The calendar's alarm has done its work, and the calendar asks for the next one.
+                if (alarm?.link?.isNotEmpty() == true) alarms = alarms - alarm
+                else if (alarm != null) replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
             }
             is Ringing.TimerEnds -> {
                 timerEndsAt = null
@@ -345,7 +416,7 @@ class ClockModel(
     /** Ends a snooze of [alarm] before it rings again, from the snooze's notification. */
     fun dismissSnooze(alarm: Alarm) {
         val current = alarms.firstOrNull { it.id == alarm.id } ?: return
-        replace(current.copy(on = current.repeats, snoozedUntil = 0L))
+        if (current.link.isNotEmpty()) alarms = alarms - current else replace(current.copy(on = current.repeats, snoozedUntil = 0L))
         notifications.cancel(snoozedId(alarm.id))
         store()
     }
@@ -825,6 +896,7 @@ class ClockModel(
         private const val DAY = 86_400_000L
 
         private const val TAB = "tab"
+        private const val TIME_INPUT = "time-input"
         private const val ALARMS = "alarms"
         private const val TIMER = "timer"
         private const val TIMER_DIGITS = "timer-digits"

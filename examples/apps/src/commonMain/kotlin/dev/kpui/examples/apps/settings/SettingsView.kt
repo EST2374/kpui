@@ -1,16 +1,20 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.files.formatSize
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
 
 /** The settings app's light and dark theme, starting in [mode]. */
-fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(settingsAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
     },
@@ -61,6 +65,8 @@ internal object SettingsIcons {
     const val Camera = "M4 7h3.5l1.5-2h6l1.5 2H20v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
     const val Folder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
     const val Note = "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"
+    /** A drop of paint. */
+    const val Look = "M12 3.5c3.5 4 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-10.5zM9 14.5a3 3 0 0 0 3 3"
 }
 
 private val blue = rgb(0x3F8FD8)
@@ -129,20 +135,44 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
     else -> SettingsIcons.Note
 }
 
+/** The name of a group of settings, over its [card]. */
+internal fun ParentElement.heading(title: String) = text(title) {
+    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
+}
+
+/** Rows that share a card; the lines between them come from the gap, through which the window shows. */
+internal fun ParentElement.card(rows: Div.() -> Unit) = div {
+    col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
+    rows()
+}
+
 /**
  * The settings app (APPS-ROADMAP.md, W9): a search, the system's settings people change most
  * under their headings, each with its state, then the roles the kpui apps can hold and the
  * apps' own switches. A tap on a setting opens kpui's own page for it where there is one
  * (SETTINGS-ROADMAP.md), with what can be changed there, and otherwise the system's page,
- * which the row's arrow announces.
+ * which the row's arrow announces. With [shell], on a desktop with kpui's shell, the page of the
+ * apps' look says that they have the shell's, and can turn that off.
  */
-class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes()) : View() {
+class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes(), private val shell: FollowedLook? = null) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
 
+    // What is asked before a schedule is removed, or left with something changed.
+    private var asking: Confirmation? by state(null)
+
+    /** Leaves the schedule's page; one with something changed asks first. */
+    private fun leaveSchedule() {
+        if (!model.draftChanged) model.closeSchedule()
+        else asking = discardChanges(if (model.draft?.id.isNullOrEmpty()) "The new schedule is not saved yet." else "What you changed is not saved yet.") {
+            model.closeSchedule()
+        }
+    }
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav) { screen ->
+        confirmDialog(asking, onClose = { asking = null })
+        navHost(model.nav, back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true }) { screen ->
             col(); bg(theme.palette.window)
             when (screen) {
                 SettingsScreen.List -> list()
@@ -151,6 +181,11 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 is SettingsScreen.Schedule -> schedulePage()
+                SettingsScreen.Look -> {
+                    header("Shape and colour")
+                    shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") }
+                    if (shell == null || shell.picksItself) div { lookPage() }
+                }
             }
         }
     }
@@ -210,14 +245,15 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             for (grant in waiting) {
                 div {
                     id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
-                    flexNone(); cursorPointer(); drop(20f); bg(settingsAccent.withAlpha(0.12f))
-                    active { bg(settingsAccent.withAlpha(0.2f)) }
+                    flexNone(); cursorPointer(); drop(20f); bg(theme.palette.accent.withAlpha(0.12f))
+                    active { bg(theme.palette.accent.withAlpha(0.2f)) }
                     onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
-                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(settingsAccent) }
+                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(theme.palette.accent) }
                     div {
                         col(); flex1(); minW(0.px)
                         text("Change this here") { size(15.px) }
-                        text("Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
+                        // Shizuku keeps its name and is gone after a restart, so no "once" there.
+                        text(if (grant == Grant.Shell) "Needs Shizuku, running" else "Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
                     }
                     icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
                 }
@@ -447,7 +483,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        topBar(if (new) "New schedule" else "Schedule", onBack = { model.closeSchedule() })
+        topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() })
         if (draft == null) {
             note("schedule-reading", "Reading the schedule.")
             return
@@ -516,7 +552,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             div {
                 row(); gap(8.px); px(16.px); pt(20.px); flexNone()
                 button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
-                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick { model.removeSchedule() } }
+                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick {
+                    asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
+                } }
             }
         }
     }
@@ -548,8 +586,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
                         // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // which focus scrolls into view, as the system's own list does.
-                        if (set?.id == tone.id) autoFocus()
+                        // as the system's own list does.
+                        revealOnShow(set?.id == tone.id)
                         cursorPointer(); bg(palette.surface)
                         active { bg(palette.surfacePressed) }
                         onClick { model.pickTone(kind, tone) }
@@ -609,7 +647,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                             listRow("network-${network.name}", network.name, detail, onTap = { model.open(PhoneSetting.Wifi) }) {
                                 icon(SettingsIcons.Wifi) {
                                     size(20.px); stroke(1.8f)
-                                    color(if (network.connected) settingsAccent else theme.palette.text.withAlpha(0.35f + 0.65f * network.level / 4f))
+                                    color(if (network.connected) theme.palette.accent else theme.palette.text.withAlpha(0.35f + 0.65f * network.level / 4f))
                                 }
                             }
                         }
@@ -1008,6 +1046,13 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 text("Then come back here; kpui Settings looks again each time it comes to the front.") {
                     size(13.px); color(palette.textMuted)
                 }
+                if (Grant.Shell in model.grants) {
+                    text("Shizuku runs, so it goes without a computer too:") { size(15.px); lineHeight(1.4f) }
+                    button("Unlock with Shizuku") { id("unlock-shell"); onClick { model.unlockSecureSettings() } }
+                    if (model.unlockFailed) text("Shizuku did not take it.") { size(13.px); color(palette.danger) }
+                }
+            } else if (grant == Grant.Shell) {
+                button("Continue with Shizuku") { id("unlock-open"); onClick { model.unlock(grant) } }
             } else {
                 button("Open Android's page") { id("unlock-open"); onClick { model.unlock(grant) } }
             }
@@ -1030,7 +1075,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             settingRow(PhoneSetting.DefaultApps)
         }
         heading("kpui apps")
-        card { for (switch in model.switches) switchRow(switch) }
+        card {
+            lookRow()
+            for (switch in model.switches) switchRow(switch)
+        }
         heading(SettingsGroup.Apps.title)
         card {
             for (setting in PhoneSetting.entries) {
@@ -1055,18 +1103,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             mt(4.px)
             for (setting in matches.settings) settingRow(setting)
             for (role in matches.roles) roleRow(role)
+            if (matches.look) lookRow()
             for (switch in matches.switches) switchRow(switch)
         }
-    }
-
-    private fun ParentElement.heading(title: String) = text(title) {
-        px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
-    }
-
-    // Rows share a card; lines between them come from the gap, through which the window shows.
-    private fun ParentElement.card(rows: Div.() -> Unit) = div {
-        col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
-        rows()
     }
 
     private fun ParentElement.settingRow(setting: PhoneSetting) {
@@ -1101,7 +1140,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         entry(
             key = "role-${role.role.substringAfterLast('.')}",
             icon = iconOf(role),
-            tint = settingsAccent,
+            tint = AppLook.color?.light ?: settingsAccent,
             on = held,
             title = role.title,
             detail = when (held) {
@@ -1112,6 +1151,16 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             onTap = { model.tap(role) },
         ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
     }
+
+    private fun ParentElement.lookRow() = entry(
+        key = "look",
+        icon = SettingsIcons.Look,
+        tint = violet,
+        on = null,
+        title = "Shape and colour",
+        detail = lookSummary(),
+        onTap = { model.nav.push(SettingsScreen.Look) },
+    ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
 
     private fun ParentElement.switchRow(switch: AppSwitch) {
         val on = model.isOn(switch)

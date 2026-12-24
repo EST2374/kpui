@@ -1,0 +1,94 @@
+# hyprland-ctm-control-v1: a colour matrix per monitor, for the night light. As in kpui-native's
+# layershell.def the protocol is written out and libwayland-client loaded at run time. It has a
+# connection of its own: a compositor that takes offence at it ends this one, not the bar's, and
+# the colours go back to normal when it closes.
+headerFilter = kpui_shell_none
+linkerOpts = -ldl
+
+---
+
+#include <dlfcn.h>
+#include <stdint.h>
+#include <string.h>
+
+struct night_interface;
+struct night_message { const char *name; const char *signature; const struct night_interface **types; };
+struct night_interface {
+    const char *name; int version;
+    int method_count; const struct night_message *methods;
+    int event_count; const struct night_message *events;
+};
+struct night_proxy;
+
+static const struct night_interface *night_none[10];
+static const struct night_message night_requests[] = {
+    { "set_ctm_for_output", "offfffffff" "f", night_none },
+    { "commit", "", night_none },
+    { "destroy", "", night_none },
+};
+static const struct night_message night_events[] = { { "blocked", "2", night_none } };
+static const struct night_interface night_manager_interface = {
+    "hyprland_ctm_control_manager_v1", 2, 3, night_requests, 1, night_events,
+};
+
+static struct {
+    void *library;
+    void *display;
+    struct night_proxy *manager;
+    struct night_proxy *outputs[16];
+    int count;
+    void *(*connect)(const char *);
+    void (*disconnect)(void *);
+    int (*roundtrip)(void *);
+    struct night_proxy *(*marshal)(struct night_proxy *, uint32_t, const struct night_interface *, uint32_t, uint32_t, ...);
+    int (*listen)(struct night_proxy *, void (**)(void), void *);
+    const struct night_interface *registry;
+    const struct night_interface *output;
+} night;
+
+static void night_global(void *data, struct night_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    if (!strcmp(interface, night_manager_interface.name)) {
+        uint32_t bound = version < 2 ? version : 2;
+        night.manager = night.marshal(registry, 0, &night_manager_interface, bound, 0, name, interface, bound, NULL);
+    } else if (!strcmp(interface, "wl_output") && night.count < 16) {
+        night.outputs[night.count++] = night.marshal(registry, 0, night.output, 1, 0, name, "wl_output", 1, NULL);
+    }
+}
+static void night_global_remove(void *data, struct night_proxy *registry, uint32_t name) {}
+static void (*night_listener[])(void) = { (void (*)(void)) night_global, (void (*)(void)) night_global_remove };
+
+/* Back to normal colours. */
+static void night_off(void) {
+    if (night.display) night.disconnect(night.display);
+    night.display = NULL;
+    night.manager = NULL;
+    night.count = 0;
+}
+
+/* Scales the three colours on every monitor; 0 if this compositor cannot. */
+static int night_on(double red, double green, double blue) {
+    night_off();
+    if (!night.library) {
+        night.library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+        if (!night.library) return 0;
+        *(void **) &night.connect = dlsym(night.library, "wl_display_connect");
+        *(void **) &night.disconnect = dlsym(night.library, "wl_display_disconnect");
+        *(void **) &night.roundtrip = dlsym(night.library, "wl_display_roundtrip");
+        *(void **) &night.marshal = dlsym(night.library, "wl_proxy_marshal_flags");
+        *(void **) &night.listen = dlsym(night.library, "wl_proxy_add_listener");
+        night.registry = dlsym(night.library, "wl_registry_interface");
+        night.output = dlsym(night.library, "wl_output_interface");
+    }
+    if (!night.connect || !night.marshal || !(night.display = night.connect(NULL))) return 0;
+    struct night_proxy *registry = night.marshal(night.display, 1, night.registry, 1, 0, NULL);
+    night.listen(registry, night_listener, NULL);
+    night.roundtrip(night.display);
+    if (!night.manager) { night_off(); return 0; }
+    /* Fixed point with 8 bits after the point, as Wayland sends fractions. */
+    int32_t r = (int32_t) (red * 256), g = (int32_t) (green * 256), b = (int32_t) (blue * 256);
+    for (int i = 0; i < night.count; i++)
+        night.marshal(night.manager, 0, NULL, 1, 0, night.outputs[i], r, 0, 0, 0, g, 0, 0, 0, b);
+    night.marshal(night.manager, 1, NULL, 1, 0);
+    if (night.roundtrip(night.display) < 0) { night_off(); return 0; }
+    return 1;
+}

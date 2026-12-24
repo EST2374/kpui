@@ -60,6 +60,20 @@ class LayoutTest {
     }
 
     @Test
+    fun aWeightSharesTheRoomWhateverIsInside() {
+        val root = div {
+            row()
+            div { flex1(); div { w(300.px) } }
+            div { flexWeight(3f) }
+        }
+        val styles = root.children.map { (it as Div).style }
+        val a = box(box { width = 300.px }) { grow = styles[0].grow; shrink = styles[0].shrink; basis = styles[0].basis; minWidth = 0.px }
+        val b = box { grow = styles[1].grow; shrink = styles[1].shrink; basis = styles[1].basis }
+        Layout.compute(box(a, b) { display = Display.Flex }, 400f, 100f)
+        assertEquals(listOf(100f, 300f), listOf(a.width, b.width))
+    }
+
+    @Test
     fun fixedSizesShrinkProportionallyWhenTheyOverflow() {
         val a = box { width = 200.px }
         val b = box { width = 100.px }
@@ -539,6 +553,44 @@ class LayoutTest {
         assertBox(d, 0f, 35f, 100f, 40f)
         assertBox(e, 110f, 35f, 100f, 40f)
         assertBox(g, 0f, 0f, 320f, 75f)
+    }
+
+    @Test
+    fun gridHasAsManyColumnsAsFit() {
+        val tiles = List(5) { leaf(0f, 20f) }
+        val g = grid(*tiles.toTypedArray()) { gridColumnFit = 100f; gapX = 10f; gapY = 5f }
+        Layout.compute(box(g), 320f, 500f)
+        assertBox(tiles[2], 220f, 0f, 100f, 20f)
+        assertBox(tiles[4], 110f, 25f, 100f, 20f)
+        assertBox(g, 0f, 0f, 320f, 45f)
+
+        // A pixel less and there are two, which share what is left.
+        Layout.compute(box(g), 319f, 500f)
+        assertBox(tiles[1], 164.5f, 0f, 154.5f, 20f)
+        assertBox(tiles[2], 0f, 25f, 154.5f, 20f)
+        assertEquals(70f, g.height)
+
+        // Narrower than one column, it still has one, and nothing sticks out.
+        Layout.compute(box(g), 60f, 500f)
+        assertBox(tiles[1], 0f, 25f, 60f, 20f)
+
+        // Few children do not stretch over the row, and one can ask for all of it.
+        val a = leaf(0f, 20f)
+        val wide = leaf(0f, 10f).apply { style.gridColumnStart = 1; style.gridColumnSpan = -1 }
+        Layout.compute(box(grid(a, wide) { gridColumnFit = 100f; gapX = 10f }), 320f, 500f)
+        assertBox(a, 0f, 0f, 100f, 20f)
+        assertBox(wide, 0f, 20f, 320f, 10f)
+    }
+
+    @Test
+    fun aGridOfColumnsThatFitInsidePaddingAndARowTakesTheRoomItGets() {
+        val tiles = List(3) { leaf(0f, 20f) }
+        val side = leaf(100f, 10f).apply { style.shrink = 0f }
+        val g = grid(*tiles.toTypedArray()) { gridColumnFit = 90f; padding = Edges.all(10f); grow = 1f; basis = 0.px; minWidth = 0.px }
+        Layout.compute(box(side, g) { display = Display.Flex; alignItems = Align.Start }, 300f, 500f)
+        assertBox(g, 100f, 0f, 200f, 60f)
+        assertBox(tiles[1], 100f, 10f, 90f, 20f)
+        assertBox(tiles[2], 10f, 30f, 90f, 20f)
     }
 
     @Test

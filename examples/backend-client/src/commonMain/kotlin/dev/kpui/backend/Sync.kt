@@ -48,6 +48,15 @@ interface SyncedCollection {
     fun merge(base: Map<String, Any?>?, local: Map<String, Any?>, remote: Map<String, Any?>): Merged =
         Merged(FieldClocks.merge(local, remote))
 
+    /**
+     * The id the item [key] gets when it is first sent, or `null` for a new one. A collection
+     * whose items other items name (a calendar and its events) keeps them under ids of its own.
+     */
+    fun newId(key: String): String? = null
+
+    /** The space the new item [key] goes to, or `null` for the account's own. */
+    fun spaceOf(key: String): String? = null
+
     /** A round of [Sync] wrote into the collection: the app reads its items again. */
     fun changed() {}
 }
@@ -101,6 +110,9 @@ sealed interface SyncStatus {
 
     /** The server refused something: [message] says what. */
     data class Failed(val message: String) : SyncStatus
+
+    /** Nothing syncs until [what] is updated; the changes wait. */
+    data class Outdated(val what: dev.kpui.backend.Outdated) : SyncStatus
 }
 
 /**
@@ -113,9 +125,17 @@ sealed interface SyncStatus {
  * Conflicts merge as the contract's rules say ([SyncedCollection.merge]); a deletion wins over
  * an edit. Without an account (and after being signed out) it does nothing and the app keeps
  * working with its own data.
+ *
+ * A server that was put back to a backup has lost what came after it, and mostly also knows this
+ * device's sign-in no more. What the device has is sent again then, whether it stayed signed in or
+ * its user signed in to the same account again; field by field, the later change counts.
+ *
+ * A server that no longer takes this version of the app ends the rounds until the app starts again
+ * or its user asks for one ([syncNow]); one that is older than the app is asked again on the timer,
+ * as it may be updated at any time. [outdated] says so in both cases, and nothing is lost.
  */
 class Sync(
-    private val backend: Backend,
+    internal val backend: Backend,
     private val collections: List<SyncedCollection>,
     private val store: SyncStore,
     private val now: () -> Long = System::currentTimeMillis,
@@ -130,6 +150,10 @@ class Sync(
     var status: SyncStatus by state(if (backend.signedIn) SyncStatus.Offline(0) else SyncStatus.Off)
         private set
 
+    /** What needs an update before anything syncs again, or `null`. */
+    var outdated: Outdated? by state(null)
+        private set
+
     // What the server refused in this round, in its words.
     private var refused: String? = null
 
@@ -139,29 +163,37 @@ class Sync(
     private var loop: Job? = null
     private var events: Job? = null
     private var soon: Job? = null
+    private var paused = false
+
+    // The answer to an app that is too old stays the same however often it asks.
+    private val refusedForAge: Boolean get() = outdated == Outdated.App
 
     init {
         for (items in state.items.values) for (item in items.values) clocks.observe(item.base)
-        backend.onAccountChange { signedIn ->
-            if (signedIn) start() else stop(forget = true)
-        }
+        own(backend.onAccountChange { signedIn ->
+            if (!signedIn) stop(forget = true) else if (paused) requestSync() else start()
+        })
     }
 
     /** Starts syncing, if an account is signed in: a round now, then on events and on the timer. */
     fun start() {
-        if (!backend.signedIn || loop != null) return
+        paused = false
+        if (!backend.signedIn || loop?.isActive == true) return
         loop = launch {
             while (true) {
+                // Once per start, even when it was refused before: the server may have changed.
                 round()
+                if (refusedForAge) break
                 delay(intervalMillis)
             }
         }
+        events?.cancel()
         if (listen) events = launch { listenToEvents() }
     }
 
     /** Something changed here: a round follows in a moment, once the changes stop for [delayMillis]. */
     fun requestSync() {
-        if (!backend.signedIn) return
+        if (!backend.signedIn || refusedForAge) return
         soon?.cancel()
         soon = launch {
             delay(delayMillis)
@@ -170,23 +202,46 @@ class Sync(
     }
 
     /** Runs one round now and waits for it; for the app's "sync now" and the tests. */
-    suspend fun syncNow() = round()
+    suspend fun syncNow() {
+        round()
+        // The rounds on the timer ended when the server refused this version, and it takes it again.
+        if (loop?.isActive == false && !refusedForAge) start()
+    }
+
+    /**
+     * Stops listening to the server and the rounds on the timer, for an app that left the screen;
+     * [start] takes them up again. A round that a change or a sign-in asked for still runs.
+     */
+    fun pause() {
+        paused = true
+        loop?.cancel(); loop = null
+        events?.cancel(); events = null
+    }
+
+    /** The space of the item [key] of [collection] on the server, or `null` when it was never sent. */
+    fun spaceOf(collection: String, key: String): String? = state.items[collection]?.values?.firstOrNull { it.key == key }?.space
+
+    /** Whether changes made here still wait to be sent, as far as the last round knew. */
+    val waiting: Boolean get() = state.pending.isNotEmpty()
 
     private fun stop(forget: Boolean) {
         loop?.cancel(); loop = null
         events?.cancel(); events = null
         soon?.cancel(); soon = null
         if (forget) {
-            // Another account may sign in next: what this one had synced must not count for it.
-            state = SyncState()
+            // What was synced counts again only for the same account, and nobody knows what
+            // happens on the server until then: the next round starts from all it has.
+            val account = state.account
+            state = if (account == null) SyncState() else SyncState(items = state.items, account = account, again = true)
             store.write(state.write())
             status = SyncStatus.Off
+            outdated = null
         }
     }
 
     private suspend fun listenToEvents() {
         var wait = 2_000L
-        while (backend.signedIn) {
+        do {
             try {
                 backend.authorized { api, token ->
                     api.events(token) { requestSync() }
@@ -201,7 +256,7 @@ class Sync(
             }
             delay(wait)
             wait = (wait * 2).coerceAtMost(intervalMillis)
-        }
+        } while (backend.signedIn && !refusedForAge)
     }
 
     private suspend fun round() {
@@ -211,14 +266,34 @@ class Sync(
             refused = null
             status = try {
                 val account = backend.account ?: return
+                if (state.account != account.id) {
+                    // Another account's items are none of this one's. A state from before accounts
+                    // were noted belongs to the one still signed in.
+                    if (state.account != null) state = SyncState()
+                    state.account = account.id
+                }
+                if (state.again) forgetWhatIsGone()
                 // What changed here is queued first, so that the queue is kept even when the
-                // server cannot be reached. A first sync takes what the server has before sending,
-                // so that items this device already shares with it are matched, not sent again.
+                // server cannot be reached. What the server has is taken before anything is sent: a
+                // first sync matches the items this device already shares with it instead of sending
+                // them again, and later on revisions mean nothing to a server that was put back to
+                // a backup, which only a pull tells.
                 for (collection in collections) queue(collection, account.personalSpaceId)
                 store.write(state.write())
-                if (state.token == null) pull()
+                val first = state.token == null
+                if (first || state.pending.isNotEmpty()) {
+                    val again = pull()
+                    // An item may name another one that was just matched with the server's.
+                    if (first || again) for (collection in collections) queue(collection, account.personalSpaceId)
+                }
                 push(account.personalSpaceId)
-                pull()
+                if (pull()) {
+                    // Only now it said that it was put back: what it lost goes there.
+                    for (collection in collections) queue(collection, account.personalSpaceId)
+                    push(account.personalSpaceId)
+                    pull()
+                }
+                outdated = null
                 refused?.let { SyncStatus.Failed(it) } ?: SyncStatus.Synced(now())
             } catch (e: CancellationException) {
                 throw e
@@ -227,7 +302,13 @@ class Sync(
             } catch (e: IOException) {
                 SyncStatus.Offline((status as? SyncStatus.Offline)?.since?.takeIf { it > 0 } ?: now())
             } catch (e: ProblemException) {
-                SyncStatus.Failed(e.problem.title.ifBlank { e.problem.code })
+                val old = when (e.problem.code) {
+                    Backend.CLIENT_OUTDATED -> Outdated.App
+                    UNKNOWN_COLLECTION -> Outdated.Server
+                    else -> null
+                }
+                outdated = old
+                if (old != null) SyncStatus.Outdated(old) else SyncStatus.Failed(e.problem.title.ifBlank { e.problem.code })
             } finally {
                 store.write(state.write())
             }
@@ -242,17 +323,22 @@ class Sync(
     // for the same change (and so their ids), and sends them until no conflict is left.
     private suspend fun push(space: String) {
         var rounds = 0
+        var unknown: Problem? = null
         while (state.pending.isNotEmpty() && rounds++ < 5) {
             val batch = state.pending.take(MAX_BATCH)
             val results = backend.authorized { api, token -> api.push(token, batch) }
             var again = false
             for ((mutation, result) in batch.zip(results)) {
                 state.pending.remove(mutation)
-                if (handle(mutation, result, space)) again = true
+                val problem = result.problem
+                // The item stays one that was never sent, and goes up as a new mutation once the
+                // server knows its collection: a server remembers what it answered to this one.
+                if (problem?.code == UNKNOWN_COLLECTION) unknown = problem else if (handle(mutation, result, space)) again = true
             }
             store.write(state.write())
             if (!again && state.pending.isEmpty()) break
         }
+        unknown?.let { throw ProblemException(it) }
     }
 
     private suspend fun queue(collection: SyncedCollection, space: String) {
@@ -265,14 +351,19 @@ class Sync(
             val id = byKey[key]
             val item = id?.let { items[it] }
             if (item == null) {
-                val newId = uuid7()
-                items[newId] = Item(key, space, null, null)
-                wanted += Mutation(uuid7(), space, collection.name, newId, Op.Put, null, withClocks(null, stamp(null, fields)))
+                val newId = collection.newId(key) ?: uuid7()
+                val home = collection.spaceOf(key) ?: space
+                items[newId] = Item(key, home, null, null)
+                wanted += Mutation(uuid7(), home, collection.name, newId, Op.Put, null, withClocks(null, stamp(null, fields)))
                 continue
             }
             val payload = stamp(item.base, fields)
             val old = queued[id]
-            if (item.base != null && unchanged(item.base, payload)) continue
+            if (item.base != null && unchanged(item.base, payload)) {
+                // Sent again as it was, to a server that lost it.
+                if (old != null && old.op == Op.Put && unchanged(old.payload, payload)) wanted += old
+                continue
+            }
             wanted += if (old != null && old.op == Op.Put && unchanged(old.payload, payload)) old
             else Mutation(uuid7(), item.space, collection.name, id, Op.Put, item.rev, withClocks(old?.payload, payload))
         }
@@ -385,10 +476,13 @@ class Sync(
     // Pull
     // -----------------------------------------------------------------------------------------
 
-    private suspend fun pull() {
+    // Takes in what the server has that is new here; true when it was asked for everything because
+    // it may lack what this device once sent ([SyncState.again], a restored backup).
+    private suspend fun pull(): Boolean {
         val names = collections.map { it.name }
         var token = state.token
-        var snapshot: MutableSet<Pair<String, String>>? = null
+        var again = state.again
+        var snapshot: MutableSet<Pair<String, String>>? = if (again) HashSet() else null
         val wrote = HashSet<SyncedCollection>()
         // On a first sync the app's items the server has no id for may be the same as some it
         // sends: those are matched instead of kept twice.
@@ -402,16 +496,19 @@ class Sync(
         do {
             val batch = backend.authorized { api, access -> api.pull(access, token, names) }
             if (batch.reset) snapshot = HashSet()
+            if (batch.restored) again = true
             for (entity in batch.changes) {
                 snapshot?.add(entity.collection to entity.id)
                 val collection = collections.firstOrNull { it.name == entity.collection } ?: continue
-                if (apply(collection, entity, unsynced[collection.name] ?: mutableSetOf())) wrote += collection
+                val known = again && state.items[collection.name]?.get(entity.id)?.rev != null
+                if (if (known) compare(collection, entity) else apply(collection, entity, unsynced[collection.name] ?: mutableSetOf())) wrote += collection
             }
             token = batch.token
         } while (batch.hasMore)
         if (snapshot != null) {
-            // A snapshot: what is not in it is gone, except what was never pushed.
+            // A snapshot: what is not in it is gone, except what was never pushed, or was lost there.
             for (collection in collections) {
+                if (again) { sendAgain(collection, snapshot); continue }
                 val items = state.items[collection.name] ?: continue
                 val waiting = state.pending.filter { it.collection == collection.name }.map { it.id }.toSet()
                 for ((id, item) in items.entries.toList()) {
@@ -423,7 +520,63 @@ class Sync(
             }
         }
         state.token = token
+        state.again = false
         for (collection in wrote) collection.changed()
+        return again
+    }
+
+    // Before a round that starts over: items the app no longer has. While it was signed out nobody
+    // knew whether its user deleted them or only cleared the device, so the server's are kept.
+    private suspend fun forgetWhatIsGone() {
+        for (collection in collections) {
+            val local = collection.snapshot { null }.keys
+            state.items[collection.name]?.values?.removeAll { it.key !in local }
+        }
+    }
+
+    // Puts this device's version of an item beside that of a server which may have an older one:
+    // revisions say nothing then, the clocks of the fields do. True when the item changed here.
+    private fun compare(collection: SyncedCollection, entity: ServerEntity): Boolean {
+        val items = state.items.getValue(collection.name)
+        val item = items.getValue(entity.id)
+        if (entity.deleted) {
+            state.pending.removeAll { it.id == entity.id }
+            items.remove(entity.id)
+            collection.delete(item.key)
+            return true
+        }
+        val remote = entity.payload ?: return false
+        val waiting = state.pending.firstOrNull { it.id == entity.id }
+        val local = waiting?.payload ?: item.base ?: return false
+        clocks.observe(remote)
+        items[entity.id] = item.copy(space = entity.spaceId, rev = entity.rev, base = remote)
+        state.pending.remove(waiting)
+        if (waiting?.op == Op.Delete) {
+            state.pending += waiting.copy(mutationId = uuid7(), spaceId = entity.spaceId, baseRev = entity.rev)
+            return false
+        }
+        val merged = FieldClocks.merge(local, remote)
+        if (!unchanged(remote, merged)) {
+            state.pending += Mutation(uuid7(), entity.spaceId, collection.name, entity.id, Op.Put, entity.rev, merged)
+        }
+        if (unchanged(local, merged)) return false
+        collection.put(item.key, entity.id, merged, Iso.parse(entity.updatedAt) ?: now(), emptySet())
+        return true
+    }
+
+    // Sends what a server that starts over does not have, under the same ids, so that several
+    // devices with the same items make one of each. What was deleted there it still knows, and says so.
+    private fun sendAgain(collection: SyncedCollection, there: Set<Pair<String, String>>) {
+        val items = state.items[collection.name] ?: return
+        for ((id, item) in items.entries.toList()) {
+            if (item.rev == null || (collection.name to id) in there) continue
+            val waiting = state.pending.firstOrNull { it.id == id }
+            state.pending.remove(waiting)
+            val payload = waiting?.payload ?: item.base
+            if (waiting?.op == Op.Delete || payload == null) { items.remove(id); continue }
+            items[id] = item.copy(rev = null, base = payload)
+            state.pending += Mutation(uuid7(), item.space, collection.name, id, Op.Put, null, payload)
+        }
     }
 
     // Writes one change from the server; true when the collection changed.
@@ -458,6 +611,9 @@ class Sync(
     companion object {
         private const val MAX_BATCH = 500
 
+        // What a server answers that is older than what the app keeps on it.
+        private const val UNKNOWN_COLLECTION = "sync.unknown_collection"
+
         // Stands for a clock to be ticked when the mutation is made.
         private const val CLOCK_PENDING = "\u0000"
 
@@ -485,11 +641,20 @@ internal class SyncState(
     var token: String? = null,
     val items: MutableMap<String, MutableMap<String, Item>> = LinkedHashMap(),
     val pending: MutableList<Mutation> = ArrayList(),
+    /** The id of the account all this is of; `null` before its first round. */
+    var account: String? = null,
+    /**
+     * Whether the next pull starts over with items the server knew before: the device was signed
+     * out meanwhile. They are compared with what the server has instead of being replaced by it.
+     */
+    var again: Boolean = false,
 ) {
     fun write(): String = Json.write(
         mapOf(
             "version" to 1,
             "token" to token,
+            "account" to account,
+            "again" to again,
             "items" to items.mapValues { (_, byId) ->
                 byId.mapValues { (_, item) -> mapOf("key" to item.key, "space" to item.space, "rev" to item.rev, "base" to item.base) }
             },
@@ -512,7 +677,7 @@ internal class SyncState(
                 items[collection] = out
             }
             val pending = m.list("pending").mapNotNull { runCatching { Mutation.of(it as Map<String, Any?>) }.getOrNull() }
-            return SyncState(m.str("token"), items, pending.toMutableList())
+            return SyncState(m.str("token"), items, pending.toMutableList(), m.str("account"), m["again"] == true)
         }
     }
 }

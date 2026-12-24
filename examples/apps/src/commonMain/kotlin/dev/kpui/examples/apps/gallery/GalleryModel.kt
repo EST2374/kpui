@@ -10,8 +10,11 @@ import dev.kpui.SavedState
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.counted
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** A row of the photo grid: a day's header, or up to a row's worth of that day's media. */
@@ -38,6 +41,19 @@ private const val MAX_COLUMNS = 7
 /** The key of the columns the user pinched to, in the gallery's [SettingsStore]. */
 private const val COLUMNS = "columns"
 
+/** The keys of the albums pinned and hidden, one album a line. */
+private const val PINNED = "albums.pinned"
+private const val HIDDEN = "albums.hidden"
+
+/** The covers the user chose: the photo's id, a space and the album's key, one album a line. */
+private const val COVERS = "albums.covers"
+
+/** The key of whether the places go by the names of their towns; they do not unless it says so. */
+private const val TOWN_NAMES = "places.towns"
+
+/** How many towns are named between two looks at the places, once every photo is read. */
+private const val TOWNS_BATCH = 10
+
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
 
@@ -54,7 +70,13 @@ sealed interface GalleryScreen {
 
     /** The search (G8), over the tabs: the places, and what a query finds. */
     data object Search : GalleryScreen
+
+    /** Choosing among all photos what to put into the user's album [key], over it. */
+    data class Pick(val key: String) : GalleryScreen
 }
+
+/** How long the line about what just happened to an album shows, in milliseconds. */
+private const val NOTICE_MILLIS = 5_000L
 
 /** How many photos are read for their positions at a time, between two looks at the places. */
 private const val PLACES_BATCH = 100
@@ -69,7 +91,7 @@ class GalleryModel(
     val dates: Dates = SampleDates(),
     /** Where the editor works on pixels: a background thread, the test's thread in tests. */
     private val work: CoroutineContext = Dispatchers.Default,
-    /** What the user chose that outlives the app (U2): the grid's columns. */
+    /** What the user chose that outlives the app (U2): the grid's columns, the albums' order. */
     private val settings: SettingsStore = SettingsStore.inMemory(),
     /** Where the photos' positions and the towns at them are kept between starts (G8); none in the tests. */
     placesFile: java.io.File? = null,
@@ -304,7 +326,7 @@ class GalleryModel(
         private set
 
     /** Whether the grid is selecting: a long press started it, back or the last unselected item ends it. */
-    val selecting: Boolean get() = selected.isNotEmpty()
+    val selecting: Boolean get() = selected.isNotEmpty() || picking != null
 
     // The columns the user pinched to, or null for as many as the width gives; kept across
     // starts, as a phone's gallery keeps them.
@@ -370,6 +392,7 @@ class GalleryModel(
 
     // The albums for the last media: grouping walks every item, and the view asks on every render.
     private var albumsFor: List<MediaItem>? = null
+    private var albumsOwn: List<OwnAlbum>? = null
     private var albumList: List<Album> = emptyList()
     private var albumRowsFor: Album? = null
     private var albumRowsColumns = 0
@@ -377,6 +400,9 @@ class GalleryModel(
 
     init {
         observe(access) { if (it.allowed) start() }
+        // Heard of also when another gallery of the app changes it (a photo another app opened
+        // has its own): turned off means that none of them asks any more.
+        own(settings.observe(TOWN_NAMES) { townNamesChanged(it.toBoolean()) })
     }
 
     /**
@@ -385,6 +411,8 @@ class GalleryModel(
      */
     fun resume() {
         access.check()
+        // A photo another app opened has a gallery of its own, which may have changed them.
+        own = store.read()
         if (access.allowed) read()
     }
 
@@ -421,27 +449,259 @@ class GalleryModel(
         return built
     }
 
-    /** The albums (G4): all media, the favourites, then a folder each. */
+    /** The albums (G4): all media, the favourites, the user's own, then a folder each. */
     val albums: List<Album>
         get() {
             val all = media
-            if (albumsFor !== all) {
-                albumList = albumsOf(all)
+            val mine = own
+            if (albumsFor !== all || albumsOwn !== mine) {
+                albumList = albumsOf(all, mine)
                 albumsFor = all
+                albumsOwn = mine
             }
             return albumList
         }
 
+    // ---------------------------------------------------------------------------------------
+    // The user's own albums (G4): lists of photos, kept in the settings.
+
+    private val store = OwnAlbumStore(settings)
+    private var own: List<OwnAlbum> by state(store.read())
+
+    /** The [albums] the user made. */
+    val ownAlbums: List<Album> get() = albums.filter { it.own }
+
+    /** What just happened to an own album, for a few seconds: "3 photos added to Trip". */
+    var notice: Notice? by state(null)
+        private set
+
+    /** A line about what happened, and what takes it [undo] back where that is worth offering. */
+    class Notice(val text: String, val undo: (() -> Unit)? = null)
+
+    private var noticing: Job? = null
+
+    private fun tell(text: String, undo: (() -> Unit)? = null) {
+        noticing?.cancel()
+        notice = Notice(text, undo)
+        noticing = launch {
+            delay(NOTICE_MILLIS)
+            notice = null
+        }
+    }
+
+    /** Takes back what [notice] tells of. */
+    fun undoNotice() {
+        val undo = notice?.undo
+        noticing?.cancel()
+        notice = null
+        undo?.invoke()
+    }
+
+    // Changes the own albums as they are in the settings now: the gallery that another app
+    // opened a photo with is a second one beside the app's.
+    private fun changeOwn(change: (List<OwnAlbum>) -> List<OwnAlbum>) {
+        val last = store.read()
+        val next = change(last)
+        store.write(last, next)
+        own = next
+    }
+
+    private fun changeOwn(key: String, change: (OwnAlbum) -> OwnAlbum) =
+        changeOwn { all -> all.map { if (it.key == key) change(it) else it } }
+
+    /** Why an own album cannot be called [name], in words, or `null` when it can; [but] is the one that is renamed. */
+    fun nameProblem(name: String, but: Album? = null): String? {
+        val wanted = name.trim()
+        val taken = albums.any { it.key != but?.key && it.name.equals(wanted, ignoreCase = true) }
+        return if (taken) "There is an album \"$wanted\" already." else null
+    }
+
+    /** Makes an album called [name] with [items] in it and returns it, or `null` for a name that cannot be. */
+    fun createAlbum(name: String, items: List<MediaItem> = emptyList()): Album? {
+        val wanted = name.oneLine().trim()
+        if (wanted.isEmpty() || nameProblem(wanted) != null) return null
+        var key = ""
+        changeOwn { all ->
+            val number = 1 + (all.maxOfOrNull { it.key.substringAfter(Album.OWN).toLongOrNull() ?: 0L } ?: 0L)
+            key = Album.OWN + number
+            all + OwnAlbum(key, wanted, emptyList()).with(items, media)
+        }
+        if (items.isNotEmpty()) {
+            selected = emptySet()
+            tell("${countedMedia(items)} added to $wanted")
+        }
+        return albums.firstOrNull { it.key == key }
+    }
+
+    /** Calls the own [album] by another [name]; whether it can be. */
+    fun renameAlbum(album: Album, name: String): Boolean {
+        val wanted = name.oneLine().trim()
+        if (!album.own || wanted.isEmpty() || nameProblem(wanted, album) != null) return false
+        changeOwn(album.key) { it.named(wanted) }
+        return true
+    }
+
+    /** Deletes the own [album]: the list, not the photos in it. */
+    fun deleteAlbum(album: Album) {
+        if (!album.own) return
+        if (albumKey == album.key) {
+            nav.pop()
+            selected = emptySet()
+        }
+        changeOwn { all -> all.filter { it.key != album.key } }
+        // Its number may be given again, and the next album starts with nothing of this one.
+        arrange(album, AlbumOrder(albumOrder.pinned - album.key, albumOrder.hidden - album.key))
+        if (album.key in covers) saveCovers(covers - album.key)
+    }
+
+    /** Puts [items] into the own [album]; selecting ends. What is in it already stays once. */
+    fun addToAlbum(album: Album, items: List<MediaItem>) {
+        if (!album.own || items.isEmpty()) return
+        val there = albumOf(album.key)?.items.orEmpty().mapTo(HashSet()) { it.id }
+        val added = items.filter { it.id !in there }
+        selected = emptySet()
+        if (added.isEmpty()) {
+            tell(if (items.size == 1) "It is in ${album.name} already" else "They are in ${album.name} already")
+            return
+        }
+        changeOwn(album.key) { it.with(added, media) }
+        tell("${countedMedia(added)} added to ${album.name}") { changeOwn(album.key) { it.without(added) } }
+    }
+
+    /** Takes [items] out of the own album open; they stay among the photos. Selecting ends. */
+    fun removeFromAlbum(items: List<MediaItem>) {
+        val open = album ?: return
+        if (!open.own || items.isEmpty()) return
+        val before = own.firstOrNull { it.key == open.key } ?: return
+        val wasAt = viewingIndex
+        changeOwn(open.key) { it.without(items) }
+        selected = emptySet()
+        // The viewer goes on to the next older one, as after a delete.
+        if (viewing != null) viewing = shown.getOrNull(wasAt) ?: shown.lastOrNull()
+        tell("${countedMedia(items)} taken out of ${open.name}") { changeOwn(open.key) { OwnAlbum(it.key, it.name, before.entries) } }
+    }
+
+    /** The own album that photos are chosen for, or `null`. */
+    val picking: Album? get() = (nav.top as? GalleryScreen.Pick)?.let { albumOf(it.key) }
+
+    /** Opens all photos to choose from for the own [album]. */
+    fun pickFor(album: Album) {
+        if (!album.own) return
+        selected = emptySet()
+        nav.push(GalleryScreen.Pick(album.key))
+    }
+
+    /** Puts what was chosen into the album it was chosen for, and goes back to it. */
+    fun addPicked() {
+        val into = picking ?: return
+        val items = selection
+        if (items.isEmpty()) return
+        nav.pop()
+        addToAlbum(into, items)
+    }
+
+    // What can be chosen for an album: the media that are not in it, for the last album and media.
+    private var pickableFor: Album? = null
+    private var pickableOf: List<MediaItem>? = null
+    private var pickableList: List<MediaItem> = emptyList()
+    private var pickRowsFor: List<MediaItem>? = null
+    private var pickRowsColumns = 0
+    private var pickRowList: List<GridRow> = emptyList()
+
+    private fun pickable(into: Album): List<MediaItem> {
+        if (pickableOf !== media || pickableFor != into) {
+            val there = into.items.mapTo(HashSet()) { it.id }
+            pickableList = media.filter { it.id !in there }
+            pickableOf = media
+            pickableFor = into
+        }
+        return pickableList
+    }
+
+    /** The rows of what can be chosen for [into], by day. */
+    fun pickRows(into: Album, columns: Int): List<GridRow> {
+        val items = pickable(into)
+        if (pickRowsFor === items && pickRowsColumns == columns) return pickRowList
+        pickRowList = rowsOf(items, columns, dates.day(dates.now()))
+        pickRowsFor = items
+        pickRowsColumns = columns
+        return pickRowList
+    }
+
+    /** Which albums the user pinned to the top and which are hidden (G4). */
+    var albumOrder: AlbumOrder by state(AlbumOrder(settings.lines(PINNED), settings.lines(HIDDEN).toSet()))
+        private set
+
+    /** The [albums] that show, the pinned ones first. */
+    val shownAlbums: List<Album> get() = albumOrder.shown(albums)
+
+    /** The [albums] the user hid. */
+    val hiddenAlbums: List<Album> get() = albumOrder.hidden(albums)
+
+    /** Whether the hidden albums are listed under the others. */
+    var showsHidden: Boolean by state(false)
+        private set
+
+    /** Lists the hidden albums under the others, or puts them away again. */
+    fun toggleHidden() {
+        showsHidden = !showsHidden
+    }
+
+    /** Pins [album] to the top, or not. */
+    fun pinAlbum(album: Album, on: Boolean) = arrange(album, albumOrder.pin(album.key, on))
+
+    /** Hides [album]'s card, or shows it again. */
+    fun hideAlbum(album: Album, on: Boolean) = arrange(album, albumOrder.hide(album.key, on))
+
+    private fun arrange(album: Album, order: AlbumOrder) {
+        if (!album.arrangeable) return
+        albumOrder = order
+        settings[PINNED] = order.pinned.joinToString("\n")
+        settings[HIDDEN] = order.hidden.joinToString("\n")
+        // Nothing hidden any more: the next one hidden starts put away again.
+        if (hiddenAlbums.isEmpty()) showsHidden = false
+    }
+
+    // The covers the user chose: the id of the photo by the key of its album.
+    private var covers: Map<String, Long> by state(
+        settings.lines(COVERS).mapNotNull { line ->
+            line.substringBefore(' ').toLongOrNull()?.let { line.substringAfter(' ') to it }
+        }.toMap(),
+    )
+
+    /** What [album]'s card shows: the photo the user chose, while the album has it, or the newest. */
+    fun coverOf(album: Album): MediaItem? {
+        val chosen = covers[album.key] ?: return album.cover
+        return album.items.firstOrNull { it.id == chosen } ?: album.cover
+    }
+
+    /** Whether the user chose what the viewer shows as the cover of the album open. */
+    val isChosenCover: Boolean get() = album?.let { covers[it.key] } == viewing?.id && viewing != null
+
+    /** Makes what the viewer shows the cover of the album open, or with `false` leaves that to the newest again. */
+    fun chooseCover(on: Boolean) {
+        val open = album ?: return
+        val item = viewing ?: return
+        saveCovers(if (on) covers + (open.key to item.id) else covers - open.key)
+    }
+
+    private fun saveCovers(next: Map<String, Long>) {
+        covers = next
+        settings[COVERS] = covers.entries.joinToString("\n") { (key, id) -> "$id $key" }
+    }
+
+    private fun SettingsStore.lines(key: String): List<String> = this[key].orEmpty().split('\n').filter { it.isNotEmpty() }
+
     /**
      * The album open, with its media as they are now, or `null` while the albums or the photos
-     * show. An album whose last item went away closes.
+     * show. An album whose last item went away closes, unless it is one of the user's own.
      */
     val album: Album?
         get() = albumKey?.let(::albumOf)
 
-    /** The album [key] as the media are now, or `null` when it is gone or empty. */
+    /** The album [key] as the media are now, or `null` when it is gone or empty; an own one may be empty. */
     fun albumOf(key: String): Album? =
-        (if (key.startsWith("place:")) places else albums).firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
+        (if (key.startsWith("place:")) places else albums).firstOrNull { it.key == key }?.takeIf { it.own || it.items.isNotEmpty() }
 
     // Whether the album open has lost its last item.
     private val albumEmptied: Boolean get() = albumKey?.let { albumOf(it) == null } == true
@@ -455,9 +715,9 @@ class GalleryModel(
         selected = emptySet()
     }
 
-    /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
+    /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut, but an own one can be filled. */
     fun openAlbum(album: Album) {
-        if (album.items.isEmpty()) return
+        if (album.items.isEmpty() && !album.own) return
         selected = emptySet()
         nav.push(GalleryScreen.OpenAlbum(album.key))
     }
@@ -516,6 +776,11 @@ class GalleryModel(
             // Opened by another app: back goes back there.
             external && viewing != null -> return false
             viewing != null -> viewing = null
+            // Choosing for an album ends with its screen, whatever is chosen.
+            picking != null -> {
+                nav.pop()
+                selected = emptySet()
+            }
             selecting -> selected = emptySet()
             nav.pop() -> selected = emptySet()
             else -> return false
@@ -533,6 +798,7 @@ class GalleryModel(
             return when {
                 v != null && v.outside -> listOf(v)
                 trashOpen -> trashed
+                picking != null -> pickable(picking!!)
                 else -> album?.items ?: if (searchOpen) found else media
             }
         }
@@ -625,12 +891,14 @@ class GalleryModel(
                     is GalleryScreen.OpenAlbum -> "album:${screen.key}"
                     GalleryScreen.Trash -> "trash"
                     GalleryScreen.Search -> "search"
+                    is GalleryScreen.Pick -> "pick:${screen.key}"
                 }
             },
             decode = { text ->
                 when {
                     text == "library" -> GalleryScreen.Library
                     text.startsWith("album:") -> GalleryScreen.OpenAlbum(text.substringAfter(':'))
+                    text.startsWith("pick:") -> text.substringAfter(':').takeIf { key -> own.any { it.key == key } }?.let(GalleryScreen::Pick)
                     text == "trash" -> GalleryScreen.Trash
                     text == "search" -> GalleryScreen.Search
                     else -> null
@@ -772,8 +1040,40 @@ class GalleryModel(
     // The place of each photo by id, for the search; built with [places].
     private var placeById: Map<Long, String> = emptyMap()
 
-    /** The name of the place [item] was taken at, once the places are found; else `null`. */
-    fun placeOf(item: MediaItem): String? = places.firstOrNull { place -> place.items.any { it.id == item.id } }?.name
+    /**
+     * Whether the places go by the names of their towns ("Vienna") instead of their coordinates.
+     * Off until the user turns it on with [showTownNames]: the names come from the platform's
+     * geocoder, which on most phones is Google's and learns the places. Until then nothing
+     * about where the photos were taken leaves the app.
+     */
+    var townNames: Boolean by state(settings.boolean(TOWN_NAMES) == true)
+        private set
+
+    /** Whether the platform can name towns, so that [townNames] is worth offering. */
+    val canNameTowns: Boolean get() = source.canNameTowns
+
+    /**
+     * Turns [townNames] on or off, for later starts too. On asks for the towns of the places
+     * found so far; off asks for no more, and shows the coordinates also where a town is known.
+     */
+    fun showTownNames(on: Boolean) {
+        settings[TOWN_NAMES] = on
+    }
+
+    private fun townNamesChanged(on: Boolean) {
+        if (on == townNames) return
+        townNames = on
+        // Nothing is looked for before the search opened, which then does as the setting says.
+        if (placesState == PlacesState.Idle || placesState == PlacesState.NotAllowed) return
+        showPlaces()
+        if (on) findPlaces()
+    }
+
+    /** The town [item] was taken at, once it is found and while [townNames] is on; else `null`. */
+    fun townOf(item: MediaItem): String? =
+        if (!townNames) null
+        else places.firstOrNull { place -> place.items.any { it.id == item.id } }?.name
+            ?.takeIf { name -> placeIndex.positionOf(item)?.let { PlaceIndex.coarse(it) } != name }
 
     /** Opens the search, empty, and starts finding the places of the photos. */
     fun openSearch() {
@@ -784,17 +1084,31 @@ class GalleryModel(
         findPlaces()
     }
 
-    // The search's results for the last media, places and query.
-    private var foundFor: Triple<List<MediaItem>, List<Album>, String>? = null
+    // What the search knows besides the media: the places and the own albums, one object while
+    // both stay the same.
+    private class Known(val places: List<Album>, val own: List<OwnAlbum>, val names: Map<Long, String>)
+
+    private var knownLast: Known? = null
+
+    // The words of the place and of the own albums each photo is in.
+    private fun known(): Known {
+        knownLast?.let { if (it.places === places && it.own === own) return it }
+        val names = HashMap(placeById)
+        for (album in ownAlbums) for (item in album.items) names[item.id] = names[item.id]?.let { "$it ${album.name}" } ?: album.name
+        return Known(places, own, names).also { knownLast = it }
+    }
+
+    // The search's results for the last media, what was known of them, and query.
+    private var foundFor: Triple<List<MediaItem>, Known, String>? = null
     private var foundList: List<MediaItem> = emptyList()
 
     /** The media [query] finds, newest first; none for an empty query. */
     val found: List<MediaItem>
         get() {
-            val key = Triple(media, places, query)
+            val key = Triple(media, known(), query)
             val last = foundFor
             if (last == null || last.first !== key.first || last.second !== key.second || last.third != key.third) {
-                foundList = search.find(media, query, places) { placeById[it.id] }
+                foundList = search.find(media, query, key.second) { key.second.names[it.id] }
                 foundFor = key
             }
             return foundList
@@ -824,8 +1138,9 @@ class GalleryModel(
 
     /**
      * Reads where the photos not read before were taken, a batch at a time, and names the towns
-     * there; [places] grows after each batch. What was read is kept (see [PlaceIndex]), so a
-     * later start reads only the new photos. A call while it reads reads again afterwards.
+     * there if the user wants that ([townNames]); [places] grows after each batch. What was read
+     * is kept (see [PlaceIndex]), so a later start reads only the new photos. A call while it
+     * reads reads again afterwards.
      */
     fun findPlaces() {
         if (indexing) {
@@ -855,8 +1170,12 @@ class GalleryModel(
                     placesRead += batch.size
                     showPlaces()
                 }
-                // Cells the geocoder could not name before (no network then) get another try.
-                nameTowns(media.mapNotNull { if (it.video) null else placeIndex.positionOf(it) }, asked)
+                // Cells without a name yet get another try: the geocoder had no answer before (no
+                // network then), or the names were off. All of them may be new, so they show as they come.
+                nameTowns(media.mapNotNull { if (it.video) null else placeIndex.positionOf(it) }, asked) {
+                    withContext(work) { placeIndex.flush() }
+                    showPlaces()
+                }
                 val all = media
                 withContext(work) { placeIndex.compact(all) }
                 placesState = PlacesState.Done
@@ -871,23 +1190,34 @@ class GalleryModel(
         }
     }
 
-    // Asks the geocoder once per cell for the town at one of its positions.
-    private suspend fun nameTowns(positions: List<Position?>, asked: HashSet<Long>) {
+    // Asks the geocoder once per cell for the town at one of its positions, while the user wants
+    // the names: turned off in the middle, the next cell is not asked for any more. [batch] runs
+    // after every few names.
+    private suspend fun nameTowns(positions: List<Position?>, asked: HashSet<Long>, batch: suspend () -> Unit = {}) {
+        var named = 0
         for (p in positions) {
+            if (!townNames) return
             if (p == null) continue
             val cell = PlaceIndex.cellOf(p)
             if (placeIndex.townOf(cell) != null || !asked.add(cell)) continue
-            source.townAt(p)?.let { placeIndex.recordTown(cell, it) }
+            val town = source.townAt(p) ?: continue
+            placeIndex.recordTown(cell, town)
+            if (++named % TOWNS_BATCH == 0) batch()
         }
     }
 
     private fun showPlaces() {
-        val next = placeIndex.places(media)
+        val next = placeIndex.places(media, townNames)
         if (next == places) return
         val byId = HashMap<Long, String>()
         for (place in next) for (item in place.items) byId[item.id] = place.name
+        val open = album
         placeById = byId
         places = next
+        // The place open got its town's name meanwhile: it stays open under that.
+        if (open != null && open.key.startsWith("place:") && albumEmptied) {
+            open.items.firstNotNullOfOrNull { byId[it.id] }?.let { nav.replace(GalleryScreen.OpenAlbum(Album.place(it))) }
+        }
         // A place follows the media a moment after them: only now is it known to be gone.
         closeEmptiedAlbum()
     }
@@ -975,6 +1305,13 @@ class GalleryModel(
             }
         }
     }
+}
+
+/** How many [items] are, and what: "1 photo", "3 videos", "5 items" for both. */
+internal fun countedMedia(items: List<MediaItem>): String = when {
+    items.all { it.video } -> counted(items.size, "video")
+    items.none { it.video } -> counted(items.size, "photo")
+    else -> counted(items.size, "item")
 }
 
 // Keys of GalleryModel.stateSaver.

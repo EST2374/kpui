@@ -57,8 +57,19 @@ class IsleTest {
         return model to window
     }
 
-    /** Lets [millis] pass, frame by frame, as a screen would. */
-    private fun HeadlessWindow.run(millis: Int) = repeat(millis / 25) { advance(25); renderFrame() }
+    /**
+     * Lets [millis] pass, frame by frame, as a screen would. Only the last frame is put into
+     * pixels: nobody looks at the others, and without a GPU the island's thousands of triangles
+     * take ten times what the rest of a frame does.
+     */
+    private fun HeadlessWindow.run(millis: Int) {
+        repeat(millis / 25 - 1) {
+            advance(25)
+            window.draw(width.toFloat(), height.toFloat(), 2f, timeNanos)
+        }
+        advance(25)
+        renderFrame()
+    }
 
     private fun HeadlessWindow.picture(name: String) {
         run(1500)
@@ -347,7 +358,7 @@ class IsleTest {
     }
 
     @Test
-    fun aCalmIslandIsDrawnThirtyTimesASecond() {
+    fun aCalmIslandIsDrawnThirtyTimesASecondAndLessOnceLeftAlone() {
         val (model, window) = open()
         // What the 3D scene put where: it differs between two frames in which the sea moved.
         fun drawn(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
@@ -360,14 +371,24 @@ class IsleTest {
         var before = drawn(window.renderFrame())
         assertFalse(window.frameRequested, "the calm island waits")
         // On a screen of 120 Hz three frames of four show the island as it was painted.
-        var painted = 0
-        repeat(120) {
-            window.advance(1000L / 120)
-            val now = drawn(window.renderFrame())
-            if (now != before) painted++
-            before = now
+        fun paintedInASecond(): Int {
+            var painted = 0
+            repeat(120) {
+                window.advance(1000L / 120)
+                val now = drawn(window.renderFrame())
+                if (now != before) painted++
+                before = now
+            }
+            return painted
         }
-        assertTrue(painted in 28..31, "30 frames in a second, not 120: $painted")
+        assertTrue(paintedInASecond() in 28..31, "30 frames in a second, not 120")
+
+        // Left alone, as a home screen mostly is, it does with 20, until a finger comes back.
+        window.run(17_000)
+        assertTrue(paintedInASecond() in 18..21, "20 frames in a second")
+        window.drag("world", 40f, 0f, 100)
+        window.run(4000)
+        assertTrue(paintedInASecond() in 28..31, "30 again after a touch")
 
         // On the way to another page every frame counts, and afterwards it is calm again.
         model.show(IslePage.Apps)

@@ -63,6 +63,48 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         flatten()
     }
 
+    /** The entry at [path], where the folder it is in was listed. */
+    fun entryAt(path: String): FsEntry? = listed.values.firstNotNullOfOrNull { entries -> entries.firstOrNull { it.path == path } }
+
+    /**
+     * Unfolds the folders that lead to [path] and lists each again, so that a file made there
+     * just now shows; nothing for a path outside the project.
+     */
+    suspend fun reveal(path: String) {
+        if (!PathText.isInside(path, root)) return
+        val way = ArrayList<String>()
+        var folder = PathText.parent(path)
+        while (folder != null && PathText.isInside(folder, root)) {
+            way.add(0, folder)
+            folder = PathText.parent(folder)
+        }
+        list(root)
+        for (one in way) {
+            list(one)
+            expanded.add(one)
+        }
+        flatten()
+    }
+
+    /** Follows a file or folder that was renamed from [from] to [to]: what was unfolded in it stays unfolded. */
+    suspend fun moved(from: String, to: String) {
+        val open = expanded.mapNotNull { PathText.moved(it, from, to) }.sorted()
+        forget(from)
+        for (folder in open) {
+            list(folder)
+            expanded.add(folder)
+        }
+        reveal(to)
+    }
+
+    /** Forgets the folder at [path] and those in it, which were deleted or renamed, and stops watching them. */
+    fun forget(path: String) {
+        fun isGone(folder: String) = folder == path || PathText.isInside(folder, path)
+        listed.keys.removeAll(::isGone)
+        expanded.removeAll(::isGone)
+        for (folder in watches.keys.filter(::isGone)) watches.remove(folder)?.close()
+    }
+
     /** Where [path] is among [rows], or -1. */
     fun indexOf(path: String): Int = rows.indexOfFirst { it.entry.path == path }
 
@@ -123,6 +165,12 @@ class OpenFiles {
         active = (active + if (forward) 1 else -1).mod(list.size)
     }
 
+    /** Keeps the tab of the file at [from] for the same file under its new path [to]. */
+    fun rename(from: String, to: String) {
+        val at = list.indexOf(from)
+        if (at >= 0) list[at] = to
+    }
+
     /** Closes the tab at [index]; returns the path it showed, or `null` when there is no such tab. */
     fun close(index: Int): String? {
         if (index !in list.indices) return null
@@ -145,6 +193,8 @@ data class EditorSettings(
     val fontSize: Float = 13f,
     val tabSize: Int = 4,
     val appearance: Appearance = Appearance.System,
+    /** Whether files are written back by themselves a moment after they changed, and when they are left. */
+    val autoSave: Boolean = true,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
@@ -154,8 +204,32 @@ data class EditorSettings(
     /** One step larger or smaller, within the limits. */
     fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
 
+    /** The settings as text, one `name=value` a line, for keeping them across starts. */
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n"
+
     companion object {
         const val MIN_FONT = 8f
         const val MAX_FONT = 32f
+
+        private const val FONT_SIZE = "fontSize"
+        private const val TAB_SIZE = "tabSize"
+        private const val APPEARANCE = "appearance"
+        private const val AUTO_SAVE = "autoSave"
+
+        /**
+         * Reads what [encode] wrote. A setting that is missing or that this version does not
+         * understand has its default, and names it does not know are passed over: the text may
+         * come from an older or a newer editor, or from a user who changed it by hand.
+         */
+        fun decode(text: String): EditorSettings {
+            val values = text.lineSequence().filter { '=' in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+            val default = EditorSettings()
+            return EditorSettings(
+                fontSize = values[FONT_SIZE]?.toFloatOrNull()?.takeIf { it in MIN_FONT..MAX_FONT } ?: default.fontSize,
+                tabSize = values[TAB_SIZE]?.toIntOrNull()?.takeIf { it in 1..16 } ?: default.tabSize,
+                appearance = Appearance.entries.firstOrNull { it.name == values[APPEARANCE] } ?: default.appearance,
+                autoSave = values[AUTO_SAVE]?.toBooleanStrictOrNull() ?: default.autoSave,
+            )
+        }
     }
 }

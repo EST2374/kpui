@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A cube, each side lit differently. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,30 L76,42 L54,54 L32,42 z" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M32,46 L52,57 V80 L32,69 z" />
+    <path android:fillColor="#73FFFFFF" android:pathData="M76,46 L56,57 V80 L76,69 z" />
+</vector>

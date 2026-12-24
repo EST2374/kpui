@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.toolbox
 
 import dev.kpui.*
+import dev.kpui.examples.apps.reasonOf
 
 /** The sections of the toolbox: the apps of a phone, and the tools of someone who writes them. */
 enum class ToolboxGroup(val title: String) {
@@ -35,6 +36,8 @@ object ToolboxApps {
         ToolboxApp("files", "Files", "A file manager on a made-up storage", ToolboxGroup.Apps, ToolboxIcons.Files, listOf("folders", "explorer")),
         ToolboxApp("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxGroup.Apps, ToolboxIcons.Calculator, listOf("converter", "math")),
         ToolboxApp("clock", "Clock", "Alarms, world clock, stopwatch and timer", ToolboxGroup.Apps, ToolboxIcons.Clock, listOf("alarm", "time")),
+        ToolboxApp("calendar", "Calendar", "Month, week, day and list, with made-up events", ToolboxGroup.Apps, ToolboxIcons.Calendar, listOf("events", "reminders", "dates")),
+        ToolboxApp("health", "Health", "Steps, screen time and water, with a made-up day", ToolboxGroup.Apps, ToolboxIcons.Health, listOf("steps", "pedometer", "walk", "fitness", "screen time", "sleep")),
         ToolboxApp("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxGroup.Apps, ToolboxIcons.Weather, listOf("forecast", "rain")),
         ToolboxApp("maps", "Maps", "OpenStreetMap with search and routes", ToolboxGroup.Apps, ToolboxIcons.Maps, listOf("osm", "route", "navigation")),
         ToolboxApp("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxGroup.Apps, ToolboxIcons.Pdf, listOf("document", "reader")),
@@ -43,6 +46,7 @@ object ToolboxApps {
         ToolboxApp("editor", "Editor", "The code editor, on a folder you pick", ToolboxGroup.Tools, ToolboxIcons.Editor, listOf("ide", "code")),
         ToolboxApp("logs", "Logs", "A log viewer, on a made-up service log", ToolboxGroup.Tools, ToolboxIcons.Logs, listOf("logcat", "viewer")),
         ToolboxApp("database", "Database", "An SQLite client, on made-up tables", ToolboxGroup.Tools, ToolboxIcons.Database, listOf("sqlite", "sql", "tables")),
+        ToolboxApp("viewer", "Animation viewer", "Models from Blender, Lottie, GIF and WebP", ToolboxGroup.Tools, ToolboxIcons.Viewer, listOf("gltf", "glb", "3d", "lottie", "blender")),
         ToolboxApp("gallery", "Gallery", "Every component of kpui on one page", ToolboxGroup.Tools, ToolboxIcons.Gallery, listOf("components", "demo", "widgets")),
     )
 }
@@ -104,7 +108,7 @@ class ToolboxModel(
             host.open(app)
             null
         } catch (e: Exception) {
-            "${app.name} did not start: ${e.message ?: e::class.simpleName}"
+            "${app.name} did not start. ${reasonOf(e)}"
         }
     }
 

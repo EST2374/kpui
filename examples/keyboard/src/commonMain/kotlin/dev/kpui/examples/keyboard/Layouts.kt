@@ -20,8 +20,8 @@ enum class KeyKind {
     /** Shows another layer ([Key.layer]): symbols, letters again. */
     Layer,
 
-    /** Switches to the next language's letters. */
-    Language,
+    /** Opens the keyboard's settings, where its language is chosen too. */
+    Settings,
 
     /** A key of the code row that is not a character: Tab, Esc, an arrow ([Key.edit]). */
     Edit,
@@ -86,7 +86,7 @@ private val accents = mapOf(
     "i" to listOf("í", "ì", "î", "ï"),
     "o" to listOf("ó", "ò", "ô", "õ", "ø", "œ", "ö"),
     "u" to listOf("ú", "ù", "û", "ü"),
-    "s" to listOf("ß", "ś", "š"),
+    "s" to listOf("ś", "š", "ß"),
     "c" to listOf("ç", "ć", "č"),
     "n" to listOf("ñ", "ń"),
     "y" to listOf("ý", "ÿ"),
@@ -99,10 +99,12 @@ private val accents = mapOf(
 private val digits = chars("1234567890", mapOf("1" to listOf("¹", "½"), "2" to listOf("²"), "3" to listOf("³"), "0" to listOf("°")))
 
 /**
- * The row below the letters: symbols, the language, the emoji (in a field of text), a comma (an
- * `@` in an e-mail field, a `/` in a URL), the space, a point and the action key.
+ * The row below the letters: symbols, the emoji (in a field of text), a comma (an `@` in an
+ * e-mail field, a `/` in a URL), the space, a point and the action key. No key here changes the
+ * language: hit by accident, every letter after it is another one. That is in the settings, whose
+ * key ([settings]) stands on the last page of signs, where no thumb passes while it types.
  */
-private fun bottomRow(field: KeyboardField, letters: Boolean): List<Key> {
+private fun bottomRow(field: KeyboardField, letters: Boolean, settings: Boolean = false): List<Key> {
     val comma = when (field.kind) {
         FieldKind.Email -> Key(KeyKind.Char, "@")
         FieldKind.Url -> Key(KeyKind.Char, "/")
@@ -111,11 +113,11 @@ private fun bottomRow(field: KeyboardField, letters: Boolean): List<Key> {
     val switch = if (letters) Key(KeyKind.Layer, label = "?123", layer = Layer.Symbols, width = 1.5f) else Key(KeyKind.Layer, label = "ABC", layer = Layer.Letters, width = 1.5f)
     return listOfNotNull(
         switch,
-        if (letters) Key(KeyKind.Language, label = "🌐") else null,
+        if (settings) Key(KeyKind.Settings) else null,
         // Where people write to each other; an address, a password or code takes none.
         if (letters && field.kind == FieldKind.Text) Key(KeyKind.Layer, label = "☺", layer = Layer.Emoji) else null,
         comma,
-        Key(KeyKind.Space, " ", label = "", width = if (letters) 4f else 5f),
+        Key(KeyKind.Space, " ", label = "", width = if (settings) 4f else 5f),
         Key(KeyKind.Char, ".", alternates = accents.getValue(".")),
         Key(KeyKind.Action, width = 1.5f),
     )
@@ -145,11 +147,14 @@ private fun firstRow(row: String, numberRow: Boolean): List<Key> = row.mapIndexe
     Key(KeyKind.Char, letter, alternates = if (numberRow || i >= 10) own else own + ((i + 1) % 10).toString())
 }
 
+private fun firstTwo(first: List<Key>, second: List<Key>, low: Boolean): Rows = if (low) listOf(first + second) else listOf(first, second)
+
 /**
  * The rows of [layer] in [language] for [field]; the letters with the digits in a row above
- * them, or without it when [numberRow] is off.
+ * them, or without it when [numberRow] is off. [low] is for a phone held sideways, with much
+ * room beside each other and little above: the signs' first two rows stand in one.
  */
-fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true): Rows = when (layer) {
+fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true, low: Boolean = false): Rows = when (layer) {
     Layer.Letters -> listOfNotNull(
         digits.takeIf { numberRow },
         firstRow(if (language == KeyboardLanguage.German) "qwertzuiopü" else "qwertyuiop", numberRow),
@@ -158,19 +163,15 @@ fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numb
             Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = true),
     )
-    Layer.Symbols -> listOf(
-        digits,
-        chars("@#€_&-+()/"),
+    Layer.Symbols -> firstTwo(digits, chars("@#€_&-+()/"), low) + listOf(
         chars("*\"':;!?%"),
         listOf(Key(KeyKind.Layer, label = "=\\<", layer = Layer.MoreSymbols, width = 1.5f)) + chars("$<>[]=") + Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = false),
     )
-    Layer.MoreSymbols -> listOf(
-        chars("~`|•√π÷×¶∆"),
-        chars("£¥¢^°{}\\§"),
+    Layer.MoreSymbols -> firstTwo(chars("~`|•√π÷×¶∆"), chars("£¥¢^°{}\\§"), low) + listOf(
         chars("©®™✓«»„“"),
         listOf(Key(KeyKind.Layer, label = "?123", layer = Layer.Symbols, width = 1.5f)) + chars("…·–—¿¡") + Key(KeyKind.Backspace, width = 1.5f),
-        bottomRow(field, letters = false),
+        bottomRow(field, letters = false, settings = true),
     )
     // The emoji themselves are no keys (the view shows them in a grid that scrolls); below
     // them: back to the letters, the search, a space, the backspace and the action key.

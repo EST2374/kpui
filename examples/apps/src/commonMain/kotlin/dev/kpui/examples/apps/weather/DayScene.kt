@@ -42,7 +42,7 @@ enum class Activity(val label: String) {
 /**
  * The weather's animated background: the sky of the place's hour (night, dawn, day, dusk) with
  * its sun or moon and stars, the weather in it (clouds, rain, snow, fog, a flash of lightning),
- * and down on the ground the person of [Activity], whose day follows the place's clock.
+ * and down on the ground a [ScenePerson] at an [Activity], whose day follows the place's clock.
  *
  * The look follows Samsung's weather, which the maintainer named: soft layers in the sky's own
  * colours, glowing lights, mist and hills, everything on the ground tinted by the hour's air,
@@ -83,7 +83,7 @@ class DayScene(
         val today = forecast.today
         val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
         val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(stage, land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
+        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
     }
 
     companion object {
@@ -151,16 +151,8 @@ fun Forecast.skyAt(millis: Long, kind: WeatherKind = now.kind): Sky {
 // Drawing
 // -----------------------------------------------------------------------------------------
 
-internal val Skin = rgb(0xEBC3A6)
-internal val Hair = rgb(0x2F2A3A)
-internal val Coat = rgb(0x3F48B4)
-internal val Trousers = rgb(0x2C3150)
-internal val Wood = rgb(0x9C7A62)
 internal val Lamp = rgb(0xFFD58A)
 internal val Deep = rgb(0x10163A)
-
-private fun PaintScope.circle(x: Float, y: Float, r: Float, color: Color) =
-    quad(Rect(x - r, y - r, 2 * r, 2 * r), color, radius = r)
 
 private fun PaintScope.shape(path: Path, color: Color) = path(path, fill = color)
 
@@ -216,12 +208,14 @@ internal class Landscape {
     }
 }
 
-private fun PaintScope.drawDay(stage: DayStage, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f) {
+private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f) {
     val w = width
     val h = height
     val sky = skyAt(minute, sunrise, sunset, kind)
     val groundTop = h - 46f - under
     land.fit(w, groundTop)
+    val snow = kind == WeatherKind.Snow || kind == WeatherKind.SnowShowers
+    val grass = if (snow) Snow.mix(rgb(0x8FA3C4), 0.35f) else rgb(0x5E9C77)
     quad(Rect(0f, 0f, w, h), linearGradient(90f, sky.top, sky.horizon))
 
     // Stars, then the sun or the moon on its arc, each with a halo.
@@ -282,14 +276,14 @@ private fun PaintScope.drawDay(stage: DayStage, land: Landscape, minute: Int, su
     }
     // The near hill green under the air of the hour, as in Samsung's landscapes, and the low
     // bank on the left.
-    shape(land.hill, rgb(0x5E9C77).mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
-    shape(land.bank, rgb(0x5E9C77).mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
+    shape(land.hill, grass.mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
+    shape(land.bank, grass.mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
     // The meadow in front, under what the page lays over the scene: it goes on behind the
     // hours as in Samsung's landscapes, a little darker towards the front.
     // As light as the stage's lawn: duller under clouds, as the sun's light is veiled there.
-    val meadow = rgb(0x8ED9B6).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
+    val meadow = (if (snow) rgb(0xD3DDED) else rgb(0x8ED9B6)).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
     if (under > 0f) {
-        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, 0.3f)))
+        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, if (snow) 0.5f else 0.3f)))
     }
     val mistiness = if (kind == WeatherKind.Fog) 0.22f else if (kind.wet || kind == WeatherKind.Overcast) 0.12f else 0.07f
     for (i in 0 until 3) {
@@ -299,7 +293,7 @@ private fun PaintScope.drawDay(stage: DayStage, land: Landscape, minute: Int, su
     }
 
     // The ground and what the person does on it, in 3D, seen through the hour's air.
-    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), phase, sky, clear)
+    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear, snow)
 
     // Weather in front of everything.
     when (kind) {
@@ -321,7 +315,7 @@ private fun PaintScope.drawDay(stage: DayStage, land: Landscape, minute: Int, su
     // With something laid over the ground's front, it flows into the page from just below
     // what stands on it.
     // Where the lawn of the stage ends and the meadow goes on, softly.
-    if (under > 0f) quad(Rect(0f, h - under - 28f, w, 40f), linearGradient(90f, 0f to meadow.withAlpha(0f), 0.7f to meadow, 1f to meadow.withAlpha(0f)))
+    if (under > 0f) quad(Rect(0f, h - under - 38f, w, 54f), linearGradient(90f, 0f to meadow.withAlpha(0f), 0.45f to meadow, 0.75f to meadow, 1f to meadow.withAlpha(0f)))
     val fade = if (under > 0f) groundTop + 34f + under * 0.45f else h - 30f
     quad(Rect(0f, fade, w, h - fade + 1f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
 
@@ -357,8 +351,8 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
         val x = ((hash(i, 15) * (w + 120f) + y * wind) % (w + 120f)) - 60f
         val tailX = x - length * wind
         val tailY = y - length
-        line(Point(tailX, tailY), Point(x, y), rain.withAlpha(alpha * 0.45f), width)
-        line(Point(x - length * 0.4f * wind, y - length * 0.4f), Point(x, y), rain.withAlpha(alpha), width)
+        line(tailX, tailY, x, y, rain.withAlpha(alpha * 0.45f), width)
+        line(x - length * 0.4f * wind, y - length * 0.4f, x, y, rain.withAlpha(alpha), width)
     }
 }
 

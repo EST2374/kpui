@@ -1,0 +1,3 @@
+A calculator that opens at once and does the sums.
+
+It asks for no permission, has no internet access, no ads and no tracking.

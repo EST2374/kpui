@@ -75,8 +75,11 @@ class AccessModel(val need: Need, private val asker: PlatformAsker) : Entity() {
     /** Whether the app can do what it needs this for, fully or in part. */
     val allowed: Boolean get() = access == Access.Granted || access == Access.Partly
 
-    /** Looks where the need stands, without showing anything. */
-    fun check() {
+    /**
+     * Looks where the need stands, without showing anything; [then] gets what it found, unless
+     * the system's dialog is up, whose [request] tells its own.
+     */
+    fun check(then: (Access) -> Unit = {}) {
         if (access == Access.Asking) return
         launch {
             val found = accessOf(asker.ask(PermissionRequest(need.all, ask = false)))
@@ -84,24 +87,28 @@ class AccessModel(val need: Need, private val asker: PlatformAsker) : Entity() {
             // app comes back to the front right after the system's dialog: keep what the
             // request found.
             if (!(found == Access.Denied && access == Access.DeniedForGood)) access = found
+            then(access)
         }
     }
 
     /**
      * Asks the user: the system's dialog, or, when it was refused for good, the app's page in the
-     * settings, after which it looks again.
+     * settings, after which it looks again. [then] gets how it ended, unless a request was on
+     * its way already: what an app does with the access goes there.
      */
-    fun request() {
+    fun request(then: (Access) -> Unit = {}) {
         if (access == Access.Asking) return
         val forGood = access == Access.DeniedForGood
         access = Access.Asking
         launch {
-            access = if (forGood) {
+            val answer = if (forGood) {
                 asker.openSettings()
                 accessOf(asker.ask(PermissionRequest(need.all, ask = false)))
             } else {
                 accessOf(asker.ask(PermissionRequest(need.all)))
             }
+            access = answer
+            then(answer)
         }
     }
 
@@ -148,13 +155,14 @@ class RoleModel(val role: String, private val asker: PlatformAsker) : Entity() {
  * Shows [content] when [model] allows it, and otherwise why the app needs it with a button to
  * allow it: the system's dialog, or the settings once it was refused for good. In part, the
  * content shows under a bar that offers to allow all. [title] and [why] say what the app does
- * with it, in the user's terms.
+ * with it, in the user's terms; [instead] adds to that page what works without it.
  */
 fun ParentElement.accessGate(
     model: AccessModel,
     title: String,
     why: String,
     icon: String = AppIcons.Lock,
+    instead: (Div.() -> Unit)? = null,
     content: Div.() -> Unit,
 ): Div = div {
     id("access"); col(); flex1(); minH(0.px)
@@ -190,6 +198,7 @@ fun ParentElement.accessGate(
             button(label, ButtonVariant.Primary, enabled = model.access != Access.Asking) {
                 id("access-allow"); mt(6.px); onClick { model.request() }
             }
+            if (instead != null) instead()
         }
     }
 }

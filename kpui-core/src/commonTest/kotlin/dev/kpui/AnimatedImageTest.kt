@@ -139,16 +139,17 @@ class AnimatedImageTest {
     @Test
     fun itStopsOnItsLastFrameWhenItHasPlayedAsOftenAsItSays() {
         val sticker = AnimatedImage.gif(bytes(GifSamples.sticker))
-        assertEquals(3, sticker.loops)
+        // The file asks for three repeats, so it plays four times.
+        assertEquals(4, sticker.loops)
         // 50 and 120 as written, a frame that asks for no time gets a tenth of a second, 250.
         assertEquals(listOf(50, 120, 100, 250), (0 until 4).map { sticker.frameMillis(it) })
         assertEquals(520, sticker.durationMillis)
         assertEquals(1, sticker.frameAt(520 * 2 + 60L))
-        assertFalse(sticker.isOver(1559))
-        assertEquals(1L, sticker.millisLeft(1559))
-        assertTrue(sticker.isOver(1560))
-        assertEquals(Long.MAX_VALUE, sticker.millisLeft(1560))
-        assertEquals(3, sticker.frameAt(1560))
+        assertFalse(sticker.isOver(2079))
+        assertEquals(1L, sticker.millisLeft(2079))
+        assertTrue(sticker.isOver(2080))
+        assertEquals(Long.MAX_VALUE, sticker.millisLeft(2080))
+        assertEquals(3, sticker.frameAt(2080))
         assertEquals(3, sticker.frameAt(99_999))
         // Without a word on repeating, an animation plays once.
         assertEquals(1, AnimatedImage.gif(bytes(GifSamples.restored)).loops)
@@ -250,6 +251,23 @@ class AnimatedImageTest {
         now += 400_000_000L
         frame()
         assertSame(animation.frame(0), shown(window))
+    }
+
+    @Test
+    fun aCanvasDrawsAFrameWhereItWantsIt() {
+        val ball = AnimatedImage.gif(bytes(GifSamples.ball))
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div {
+                p(10.px)
+                canvas({ size(100.px) }) {
+                    image(ball.frame(5), Rect(-20f, 5f, 50f, 40f))
+                    image(ball.frame(5), Rect(0f, 0f, 0f, 40f))
+                }
+            }
+        })
+        val drawn = window.draw(200f, 200f).ops.filterIsInstance<DrawOp.Picture>().single()
+        assertSame(ball.frame(5), drawn.image)
+        assertEquals(Rect(-10f, 15f, 50f, 40f), drawn.bounds)
     }
 
     @Test

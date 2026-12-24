@@ -180,6 +180,8 @@ internal class ListMemory {
  * scrollbar is drawn from the estimates, so it can shift a little while new rows are measured.
  * `stickToBottom()` starts the list at its end and keeps it there while items are added, as a
  * chat needs; [startAtEnd] only starts there. A [ListHandle] scrolls to an item from code.
+ * Items that do not fill the list are at its top; with [fillFromBottom] they are at its bottom,
+ * as the first messages of a chat stand above its composer.
  */
 class VirtualList internal constructor(
     private val count: Int,
@@ -209,12 +211,27 @@ class VirtualList internal constructor(
     private var viewport = 0f
     private var alignEnd = false
 
+    // Whether rows that do not fill the list are at its bottom: the box above them, which stands
+    // for the rows that are not built, grows into the room they leave.
+    private var fillsUpwards = false
+
     init {
         style.overflowY = Overflow.Scroll
     }
 
     /** Starts the list scrolled to its end, as a log does; unlike `stickToBottom()` it does not stay there. */
     fun startAtEnd(start: Boolean = true): VirtualList = apply { startsAtEnd = start }
+
+    /**
+     * Puts items that do not fill the list at its bottom instead of its top, as a chat shows its
+     * first messages above the composer. Once they fill it the list scrolls as any other; add
+     * [stickToBottom] to begin at the last item and follow new ones.
+     */
+    fun fillFromBottom(): VirtualList = apply {
+        fillsUpwards = true
+        style.display = Display.Flex
+        style.direction = FlexDirection.Column
+    }
 
     override val kind: String get() = "list"
 
@@ -301,7 +318,11 @@ class VirtualList internal constructor(
             alignEnd = true
         }
         mem.anchorKey = keyAt(mem.anchorIndex)
-        build(max(0, mem.anchorIndex - OVERSCAN), min(n, i + OVERSCAN), mem)
+        // Rows show behind the system's buttons too where the list ends at them.
+        var end = i
+        var below = y - viewport
+        while (end < n && below < cx.roomUnderBar) below += heightOf(end++)
+        build(max(0, mem.anchorIndex - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
     }
 
     // Puts the anchor where restored says: by its item's key where it has one that was saved,
@@ -336,6 +357,7 @@ class VirtualList internal constructor(
         row.id(keyAt(index))
         val build = item
         row.build(index)
+        if (fillsUpwards) row.style.shrink = 0f
         made[index] = row
         return row
     }
@@ -463,7 +485,9 @@ class VirtualList internal constructor(
         fillerUnit = unit
 
         clearChildren()
-        if (start > 0) add(filler(before, BEFORE, start * unit).also { before = it })
+        if (start > 0 || fillsUpwards) {
+            add(filler(before, BEFORE, start * unit).also { before = it; if (fillsUpwards) it.style.grow = 1f })
+        }
         for (i in rows.indices) add(rows[i])
         if (end < count) add(filler(after, AFTER, (count - end) * unit).also { after = it })
     }
@@ -475,6 +499,7 @@ class VirtualList internal constructor(
         val box = Div()
         box.id(key)
         box.style.height = Px(height)
+        box.style.shrink = 0f
         return box
     }
 
@@ -569,6 +594,9 @@ fun list(
  *     text(messages[index].text)
  * }
  * ```
+ *
+ * With [fillFromBottom][VirtualList.fillFromBottom] in [block], rows that do not fill the list
+ * are at its bottom.
  *
  * When every row has the same height, [uniformList] is cheaper.
  */

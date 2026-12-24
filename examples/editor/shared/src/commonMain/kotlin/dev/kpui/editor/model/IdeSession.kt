@@ -2,7 +2,7 @@ package dev.kpui.editor.model
 
 /**
  * What the IDE keeps across a restart: the project's [root], its open [files] in order, the one
- * in [front], and where each file's caret was. A phone kills an app in the background without
+ * in [front], where each file's caret was, and what was run, the latest first. A phone kills an app in the background without
  * asking, so the Android editor writes this when it pauses and opens the same files again.
  */
 data class IdeSession(
@@ -10,6 +10,7 @@ data class IdeSession(
     val files: List<String>,
     val front: String?,
     val carets: Map<String, Caret> = emptyMap(),
+    val runs: List<RunTarget> = emptyList(),
 ) {
     /** A caret's line and column, both from 0, the column in UTF-16 units as in an LSP position. */
     data class Caret(val line: Int, val column: Int)
@@ -24,7 +25,22 @@ data class IdeSession(
             append('\n')
         }
         if (front != null) append("front\t").append(front).append('\n')
+        for (run in runs) {
+            val tests = run.tests
+            val parts = listOf(run.name, run.folder, run.file, run.command, run.made) +
+                if (tests == null) emptyList() else listOf(tests.tool.name, tests.base, tests.reports)
+            // A file may be called so, and is then run without being kept.
+            if (parts.none { '\t' in it || '\n' in it }) append("run\t").append(parts.joinToString("\t")).append('\n')
+        }
     }
+
+    /** This session with every path as [path] names it now, in the project at [root]; files without one are left out. */
+    fun relocated(root: String, path: (String) -> String?): IdeSession = IdeSession(
+        root,
+        files.mapNotNull(path),
+        front?.let(path),
+        carets.entries.mapNotNull { (file, caret) -> path(file)?.let { it to caret } }.toMap(),
+    )
 
     companion object {
         /** Reads what [encode] wrote; `null` for text that names no root. */
@@ -33,11 +49,17 @@ data class IdeSession(
             var front: String? = null
             val files = ArrayList<String>()
             val carets = HashMap<String, Caret>()
+            val runs = ArrayList<RunTarget>()
             for (line in text.lineSequence()) {
                 val parts = line.split('\t')
                 when (parts[0]) {
                     "root" -> root = parts.getOrNull(1)
                     "front" -> front = parts.getOrNull(1)
+                    "run" -> if (parts.size == 6 || parts.size == 9) {
+                        val tool = TestTool.entries.firstOrNull { it.name == parts.getOrNull(6) }
+                        val tests = if (tool == null) null else TestTask(tool, parts[7], parts[8])
+                        runs += RunTarget(parts[1], parts[4], parts[2], parts[3], tests, parts[5])
+                    }
                     "file" -> {
                         val path = parts.getOrNull(1) ?: continue
                         files += path
@@ -47,7 +69,7 @@ data class IdeSession(
                     }
                 }
             }
-            return IdeSession(root ?: return null, files, front?.takeIf { it in files }, carets)
+            return IdeSession(root ?: return null, files, front?.takeIf { it in files }, carets, runs)
         }
 
         /**

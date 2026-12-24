@@ -41,6 +41,22 @@ object PathText {
     /** The path of [name] inside [folder]. */
     fun child(folder: String, name: String): String = if (folder.endsWith('/') || folder.endsWith('\\')) folder + name else "$folder/$name"
 
+    /** Whether [path] is somewhere below [folder]; a folder is not inside itself. */
+    fun isInside(path: String, folder: String): Boolean {
+        val base = folder.trimEnd('/', '\\')
+        return path.length > base.length + 1 && path.startsWith(base) && path[base.length].let { it == '/' || it == '\\' }
+    }
+
+    /**
+     * Where [path] is after the file or folder at [from] became [to]: [to] itself, a path below
+     * it, or `null` when [path] has nothing to do with [from].
+     */
+    fun moved(path: String, from: String, to: String): String? = when {
+        path == from -> to
+        isInside(path, from) -> to + path.substring(from.length)
+        else -> null
+    }
+
     /** [text] with a `~` at its start replaced by [home]; `~user` is left as it is. */
     fun expandHome(text: String, home: String): String = when {
         text == "~" -> home

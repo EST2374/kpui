@@ -6,6 +6,7 @@ import dev.kpui.NotificationStyle
 import dev.kpui.RecordedNotifications
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockModel
+import dev.kpui.examples.apps.clock.LinkedAlarm
 import dev.kpui.examples.apps.clock.ClockScreen
 import dev.kpui.examples.apps.clock.ClockTab
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
@@ -288,6 +289,19 @@ class ClockModelTest {
     }
 
     @Test
+    fun anAlarmSomebodyWasSettingOutlivesTheWayBackIn() {
+        val model = model()
+        model.newAlarm()
+        model.changeDraft { it.copy(hour = 5, minute = 20) }
+        model.show(ClockTab.Alarms)
+        assertEquals(ClockScreen.EditAlarm, model.nav.top)
+        assertEquals(5, model.draft?.hour)
+        model.saveDraft()
+        model.show(ClockTab.Timer)
+        assertEquals(ClockScreen.Pages, model.nav.top)
+    }
+
+    @Test
     fun worldClockCities() {
         val model = model()
         model.cityQuery = "tokyo"
@@ -299,5 +313,58 @@ class ClockModelTest {
         assertEquals(listOf("America/New_York"), model().cities)
         assertTrue(ClockModel.allCities.contains("Europe/Vienna"))
         assertEquals("Ho Chi Minh", ClockModel.cityName("Asia/Ho_Chi_Minh"))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The calendar's alarms (W12)
+    // -----------------------------------------------------------------------------------------
+
+    private fun day(day: Int) = dev.kpui.CalendarDate(2026, 12, day).epochDay
+
+    @Test
+    fun theCalendarsAlarmsRingOnTheirDayAndGo() {
+        val model = model()
+        model.add(8, 0)
+        model.setLinked(listOf(LinkedAlarm("e@1", day(8), 7, 15, "Maths test"), LinkedAlarm("e@2", day(9), 7, 15, "Maths test")))
+        assertEquals(1, model.ownAlarms.size)
+        assertEquals(listOf(day(8)), model.linkedAlarms.map { it.date }, "an event once, at its next time")
+        model.setOn(model.ownAlarms.single(), false)
+        assertEquals(at(2026, 12, 8, 7, 15), platform.alarmAt)
+        // Kept over the process, and asked for again it is the same alarm, even in its own minute.
+        val again = model()
+        assertEquals(model.alarms, again.alarms)
+        clock.millis = at(2026, 12, 8, 7, 15)
+        again.setLinked(listOf(LinkedAlarm("e@2", day(9), 7, 15, "Maths test")))
+        again.fire()
+        assertEquals("Maths test", (again.ringing as Ringing.AlarmRings).alarm.label)
+        again.setLinked(listOf(LinkedAlarm("e@2", day(9), 7, 15, "Maths test")))
+        assertTrue(again.ringing != null, "planning anew does not silence it")
+        again.dismiss()
+        assertEquals(listOf("e@2"), again.alarms.filter { it.link.isNotEmpty() }.map { it.link })
+        again.setLinked(emptyList())
+        assertEquals(1, again.alarms.size, "the clock's own stays")
+    }
+
+    @Test
+    fun aCalendarsAlarmTurnedOffStaysOffWhenItIsPlannedAnew() {
+        val model = model()
+        val wanted = listOf(LinkedAlarm("e@1", day(8), 7, 15, "Test"))
+        model.setLinked(wanted)
+        model.setOn(model.linkedAlarms.single(), false)
+        assertNull(platform.alarmAt)
+        model.setLinked(wanted)
+        assertNull(platform.alarmAt)
+        // Moved, it is another alarm.
+        model.setLinked(listOf(LinkedAlarm("e@1", day(8), 8, 0, "Test")))
+        assertEquals(at(2026, 12, 8, 8), platform.alarmAt)
+    }
+
+    @Test
+    fun anAlarmOnADateHoldsInEveryZone() {
+        for (id in listOf("Pacific/Kiritimati", "Pacific/Pago_Pago", "Europe/Vienna", "UTC")) {
+            val zone = TimeZone.getTimeZone(id)
+            val moment = Calendar.getInstance(zone).run { clear(); set(2027, 2, 28, 0, 5); timeInMillis }
+            assertEquals(moment, Alarm.moment(dev.kpui.CalendarDate(2027, 3, 28).epochDay, 0, 5, zone), id)
+        }
     }
 }

@@ -1,0 +1,633 @@
+package dev.kpui.editor.model
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+/**
+ * What Git knows about a project's files: the editor marks what changed since the last commit.
+ * That is only read; the calls that change something ([commit], [rollback]) are there where
+ * [commits] says so, and are made for nothing but the user's own command.
+ */
+interface Git {
+    /** What changed in the project at [root], or `null` where it is in no repository. */
+    suspend fun status(root: String): GitStatus?
+
+    /**
+     * The text of the file at [path] in the last commit, or `null` where it has none (a new
+     * file, no commit yet). [status] knows the name it had there, when it was renamed since.
+     */
+    suspend fun committed(path: String, status: GitStatus): String?
+
+    /** Whether [commit], [rollback], [switch], [merge] and the others that change something work here; `false` by default. */
+    val commits: Boolean get() = false
+
+    /**
+     * As [status], for choosing what to commit: every new file on its own, also in a new folder,
+     * and with what a push needs to know ([GitStatus.remote]).
+     */
+    suspend fun files(root: String): GitStatus? = status(root)
+
+    /**
+     * Commits the files at [paths] as they are on disk, and no others, with [message]: what
+     * [status] calls new is added, what is gone is taken out. While a merge waits to be
+     * committed Git allows no choice: everything that it knows goes in. [amend] puts them into
+     * the last commit instead and gives that the message. Returns what Git, or a hook of the
+     * repository, said against it, or `null` when it is done.
+     *
+     * Where [splits] says so, a file of [paths] can have another text in the commit than on
+     * disk: the one that [parts] has for it, made from the text in the last commit of [status].
+     * The file itself stays as it is.
+     */
+    suspend fun commit(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean = false, parts: Map<String, String> = emptyMap(),
+    ): String? = throw UnsupportedOperationException("Nothing can be committed here")
+
+    /** Whether [commit] takes a part of what changed in a file. */
+    val splits: Boolean get() = false
+
+    /**
+     * Gives the file at [path] back the text and the name it has in the last commit; one that
+     * was added stays on disk as a new file. Returns what Git said against it, or `null`.
+     */
+    suspend fun rollback(root: String, path: String, status: GitStatus): String? =
+        throw UnsupportedOperationException("Nothing can be rolled back here")
+
+    /** The branches of the project at [root], those that were committed to last first. */
+    suspend fun branches(root: String): List<GitBranch> = emptyList()
+
+    /**
+     * Goes to [branch]; one that only a remote has becomes a branch here that follows it.
+     * Changes that were not committed come along; where the other branch has other text there
+     * Git refuses. Returns what it said against it, or `null`.
+     */
+    suspend fun switch(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("The branch cannot be changed here")
+
+    /** Makes the branch [name] where the project is now and goes to it. Returns what Git said against it, or `null`. */
+    suspend fun createBranch(root: String, name: String): String? =
+        throw UnsupportedOperationException("Branches cannot be made here")
+
+    /**
+     * Merges [branch] into the current one, with a commit where that has something of its own.
+     * Returns what Git said against it, or `null`. Where both changed the same lines the files
+     * say so and the merge waits to be committed ([GitStatus.merging]), or to be given up
+     * ([abortMerge]).
+     */
+    suspend fun merge(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("Nothing can be merged here")
+
+    /** Gives up the merge that waits: the files are as they were before it. Returns what Git said against it, or `null`. */
+    suspend fun abortMerge(root: String): String? =
+        throw UnsupportedOperationException("Nothing can be merged here")
+
+    /** Gives [branch], one that is here, the name [name]; what it is pushed to keeps its own. Returns what Git said against it, or `null`. */
+    suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
+        throw UnsupportedOperationException("Branches cannot be renamed here")
+
+    /** How many commits only [branch] has, and no other branch here or on a remote and no tag: they are lost with it. */
+    suspend fun onlyOn(root: String, branch: GitBranch): Int = 0
+
+    /** Deletes [branch], one that is here, with what is only on it ([onlyOn]). Returns what Git said against it, or `null`. */
+    suspend fun deleteBranch(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("Branches cannot be deleted here")
+
+    /**
+     * Does [what] with the repository that the branch follows, without a terminal: a password
+     * that no helper of Git's knows cannot be asked for, and is what Git then has against it.
+     * Returns that, or `null` when it is done.
+     */
+    suspend fun exchange(root: String, what: GitExchange): String? =
+        throw UnsupportedOperationException("Nothing can be exchanged here")
+
+    /**
+     * The commits that led to where the project at [root] is, the last one first: [count] of
+     * them after the first [skip]. With a [search] only those with it in their message, and the
+     * one whose id starts so; with a [path] only those that changed this file, under the names it
+     * had before, too.
+     */
+    suspend fun log(root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null): List<GitCommit> = emptyList()
+
+    /**
+     * Who wrote the file at [path] as the last commit of [status] has it: the commit of each of
+     * its lines, with its [GitCommit.date] and the name the file had then, but not what came
+     * before it ([GitCommit.parents]). `null` where Git does not know the file.
+     */
+    suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? = null
+
+    /** The files of the project at [root] that [commit] changed; of a merge, what it brought to the branch it went into. */
+    suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = emptyList()
+
+    /** The text of the file at [path] in the project at [root] as the commit [id] has it, or `null` when it has no such file. */
+    suspend fun textAt(root: String, path: String, id: String): String? = null
+
+    /** The message of the last commit of the project at [root], or `null` before the first. */
+    suspend fun lastMessage(root: String): String? = null
+}
+
+/** What a repository can do with the one it came from. */
+enum class GitExchange {
+    /** Sends the branch's commits there; a branch that is not there yet is made and followed. */
+    Push,
+
+    /** Takes over the commits that are there, merged with those that are only here. */
+    Pull,
+
+    /** Looks what is there, and changes nothing in the files. */
+    Fetch,
+}
+
+/**
+ * A branch by its [name] ("main", or "origin/main" where it [isRemote], which is as it was
+ * fetched last): whether it is the current one, the [upstream] it is pushed to, and how long
+ * ago it was committed to, as Git writes it ("3 days ago").
+ */
+data class GitBranch(
+    val name: String,
+    val isCurrent: Boolean = false,
+    val isRemote: Boolean = false,
+    val upstream: String? = null,
+    val age: String = "",
+)
+
+/**
+ * A commit: its [id], those before it ([parents], two for a merge), who made it and how long ago
+ * ([age], as Git writes it), what points to it ([names]: "main", "origin/main", "v1.0"), the
+ * [subject] and the rest of its message. [path] is the file whose history was asked for, by the
+ * name it had then. [date] is the day it was written, as "2026-12-24"; only [Git.annotate] says it.
+ */
+data class GitCommit(
+    val id: String,
+    val parents: List<String> = emptyList(),
+    val author: String = "",
+    val age: String = "",
+    val names: List<String> = emptyList(),
+    val subject: String = "",
+    val body: String = "",
+    val path: String? = null,
+    val date: String = "",
+) {
+    /** The start of [id] that is enough to tell it from others. */
+    val shortId: String get() = id.take(8)
+}
+
+/** A file that a commit changed, and the path it had before when it was renamed. */
+data class GitCommitFile(val path: String, val change: GitChange, val was: String? = null)
+
+/** How a file differs from the last commit. */
+enum class GitChange {
+    /** Changed, or renamed. */
+    Modified,
+
+    /** New, and told to Git (`git add`). */
+    Added,
+
+    /** New, and Git was not told of it. */
+    Untracked,
+
+    /** Changed on both sides of a merge, and not solved yet. */
+    Conflicted,
+
+    /** In the last commit, and gone from the disk. */
+    Deleted,
+}
+
+/**
+ * What `git status` says about a project: the [branch] (the start of the commit's name when none
+ * is checked out), the last [commit] (`null` before the first), Git's own [folder], and the
+ * [changes] by path. A folder of new files stands there alone, not with every file in it.
+ */
+data class GitStatus(
+    val branch: String,
+    val commit: String?,
+    val folder: String,
+    val changes: Map<String, GitChange>,
+    /** What renamed files are called in the last commit, from the repository's top. */
+    val renamedFrom: Map<String, String> = emptyMap(),
+    /** The branch that this one is pushed to, as "origin/main", or `null` when it was pushed nowhere yet. */
+    val upstream: String? = null,
+    /** How many commits [upstream] does not have, and how many it has that are not here. */
+    val ahead: Int = 0,
+    val behind: Int = 0,
+    /** Where a branch without an [upstream] could be pushed ("origin"); only known from [Git.files]. */
+    val remote: String? = null,
+    /** Whether a merge waits to be committed; only known from [Git.files]. */
+    val merging: Boolean = false,
+) {
+    /** How the file or folder at [path] differs from the last commit, or `null` when it does not. */
+    fun of(path: String): GitChange? {
+        changes[path]?.let { return it }
+        // Below a folder that is new as a whole.
+        var above = PathText.parent(path)
+        while (above != null && changes.isNotEmpty()) {
+            if (changes[above] == GitChange.Untracked) return GitChange.Untracked
+            above = PathText.parent(above)
+        }
+        return null
+    }
+
+    /**
+     * What pushes this branch, from what [Git.files] said, or `null` when there is nothing to
+     * push or nowhere to push it. A branch without an [upstream] gets one of its own name.
+     */
+    val push: GitPush?
+        get() = when {
+            commit == null -> null
+            upstream != null -> if (ahead == 0) null else GitPush(if (ahead == 1) "Push 1 commit" else "Push $ahead commits", "git push")
+            // A commit without a branch has no name to be pushed to.
+            remote == null || branch == commit.take(8) -> null
+            else -> GitPush("Push new branch", "git push -u ${RunCommands.quoted(remote)} HEAD")
+        }
+
+    companion object {
+        /**
+         * Reads what `git status --porcelain=v2 --branch -z` printed for the project at [root],
+         * which is the folder [prefix] of its repository (`""` for all of it, else with a slash
+         * at its end). `null` when the project as a whole is new to a repository around it, as a
+         * folder in a home that is one itself.
+         */
+        internal fun parse(printed: String, root: String, prefix: String, folder: String): GitStatus? {
+            var branch = ""
+            var commit: String? = null
+            var upstream: String? = null
+            var ahead = 0
+            var behind = 0
+            val changes = HashMap<String, GitChange>()
+            val renamed = HashMap<String, String>()
+            fun pathOf(name: String): String? {
+                val inside = name.trimEnd('/')
+                return if (inside.startsWith(prefix)) PathText.child(root, inside.substring(prefix.length)) else null
+            }
+            val parts = printed.split('\u0000').iterator()
+            while (parts.hasNext()) {
+                val part = parts.next()
+                when {
+                    part.startsWith("# branch.oid ") -> commit = part.substring(13).takeIf { it != "(initial)" }
+                    part.startsWith("# branch.head ") -> branch = part.substring(14)
+                    part.startsWith("# branch.upstream ") -> upstream = part.substring(18)
+                    // +ahead -behind; missing where the upstream branch is not there (any more).
+                    part.startsWith("# branch.ab ") -> part.substring(12).split(' ').let { (more, less) ->
+                        ahead = more.drop(1).toIntOrNull() ?: 0
+                        behind = less.drop(1).toIntOrNull() ?: 0
+                    }
+                    // 1 XY sub mH mI mW hH hI path; 2 has a score more, and the old name after it.
+                    part.startsWith("1 ") || part.startsWith("2 ") -> {
+                        val isRename = part[0] == '2'
+                        val name = part.split(' ', limit = if (isRename) 10 else 9).last()
+                        val path = pathOf(name)
+                        val old = if (isRename && parts.hasNext()) parts.next() else null
+                        if (path == null) continue
+                        changes[path] = when {
+                            part[2] == 'D' || part[3] == 'D' -> GitChange.Deleted
+                            part[2] == 'A' || part[3] == 'A' -> GitChange.Added
+                            else -> GitChange.Modified
+                        }
+                        if (old != null) renamed[path] = old
+                    }
+                    part.startsWith("u ") -> pathOf(part.split(' ', limit = 11).last())?.let { changes[it] = GitChange.Conflicted }
+                    part.startsWith("? ") -> {
+                        val name = part.substring(2)
+                        if (prefix.isNotEmpty() && name.endsWith('/') && prefix.startsWith(name)) return null
+                        pathOf(name)?.let { changes[it] = GitChange.Untracked }
+                    }
+                }
+            }
+            if (branch == "(detached)") branch = commit.orEmpty().take(8)
+            return GitStatus(branch, commit, folder, changes, renamed, upstream, ahead, behind)
+        }
+    }
+}
+
+/** A push: its [name] for a button, and the [command] for a shell. */
+class GitPush(val name: String, val command: String)
+
+/** How a run of `git` ended: whether it [succeeded], and what it [printed]. */
+class GitAnswer(val succeeded: Boolean, val printed: String)
+
+/**
+ * A run of `git` with [arguments]: whether what it complains about stands between what it prints
+ * ([complaints]) or goes nowhere, what it reads ([input]; nothing by default), and what its
+ * [environment] has beside the editor's own.
+ */
+class GitCall(
+    val arguments: List<String>, val complaints: Boolean = false, val input: String? = null, val environment: Map<String, String> = emptyMap(),
+)
+
+/**
+ * [Git] through the `git` program: [run] starts it and gives its answer, or `null` when it is not
+ * installed. [remove] deletes a file for good, if there is one: Git's work on a part of a file
+ * leaves one behind.
+ */
+class GitProgram(private val remove: suspend (path: String) -> Unit, private val run: suspend (GitCall) -> GitAnswer?) : Git {
+    override suspend fun status(root: String): GitStatus? = status(root, "normal")
+
+    private suspend fun status(root: String, newFiles: String): GitStatus? {
+        val (prefix, folder) = git(root, "rev-parse", "--show-prefix", "--absolute-git-dir")?.split('\n') ?: return null
+        val printed = git(root, "status", "--porcelain=v2", "--branch", "--untracked-files=$newFiles", "-z", "--", ".") ?: return null
+        return GitStatus.parse(printed, root, prefix, folder)
+    }
+
+    override suspend fun committed(path: String, status: GitStatus): String? {
+        val name = status.renamedFrom[path] ?: ("./" + PathText.name(path))
+        // The blob as it was committed: `git show` would run a filter that the repository names.
+        return git(PathText.parent(path) ?: return null, "cat-file", "blob", "HEAD:$name")
+    }
+
+    override val commits: Boolean get() = true
+
+    override val splits: Boolean get() = true
+
+    override suspend fun files(root: String): GitStatus? {
+        val status = status(root, "all") ?: return null
+        val remotes = git(root, "remote").orEmpty().lines().filter { it.isNotEmpty() }
+        return status.copy(
+            remote = remotes.firstOrNull { it == "origin" } ?: remotes.firstOrNull(),
+            merging = git(root, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") != null,
+        )
+    }
+
+    override suspend fun commit(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
+    ): String? {
+        if (parts.isNotEmpty()) return commitParts(root, paths, status, message, amend, parts)
+        // One that is in a conflict counts as solved once it is added, as on the command line.
+        val untold = paths.filter { status.changes[it] == GitChange.Untracked || status.changes[it] == GitChange.Conflicted }
+        if (status.merging) refusal(root, "add", "--update")?.let { return it }
+        if (untold.isNotEmpty()) refusal(root, "add", "--", *untold.map { spec(root, it) }.toTypedArray())?.let { return it }
+        val arguments = ArrayList<String>()
+        arguments += listOf("commit", "--quiet", "--message=$message")
+        if (amend) arguments += "--amend"
+        if (!status.merging) {
+            // Not what else was added to the index, on the command line or by an attempt that failed.
+            arguments += "--only"
+            arguments += "--"
+            for (path in paths) {
+                arguments += spec(root, path)
+                // The old name goes with the new one, or the file would be there twice.
+                status.renamedFrom[path]?.let { arguments += TOP + it }
+            }
+        }
+        return refusal(root, *arguments.toTypedArray())
+    }
+
+    // As `git commit --only`, which takes files from the disk alone: the commit is put together in an
+    // index of its own, so that the one of the repository keeps what else was added to it.
+    private suspend fun commitParts(
+        root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
+    ): String? {
+        if (status.merging) return "A merge can only be committed as a whole"
+        // The parts would take back what another commit did to the same files.
+        if (git(root, "rev-parse", "--verify", "HEAD")?.trim() != status.commit) return "There is another commit since. Look at the files again."
+        val (up, prefix) = git(root, "rev-parse", "--show-cdup", "--show-prefix")?.split('\n') ?: return "The project is in no Git repository"
+        val file = PathText.child(status.folder, "kpui-commit-" + Random.nextLong().toULong().toString(16))
+        val index = mapOf("GIT_INDEX_FILE" to file)
+        try {
+            refusal(root, "read-tree", "HEAD", environment = index)?.let { return it }
+            val modes = parts.keys.associateWith { path ->
+                val was = status.renamedFrom[path]?.let { TOP + it } ?: spec(root, path)
+                val mode = git(root, "ls-files", "--stage", "-z", "--", was, environment = index)?.substringBefore(' ')
+                // A link's text is where it leads, and a repository in this one has none.
+                if (mode != "100644" && mode != "100755") return "${PathText.name(path)} can only be committed as a whole"
+                mode
+            }
+            // Whether a file is there or gone, new or known: each as it is on the disk.
+            val names = paths.flatMap { path -> listOfNotNull(relative(root, path), status.renamedFrom[path]?.let { up + it }) }
+            refusal(root, "update-index", "--add", "--remove", "--", *names.toTypedArray(), environment = index)?.let { return it }
+            for ((path, text) in parts) {
+                val name = relative(root, path)
+                val blob = git(root, "hash-object", "-w", "--stdin", "--path=$name", input = text)?.trim() ?: return "Git could not keep the text of ${PathText.name(path)}"
+                // Of all of Git's names this one counts from the repository's top, wherever it runs.
+                refusal(root, "update-index", "--add", "--cacheinfo", modes.getValue(path), blob, prefix + name, environment = index)?.let { return it }
+            }
+            val arguments = listOfNotNull("commit", "--quiet", "--message=$message", if (amend) "--amend" else null)
+            refusal(root, *arguments.toTypedArray(), environment = index)?.let { return it }
+        } finally {
+            withContext(NonCancellable) { remove(file) }
+        }
+        val specs = paths.flatMap { path -> listOfNotNull(spec(root, path), status.renamedFrom[path]?.let { TOP + it }) }
+        return refusal(root, "reset", "--quiet", "HEAD", "--", *specs.toTypedArray())?.let { "The commit is made, but Git could not note it in its index:\n$it" }
+    }
+
+    override suspend fun rollback(root: String, path: String, status: GitStatus): String? {
+        val old = status.renamedFrom[path]
+        return when {
+            status.changes[path] == GitChange.Added -> refusal(root, "rm", "--quiet", "--cached", "--force", "--", spec(root, path))
+            old != null -> refusal(root, "rm", "--quiet", "--force", "--", spec(root, path)) ?: refusal(root, "checkout", "--quiet", "HEAD", "--", TOP + old)
+            else -> refusal(root, "checkout", "--quiet", "HEAD", "--", spec(root, path))
+        }
+    }
+
+    override suspend fun branches(root: String): List<GitBranch> {
+        // No name has a line break or a NUL in it.
+        val printed = git(
+            root, "for-each-ref", "--sort=-committerdate",
+            "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(symref)%00%(committerdate:relative)", "refs/heads", "refs/remotes",
+        ).orEmpty()
+        return printed.lines().mapNotNull { line ->
+            val (head, ref, upstream, points, age) = line.split('\u0000').takeIf { it.size == 5 } ?: return@mapNotNull null
+            // "origin/HEAD" only says which branch a clone starts with.
+            if (points.isNotEmpty()) return@mapNotNull null
+            GitBranch(
+                ref.removePrefix(HEADS).removePrefix(REMOTES), head == "*", ref.startsWith(REMOTES),
+                upstream.removePrefix(REMOTES).removePrefix(HEADS).ifEmpty { null }, age,
+            )
+        }
+    }
+
+    // The dashes at the end say that the name before them is a branch and no file.
+    override suspend fun switch(root: String, branch: GitBranch): String? =
+        if (branch.isRemote) refusal(root, "checkout", "--quiet", "--track", branch.name, "--")
+        else refusal(root, "checkout", "--quiet", branch.name, "--")
+
+    override suspend fun createBranch(root: String, name: String): String? = refusal(root, "checkout", "--quiet", "-b", name)
+
+    // By the whole name, which no tag and no commit has as well; the message then has to be told the short one.
+    override suspend fun merge(root: String, branch: GitBranch): String? {
+        val into = git(root, "symbolic-ref", "--quiet", "--short", "HEAD")?.trim()
+        val message = (if (branch.isRemote) "Merge remote-tracking branch '" else "Merge branch '") + branch.name + "'" +
+            // As Git writes it itself: where else would it go.
+            if (into == null || into == "main" || into == "master") "" else " into $into"
+        return refusal(root, "merge", "--quiet", "--message=$message", (if (branch.isRemote) REMOTES else HEADS) + branch.name)
+    }
+
+    override suspend fun abortMerge(root: String): String? = refusal(root, "merge", "--abort")
+
+    override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
+        refusal(root, "branch", "--move", "--", branch.name, name)
+
+    override suspend fun onlyOn(root: String, branch: GitBranch): Int =
+        git(root, "rev-list", "--count", HEADS + branch.name, "--not", "--exclude=" + branch.name, "--branches", "--remotes", "--tags")?.trim()?.toIntOrNull() ?: 0
+
+    override suspend fun deleteBranch(root: String, branch: GitBranch): String? =
+        refusal(root, "branch", "--quiet", "--delete", "--force", "--", branch.name)
+
+    override suspend fun exchange(root: String, what: GitExchange): String? {
+        val status = files(root) ?: return "The project is in no Git repository"
+        // Nobody could answer: neither where ssh asks nor where Git does itself. A helper that
+        // keeps the passwords comes before the program that is named here to give an empty one.
+        val ssh = git(root, "config", "core.sshCommand")?.trim().orEmpty().ifEmpty { "ssh" }
+        val silent = arrayOf("-c", "core.askPass=true", "-c", "core.sshCommand=$ssh -o BatchMode=yes")
+        val said = when (what) {
+            GitExchange.Push -> {
+                val remote = status.remote
+                if (status.upstream != null) refusal(root, *silent, "push", "--quiet")
+                else if (remote == null) "The repository has no remote to push to"
+                else refusal(root, *silent, "push", "--quiet", "--set-upstream", remote, "HEAD")
+            }
+            GitExchange.Pull -> refusal(root, *silent, "pull", "--quiet", "--no-edit")
+            GitExchange.Fetch -> refusal(root, *silent, "fetch", "--quiet")
+        }
+        return if (said != null && LOCKED_OUT.any { it in said }) "$said\n\nGit may want a password, which only a terminal on that computer can ask for." else said
+    }
+
+    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> {
+        val arguments = ArrayList<String>()
+        // A signature is printed in between where the user's settings ask for it.
+        arguments += listOf("log", "-z", "--no-show-signature", "--max-count=$count", "--skip=$skip", LOG_FORMAT)
+        if (search.isNotEmpty()) arguments += listOf("--regexp-ignore-case", "--fixed-strings", "--grep=$search")
+        if (path != null) arguments += listOf("--follow", "--name-only", "--relative", "--", spec(root, path))
+        val found = logged(root, git(root, *arguments.toTypedArray()).orEmpty())
+        val byId = search.length >= SHORTEST_ID && search.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } && skip == 0 && path == null
+        if (!byId) return found
+        val one = logged(root, git(root, "log", "-z", "--no-show-signature", "--max-count=1", LOG_FORMAT, search, "--").orEmpty())
+        return one.filter { it.id.startsWith(search, ignoreCase = true) } + found
+    }
+
+    // Eight fields for each commit, an empty one, and after a line break the file's name where one was asked for.
+    private fun logged(root: String, printed: String): List<GitCommit> {
+        val parts = printed.split('\u0000')
+        val out = ArrayList<GitCommit>()
+        var at = 0
+        while (at + FIELDS < parts.size) {
+            val (id, parents, author, age, names) = parts.subList(at, at + 5)
+            val subject = parts[at + 5]
+            val body = parts[at + 6]
+            at += FIELDS + 1
+            val name = parts.getOrNull(at)?.takeIf { it.startsWith('\n') }
+            if (name != null) at++
+            out += GitCommit(
+                id, parents.split(' ').filter { it.isNotEmpty() }, author, age,
+                names.split(", ").map { it.removePrefix("HEAD -> ").removePrefix("tag: ") }.filter { it.isNotEmpty() && it != "HEAD" && !it.endsWith("/HEAD") },
+                subject, body.trim(), name?.let { PathText.child(root, it.drop(1)) },
+            )
+        }
+        return out
+    }
+
+    override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
+        val commit = status.commit ?: return null
+        val (up, prefix) = git(root, "rev-parse", "--show-cdup", "--show-prefix")?.split('\n') ?: return null
+        val name = status.renamedFrom[path]?.let { up + it } ?: relative(root, path)
+        // Of the commit, not of the disk: what changed since then the editor knows itself. And as it was
+        // committed: else a filter that the repository names could run.
+        return git(root, "blame", "--porcelain", "--no-textconv", commit, "--", name)?.let { annotated(root, prefix, it) }
+    }
+
+    // For each line "id line-then line-now", what Git has to say of a commit that it names for the
+    // first time, and the line itself behind a tab.
+    private fun annotated(root: String, prefix: String, printed: String): List<GitCommit> {
+        val out = ArrayList<GitCommit>()
+        val known = HashMap<String, GitCommit>()
+        var id = ""
+        val said = HashMap<String, String>()
+        for (line in printed.splitToSequence('\n')) {
+            when {
+                line.startsWith('\t') -> {
+                    out += known.getOrPut(id) {
+                        // One with a quotation mark in its name is written in another way, and stays unnamed.
+                        val then = said["filename"]?.takeIf { it.startsWith(prefix) }?.let { PathText.child(root, it.substring(prefix.length)) }
+                        GitCommit(
+                            id, author = said["author"].orEmpty(), subject = said["summary"].orEmpty(), path = then,
+                            date = said["author-time"]?.toLongOrNull()?.let { dayOf(it, said["author-tz"].orEmpty()) }.orEmpty(),
+                        )
+                    }
+                    id = ""
+                    said.clear()
+                }
+                id.isEmpty() -> id = line.substringBefore(' ')
+                else -> said[line.substringBefore(' ')] = line.substringAfter(' ', "")
+            }
+        }
+        return out
+    }
+
+    override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> {
+        val what = commit.parents.firstOrNull()?.let { listOf(it, commit.id) } ?: listOf("--root", "--no-commit-id", commit.id)
+        val parts = git(root, "diff-tree", "-r", "-z", "-M", "--name-status", "--relative", *what.toTypedArray()).orEmpty().split('\u0000').iterator()
+        val out = ArrayList<GitCommitFile>()
+        while (parts.hasNext()) {
+            // R094 old new; the others have one name.
+            val kind = parts.next().ifEmpty { return out }
+            val first = PathText.child(root, parts.next())
+            out += when (kind[0]) {
+                'R', 'C' -> GitCommitFile(PathText.child(root, parts.next()), GitChange.Modified, first)
+                'A' -> GitCommitFile(first, GitChange.Added)
+                'D' -> GitCommitFile(first, GitChange.Deleted)
+                else -> GitCommitFile(first, GitChange.Modified)
+            }
+        }
+        return out
+    }
+
+    override suspend fun textAt(root: String, path: String, id: String): String? =
+        git(root, "cat-file", "blob", id + ":./" + relative(root, path))
+
+    override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
+
+    // A file as Git's commands take it: by its name, in which a star is a star.
+    private fun spec(root: String, path: String): String = ":(literal)" + relative(root, path)
+
+    private fun relative(root: String, path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
+
+    private suspend fun git(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? =
+        run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }?.printed
+
+    // Runs a command that changes something; what it says when it fails, else null.
+    private suspend fun refusal(folder: String, vararg arguments: String, environment: Map<String, String> = emptyMap()): String? {
+        val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, environment = environment)) ?: return "The git program could not be started"
+        return if (answer.succeeded) null else answer.printed.trim()
+            // Git sets the files it lists in with a tab, which a text on the screen has no glyph for.
+            .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }
+    }
+
+    internal companion object {
+        // Takes no lock to read, so that a commit made at the same moment does not fail on the
+        // editor, and starts no file watcher that the repository's settings name.
+        private val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
+
+        // Id, parents, author, age, names, subject, body.
+        private const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"
+        private const val FIELDS = 7
+
+        // Fewer letters are more likely a word than a commit's id.
+        private const val SHORTEST_ID = 5
+
+        // How Git and ssh say that they were not let in.
+        private val LOCKED_OUT = listOf("Authentication failed", "Permission denied", "could not read Username", "could not read Password", "Host key verification failed")
+
+        private const val HEADS = "refs/heads/"
+        private const val REMOTES = "refs/remotes/"
+
+        // In front of a name that counts from the repository's top.
+        private const val TOP = ":(top,literal)"
+
+        /**
+         * The day at [seconds] since 1970, as "2026-12-24", where the clocks stand [zone] ("+0130")
+         * ahead of UTC: the author's own day, as Git prints it.
+         */
+        internal fun dayOf(seconds: Long, zone: String): String {
+            val hours = zone.toIntOrNull() ?: 0
+            val days = (seconds + (hours / 100 * 60 + hours % 100) * 60).floorDiv(86_400L)
+            // Years that start in March have the odd day at their end, and 400 of them are always as long.
+            val since = days + 719_468
+            val era = since.floorDiv(146_097L)
+            val day = since.mod(146_097L)
+            val year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365
+            val ofYear = day - (365 * year + year / 4 - year / 100)
+            val march = (5 * ofYear + 2) / 153
+            val month = if (march < 10) march + 3 else march - 9
+            fun two(number: Long) = number.toString().padStart(2, '0')
+            return "${year + era * 400 + if (month <= 2) 1 else 0}-${two(month)}-${two(ofYear - (153 * march + 2) / 5 + 1)}"
+        }
+    }
+}

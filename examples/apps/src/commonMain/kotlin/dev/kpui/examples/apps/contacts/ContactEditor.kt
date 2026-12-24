@@ -42,8 +42,8 @@ enum class EditorProblem {
 
 /**
  * kpui's own contact editor (APPS-ROADMAP.md, T7): the name, the numbers and e-mail addresses
- * with their labels and the favourite of a new contact, or of the contact [id], which it can
- * also delete. It asks for the right to change contacts only when the user saves or deletes,
+ * with their labels, the favourite and the birthday of a new contact, or of the contact [id],
+ * which it can also delete. It asks for the right to change contacts only when the user saves or deletes,
  * never before. [onDone] hears the saved contact's id, or `null` when the editor was left
  * without saving; [onDeleted] hears that the contact is gone.
  */
@@ -87,6 +87,25 @@ class ContactEditorModel(
     var emails: List<EditedEmail> by state(emptyList())
         private set
 
+    /** What is typed for the birthday: day, month and year, each as numbers; `null` while there is none. */
+    var typedBirthday: Triple<String, String, String>? by state(null)
+        private set
+
+    /** Whether another app's account keeps the birthday, so that it is only shown. */
+    val birthdayFixed: Boolean get() = original.birthdayFixed
+
+    /** The birthday that is typed, empty for none, `null` while it is no day. */
+    val birthday: String? get() {
+        val typed = typedBirthday ?: return ""
+        if (typed.toList().all { it.isBlank() }) return ""
+        // One that another program wrote and this one would not take stays as it is.
+        if (typed == Birthdays.parts(original.birthday)) return original.birthday
+        return Birthdays.of(typed.first, typed.second, typed.third)
+    }
+
+    /** Whether the birthday is still being typed, so that it is no mistake yet. */
+    val birthdayUnfinished: Boolean get() = typedBirthday?.let { (day, month, year) -> day.isBlank() || month.isBlank() || year.length in 1..3 } == true
+
     /** Where a new contact is kept, once the source said so. */
     var home: String? by state(null)
         private set
@@ -116,6 +135,7 @@ class ContactEditorModel(
                     starred = draft.starred
                     numbers = draft.numbers.map { EditedNumber(nextKey++, it.number, it.label, it.row, it.fixed) }
                         .ifEmpty { listOf(EditedNumber(nextKey++, "", labels.first())) }
+                    typedBirthday = Birthdays.parts(draft.birthday)
                     emails = draft.emails.map { EditedEmail(nextKey++, it.address, it.label, it.row, it.fixed) }
                 }
                 loaded = true
@@ -130,16 +150,20 @@ class ContactEditorModel(
         numbers.filter { it.number.isNotBlank() }.map { DraftNumber(it.number.trim(), it.label, it.row, it.fixed) },
         starred,
         emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label, it.row, it.fixed) },
+        // What the fields cannot show, or do not show a day of yet, is as it was read.
+        if (typedBirthday == null && Birthdays.parts(original.birthday) == null) original.birthday else birthday ?: original.birthday,
+        original.birthdayFixed,
     )
 
     /** Whether anything differs from what was read, or was typed into a new contact. */
-    val changed: Boolean get() = loaded && !gone && draft != original.copy(id = id)
+    val changed: Boolean get() = loaded && !gone && (draft != original.copy(id = id) || birthday == null)
 
     /**
-     * Whether saving makes sense: something changed, and the contact has a number, since the
-     * apps list people by their numbers.
+     * Whether saving makes sense: something changed, and the contact has anything to know it
+     * by: a name, a number or an e-mail address. A birthday has to be a day.
      */
-    val canSave: Boolean get() = changed && !saving && numbers.any { it.number.isNotBlank() }
+    val canSave: Boolean get() = changed && !saving && birthday != null &&
+        (name.isNotBlank() || numbers.any { it.number.isNotBlank() } || emails.any { it.address.isNotBlank() })
 
     /** Types [text] into the number of row [key]. */
     fun setNumber(key: Int, text: String) {
@@ -187,6 +211,24 @@ class ContactEditorModel(
     /** Takes e-mail row [key] away; unlike numbers, the last one may go too. */
     fun removeEmail(key: Int) {
         emails = emails.filter { it.key != key || it.fixed }
+    }
+
+    /** Opens the fields of the birthday. */
+    fun addBirthday() {
+        if (typedBirthday == null) typedBirthday = Triple("", "", "")
+        added = null
+    }
+
+    /** Types the birthday: only digits, the [year] may stay empty. */
+    fun setBirthday(day: String, month: String, year: String) {
+        if (birthdayFixed) return
+        fun digits(text: String, most: Int) = text.filter { it in '0'..'9' }.take(most)
+        typedBirthday = Triple(digits(day, 2), digits(month, 2), digits(year, 4))
+    }
+
+    /** Takes the birthday away. */
+    fun removeBirthday() {
+        if (!birthdayFixed) typedBirthday = null
     }
 
     // Asks for the right to change contacts if the app lacks it; says why where it is refused.

@@ -75,8 +75,14 @@ internal class WgpuWindowSurface private constructor(
         /**
          * A WebGPU surface on [window], or null if there is no adapter, or SDL's video driver
          * gives no window WebGPU can draw on (the offscreen driver of the tests, for instance).
+         * A [transparent] one lets the desktop through where the frame does, if the system can.
          */
-        fun create(window: CPointer<cnames.structs.SDL_Window>, atlas: GlyphAtlas, images: ImageStore): WgpuWindowSurface? {
+        fun create(
+            window: CPointer<cnames.structs.SDL_Window>,
+            atlas: GlyphAtlas,
+            images: ImageStore,
+            transparent: Boolean = false,
+        ): WgpuWindowSurface? {
             if (!hasSurfaceSource()) return null
             val context = WgpuContext.shared ?: return null.also { println("kpui: no WebGPU adapter; drawing on the CPU") }
             val surface = memScoped {
@@ -97,8 +103,12 @@ internal class WgpuWindowSurface private constructor(
                     WGPUTextureFormat_RGBA8Unorm in formats -> WGPUTextureFormat_RGBA8Unorm
                     else -> formats.firstOrNull() ?: WGPUTextureFormat_BGRA8Unorm
                 }
-                val alpha = if (WGPUCompositeAlphaMode_Opaque in alphaModes) WGPUCompositeAlphaMode_Opaque
-                else alphaModes.firstOrNull() ?: WGPUCompositeAlphaMode_Auto
+                val alpha = when {
+                    // The renderer's pixels are premultiplied.
+                    transparent && WGPUCompositeAlphaMode_Premultiplied in alphaModes -> WGPUCompositeAlphaMode_Premultiplied
+                    WGPUCompositeAlphaMode_Opaque in alphaModes -> WGPUCompositeAlphaMode_Opaque
+                    else -> alphaModes.firstOrNull() ?: WGPUCompositeAlphaMode_Auto
+                }
                 format to alpha
             }
             return WgpuWindowSurface(context, surface, format, alphaMode, atlas, images).also { context.checkErrors() }

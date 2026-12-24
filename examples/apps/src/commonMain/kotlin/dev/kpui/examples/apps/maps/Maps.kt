@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -60,6 +61,9 @@ object Mercator {
 
     fun latitude(y: Double): Double = atan(sinh(PI * (1.0 - 2.0 * y))) * 180.0 / PI
 
+    /** The point whose place in the square is [x], [y]. */
+    fun point(x: Double, y: Double): GeoPoint = GeoPoint(latitude(y), longitude(x))
+
     /** The world's width in pixels at [zoom]. */
     fun worldSize(zoom: Float): Double = TILE * 2.0.pow(zoom.toDouble())
 
@@ -101,6 +105,17 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float, val bearing:
     fun turned(degrees: Float): MapCamera {
         // From 0 up to, not including, 360: no "-0", and no 360 that is north again.
         return copy(bearing = (degrees % 360f + 360f) % 360f)
+    }
+
+    /** The same with [degrees] at the top, and the point [focusX], [focusY] pixels from the box's middle staying where it is. */
+    fun turned(degrees: Float, focusX: Float, focusY: Float): MapCamera {
+        val next = turned(degrees)
+        val world = Mercator.worldSize(zoom)
+        return at(
+            x + (mapX(focusX, focusY) - next.mapX(focusX, focusY)) / world,
+            y + (mapY(focusX, focusY) - next.mapY(focusX, focusY)) / world,
+            zoom, next.bearing,
+        )
     }
 
     /** The map moved by [dx] and [dy] pixels under the box, as a finger drags it. */
@@ -265,6 +280,9 @@ enum class PlaceKind {
     /** A point another app sent, or one the user pressed on. */
     Pin,
 
+    /** A station or a stop, tapped on the map or found by name: its card shows what leaves it. */
+    Stop,
+
     /** Wherever the phone is: the start of a route, the point resolved when the route is asked for. */
     Here,
 }
@@ -272,7 +290,9 @@ enum class PlaceKind {
 /**
  * A place the map can show and name: one the search found, the target of a `geo:` link, or a
  * pin dropped with a long press. [detail] is what tells it from others of its name ("Graz,
- * Styria, Austria"), and [box] what it covers, when the search said so.
+ * Styria, Austria"), and [box] what it covers, when the search said so. Of a stop [lines] names the
+ * kinds of lines that stop there, as far as they are known: the one it is known for first, and
+ * trains of every kind as [LegMode.RegionalRail], as the map's marks do.
  */
 data class MapPlace(
     val name: String,
@@ -280,20 +300,53 @@ data class MapPlace(
     val point: GeoPoint,
     val box: GeoBox? = null,
     val kind: PlaceKind = PlaceKind.Found,
+    val lines: List<LegMode> = emptyList(),
 ) {
-    /** One line for the settings; the box is not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
+    /** What tells this place from any other in a list. */
+    internal val key: String get() = "$name@${point.plain()}"
+
+    /** Whether [other] is this place found by another search, which has its point elsewhere in it. */
+    internal fun same(other: MapPlace): Boolean =
+        name == other.name && abs(point.latitude - other.point.latitude) < SAME && abs(point.longitude - other.point.longitude) < SAME
+
+    /** One line for the settings; the box and the lines are not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
     internal fun line(): String =
-        listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()).joinToString("\t")
+        (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
+            .joinToString("\t")
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
+    /**
+     * Whether [typed] may become this place: each of its words begins one of the name or of
+     * where it is, accents and capitals aside. True for no words at all.
+     */
+    fun matches(typed: String): Boolean {
+        val own = words("$name $detail")
+        return words(typed).all { word -> own.any { it.startsWith(word) } }
+    }
+
     companion object {
+        // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
+        private const val STOP = "stop"
+
+        // Some 200 metres, in degrees.
+        private const val SAME = 0.002
+
+        private val MARKS = Regex("\\p{Mn}+")
+        private val BETWEEN = Regex("[^\\p{L}\\p{N}]+")
+
+        // The words of [text] as they are compared: "Schloßstraße 1" is "schlossstrasse", "1".
+        private fun words(text: String): List<String> =
+            Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("ß", "ss")
+                .split(BETWEEN).filter { it.isNotEmpty() }
+
         internal fun ofLine(line: String): MapPlace? {
             val parts = line.split('\t')
             if (parts.size < 4) return null
             val latitude = parts[2].toDoubleOrNull() ?: return null
             val longitude = parts[3].toDoubleOrNull() ?: return null
-            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude))
+            val kind = if (parts.getOrNull(4) == STOP) PlaceKind.Stop else PlaceKind.Found
+            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude), kind = kind)
         }
     }
 }

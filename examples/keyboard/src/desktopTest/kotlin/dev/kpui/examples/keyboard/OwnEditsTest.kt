@@ -25,6 +25,9 @@ private class LateField(
 
     val value: String get() = inner.value
 
+    /** How often the keyboard asked for the text. */
+    val reads: Int get() = inner.reads
+
     private fun report() {
         reports += intArrayOf(inner.caret, inner.caret, inner.composingStart, inner.composingEnd)
     }
@@ -36,9 +39,11 @@ private class LateField(
     }
 
     override fun finishComposing() {
+        val changes = inner.composingStart >= 0
         inner.finishComposing()
         edits.finished(now)
-        report()
+        // Android tells of a change only.
+        if (changes) report()
     }
 
     override fun commit(text: String) {
@@ -51,6 +56,13 @@ private class LateField(
         inner.deleteBefore(count)
         edits.deleted(count, now)
         report()
+    }
+
+    override fun takeUp(word: String): Boolean {
+        if (!inner.takeUp(word)) return false
+        edits.takenUp(word.length, inner.caret, now)
+        report()
+        return true
     }
 
     override fun moveCaret(steps: Int) {
@@ -256,6 +268,50 @@ class OwnEditsTest {
     }
 
     @Test
+    fun entersLateReportMakesTheKeyboardAskWhatIsBeforeTheWordAgain() {
+        val field = started()
+        // Wanting capitals, it is asked for its text as soon as Enter is sent.
+        model.start(KeyboardField(), field)
+        val enter = model.rows.flatten().first { it.kind == KeyKind.Action }
+        type("die ")
+        field.deliver()
+        model.down(0, enter, 0f, 0); model.up(0)
+        type("so")
+        val asked = field.reads
+        // An app may have answered that before it broke the line: only now is it sure to have.
+        field.deliver()
+        type(" ")
+        assertEquals(asked + 1, field.reads, "what was kept may lack the line break")
+        assertEquals("Die \nSo ", field.value)
+    }
+
+    @Test
+    fun whatIsTypedRightAfterEnterStandsOnTheNextLine() {
+        for (capitals in listOf(Capitals.Sentences, Capitals.None)) {
+            // An app gets to a key once it has answered the question asked after it, with the
+            // text as it was before; text written without a question comes before the key.
+            val inner = FakeField()
+            var enter = {}
+            val field = object : TextTarget by inner {
+                override fun perform(action: ActionKey) {
+                    enter = { inner.perform(action) }
+                }
+
+                override fun textBefore(length: Int): String = inner.textBefore(length).also {
+                    enter()
+                    enter = {}
+                }
+            }
+            model.start(KeyboardField(capitals = capitals), field)
+            val key = model.rows.flatten().first { it.kind == KeyKind.Action }
+            type("das ist")
+            model.down(0, key, 0f, 0); model.up(0)
+            type("ein")
+            assertEquals(if (capitals == Capitals.None) "das ist\nein" else "Das ist\nEin", inner.value)
+        }
+    }
+
+    @Test
     fun aFieldFarBehindAFastTypistIsStillFollowed() {
         val field = started()
         // Three seconds of typing, of which the field has reported nothing yet: more edits than
@@ -269,5 +325,73 @@ class OwnEditsTest {
         assertEquals(0, field.moves, "every late report is the keyboard's own")
         assertEquals("elf", model.composing)
         assertEquals("eins zwei drei vier acht zehn elf", field.value)
+    }
+
+    @Test
+    fun theReportOfAWordTakenUpIsNoMovedCaret() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("tisch" to 150, "tischlerei" to 90, "leere" to 160)))
+        val field = started()
+        type("tisch ")
+        field.deliver()
+        val backspace = model.rows.flatten().first { it.id == "key-backspace" }
+        model.down(0, backspace, 0f, 0); model.up(0)
+        clock.advance(100)
+        assertEquals("tisch", model.composing)
+        // The field answers for the space's deletion, and then for the word shown as typed again.
+        field.deliver()
+        assertEquals(0, field.moves)
+        assertEquals("tisch", model.composing)
+        type("ler")
+        field.deliver()
+        type("ei ")
+        field.deliver()
+        assertEquals(0, field.moves)
+        assertEquals("tischlerei ", field.value)
+    }
+
+    @Test
+    fun aTapBehindAWordTakesItUpOnceAndATapElsewhereLetsItGo() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("das" to 150, "haus" to 90)))
+        val field = started()
+        type("das haus ist ")
+        field.deliver()
+        field.tapAt(8)
+        repeat(5) {
+            field.deliver()
+            clock.advance(100)
+        }
+        assertEquals(1, field.moves, "the tap; showing the word as typed again is the keyboard's doing")
+        assertEquals("haus", model.composing)
+        field.tapAt(3)
+        repeat(5) {
+            field.deliver()
+            clock.advance(100)
+        }
+        assertEquals(2, field.moves)
+        assertEquals("das", model.composing)
+        type("s")
+        assertEquals("dass haus ist ", field.value)
+    }
+
+    @Test
+    fun aWordIsTakenUpWhereTheFieldSaysItIs() {
+        val field = started()
+        type("eins zwei")
+        field.deliver()
+        // An arrow, whose report is still on its way as the field is asked for the word.
+        val space = model.rows.flatten().first { it.id == "key-space" }
+        model.down(0, space, 100f, 0)
+        clock.advance(400)
+        model.move(0, 100f - 5 * 14f, 0f)
+        model.up(0)
+        clock.advance(100)
+        assertEquals("eins", model.composing)
+        assertEquals(4, edits.expectedCaret)
+        repeat(3) {
+            field.deliver()
+            clock.advance(100)
+        }
+        type("x")
+        assertEquals("einsx zwei", field.value)
     }
 }

@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html" aria-current="page">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -78,8 +79,12 @@ fun theCounterCounts() {
 <p><code>clickText</code> and <code>hoverText</code> look for a visible line that reads
 exactly that; <code>click(key)</code> and <code>boundsOf(key)</code> for an element with that
 <code>id(key)</code>; <code>find { }</code> lists everything that takes input and every line of
-text, with what the clips leave visible. No match, or several, fails with a list of what is
-there. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
+text, with what the clips leave visible. A text that wraps is found by its whole sentence too, by
+<code>shows</code> and <code>clickText</code>. Where the same text is on the page several times,
+<code>clickText(&quot;3&quot;, within = &quot;rows&quot;)</code> and <code>find(within =
+&quot;rows&quot;) { }</code> look only inside that element. No match, or several, fails with a list
+of what is there, or with the reason why the element is not seen: it takes no input, has no size,
+is scrolled away. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
 narrow to test a compact layout.</p>
 <p>Common tests (<code>commonTest</code>) use a <code>Window</code> with a host of their own and
 have the same lookups; they run on the JVM, on Kotlin/Native and in a browser.</p>
@@ -92,6 +97,9 @@ calls <code>delay</code> is tested without waiting:</p>
 val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
 window.advance(3000)
 assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+<p>Work that another thread really does, such as reading a file on <code>Dispatchers.IO</code>,
+does not follow that clock. <code>window.awaitUntil { shows(&quot;12 files&quot;) }</code> waits for
+it, and fails with the texts the window shows when it does not come.</p>
 <p>Popups come in and go out with motion, and a test does not wait for it: a menu can be
 clicked in the frame it opens in, and one that closed is no longer found, though it is still
 painted for a moment. A test that looks at pixels lets the motion finish
@@ -104,7 +112,7 @@ outdated elements without an error. <code>Kpui.staleReadCheck</code> makes that 
 it is set, every reused view is rendered a second time after each frame and compared with what
 it kept. The first difference is reported, with the view, the path to the element and what
 changed.</p>
-<pre class="code"><code class="language-kotlin">val reads = ArrayList&lt;StaleRead&gt;()
+<pre class="code" data-untested><code class="language-kotlin">val reads = ArrayList&lt;StaleRead&gt;()
 Kpui.staleReadCheck = { reads.add(it) }
 // … drive the window …
 assertEquals(emptyList(), reads)</code></pre>
@@ -114,8 +122,11 @@ only.</p>
 <h2 id="inspector">The inspector</h2>
 <p><code>window.inspecting = true</code>, or the action <code>ToggleInspector</code> bound to a
 key, draws an overlay: the box under the pointer with its id and size, a timeline of the last
-frames, and which views rendered or were laid out again in the last frame, and why.</p>
-<pre class="code"><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
+frames, and which views rendered or were laid out again in the last frame, and why. For a
+canvas that draws in 3D it also says how long the scene took and how many of its triangles were
+worked out and sorted again: few while only a small thing moves, all of them when the camera
+does.</p>
+<pre class="code" data-untested><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
 <p>While it is off it costs nothing; the benchmarks show no difference.</p>
 <p class="next">Back to the <a href="index.html">overview</a>, or on to the <a href="../api/">API reference</a>.</p>
     </main>

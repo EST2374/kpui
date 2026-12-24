@@ -12,7 +12,10 @@ import kotlin.math.round
  */
 class Image(val width: Int, val height: Int, val platformImage: Any)
 
-/** Decodes PNG, JPEG, WebP, ... bytes into an [Image]. */
+/**
+ * Decodes the bytes of an image file into an [Image]: PNG, JPEG and WebP on every platform, and
+ * what else Skia or Android knows on the JVM and on Android. Throws an exception if it cannot.
+ */
 expect fun decodeImage(bytes: ByteArray): Image
 
 /**
@@ -180,12 +183,68 @@ class Scene {
         objects[objectCount++] = null
     }
 
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). Unlike a
+     * [vector] of a path it makes and keeps no object, so a frame can have hundreds. [ops] shows
+     * it as the [DrawOp.Vector] that looks the same.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        line(0f, 0f, x0, y0, x1, y1, color, width)
+
+    /**
+     * [line] between two points given from the corner ([x], [y]) of what it belongs to. The
+     * corner is kept apart for the reason [glyphs] names: only it is on a device pixel.
+     */
+    internal fun line(x: Float, y: Float, x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        val at = begin(LINE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = x0
+        f[at + 3] = y0
+        f[at + 4] = x1
+        f[at + 5] = y1
+        f[at + 6] = width
+        ints[intCount++] = color.argb
+    }
+
+    /**
+     * A filled circle around ([centerX], [centerY]), without an object as [line] is. [ops] shows
+     * it as the [DrawOp.Quad] that looks the same.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = circle(0f, 0f, centerX, centerY, radius, color)
+
+    /** [circle] around a point given from the corner ([x], [y]) of what it belongs to, as for [line]. */
+    internal fun circle(x: Float, y: Float, centerX: Float, centerY: Float, radius: Float, color: Color) {
+        val at = begin(CIRCLE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = centerX
+        f[at + 3] = centerY
+        f[at + 4] = radius
+        ints[intCount++] = color.argb
+    }
+
     /** The part [source] of [image], scaled into [bounds]. */
-    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) =
+        picture(image, bounds, source, radii, Color.Transparent.argb)
+
+    /**
+     * The shape of the part [source] of [image] in [tint], scaled into [bounds]: of the image
+     * only how opaque it is counts, not its colours. With a transparent [tint] nothing is drawn.
+     */
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Color) {
+        if (!tint.isTransparent) picture(image, bounds, source, radii, tint.argb)
+    }
+
+    /** A picture in the colour [tint], or in its own colours where that is 0. */
+    private fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Int) {
         val at = begin(PICTURE)
         putRect(at, bounds)
         putRect(at + 4, source)
         putCorners(at + 8, radii)
+        ints[intCount++] = tint
         objects[objectCount++] = image
     }
 
@@ -216,6 +275,18 @@ class Scene {
     }
 
     /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says: with a gradient, or cut
+     * by other paths. [ops] shows it as a [DrawOp.Vector] in the paint's plain colour.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val at = begin(PATH)
+        floats[at] = x
+        floats[at + 1] = y
+        objects[objectCount++] = path
+        objects[objectCount++] = paint
+    }
+
+    /**
      * [count] triangles with their corners at ([x], [y]) plus the points in [xy] (six floats a
      * triangle: x and y of each corner) and a colour per corner in [colors] (three ARGB ints a
      * triangle), blended across each triangle. They are drawn in order, without anti-aliasing,
@@ -237,11 +308,21 @@ class Scene {
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = triangles(xy, colors, count, x, y, null)
 
     /** [triangles] with a depth for each corner in [depths], or none; see there. */
-    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) {
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
+        triangles(xy, colors, count, x, y, depths, null)
+
+    /**
+     * [triangles] some of which carry a picture ([TrianglePictures]), kept as the other arrays
+     * are. [colors] then holds for those triangles too what to draw without it, the picture's
+     * own colour at each corner included: a renderer that does not draw pictures on triangles
+     * goes by them alone.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
         require(count >= 0 && xy.size >= count * 6 && colors.size >= count * 3) {
             "$count triangles need ${count * 6} coordinates and ${count * 3} colours"
         }
         require(depths == null || depths.size >= count * 3) { "$count triangles need ${count * 3} depths" }
+        require(pictures == null || pictures.room >= count) { "$count triangles, and room for the pictures of ${pictures?.room}" }
         var left = Float.POSITIVE_INFINITY
         var top = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY
@@ -258,7 +339,7 @@ class Scene {
             i += 2
         }
         if (count == 0) { left = 0f; top = 0f; right = 0f; bottom = 0f }
-        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom, depths)
+        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom, depths, pictures)
     }
 
     /**
@@ -277,6 +358,7 @@ class Scene {
         right: Float,
         bottom: Float,
         depths: FloatArray? = null,
+        pictures: TrianglePictures? = null,
     ) {
         val at = begin(TRIANGLES)
         val f = floats
@@ -290,6 +372,7 @@ class Scene {
         objects[objectCount++] = xy
         objects[objectCount++] = colors
         objects[objectCount++] = depths
+        objects[objectCount++] = pictures
     }
 
     /** Restricts drawing to [bounds] until the matching [popClip]. */
@@ -336,7 +419,22 @@ class Scene {
      * The scene only draws. That a press lands on what was turned is the window's part: an
      * element turned with `rotate()` tells it, a layer pushed by hand does not.
      */
-    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
+        layer(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+    /**
+     * Draws everything up to the matching [popLayer] as a group with the given [opacity] that
+     * mixes as [blend] says with what the layer around it holds so far.
+     *
+     * Put a layer around both, `pushLayer(1f)`: it keeps the mixing to what is in it, however
+     * the views below are drawn, and a GPU can read back what it has drawn into a layer but
+     * not into a window. Without one the group is laid over what is there on such a renderer,
+     * and a [BlendMode.Mask] cuts nothing.
+     */
+    @ExperimentalKpuiApi
+    fun pushLayer(opacity: Float, blend: BlendMode) = layer(opacity, 1f, 0f, 0f, 0f, blend)
+
+    private fun layer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
         // `begin` may replace the array: it must run before the array is read.
         val at = begin(PUSH_LAYER)
         val f = floats
@@ -345,6 +443,7 @@ class Scene {
         f[at + 2] = originX
         f[at + 3] = originY
         f[at + 4] = rotation
+        f[at + 5] = blend.ordinal.toFloat()
     }
 
     fun popLayer() {
@@ -370,14 +469,14 @@ class Scene {
             is DrawOp.Text -> text(op.layout, op.x, op.y)
             is DrawOp.Glyphs -> glyphs(op.run, op.x, op.y, op.color)
             is DrawOp.GlyphShadow -> glyphShadow(op.run, op.x, op.y, op.shadow)
-            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii)
+            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii, op.tint?.argb ?: 0)
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
             DrawOp.PopClip -> popClip()
-            is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY, op.rotation)
+            is DrawOp.PushLayer -> layer(op.opacity, op.scale, op.originX, op.originY, op.rotation, op.blend)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
-            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths)
+            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths, op.pictures)
         }
     }
 
@@ -417,12 +516,19 @@ class Scene {
     // -----------------------------------------------------------------------------------------
 
     /** Calls [visitor] for every operation in order. Allocates nothing. */
-    fun replay(visitor: SceneVisitor) {
+    fun replay(visitor: SceneVisitor) = replay(visitor, 0, size, 0, 0, 0)
+
+    /**
+     * [replay] for the operations from [opFrom] to [opTo] alone, whose floats, ints and objects
+     * start at the given places. What clips and layers are open there is the caller's to know
+     * ([SceneParts]).
+     */
+    internal fun replay(visitor: SceneVisitor, opFrom: Int, opTo: Int, floatFrom: Int, intFrom: Int, objectFrom: Int) {
         val f = floats
-        var at = 0
-        var int = 0
-        var obj = 0
-        for (i in 0 until size) {
+        var at = floatFrom
+        var int = intFrom
+        var obj = objectFrom
+        for (i in opFrom until opTo) {
             val kind = kinds[i].toInt()
             when (kind) {
                 QUAD -> visitor.quad(
@@ -445,24 +551,42 @@ class Scene {
                     objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3],
                     Color(ints[int]), f[at + 4], f[at + 5], f[at + 6],
                 )
-                PICTURE -> visitor.picture(
-                    objects[obj] as Image,
-                    f[at], f[at + 1], f[at + 2], f[at + 3],
-                    f[at + 4], f[at + 5], f[at + 6], f[at + 7],
-                    f[at + 8], f[at + 9], f[at + 10], f[at + 11],
-                )
+                PICTURE -> if (ints[int] == 0) {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                    )
+                } else {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                        Color(ints[int]),
+                    )
+                }
                 VECTOR -> visitor.vector(
                     objects[obj] as Path,
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     Color(ints[int]), Color(ints[int + 1]), f[at + 4],
                 )
+                LINE -> visitor.line(
+                    f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5],
+                    Color(ints[int]), f[at + 6],
+                )
+                PATH -> visitor.path(objects[obj] as Path, f[at], f[at + 1], objects[obj + 1] as PathPaint)
+                CIRCLE -> visitor.circle(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4], Color(ints[int]))
                 PUSH_CLIP -> visitor.pushClip(
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     f[at + 4], f[at + 5], f[at + 6], f[at + 7],
                 )
                 POP_CLIP -> visitor.popClip()
                 PUSH_LAYER -> {
-                    if (f[at + 4] != 0f) {
+                    if (f[at + 5] != 0f) {
+                        visitor.pushLayer(f[at], BlendMode.entries[f[at + 5].toInt()])
+                    } else if (f[at + 4] != 0f) {
                         visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3], f[at + 4])
                     } else if (f[at + 1] == 1f) {
                         visitor.pushLayer(f[at])
@@ -474,7 +598,7 @@ class Scene {
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
                 TRIANGLES -> visitor.triangles(
                     objects[obj] as FloatArray, objects[obj + 1] as IntArray, ints[int], f[at], f[at + 1],
-                    objects[obj + 2] as FloatArray?,
+                    objects[obj + 2] as FloatArray?, objects[obj + 3] as TrianglePictures?,
                 )
             }
             at += FLOATS[kind]
@@ -544,6 +668,21 @@ class Scene {
                     )
                 }
 
+                override fun picture(
+                    image: Image,
+                    x: Float, y: Float, width: Float, height: Float,
+                    sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+                    topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+                    tint: Color,
+                ) {
+                    result.add(
+                        DrawOp.Picture(
+                            image, Rect(x, y, width, height), Rect(sourceX, sourceY, sourceWidth, sourceHeight),
+                            Corners(topLeft, topRight, bottomRight, bottomLeft), tint,
+                        ),
+                    )
+                }
+
                 override fun vector(
                     path: Path,
                     x: Float, y: Float, scaleX: Float, scaleY: Float,
@@ -572,17 +711,18 @@ class Scene {
                 override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
                     result.add(DrawOp.PushLayer(opacity, scale, originX, originY, rotation))
                 }
+                override fun pushLayer(opacity: Float, blend: BlendMode) { result.add(DrawOp.PushLayer(opacity, blend)) }
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
                 }
                 override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
-                    triangles(xy, colors, count, x, y, null)
+                    triangles(xy, colors, count, x, y, null, null)
 
                 override fun triangles(
-                    xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?,
+                    xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?,
                 ) {
-                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y, depths?.copyOf(count * 3)))
+                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y, depths?.copyOf(count * 3), pictures?.copy(count)))
                 }
             })
             return result
@@ -680,7 +820,7 @@ class Scene {
                     paints = Color(ints[int]).alpha != 0 || Color(ints[int + 1]).alpha != 0
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
-                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f + path.softReach(scaleX, scaleY)
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
                     var j = 0
@@ -691,6 +831,38 @@ class Scene {
                         top = min(top, y - reach); bottom = max(bottom, y + reach)
                         j += 2
                     }
+                }
+                PATH -> {
+                    val path = objects[obj] as Path
+                    val points = path.coordinates
+                    val count = path.coordinateCount
+                    val reach = path.softReach()
+                    paints = true
+                    left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
+                    right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
+                    var j = 0
+                    while (j + 1 < count) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        left = min(left, x - reach); right = max(right, x + reach)
+                        top = min(top, y - reach); bottom = max(bottom, y + reach)
+                        j += 2
+                    }
+                }
+                LINE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val reach = f[at + 6] / 2f
+                    left = f[at] + min(f[at + 2], f[at + 4]) - reach
+                    top = f[at + 1] + min(f[at + 3], f[at + 5]) - reach
+                    right = f[at] + max(f[at + 2], f[at + 4]) + reach
+                    bottom = f[at + 1] + max(f[at + 3], f[at + 5]) + reach
+                }
+                CIRCLE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val r = f[at + 4]
+                    left = x - r; top = y - r; right = x + r; bottom = y + r
                 }
                 PUSH_CLIP -> {
                     if (clipDepth * 4 + 4 > clipStack.size) clipStack = clipStack.copyOf(clipStack.size * 2)
@@ -830,6 +1002,110 @@ class Scene {
         objectCount += objectsAdded
     }
 
+    /**
+     * The colour this scene shows at ([x], [y]), or one that is not opaque where its boxes do not
+     * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
+     * and shadows are left out. For colours of large areas, not for reading pixels: round
+     * corners count as square, and a layer that grows into place as grown.
+     *
+     * While a layer is open, it is asked for the ground of what is drawn into that layer, whose
+     * opacity then comes to both: a page that is fading in has its own colour from the start.
+     */
+    internal fun colorAt(x: Float, y: Float): Color {
+        var nextOpen = findOpenLayers() - 1
+        val f = floats
+        var at = 0
+        var int = 0
+        var obj = 0
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        // How much of what is there is known; a picture makes it nothing again.
+        var known = 0f
+        var clips = 0
+        // The outermost open clip that keeps the point out, counted from 1, or 0.
+        var outside = 0
+        var layers = 0
+        var opacity = 1f
+        for (i in 0 until size) {
+            val kind = kinds[i].toInt()
+            when (kind) {
+                PUSH_CLIP -> {
+                    clips++
+                    if (outside == 0 && !within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) outside = clips
+                }
+                POP_CLIP -> {
+                    if (outside == clips) outside = 0
+                    clips--
+                }
+                PUSH_LAYER -> {
+                    var kept = opacities
+                    if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
+                    kept[layers++] = opacity
+                    val isOpen = nextOpen >= 0 && openLayers!![nextOpen] == i
+                    if (isOpen) nextOpen--
+                    // What is turned lies elsewhere than its numbers say, and what mixes with
+                    // what is under it shows in other colours than its own.
+                    opacity *= if (f[at + 4] != 0f || f[at + 5] != 0f) 0f else if (isOpen) 1f else f[at]
+                }
+                POP_LAYER -> opacity = opacities!![--layers]
+                else -> if (outside == 0 && opacity > 0f) when (kind) {
+                    QUAD -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) {
+                        val color = when (val fill = objects[obj] as Fill?) {
+                            is Color -> fill
+                            is LinearGradient -> fill.colorAt(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])
+                            null -> Color.Transparent
+                        }
+                        val alpha = color.alpha / 255f * opacity
+                        red += (color.red - red) * alpha
+                        green += (color.green - green) * alpha
+                        blue += (color.blue - blue) * alpha
+                        known += (1f - known) * alpha
+                    }
+                    PICTURE, PLATFORM_VIEW -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    TRIANGLES -> if (within(x, y, f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4] - f[at + 2], f[at + 5] - f[at + 3])) known = 0f
+                    CIRCLE -> {
+                        val dx = f[at] + f[at + 2] - x
+                        val dy = f[at + 1] + f[at + 3] - y
+                        if (dx * dx + dy * dy < f[at + 4] * f[at + 4]) known = 0f
+                    }
+                    VECTOR -> if (Color(ints[int]).alpha > 0 && (objects[obj] as Path).spans(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    PATH -> if ((objects[obj] as Path).spans(x, y, f[at], f[at + 1], 1f, 1f)) known = 0f
+                }
+            }
+            at += FLOATS[kind]
+            int += INTS[kind]
+            obj += OBJECTS[kind]
+        }
+        // An opaque colour, not one a hair less by rounding.
+        val alpha = if (known > 0.99f) 1f else known.coerceAtMost(0.98f)
+        return rgba(round(red).toInt(), round(green).toInt(), round(blue).toInt(), alpha)
+    }
+
+    // The opacities around the open layers while [colorAt] walks them.
+    private var opacities: FloatArray? = null
+
+    // Where the layers begin that nothing has closed yet, the innermost first; how many is what
+    // [findOpenLayers] returns.
+    private var openLayers: IntArray? = null
+
+    private fun findOpenLayers(): Int {
+        var found = 0
+        var closed = 0
+        for (i in size - 1 downTo 0) when (kinds[i].toInt()) {
+            POP_LAYER -> closed++
+            PUSH_LAYER -> if (closed > 0) closed-- else {
+                var kept = openLayers
+                if (kept == null || found == kept.size) kept = (kept?.copyOf(found * 2) ?: IntArray(8)).also { openLayers = it }
+                kept[found++] = i
+            }
+        }
+        return found
+    }
+
+    private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
+        x >= left && y >= top && x < left + width && y < top + height
+
     /** Appends everything in [other]. */
     internal fun append(other: Scene) {
         if (other.size == 0) return
@@ -884,7 +1160,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES, LINE, CIRCLE, PATH -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -919,11 +1195,14 @@ class Scene {
         const val PLATFORM_VIEW = 10
         const val GLYPH_SHADOW = 11
         const val TRIANGLES = 12
+        const val LINE = 13
+        const val CIRCLE = 14
+        const val PATH = 15
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 6, 0, 4, 4, 7, 6, 7, 5, 2)
+        val INTS = intArrayOf(1, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
 
@@ -987,11 +1266,50 @@ interface SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     )
 
+    /**
+     * The shape of the `source` part of [image] in the colour [tint], scaled into the box: a
+     * pixel is as opaque as the image's times [tint]'s alpha. A renderer that does not know how
+     * draws the image in its own colours, which is what this does unless it is overridden.
+     */
+    fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight, topLeft, topRight, bottomRight, bottomLeft,
+    )
+
     /** A path moved to ([x], [y]) and scaled. A transparent [fill] or [stroke] is not drawn. */
     fun vector(
         path: Path,
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
+    )
+
+    /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says. The default fills it
+     * with the paint's plain colour and leaves its clips out.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) =
+        vector(path, x, y, 1f, 1f, paint.color, Color.Transparent, 0f)
+
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). A renderer
+     * that draws lines by themselves overrides this; the default makes a path of it, which is
+     * a new object each time.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        vector(Path().moveTo(x0, y0).lineTo(x1, y1), 0f, 0f, 1f, 1f, Color.Transparent, color, width)
+
+    /**
+     * A filled circle around ([centerX], [centerY]). The default is a [quad] with round corners;
+     * a renderer overrides it to spare the object that [Color] becomes where a [Fill] is asked for.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = quad(
+        centerX - radius, centerY - radius, 2f * radius, 2f * radius,
+        radius, radius, radius, radius, color, 0f, 0f, 0f, 0f, Color.Transparent,
     )
 
     /** Restricts drawing to the box until the matching [popClip]. */
@@ -1020,6 +1338,13 @@ interface SceneVisitor {
     fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
         pushLayer(opacity, scale, originX, originY)
 
+    /**
+     * [pushLayer] for a group that mixes with what is under it as [blend] says, see
+     * [Scene.pushLayer]. A renderer that does not know how lays it over what is there, which is
+     * what this does unless it is overridden.
+     */
+    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(if (blend == BlendMode.Mask) 0f else opacity)
+
     fun popLayer()
 
     /**
@@ -1044,6 +1369,142 @@ interface SceneVisitor {
      */
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
         triangles(xy, colors, count, x, y)
+
+    /**
+     * [triangles] some of which carry a picture. A renderer that can draw one overrides this;
+     * the others draw them in [colors] alone, which have the picture's colour at each corner,
+     * as this does unless overridden.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) =
+        triangles(xy, colors, count, x, y, depths)
+}
+
+/**
+ * A picture for triangles to carry ([TrianglePictures]), and how: whether it goes on beyond its
+ * edges along x and y ([repeatX], [repeatY]), and whether a place between its pixels mixes them
+ * ([smooth]) or shows the nearest, as pixel art wants it.
+ */
+class TrianglePicture(
+    val image: Image,
+    val repeatX: PictureRepeat = PictureRepeat.Repeat,
+    val repeatY: PictureRepeat = PictureRepeat.Repeat,
+    val smooth: Boolean = true,
+) {
+    override fun toString(): String = "TrianglePicture($image, $repeatX, $repeatY, smooth=$smooth)"
+}
+
+/** What a [TrianglePicture] shows beyond its edges. */
+enum class PictureRepeat {
+    /** The pixels at its edge go on. */
+    Clamp,
+
+    /** It begins again. */
+    Repeat,
+
+    /** It goes back the way it came, and begins again after that. */
+    Mirror,
+}
+
+/**
+ * The pictures on the triangles of one [Scene.triangles], for as many triangles as [room], and
+ * their finishes ([Finish]) once [finish] was called. The arrays are the caller's to fill, and
+ * belong to the scene afterwards as the others do.
+ *
+ * A renderer that lights a finish at each pixel takes for its triangles [places], [faces],
+ * [tints] and [finishLight]; one that does not draws them by their picture and [light], or
+ * their plain colours, like the others.
+ */
+class TrianglePictures(room: Int) {
+    /** For how many triangles there is room. */
+    var room: Int = room
+        private set
+
+    /** The picture on each triangle, or `null` for one that shows its plain colours. */
+    var pictures: Array<TrianglePicture?> = arrayOfNulls(room)
+        private set
+
+    /**
+     * Where in its picture each corner of a triangle lies (six floats a triangle), from (0, 0)
+     * at the picture's top left to (1, 1) at its bottom right; beyond that as its
+     * [TrianglePicture.repeatX] and [TrianglePicture.repeatY] say.
+     */
+    var places: FloatArray = FloatArray(room * 6)
+        private set
+
+    /** What the picture is multiplied by at each corner (three ARGB ints a triangle): the light on it. */
+    var light: IntArray = IntArray(room * 3)
+        private set
+
+    /** The finish of each triangle, or `null` for one without; empty until [finish]. */
+    var finishes: Array<Finish?> = arrayOfNulls(0)
+        private set
+
+    /**
+     * For a triangle with a finish, per corner (18 floats a triangle), where it is and the way
+     * its surface faces there (a length of 1), both as the camera sees them, which looks along
+     * -z from the origin; empty until [finish].
+     */
+    var faces: FloatArray = FloatArray(0)
+        private set
+
+    /** For a triangle with a finish, its own colour at each corner (three ARGB ints a triangle), without light or picture. */
+    var tints: IntArray = IntArray(0)
+        private set
+
+    /** The light on the triangles with a finish; `null` until [finish]. */
+    var finishLight: FinishLight? = null
+        private set
+
+    /**
+     * Another number whenever the arrays were written anew, for a renderer that keeps what it
+     * made of them; whoever fills them counts it up.
+     */
+    var edition: Int = 0
+
+    /** Makes the arrays for triangles with a [Finish], if they are not there. */
+    fun finish() {
+        if (finishLight == null) finishLight = FinishLight()
+        if (finishes.size >= room) return
+        finishes = finishes.copyOf(room)
+        faces = faces.copyOf(room * 18)
+        tints = tints.copyOf(room * 3)
+    }
+
+    /** Makes the arrays large enough for [count] triangles; keeps what is in them if [keep]. */
+    internal fun ensure(count: Int, keep: Boolean, finished: Boolean = false) {
+        if (count > room) grow(count, keep)
+        if (finished || finishLight != null) finish()
+    }
+
+    private fun grow(count: Int, keep: Boolean) {
+        room = maxOf(count, room * 2)
+        pictures = if (keep) pictures.copyOf(room) else arrayOfNulls(room)
+        places = if (keep) places.copyOf(room * 6) else FloatArray(room * 6)
+        light = if (keep) light.copyOf(room * 3) else IntArray(room * 3)
+    }
+
+    /** Copies [from]'s triangles [start] until [end] to [at] and after. */
+    internal fun copyFrom(from: TrianglePictures, start: Int, end: Int, at: Int) {
+        from.pictures.copyInto(pictures, at, start, end)
+        from.places.copyInto(places, at * 6, start * 6, end * 6)
+        from.light.copyInto(light, at * 3, start * 3, end * 3)
+        if (finishLight == null) return
+        if (from.finishLight == null) {
+            finishes.fill(null, at, at + end - start)
+            return
+        }
+        from.finishes.copyInto(finishes, at, start, end)
+        from.faces.copyInto(faces, at * 18, start * 18, end * 18)
+        from.tints.copyInto(tints, at * 3, start * 3, end * 3)
+    }
+
+    internal fun copy(count: Int): TrianglePictures = TrianglePictures(count).also {
+        finishLight?.let { light ->
+            it.finish()
+            it.finishLight!!.copyFrom(light)
+        }
+        it.copyFrom(this, 0, count, 0)
+    }
 }
 
 /**
@@ -1076,7 +1537,10 @@ sealed interface DrawOp {
         val text: String get() = run.text.substring(run.start, run.end)
     }
 
-    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners) : DrawOp
+    /** The part [source] of [image] in [bounds], in its own colours, or its shape in [tint]. */
+    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners, val tint: Color?) : DrawOp {
+        constructor(image: Image, bounds: Rect, source: Rect, radii: Corners) : this(image, bounds, source, radii, null)
+    }
 
     /** [path] is drawn translated to ([x], [y]) and scaled by ([scaleX], [scaleY]). */
     class Vector(
@@ -1102,11 +1566,18 @@ sealed interface DrawOp {
     /**
      * Draws everything up to the matching [PopLayer] as a group with the given [opacity],
      * [scale] times as large and turned by [rotation] degrees, clockwise, around
-     * ([originX], [originY]).
+     * ([originX], [originY]), mixed with what is under it as [blend] says.
      */
-    class PushLayer(
+    class PushLayer private constructor(
         val opacity: Float, val scale: Float, val originX: Float, val originY: Float, val rotation: Float,
+        val blend: BlendMode,
     ) : DrawOp {
+        constructor(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) :
+            this(opacity, scale, originX, originY, rotation, BlendMode.Normal)
+
+        /** A layer that mixes with what is under it. */
+        constructor(opacity: Float, blend: BlendMode) : this(opacity, 1f, 0f, 0f, 0f, blend)
+
         /** A layer drawn at its own size. */
         constructor(opacity: Float) : this(opacity, 1f, 0f, 0f, 0f)
 
@@ -1120,8 +1591,8 @@ sealed interface DrawOp {
 
     /**
      * [count] triangles with their corners at ([x], [y]) plus [xy] and a colour per corner in
-     * [colors] ([Scene.triangles]), and a depth per corner in [depths] or none. [Scene.ops]
-     * gives copies of the scene's arrays.
+     * [colors] ([Scene.triangles]), a depth per corner in [depths] or none, and [pictures] on
+     * them or none. [Scene.ops] gives copies of the scene's arrays.
      */
     class Triangles(
         val xy: FloatArray,
@@ -1130,9 +1601,13 @@ sealed interface DrawOp {
         val x: Float,
         val y: Float,
         val depths: FloatArray?,
+        val pictures: TrianglePictures?,
     ) : DrawOp {
+        /** Triangles without pictures. */
+        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) : this(xy, colors, count, x, y, depths, null)
+
         /** Triangles without depths. */
-        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) : this(xy, colors, count, x, y, null)
+        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) : this(xy, colors, count, x, y, null, null)
     }
 }
 

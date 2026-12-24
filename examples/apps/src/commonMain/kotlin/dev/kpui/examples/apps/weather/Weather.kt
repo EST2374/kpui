@@ -97,6 +97,12 @@ data class Conditions(
 /** One hour of the forecast, starting at [time] (milliseconds since 1970); [rain] is a chance in percent. */
 data class Hour(val time: Long, val temperature: Double, val kind: WeatherKind, val rain: Int?, val day: Boolean)
 
+/** A quarter of an hour from [time] on: how much falls in it, in mm, and whether it is snow. */
+data class RainStep(val time: Long, val amount: Double, val snow: Boolean) {
+    /** Whether enough falls to get wet: the service counts in tenths of a millimetre. */
+    val wet: Boolean get() = amount >= 0.05
+}
+
 /** One day of the forecast; [time] is its local midnight, [sunrise] and [sunset] are moments. */
 data class Day(
     val time: Long,
@@ -119,7 +125,56 @@ data class Forecast(
     val now: Conditions,
     val hours: List<Hour>,
     val days: List<Day>,
+    /** Rain and snow by the quarter of an hour, for the next hours; empty for a forecast kept without it. */
+    val quarters: List<RainStep> = emptyList(),
 ) {
+    /**
+     * The next two hours from [at] by the quarter, or nothing when they stay dry or the forecast
+     * is too old to know at least an hour of them.
+     */
+    fun rainSoon(at: Long): List<RainStep> {
+        val next = quarters.filter { it.time + QUARTER > at }.take(8)
+        return if (next.size >= 4 && next.any { it.wet }) next else emptyList()
+    }
+
+    /**
+     * What [steps] ([rainSoon]) bring, in a line: when it starts, or when it stops. A quarter of
+     * an hour is as close as the forecast gets, hence "around".
+     */
+    fun rainLine(steps: List<RainStep>): String {
+        val from = steps.indexOfFirst { it.wet }
+        if (from < 0) return "Dry"
+        val what = if (steps[from].snow) "Snow" else "Rain"
+        if (from > 0) return "$what from around ${clock(steps[from].time)}"
+        val dry = steps.indexOfFirst { !it.wet }
+        if (dry < 0) return "$what until at least ${clock(steps.last().time + QUARTER)}"
+        val again = steps.drop(dry).firstOrNull { it.wet }
+        val stops = "$what stops around ${clock(steps[dry].time)}"
+        return if (again == null) stops else "$stops, more from ${clock(again.time)}"
+    }
+
+    /**
+     * When it most likely rains in [hours], in a line as read at [at], or `null` where that is
+     * less likely than not. The hours reach into the next day, and one of those says so.
+     */
+    fun likelyRain(hours: List<Hour>, at: Long): String? {
+        val wettest = hours.maxByOrNull { it.rain ?: 0 } ?: return null
+        if ((wettest.rain ?: 0) < 50) return null
+        val day = dayWord(wettest.time, at)
+        return "Rain likely around ${clock(wettest.time)}" + if (day == "today") "" else " $day"
+    }
+
+    /** The day of [millis] in this place as one says it at [at]: "today", "tomorrow", else the weekday in full. */
+    fun dayWord(millis: Long, at: Long): String {
+        fun day(time: Long): Long = Math.floorDiv(time / 1000 + offset, 86_400L)
+        return when (day(millis) - day(at)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            // 1 January 1970 was a Thursday.
+            else -> WEEKDAYS_IN_FULL[Math.floorMod(day(millis) + 3, 7L).toInt()]
+        }
+    }
+
     /** The next [count] hours, from the one that is under way. */
     fun nextHours(count: Int = 24): List<Hour> = hours.filter { it.time > now.time - HOUR }.take(count)
 
@@ -146,9 +201,11 @@ data class Forecast(
     }
 
     companion object {
+        const val QUARTER = 900_000L
         const val HOUR = 3_600_000L
         const val DAY = 86_400_000L
         private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        private val WEEKDAYS_IN_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 }
 
@@ -194,6 +251,8 @@ class OpenMeteo(
             "https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,wind_speed_10m" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+                // Four hours of quarters: a forecast half an hour old still knows the next two.
+                "&minutely_15=precipitation,snowfall&forecast_minutely_15=16" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max" +
                 "&timezone=auto&timeformat=unixtime&forecast_days=10"
 
@@ -237,7 +296,18 @@ class OpenMeteo(
                     uv = daily.list("uv_index_max").maybe(i),
                 )
             }
-            return Forecast(fetched, offset, now, hours, days)
+            // Missing in the forecasts that were kept before the app asked for it.
+            val quarterly = root["minutely_15"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
+            val quarterTimes = quarterly.list("time")
+            val quarters = quarterTimes.indices.map { i ->
+                RainStep(
+                    // The service gives what fell in the quarter before its time.
+                    time = quarterTimes.millis(i) - Forecast.QUARTER,
+                    amount = quarterly.list("precipitation").at(i),
+                    snow = quarterly.list("snowfall").at(i) > 0.0,
+                )
+            }
+            return Forecast(fetched, offset, now, hours, days, quarters)
         }
 
         /** Reads the geocoding service's answer to a search. */
@@ -308,8 +378,11 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
 
         private val CODES = intArrayOf(2, 3, 61, 1, 0, 80, 3, 71, 2, 45)
 
-        /** A forecast for [place] at [now], as Open-Meteo would send it. */
-        fun forecastText(place: Place, now: Long): String {
+        /**
+         * A forecast for [place] at [now], as Open-Meteo would send it. [rain] is what falls in
+         * each quarter of an hour from [now] on, in mm; without it, what goes with the weather.
+         */
+        fun forecastText(place: Place, now: Long, rain: List<Double>? = null): String {
             val offset = (place.longitude / 15).roundToInt() * 3600
             val seed = (place.latitude * 7 + place.longitude * 3).roundToInt()
             val nowSeconds = now / 1000
@@ -331,6 +404,10 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
             val sunset = { d: Long -> d + 16 * 3600 + 2 * 60 }
             val day = { s: Long -> val h = Math.floorMod((s + offset) / 3600, 24L); h in 7..15 }
             val temperature = round(temperatureAt(nowSeconds))
+            // A shower that is over after an hour and a half, where it is wet now.
+            val quarters = rain ?: List(16) { if (WeatherKind.of(code).wet && it < 6) round(0.3 + 0.9 * sin((it + 1) / 7.0 * PI)) else 0.0 }
+            val quarterTimes = quarters.indices.map { (nowSeconds / 900 + it + 1) * 900 }
+            val snows = WeatherKind.of(code) == WeatherKind.Snow
             return buildString {
                 append("{\"latitude\":${place.latitude},\"longitude\":${place.longitude},\"utc_offset_seconds\":$offset,")
                 append("\"current\":{\"time\":${nowSeconds / 900 * 900},\"temperature_2m\":$temperature,")
@@ -342,6 +419,8 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
                 append("\"weather_code\":[${hourTimes.mapIndexed { i, _ -> codeAt(i / 24L, i % 24) }.joinToString(",")}],")
                 append("\"precipitation_probability\":[${hourTimes.mapIndexed { i, _ -> if (WeatherKind.of(codeAt(i / 24L, i % 24)).wet) 40 + (i * 7) % 50 else (i * 3) % 12 }.joinToString(",")}],")
                 append("\"is_day\":[${hourTimes.joinToString(",") { if (day(it)) "1" else "0" }}]},")
+                append("\"minutely_15\":{\"time\":[${quarterTimes.joinToString(",")}],\"precipitation\":[${quarters.joinToString(",")}],")
+                append("\"snowfall\":[${quarters.joinToString(",") { if (snows) "${round(it * 0.7)}" else "0.0" }}]},")
                 append("\"daily\":{\"time\":[${dayTimes.joinToString(",")}],")
                 append("\"weather_code\":[${dayTimes.indices.joinToString(",") { codeAt(it.toLong(), 12).toString() }}],")
                 append("\"temperature_2m_max\":[${dayTimes.joinToString(",") { round(temperatureAt(it + 15 * 3600)).toString() }}],")
