@@ -163,7 +163,7 @@ class CalendarViewTest {
         model.open(event)
         window.slide()
         window.tap("event-delete")
-        window.tap("confirm-delete")
+        window.tap("confirm-action")
         window.slide()
         assertFalse("Pack the bag" in titles(event.firstDay))
         assertEquals(emptyList(), platform.rings)
@@ -228,7 +228,7 @@ class CalendarViewTest {
         window.type("Half")
         window.tap("edit-cancel")
         assertTrue(window.shows("Discard this event?"))
-        window.tap("confirm-delete")
+        window.tap("confirm-action")
         window.slide()
         assertEquals(CalendarScreen.Pages, model.nav.top)
     }

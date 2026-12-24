@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Corners
@@ -228,6 +229,29 @@ class BatchingTest {
         assertEquals(48f, frame.layerOriginY(0))
         // The quad inside keeps its own opacity; the layer brings it.
         assertEquals(1f, frame.quads.data[QuadInstance.STOP_COLORS + 3])
+    }
+
+    @Test
+    fun aLayerThatMixesIsKeptWithTheOneAroundIt() {
+        batch {
+            pushLayer(1f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            pushLayer(0.5f, BlendMode.Multiply)
+            quad(Rect(100f, 0f, 50f, 50f), Corners.Zero, rgb(0x00FF00))
+            popLayer()
+            popLayer()
+            // With nothing around it that could be read back it is a plain layer.
+            pushLayer(1f, BlendMode.Screen)
+            quad(Rect(0f, 100f, 50f, 50f), Corners.Zero, rgb(0x0000FF))
+            popLayer()
+        }
+        assertEquals("[ Q1 [ Q1 ] ] Q1", commands())
+        assertEquals(BlendMode.Normal, frame.layerBlend(0))
+        assertEquals(BlendMode.Multiply, frame.layerBlend(2))
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(2, layer, 0)
+        assertEquals(0.5f, layer[0])
+        assertEquals(BlendMode.Multiply.ordinal.toFloat(), layer[GpuFrame.LAYER_BLEND])
     }
 
     @Test

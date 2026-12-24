@@ -291,6 +291,12 @@ private class Animation(var value: Float) {
 
     /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
     var glidedAtNanos = Long.MIN_VALUE
+
+    /** The value on a [Spring], once one moves it; [value] and [to] follow it. */
+    var spring: SpringGlide? = null
+
+    /** Whether a finger had the value in the last frame, see [Window.animate] with a [Spring]. */
+    var held = false
 }
 
 // How wide and high a box is at least whose background goes on behind a system bar, in logical
@@ -302,6 +308,9 @@ private const val BAR_NEIGHBOUR = 8f
 // up to about the second, a blue sky for one, so there the app's word counts.
 private const val DARK_BELOW = 0.18f
 private const val LIGHT_ABOVE = 0.45f
+
+/** The luminance of a ground from which on dark signs are the more legible ones, if nobody says. */
+internal const val DARK_OR_LIGHT = (DARK_BELOW + LIGHT_ABOVE) / 2f
 
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
@@ -467,6 +476,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // and where the pointer was at that element's last event.
     private var dragDecided = false
     private var dragging: ElementId? = null
+    // Which of the element's two handlers has the drag, and what drags it.
+    private var dragHeld = false
+    private var dragPointer = PointerKind.Mouse
     private var dragX = 0f
     private var dragY = 0f
     // The platform view that shares the press, which then makes no click, and whether an
@@ -516,6 +528,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
     private var pendingFocus: ElementId? = null
+
+    // Whether the finger went further than a tap's since then.
+    private var touchDragged = false
 
     // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
     // the platform takes back (Android's back gesture starts as one at the window's edge) must
@@ -1707,8 +1722,9 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun isDarkBehindNavigationBar(): Boolean? {
         val said = contentIsDarkBehindButtons ?: contentIsDark ?: SystemAppearance.contentIsDark
         return when {
-            // The keyboard is part of the safe area; the bar is at the foot of it.
-            barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
+            // The keyboard is part of the safe area; the bar is at the foot of it, or at a side
+            // and nothing but the keyboard is at the foot.
+            barBottom + SystemAppearance.keyboardHeight < height - 0.5f -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
             barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             else -> said
@@ -1723,9 +1739,15 @@ class Window(private val host: WindowHost, private val root: View) {
         return when {
             light < DARK_BELOW -> true
             light > LIGHT_ABOVE -> false
-            else -> said ?: (light < (DARK_BELOW + LIGHT_ABOVE) / 2f)
+            else -> said ?: (light < DARK_OR_LIGHT)
         }
     }
+
+    /**
+     * What the last frame drew at the window's foot, for a host whose system has a strip under
+     * it: a colour that is not opaque where the scene does not tell ([Scene.colorAt]).
+     */
+    internal fun colorAtFoot(): Color = scene.colorAt(width / 2f, height - 1f)
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)
@@ -1880,7 +1902,49 @@ class Window(private val host: WindowHost, private val root: View) {
                 else animation.from + (animation.to - animation.from) * easing.transform(t)
             if (animation.value != animation.to) requestAnimationFrame()
         }
+        // A spring that moved it before starts over from here, and from rest.
+        animation.spring?.rest(animation.value, frameTimeNanos)
+        animation.held = false
         return animation.value
+    }
+
+    /**
+     * Moves a value to [target] on [spring] and returns where it is in this frame. Where a
+     * finger has the value ([held]) it is at [target] at once; when the finger lets go, it goes
+     * on at [velocity], in the value's units a second. A target that changes while the value is
+     * on its way keeps the value's own speed, whatever [velocity] says: that is the finger's,
+     * and counts once.
+     *
+     * The first call for a given [id] and [key] starts at [from]. When the system asks for no
+     * motion at all ([MotionPreference.None]), the value is at its target at once.
+     */
+    fun animate(
+        id: ElementId,
+        key: Any,
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+    ): Float {
+        val animation = state(id).slot(key) { Animation(from) }
+        val glide = animation.spring ?: SpringGlide(animation.value).also { animation.spring = it }
+        if (held || SystemAppearance.motion == MotionPreference.None) {
+            glide.rest(target, frameTimeNanos)
+        } else {
+            if (glide.target != target || (animation.held && glide.value != target)) {
+                val since = movingSince(glide)
+                glide.step(since)
+                glide.go(target, spring, if (animation.held) velocity else glide.speed, since)
+            }
+            glide.step(frameTimeNanos)
+            if (glide.moving) requestAnimationFrame()
+        }
+        animation.held = held
+        animation.value = glide.value
+        animation.from = glide.value
+        animation.to = glide.target
+        return glide.value
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2766,6 +2830,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val candidates = ArrayList<ElementId>()
         // A modal popover, or one that has focus, keeps it.
         val trap = focusTrap()
+        val covered = coveredElements(trap?.popover?.box ?: rootElement)
         val first = trap?.boxFirst ?: 0
         val end = trap?.boxEnd ?: hitboxes.size
         // How many candidates were painted before the focused element, when it is none itself.
@@ -2774,6 +2839,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val element = hitboxes.elements[i] ?: continue
             val id = hitboxes.ids[i] ?: continue
             if (id == focused) before = candidates.size
+            if (covered != null && element in covered) continue
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
             if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
         }
@@ -2798,6 +2864,23 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         setFocus(candidates[next], visible = true)
         revealFocused()
+    }
+
+    /** The elements under [root] that lie behind one with [Div.modal]; `null` when there is none, as nearly always. */
+    private fun coveredElements(root: Element): Set<Div>? {
+        var covered: HashSet<Div>? = null
+        fun visit(element: Element, behind: Boolean) {
+            when (element) {
+                is ViewElement -> element.shownContent?.let { visit(it, behind) }
+                is Div -> {
+                    if (behind) (covered ?: HashSet<Div>().also { covered = it }).add(element)
+                    val first = element.firstInReach()
+                    for (i in element.children.indices) visit(element.children[i], behind || i < first)
+                }
+            }
+        }
+        visit(root, behind = false)
+        return covered
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3034,8 +3117,8 @@ class Window(private val host: WindowHost, private val root: View) {
         transition.kind = kind
         transition.distance = motion.distance
         transition.from = motion.from
-        transition.fling = 0f
-        transition.rate = 1f
+        transition.letGo = false
+        transition.glide.rest(0f, frameTimeNanos)
         return transition
     }
 
@@ -3122,17 +3205,6 @@ class Window(private val host: WindowHost, private val root: View) {
                 forgetPopover(transition)
                 continue
             }
-            // A sheet that a finger pulled away goes on from where the finger had it, and no
-            // slower than the finger was.
-            val away = abs(transition.awayX) + abs(transition.awayY)
-            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
-                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
-                transition.progress = 1f - cbrt(gone)
-                val left = 1f - transition.progress
-                val own = 3f * left * left / transition.outMillis
-                val finger = transition.fling / 1000f
-                transition.rate = if (finger > own) min(MAX_FLING_RATE, finger / max(own, 1e-6f)) else 1f
-            }
             transition.leaving = true
             // Its way out starts when it was closed, not when it was last painted open: a window
             // draws nothing while a popover rests (on a phone, under a mouse that keeps still),
@@ -3143,6 +3215,17 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.lastNanos,
                 if (closed in 1L..frameTimeNanos) closed else frameTimeNanos - FIRST_FRAME_NANOS,
             )
+            // A sheet that a finger pulled away goes on from where the finger had it, and as
+            // fast as the finger was, on a spring that looks as quick as its own way out.
+            val away = abs(transition.awayX) + abs(transition.awayY)
+            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
+                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
+                transition.progress = 1f - cbrt(gone)
+                if (transition.letGo) {
+                    transition.glide.rest(gone, transition.lastNanos)
+                    transition.glide.go(1f, Spring(transition.outMillis * 4 / 3), transition.speed, transition.lastNanos)
+                }
+            }
             leaving.add(transition)
         }
         if (leaving.isEmpty()) return
@@ -3152,7 +3235,12 @@ class Window(private val host: WindowHost, private val root: View) {
             val transition = leaving[k]
             val elapsed = (frameTimeNanos - transition.lastNanos) / 1_000_000f
             transition.lastNanos = frameTimeNanos
-            transition.progress -= elapsed / transition.outMillis * transition.rate
+            if (transition.glide.moving) {
+                transition.glide.step(frameTimeNanos)
+                transition.progress = 1f - cbrt(max(0f, transition.glide.value))
+            } else {
+                transition.progress -= elapsed / transition.outMillis
+            }
             if (transition.progress <= 0f) {
                 leaving.removeAt(k)
                 forgetPopover(transition)
@@ -3219,11 +3307,20 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Called when a finger lets go of a sheet to close it, at [speed] in the sheet's own sizes a
-     * second: its way out starts where the finger had it, and is no slower than the finger was.
+     * second: its way out starts where the finger had it, and as fast as the finger was.
      */
     internal fun popoverLetGo(id: ElementId, speed: Float) {
-        transitions[id]?.fling = max(0f, speed)
+        val transition = transitions[id] ?: return
+        transition.letGo = true
+        transition.speed = speed
     }
+
+    /**
+     * Since when what sets out in this frame is on its way: since the last frame that moved
+     * [glide], or it would stand still for one as the finger lifts. While nothing moves there may
+     * have been none for long; then a frame's time counts.
+     */
+    internal fun movingSince(glide: SpringGlide): Long = max(glide.nanos, frameTimeNanos - FIRST_FRAME_NANOS)
 
     /**
      * After a frame: focus moves into popovers that opened and returns from those that closed,
@@ -3340,6 +3437,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
+    // What each live region said last, by its node's id: one that a dialog covered for a while
+    // speaks again only if it changed meanwhile.
+    private val liveSaid = HashMap<Int, String>()
+
     /**
      * Called after every frame with what changed for a screen reader, while it is set: a host
      * sets it once an assistive technology is on, and passes the changes on (on Android as
@@ -3350,12 +3451,14 @@ class Window(private val host: WindowHost, private val root: View) {
         set(value) {
             field = value
             reportedSemantics = null
+            liveSaid.clear()
         }
 
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * them, in reading order, without what lies behind a modal popover or an element with
+     * [Div.modal]. Built when asked, once for a frame and those after it in which
      * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
@@ -3364,7 +3467,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
-            SemanticsBuilder(this).build(rootElement, openPopovers.map { it.popover.box })
+            SemanticsBuilder(this).build(
+                rootElement, openPopovers.map { it.popover.box },
+                firstInReach = openPopovers.indexOfLast { it.popover.modal },
+            )
         } finally {
             building = null
         }
@@ -3387,6 +3493,7 @@ class Window(private val host: WindowHost, private val root: View) {
         reportedSemantics = tree
         reportedChanges = frameChanges
         if (before == null) {
+            for (node in tree.nodes) if (node.liveRegion != null) liveSaid[node.id] = tree.spokenText(node.id)
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
@@ -3405,10 +3512,11 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         // A live region speaks when its text as a whole changed, which can be a text deep inside
         // it, or when it appeared with something to say.
+        if (liveSaid.isNotEmpty()) liveSaid.keys.retainAll { tree.node(it)?.liveRegion != null || it in tree.behind }
         for (node in tree.nodes) {
             if (node.liveRegion == null) continue
             val said = tree.spokenText(node.id)
-            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            val earlier = liveSaid.put(node.id, said) ?: ""
             if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
         }
         val speaks = live ?: emptyList()
@@ -3460,6 +3568,8 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The element behind the node [id] of the last [semantics], if it is still shown. */
     private fun semanticElement(id: Int): Pair<ElementId, Div>? {
         val elementId = semanticElements[id] ?: return null
+        // Behind something modal it is out of reach, as it is for the pointer.
+        if (builtSemantics?.behind?.contains(id) == true) return null
         val element = elementOf(elementId) ?: return null
         return elementId to element
     }
@@ -4064,26 +4174,39 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
-            val handler = element.dragHandler
-            if (handler != null && dragFits(hitbox, dx, dy)) {
-                val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
-                handler(event)
-                // The handler may have ended the press itself, by closing what it is in.
-                if (pressed.isEmpty()) return true
-                if (!event.propagating) {
-                    dragging = hitbox.id
-                    dragX = pressX
-                    dragY = pressY
-                    claimPress()
-                    leavePressTo(hitbox.id)
-                    // One that let go may have ended the press, as the handler may.
-                    if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
-                    return true
-                }
+            val plain = element.dragHandler != null && dragFits(hitbox, dx, dy)
+            // Only a finger has a long press to wait for.
+            val held = !plain && element.heldDragHandler != null && pointerKind != PointerKind.Touch
+            if ((plain || held) && startDrag(hitbox, held, modifiers)) {
+                // The handler, or one that let go, may have ended the press.
+                if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
+                return true
             }
             if (hitbox.id == pressTaker) return false
         }
         return false
+    }
+
+    /**
+     * Begins the drag of the element of [hitbox] where it was pressed, with its handler for a
+     * drag after a long press if [held]; `false` when the element passes it on.
+     */
+    private fun startDrag(hitbox: Hitbox, held: Boolean, modifiers: Modifiers): Boolean {
+        val element = hitbox.element
+        val handler = (if (held) element.heldDragHandler else element.dragHandler) ?: return false
+        dragPointer = pointerKind
+        val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
+        handler(event)
+        // The handler may have ended the press itself, by closing what it is in.
+        if (pressed.isEmpty()) return true
+        if (event.propagating) return false
+        dragging = hitbox.id
+        dragHeld = held
+        dragX = pressX
+        dragY = pressY
+        claimPress()
+        leavePressTo(hitbox.id)
+        return true
     }
 
     /**
@@ -4092,9 +4215,6 @@ class Window(private val host: WindowHost, private val root: View) {
      * would take the speed of its release for a flick of its own.
      */
     private fun leavePressTo(element: ElementId) {
-        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
-        focusPending = false
-        pendingFocus = null
         val others = pressed.filter { it != element }
         pressed = listOf(element)
         for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
@@ -4121,7 +4241,7 @@ class Window(private val host: WindowHost, private val root: View) {
         dragX = x
         dragY = y
         val hitbox = hitbox(dragging ?: return) ?: return
-        val handler = hitbox.element.dragHandler ?: return
+        val handler = (if (dragHeld) hitbox.element.heldDragHandler else hitbox.element.dragHandler) ?: return
         handler(dragEvent(hitbox, phase, x, y, dx, dy, velocityX, velocityY, cancelled, modifiers))
     }
 
@@ -4136,7 +4256,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val step = turned(turn, dx, dy)
         val moved = turned(turn, x - pressX, y - pressY)
         val speed = turned(turn, velocityX, velocityY)
-        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, pointerKind, modifiers)
+        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, dragPointer, modifiers)
         event.bounds = hitbox.bounds
         event.window = this
         return event
@@ -4206,6 +4326,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (sharedWith == null && chain.none { it.element.keepsFocus }) {
                 val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
                 focusPending = touch
+                touchDragged = false
                 pendingFocus = if (touch) target else null
                 if (!touch) setFocus(target, visible = false)
             } else if (sharedWith == null && composition != null && chain.none { it.id == focused }) {
@@ -4239,7 +4360,11 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
             val tapped = pendingFocus
-            if (tapped != null && tapped == focused) {
+            if (touchDragged && chainAt(point).none { it.id == tapped }) {
+                // The finger went somewhere else: a swipe over free space beside a text field is
+                // no tap there and leaves its keyboard open, as a scroll does. One that slipped
+                // a little on what it pressed still means that.
+            } else if (tapped != null && tapped == focused) {
                 // The user closed the soft keyboard and the field kept focus: a tap asks for it again,
                 // as on a native text field.
                 if (elementOf(tapped)?.textInputHandler != null) host.setTextInputActive(true)
@@ -4310,12 +4435,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
-     * dragged down) has it, and what is under the finger when it lifts was not tapped. For
+     * dragged down) has it, and what is under the finger when it lifts was not tapped. As when a
+     * list scrolls, a finger then leaves focus, and with it the soft keyboard, where it is. For
      * gestures built from [Div.onMouseMove]; [Div.onDrag] does it by itself.
      */
     fun claimPress() {
         if (pressed.isEmpty()) return
         holdPress()
+        focusPending = false
+        pendingFocus = null
         pressClaimed = true
         bumpPressEpoch()
     }
@@ -4519,8 +4647,13 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key != null) host.takePlatformPress(key)
     }
 
+    /** The touch went too far for a tap and scrolls nothing: see [touchDragged]. */
+    internal fun touchBecameDrag() {
+        touchDragged = true
+    }
+
     internal fun wantsLongPress(x: Float, y: Float): Boolean =
-        chainAt(Point(x, y)).any { it.element.longPressHandler != null }
+        chainAt(Point(x, y)).any { it.element.longPressHandler != null || it.element.heldDragHandler != null }
 
     /** Gives the long press to the pressed elements; `true` when one took it. */
     internal fun dispatchLongPress(x: Float, y: Float): Boolean {
@@ -4530,6 +4663,10 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
+            if (element.heldDragHandler != null) {
+                if (!pressClaimed && startDrag(hitbox, held = true, Modifiers.None)) return true
+                continue
+            }
             val handler = element.longPressHandler ?: continue
             place(event, hitbox)
             event.window = this
@@ -4867,7 +5004,9 @@ class Window(private val host: WindowHost, private val root: View) {
             !modifiers.primary && !modifiers.alt
         ) {
             val click = target.element.clickHandler
-            if (click != null) {
+            // Where text is typed, as in an editor that also takes clicks, a space is text.
+            val types = key == Keys.Space && target.element.textInputHandler != null
+            if (click != null && !types) {
                 val clickEvent = MouseEvent(target.bounds.center, MouseButton.Left, modifiers)
                 clickEvent.bounds = target.bounds
                 clickEvent.window = this
@@ -5257,11 +5396,18 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Inserts what is composed, as [commitComposition] does, and does nothing when nothing is.
      * Android's input methods say this (`finishComposingText`) whenever they let go of a word,
-     * also when they composed nothing.
+     * also when they composed nothing. The caret stays where it is in or beside the word. Hosts
+     * call it, too, before a key that the input method let through: it edits the text with the
+     * word in it, and does not replace the word.
      */
     fun finishComposition(): Boolean {
         if (composition == null) return textTarget() != null
-        return commitComposition()
+        val before = imeTarget()?.imeText()
+        if (!commitComposition()) return false
+        if (before != null && before.compositionStart >= 0 && (before.selectionStart != before.compositionEnd || before.selectionEnd != before.compositionEnd)) {
+            setImeSelection(before.offset + before.selectionStart, before.offset + before.selectionEnd)
+        }
+        return true
     }
 
     // The calls below edit the text of the focused field around the caret, as Android's input
@@ -5337,7 +5483,12 @@ class Window(private val host: WindowHost, private val root: View) {
             return true
         }
         echo = null
-        val state = input.imeText()
+        var state = input.imeText()
+        // A word that is marked beside the caret is no part of what is deleted around the caret.
+        if (state.compositionStart >= 0 && (state.selectionEnd < state.compositionStart || state.selectionStart > state.compositionEnd)) {
+            finishComposition()
+            state = input.imeText()
+        }
         val start = if (state.compositionStart >= 0) min(state.compositionStart, state.selectionStart) else state.selectionStart
         val end = if (state.compositionEnd >= 0) max(state.compositionEnd, state.selectionEnd) else state.selectionEnd
         val text = state.text
@@ -5423,9 +5574,6 @@ class Window(private val host: WindowHost, private val root: View) {
         /** How far on its way a popover is in the frame it opens or closes in: the time of a frame at 60 Hz. */
         const val FIRST_FRAME_MILLIS = 16f
         private const val FIRST_FRAME_NANOS = (FIRST_FRAME_MILLIS * 1_000_000f).toLong()
-
-        /** How many times quicker than its own way out a flicked sheet leaves at most. */
-        const val MAX_FLING_RATE = 4f
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L

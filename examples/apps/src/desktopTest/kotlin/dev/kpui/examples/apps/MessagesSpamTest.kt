@@ -57,6 +57,10 @@ class MessagesSpamTest {
         window.click("conversation-menu")
         window.advance(0)
         window.clickText("Report spam")
+        window.renderFrame()
+        assertTrue(window.shows("Report this as spam?"))
+        assertTrue(store.spamThreads.isEmpty(), "asked first")
+        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.renderFrame()
 

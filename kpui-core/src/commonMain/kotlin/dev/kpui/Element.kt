@@ -19,6 +19,9 @@ abstract class Element {
     /** Whether [layout] ran, so that [node] can be read. */
     internal val isLaidOut: Boolean get() = ::node.isInitialized
 
+    /** Whether the element keeps its siblings before it out of reach, see [Div.modal]. */
+    internal open val coversWhatIsBefore: Boolean get() = false
+
     internal var indexInParent = 0
 
     /** The element this one was added to, so that adding it somewhere else can take it out. */
@@ -188,6 +191,8 @@ class ViewElement(val view: View) : Element() {
 
     /** The elements the view showed in the last frame, for what walks them afterwards. */
     internal val shownContent: Element? get() = cache?.content
+
+    internal override val coversWhatIsBefore: Boolean get() = shownContent?.coversWhatIsBefore == true
 
     // The view whose elements hold this one, and the slot of [cache] among the views embedded
     // in it, as of the last layout that visited this element. Kept here as well as in the cache
@@ -382,6 +387,10 @@ private class AnimatedStyle(
     val easing: Easing,
     val from: Float,
     val apply: StyleScope.(Float) -> Unit,
+    /** Set for a value on a spring, which takes no notice of [durationMillis] and [easing]. */
+    val spring: Spring? = null,
+    val held: Boolean = false,
+    val velocity: Float = 0f,
 )
 
 /**
@@ -432,6 +441,9 @@ open class Div : Element(), Styled, ParentElement {
     private var revealsOnShow = false
         private set
     private var occluding = false
+
+    /** Set by [modal]: the siblings before this element are out of reach. */
+    private var coversSiblings = false
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
@@ -454,6 +466,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var dragHandler: ((DragEvent) -> Unit)? = null
     internal var dragAxis = DragAxis.Both
+    internal var heldDragHandler: ((DragEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var filesOverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
@@ -566,6 +579,7 @@ open class Div : Element(), Styled, ParentElement {
         if (autoFocus) into.add("autoFocus")
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
+        if (coversSiblings) into.add("modal")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
@@ -579,7 +593,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
         describeRefinement("disabled", disabledStyle, into)
-        animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
+        animations?.forEach { into.add("animate(target=${it.target}, ${it.spring ?: "${it.durationMillis} ms"})") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
         accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
@@ -589,7 +603,8 @@ open class Div : Element(), Styled, ParentElement {
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onPressCancel" to pressCancelHandler,
-            "onMouseMove" to mouseMoveHandler, "onDrag" to dragHandler, "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
+            "onMouseMove" to mouseMoveHandler, "onDrag" to dragHandler, "onDragAfterLongPress" to heldDragHandler,
+            "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
@@ -649,6 +664,39 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
+
+    /**
+     * Says that this element covers the siblings that come before it, as a dialog, an opened
+     * folder or a page over another one does that is no [popover]: they still show around it, but
+     * cannot be used until it is gone. A screen reader does not read them, Tab does not stop in
+     * them, and the element catches the pointer ([occlude]). Siblings after it lie above it and
+     * stay in reach.
+     *
+     * ```
+     * div {
+     *     relative()
+     *     homeScreen()
+     *     if (open != null) div { absolute(); inset(0.px); modal(); folder(open) }
+     * }
+     * ```
+     *
+     * Focus stays where it is when the element appears: give what is to have it [autoFocus] or a
+     * [FocusHandle]. A modal popover (`dialog`, `sheet`) does all this by itself, for the whole
+     * window.
+     */
+    fun modal(value: Boolean = true): Div = apply {
+        coversSiblings = value
+        if (value) occluding = true
+    }
+
+    internal override val coversWhatIsBefore: Boolean
+        get() = coversSiblings && isLaidOut && node.style.display != Display.None
+
+    /** The index of the first child that no other child covers ([modal]); 0 in nearly every element. */
+    internal fun firstInReach(): Int {
+        for (i in children.indices.reversed()) if (children[i].coversWhatIsBefore) return i
+        return 0
+    }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 
@@ -752,6 +800,35 @@ open class Div : Element(), Styled, ParentElement {
         return this
     }
 
+    /**
+     * Like [animate], but [spring] takes the value to its [target]: for what a finger drags and
+     * lets go of. While a finger has it ([held]), the value is at [target] at once; let go of, it
+     * goes on at [velocity], in the value's units a second, as [MouseEvent.velocityX] and
+     * [MouseEvent.velocityY] say it for pixels:
+     *
+     * ```
+     * onMouseUp { event -> dragging = false; speed = event.velocityY }
+     * animate(if (dragging) pull else 0f, Spring(), held = dragging, velocity = speed) { y -> translate(0.px, y.px) }
+     * ```
+     *
+     * [velocity] counts once, as the finger lets go. A [target] that changes later on finds the
+     * value at rest, or on its way at a speed of its own, which it keeps.
+     *
+     * An element that appears starts at [from].
+     */
+    fun animate(
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+        apply: StyleScope.(Float) -> Unit,
+    ): Div {
+        val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
+        list.add(AnimatedStyle(target, 0, Easing.Linear, from, apply, spring, held, velocity))
+        return this
+    }
+
     // -----------------------------------------------------------------------------------------
     // Input
     // -----------------------------------------------------------------------------------------
@@ -801,6 +878,22 @@ open class Div : Element(), Styled, ParentElement {
      * [DragEvent.propagate] on the start leaves the drag to the elements around.
      */
     fun onDrag(axis: DragAxis = DragAxis.Both, handler: (DragEvent) -> Unit): Div = apply { dragHandler = handler; dragAxis = axis }
+
+    /**
+     * Like [onDrag], but a finger has to rest on the element first ([TouchSettings.longPressMillis]):
+     * for what is picked up out of something that scrolls, a row to move, an icon, a selection to
+     * draw. [GesturePhase.Start] comes when the time is up, before the finger has moved, with
+     * the tick of a long press. A finger that moves earlier scrolls the list or drags something
+     * else, and one that lifts earlier clicks.
+     *
+     * A mouse has no long press: with it the drag begins as an [onDrag] in any direction does.
+     * An element can have both, one to push a row aside, say, and one to pick it up; a mouse
+     * then gets this one where the other's axis does not fit.
+     *
+     * It takes the place of [onLongPress] on the same element: a drag that ends where it began
+     * ([DragEvent.movedX] and [DragEvent.movedY] are 0) was a long press and nothing more.
+     */
+    fun onDragAfterLongPress(handler: (DragEvent) -> Unit): Div = apply { heldDragHandler = handler }
 
     fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
     /**
@@ -1199,7 +1292,7 @@ open class Div : Element(), Styled, ParentElement {
 
     private val isInteractive: Boolean
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
-            mouseMoveHandler != null || dragHandler != null || hoverHandler != null || scrollHandler != null ||
+            mouseMoveHandler != null || dragHandler != null || heldDragHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
@@ -1265,7 +1358,12 @@ open class Div : Element(), Styled, ParentElement {
                     disabledStyle?.invoke(scope)
                 }
                 animated?.forEachIndexed { index, animation ->
-                    val value = cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    val spring = animation.spring
+                    val value = if (spring != null) {
+                        cx.animate(elementId, index, animation.target, spring, animation.held, animation.velocity, animation.from)
+                    } else {
+                        cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    }
                     animation.apply(scope, value)
                 }
             }

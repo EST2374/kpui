@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html" aria-current="page">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -107,7 +108,7 @@ outdated elements without an error. <code>Kpui.staleReadCheck</code> makes that 
 it is set, every reused view is rendered a second time after each frame and compared with what
 it kept. The first difference is reported, with the view, the path to the element and what
 changed.</p>
-<pre class="code"><code class="language-kotlin">val reads = ArrayList&lt;StaleRead&gt;()
+<pre class="code" data-untested><code class="language-kotlin">val reads = ArrayList&lt;StaleRead&gt;()
 Kpui.staleReadCheck = { reads.add(it) }
 // … drive the window …
 assertEquals(emptyList(), reads)</code></pre>
@@ -121,7 +122,7 @@ frames, and which views rendered or were laid out again in the last frame, and w
 canvas that draws in 3D it also says how long the scene took and how many of its triangles were
 worked out and sorted again: few while only a small thing moves, all of them when the camera
 does.</p>
-<pre class="code"><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
+<pre class="code" data-untested><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
 <p>While it is off it costs nothing; the benchmarks show no difference.</p>
 <p class="next">Back to the <a href="index.html">overview</a>, or on to the <a href="../api/">API reference</a>.</p>
     </main>

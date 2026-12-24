@@ -870,7 +870,7 @@ class KeyboardTest {
         assertTrue(keyboard.suggestions.isEmpty(), "nothing offered after a forgotten word: ${keyboard.suggestions}")
         host.click("forget-all")
         host.renderFrame()
-        host.click("confirm-delete")
+        host.click("confirm-action")
         host.renderFrame()
         assertTrue(keyboard.learnedWords.isEmpty() && keyboard.learnedPairs == 0)
         assertTrue(settings.lines("keyboard.learned").isEmpty() && settings.lines("keyboard.next").isEmpty(), "gone from the phone too")

@@ -100,7 +100,7 @@ object Moving : Entity() {
             try {
                 exported = host.save(window, "kpui-test-build.txt", text)
             } catch (e: Exception) {
-                problem = "The file could not be written: ${e.message ?: e}"
+                problem = "The file could not be written. ${reasonOf(e)}"
             }
         }
     }
@@ -119,7 +119,7 @@ object Moving : Entity() {
                 // What the picker offers can be anything, a film too; an export is a few kilobytes.
                 if ((file.size ?: 0) > MoveFile.MAX_BYTES) null else MoveFile.parse(file.read().decodeToString())
             } catch (e: Exception) {
-                problem = "${file.name} could not be read: ${e.message ?: e}"
+                problem = "${file.name} could not be read. ${reasonOf(e)}"
                 return@launch
             }
             val saved = stores?.get(store)

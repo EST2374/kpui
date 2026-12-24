@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.statusbar
 import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.SettingsStore
+import dev.kpui.Spring
 import dev.kpui.examples.apps.settings.Change
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
@@ -276,6 +277,10 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     var pull: Float by state(-1f)
         private set
 
+    /** The speed the finger let go of the panel at, in panels a second, opening being positive. */
+    var speed: Float by state(0f)
+        private set
+
     /** Whether the panel is on the screen at all: open, held by a finger, or still closing. */
     var showing: Boolean by state(false)
         private set
@@ -300,7 +305,7 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     fun release(velocity: Float) {
         if (pull < 0f) return
         val far = if (open) pull > 1f - TURN else pull > TURN
-        settle(if (velocity > FLING) true else if (velocity < -FLING) false else far)
+        settle(if (velocity > FLING) true else if (velocity < -FLING) false else far, velocity / screenHeight)
     }
 
     /** The system took the finger away: the panel goes back to where it was. */
@@ -339,7 +344,8 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         followMedia()
     }
 
-    private fun settle(open: Boolean) {
+    private fun settle(open: Boolean, speed: Float = 0f) {
+        this.speed = speed
         pull = -1f
         this.open = open
         closing?.cancel()
@@ -605,8 +611,11 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     }
 
     companion object {
-        /** How long the panel glides the rest of its way. */
-        const val GLIDE_MILLIS = 240
+        /** How long the panel glides the rest of its way, whatever speed the finger gave it. */
+        const val GLIDE_MILLIS = 320
+
+        /** Takes the panel in or out, from a finger's speed or from rest. */
+        val SPRING = Spring(GLIDE_MILLIS)
 
         const val DEFAULT_BAR_HEIGHT = 28f
         private const val DEFAULT_SCREEN_HEIGHT = 800f
