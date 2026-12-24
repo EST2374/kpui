@@ -2635,8 +2635,10 @@ became a page of kpui Health.
   keeps a foreground service of the type `health` for that, with a silent notification that shows
   the steps; it holds no wake lock, and the sensor keeps the steps for up to five minutes while
   the phone is awake and as long as it sleeps. Without it the app listens while it runs and looks
-  at the counter once an hour (`StepsJob`). It goes on after a restart and an update. Android 10
-  and later ask for "Physical activity" when the user first wants to count.
+  at the counter once an hour (`StepsJob`). It goes on after a restart and an update; the launcher
+  sees to that too, since Android can lose the message about an update of the app that is the home
+  screen (seen on the S24, two of four updates). Android 10 and later ask for "Physical activity"
+  when the user first wants to count.
 - [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
   steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
   one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when

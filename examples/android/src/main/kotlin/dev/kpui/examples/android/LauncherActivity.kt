@@ -130,7 +130,10 @@ class LauncherActivity : Activity() {
         BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
-        getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
+        val main = Handler(Looper.getMainLooper())
+        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        // Not in the way of the first frame.
+        main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
     }
 
     /**
@@ -278,6 +281,9 @@ class LauncherActivity : Activity() {
     companion object {
         /** The status bar's part of the screen's height, about. */
         private const val BAR_SHARE = 0.045f
+
+        /** How long after the start the launcher looks whether the steps are counted. */
+        private const val STEPS_AFTER_MILLIS = 1_500L
 
         /** From here on black is easier to read on a colour than white, by WCAG's contrast (0.18), and a bit. */
         private const val LIGHT_LUMINANCE = 0.3

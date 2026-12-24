@@ -59,6 +59,17 @@ object Steps {
         )
     }
 
+    /**
+     * Counts on if steps are counted and nothing has begun it again. The launcher calls it, since
+     * [StepsReceiver] cannot be relied on there: Android stops an app twice while it updates it, and
+     * the home screen is back before the second time. The message about the update that waits for
+     * it by then is thrown away.
+     */
+    fun goOn(context: Context) {
+        val model = of(context)
+        if (model.counting) model.tell()
+    }
+
     /** Asks the sensor for the steps it still holds back, which come to the model a moment later. */
     fun flush() {
         platform?.flush()
