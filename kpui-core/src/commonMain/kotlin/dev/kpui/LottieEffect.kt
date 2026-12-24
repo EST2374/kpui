@@ -1,5 +1,10 @@
 package dev.kpui
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
 /**
  * An effect of a Lottie's layer that gives its colours others, one by one: what After Effects
  * calls Fill, Tint and Tritone. [colors] are the colours that dark, middling and bright ones
@@ -49,3 +54,43 @@ internal class LottieEffect(private val kind: Kind, private val colors: List<Lot
         private fun channel(value: Float): Int = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
     }
 }
+
+/** After Effects' Gaussian Blur: how much of it, and in which directions (1 is both, 2 level, 3 upright). */
+internal class LottieBlur(private val amount: LottieProp, private val directions: LottieProp?) {
+    /** How wide edges fade out at [frame], as [Path.blurred] counts it. */
+    fun at(frame: Float): Float {
+        // In one direction only it is left out: no renderer smears.
+        if (directions != null && directions.at(frame)[0] >= 1.5f) return 0f
+        return max(0f, amount.at(frame)[0]) * SOFTNESS
+    }
+}
+
+/** After Effects' Drop Shadow. */
+internal class LottieShadow(
+    private val color: LottieProp,
+    private val opacity: LottieProp,
+    private val direction: LottieProp,
+    private val distance: LottieProp,
+    private val softness: LottieProp,
+    private val only: LottieProp,
+) {
+    fun at(frame: Float): Now {
+        val c = color.at(frame)
+        // Clockwise from straight up.
+        val angle = direction.at(frame)[0] * PI.toFloat() / 180f
+        val far = distance.at(frame)[0]
+        return Now(
+            FloatArray(3) { c.getOrElse(it) { 0f }.coerceIn(0f, 1f) },
+            (opacity.at(frame)[0] / 255f).coerceIn(0f, 1f),
+            far * sin(angle), -far * cos(angle),
+            max(0f, softness.at(frame)[0]) * SOFTNESS,
+            only.at(frame)[0] >= 0.5f,
+        )
+    }
+
+    /** The shadow at one frame, moved by ([x], [y]); with [only], what throws it is not drawn. */
+    class Now(val color: FloatArray, val opacity: Float, val x: Float, val y: Float, val blur: Float, val only: Boolean)
+}
+
+/** How wide an edge fades out for 1 of an effect's softness or blurriness: sigma is 0.3 of it. */
+private const val SOFTNESS = 0.6f

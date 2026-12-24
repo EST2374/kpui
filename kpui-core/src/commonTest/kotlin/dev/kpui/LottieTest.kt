@@ -310,8 +310,81 @@ class LottieTest {
         // The first in the list comes first: the tint sees a red one, a fifth as bright as white.
         assertEquals(rgba(0x3636FF80), color(fill, tint))
         assertEquals(rgb(0x000000), color(effect(20, "[0,0,1,1]", "[1,1,1,1]", "100", on = 0)), "switched off")
-        assertEquals(rgb(0x000000), color(effect(29, "4")), "one that is not known changes nothing")
+        assertEquals(rgb(0x000000), color(effect(29, "4")), "a blur leaves colours alone")
         assertEquals(rgb(0x000000), color(effect(21, "0")), "nor does one without its values")
+    }
+
+    /** What [layer] writes at [size] times its own size. */
+    private fun ops(layer: String, size: Float = 1f): List<DrawOp> {
+        val scene = Scene()
+        Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[$layer]}""").paint(scene, 0f, 0f, 0f, 100f * size, 100f * size)
+        return scene.ops
+    }
+
+    private fun left(path: Path): Float = (0 until path.coordinateCount step 2).minOf { path.coordinate(it) }
+    private fun top(path: Path): Float = (1 until path.coordinateCount step 2).minOf { path.coordinate(it) }
+
+    @Test
+    fun aShadowLiesUnderItsLayerSoftAndSeeThroughAsAWhole() {
+        fun shadow(only: Int = 0, on: Int = 1, opacity: Int = 51) =
+            ""","ef":[${effect(25, "[1,0,0,1]", "$opacity", "90", "10", "5", "$only", on = on)}]"""
+        // Ten to the right (its direction is clockwise from straight up), at a fifth of its opacity.
+        val all = ops(square(black, extra = shadow()), size = 2f)
+        assertEquals(listOf(0.2f), all.filterIsInstance<DrawOp.PushLayer>().map { it.opacity })
+        val (under, over) = all.filterIsInstance<DrawOp.Vector>()
+        assertEquals(listOf<Color?>(rgb(0xFF0000), Color.Black), listOf(under.fill, over.fill))
+        assertEquals(80f, left(under.path), 0.01f)
+        assertEquals(60f, top(under.path), 0.01f)
+        assertEquals(60f, left(over.path), 0.01f)
+        assertEquals(6f, under.path.blur, 0.01f)
+        assertEquals(0f, over.path.blur)
+        assertEquals(listOf<Color?>(rgb(0xFF0000)), ops(square(black, extra = shadow(only = 1))).filterIsInstance<DrawOp.Vector>().map { it.fill })
+        assertEquals(1, ops(square(black, extra = shadow(on = 0))).filterIsInstance<DrawOp.Vector>().size)
+        assertEquals(1, ops(square(black, extra = shadow(opacity = 0))).filterIsInstance<DrawOp.Vector>().size)
+        assertEquals(0, ops(square(black, extra = shadow(opacity = 255))).filterIsInstance<DrawOp.PushLayer>().size)
+    }
+
+    @Test
+    fun aBlurIsMeasuredWhereAfterEffectsMeasuresIt() {
+        fun blur(layer: String, size: Float = 1f) = ops(layer, size).filterIsInstance<DrawOp.Vector>().single().path.blur
+        fun soft(vararg values: String) = ""","ef":[${effect(29, *values)}]"""
+        assertEquals(6f, blur(square(black, extra = soft("10", "1"))), 0.01f)
+        assertEquals(12f, blur(square(black, extra = soft("10", "1")), size = 2f), 0.01f)
+        assertEquals(0f, blur(square(black, extra = soft("10", "2"))), "in one direction only it is left out")
+        // A shape is blurred as it stands on the stage, a solid layer before it is sized.
+        val half = """"ks":{"s":{"k":[50,50]}}"""
+        assertEquals(6f, blur(square(black, extra = soft("10", "1")).replace(""""ks":{}""", half)), 0.01f)
+        assertEquals(3f, blur("""{"ty":1,"ind":1,"ip":0,"op":30,"st":0,$half,"sw":40,"sh":40,"sc":"#000000"${soft("10", "1")}}"""), 0.01f)
+        // Two after each other are one, as wide as the way across both.
+        val twice = ""","ef":[${effect(29, "30", "1")},${effect(29, "40", "1")}]"""
+        assertEquals(30f, blur(square(black, extra = twice)), 0.01f)
+    }
+
+    @Test
+    fun aMaskFadesOutAndIsWiderOrNarrowerThanItsPath() {
+        fun masked(more: String, paint: String = black, mode: String = "a") = square(
+            paint,
+            ""","masksProperties":[{"mode":"$mode","inv":false,"o":{"k":100},$more,
+                "pt":{"k":{"v":[[40,40],[60,40],[60,60],[40,60]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],"c":true}}}]""",
+        )
+        fun shape(more: String) = painted(masked(more)).single().second.clips.single().shapes.single()
+        assertEquals(7.6f, shape(""""f":{"k":[10,10]}""").blur, 0.01f)
+        assertEquals(3.8f, shape(""""f":{"k":[0,10]}""").blur, 0.01f)
+        assertEquals(0f, shape(""""f":{"k":[0,0]}""").blur)
+        val wider = shape(""""x":{"k":6}""")
+        assertEquals(34f, left(wider), 0.05f)
+        assertEquals(34f, top(wider), 0.05f)
+        assertEquals(1, (0 until wider.verbCount).count { wider.verb(it) == Path.Verb.Move })
+        val narrower = shape(""""x":{"k":-6}""")
+        assertEquals(46f, left(narrower), 0.05f)
+        assertEquals(46f, top(narrower), 0.05f)
+        assertEquals(emptyList(), painted(masked(""""x":{"k":-11}""")).flatMap { it.second.clips.single().shapes }.filter { it.verbCount > 0 }, "nothing is left of it")
+        // Of two shapes the lower one would shine through at a soft edge if each were cut alone.
+        val two = """$black,{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}"""
+        fun layers(layer: String) = ops(layer).filterIsInstance<DrawOp.PushLayer>().map { it.blend }
+        assertEquals(emptyList(), layers(masked(""""x":{"k":0}""", two)))
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers(masked(""""f":{"k":[9,9]}""", two)))
+        assertEquals(emptyList(), layers(masked(""""f":{"k":[9,9]}""")))
     }
 
     @Test

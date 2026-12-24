@@ -230,6 +230,20 @@ class LottieTextTest {
     }
 
     @Test
+    fun aMaskCutsWhatNoPathCutsAsALayer() {
+        val mask = ""","masksProperties":[{"mode":"a","inv":false,"o":{"a":0,"k":100},"pt":{"a":0,"k":{"v":[[0,0],[9,0],[9,9]],
+            "i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]"""
+        val system = TextLayoutCache(FakeTextSystem())
+        fun layers(text: String): List<BlendMode> {
+            val scene = Scene()
+            animation(layer("""{"t":0,"s":${document(text)}}""", extra = mask)).paint(scene, 0f, 0f, 0f, 100f, 100f, system)
+            return scene.ops.filterIsInstance<DrawOp.PushLayer>().map { it.blend }
+        }
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers("xyz"))
+        assertEquals(emptyList(), layers("AB"), "letters with shapes are cut one by one")
+    }
+
+    @Test
     fun aTextCutsTheLayerBelowItAsAMatte() {
         val below = """{"ty":1,"ind":2,"ip":0,"op":30,"st":0,"sw":100,"sh":100,"sc":"#ff0000","ks":{},"tt":1}"""
         val scene = Scene()

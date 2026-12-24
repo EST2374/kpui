@@ -210,6 +210,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Path.blurred(blur)` gives a path a soft edge wherever it is drawn, filled,
   stroked or as part of a `PathClip`, in every renderer. `BlendMode.Mask` is a layer that keeps of
   the layer around it only what it covers.
+- `kpui-core`: soft masks, shadows and blurs of a Lottie are drawn (roadmap K17): a mask's feather
+  and expansion, and the effects Gaussian Blur and Drop Shadow. An image or a text in a system
+  font is cut along its mask, no longer by the box around it.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.

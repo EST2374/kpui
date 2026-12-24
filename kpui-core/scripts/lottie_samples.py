@@ -6,7 +6,7 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, merged paths, blend modes, and effects.
+the even-odd rule, merged paths, blend modes, effects, soft masks and shadows.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -648,9 +648,90 @@ def effects():
     return with_letters(comp("effects", 400, 220, layers + [solid(20, "#ffffff", 400, 220)], assets=assets))
 
 
+def soft_masks():
+    """Masks that fade out: one, several, on a layer that is turned and sized, and over an image's worth of shapes."""
+    square = [(-26, -26), (26, -26), (26, 26), (-26, 26)]
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+
+    def cut(kind, *where, f=0, **more):
+        made = mask(kind, square, **more) if not where else round_mask(kind, *where, **more)
+        made["f"] = f if isinstance(f, dict) else fixed(f, f)
+        return made
+
+    def tile(index, at, color, *cuts, **more):
+        body = [group(box(0, 0, 90, 90), fill(*color)), group(box(0, 0, 100, 100), fill(0.98, 0.78, 0.3))]
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+        layer["hasMask"] = True
+        layer["masksProperties"] = list(cuts)
+        return layer
+
+    wide = solid(8, "#e8574f", 200, 60)
+    wide["ks"] = layer_transform(p=(350, 150), a=(100, 30), s=(45, 45), r=20)
+    wide["hasMask"] = True
+    wide["masksProperties"] = [mask("a", [(30, 10), (170, 10), (170, 50), (30, 50)])]
+    wide["masksProperties"][0]["f"] = fixed(40, 40)
+    layers = [
+        tile(1, 0, blue, cut("a", f=moving((0, [4, 4]), (59, [40, 40])))),
+        tile(2, 1, red, cut("s", 0, 0, 26, f=20)),
+        tile(3, 2, green, cut("a", -14, 0, 20, f=16), cut("a", 14, 0, 20, f=16)),
+        tile(4, 3, blue, cut("a", f=10), cut("i", 8, 8, 24, f=10)),
+        tile(5, 4, red, cut("a", f=12, o=60), r=30),
+        tile(6, 5, green, cut("a", 0, 0, 30, f=24), cut("a", 0, 0, 12)),
+        tile(7, 6, blue, cut("a", 0, 0, 20, f=12, inv=True), s=(80, 80)),
+        wide,
+    ]
+    return comp("softmasks", 400, 200, layers + [solid(20, "#ffffff", 400, 200)])
+
+
+def shadows():
+    """Drop shadows and blurs: of shapes, a turned solid, a text and a precomposition."""
+    still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+
+    def effect(kind, *values):
+        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+    def shadow(color=(0, 0, 0, 1), opacity=128, direction=135, distance=10, softness=12, only=0):
+        return effect(25, color, opacity, direction, distance, softness, only)
+
+    def blur(amount, directions=1):
+        return effect(29, amount, directions, 0)
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    pair = [group(circle(-12, -8, 30), fill(*red)), group(box(8, 8, 36, 30), fill(*blue))]
+
+    def tile(index, at, body, *efs, **more):
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+        layer["ef"] = list(efs)
+        return layer
+
+    plate = solid(7, "#4fa37a", 60, 40)
+    plate["ks"] = layer_transform(p=(250, 150), a=(30, 20), r=moving((0, 0), (59, 90)))
+    plate["ef"] = [shadow(opacity=200, direction=90, distance=12, softness=8)]
+    words = text_layer(8, says("LOTTO", 26), layer_transform(p=(316, 160)))
+    words["ef"] = [shadow(color=(0.35, 0.2, 0.55, 1), opacity=255, distance=5, softness=6)]
+    inside = {"ddd": 0, "ind": 9, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600,
+              "st": 0, "bm": 0, "ks": layer_transform(p=(50, 250), a=(50, 50), s=(80, 80)), "ef": [blur(moving((0, 0), (59, 30)))]}
+    veiled = tile(10, 9, [group(box(0, 0, 70, 70), fill(*blue))], shadow(softness=20))
+    veiled["hasMask"] = True
+    veiled["masksProperties"] = [round_mask("a", 0, 0, 24)]
+    assets = [{"id": "inside", "layers": [tile(1, 0, pair)]}]
+    layers = [
+        tile(1, 0, pair, shadow()),
+        tile(2, 1, pair, shadow(softness=0, distance=moving((0, 0), (59, 20)))),
+        tile(3, 2, pair, shadow(opacity=255, softness=30, distance=0, color=(0.98, 0.6, 0.1, 1))),
+        tile(4, 3, pair, shadow(only=1)),
+        tile(5, 4, pair, blur(moving((0, 2), (59, 24)))),
+        tile(6, 5, pair, shadow(distance=8, direction=moving((0, 0), (59, 360))), r=30, s=(70, 70), o=70),
+        plate, words, inside, veiled,
+        tile(11, 10, [group(box(0, 0, 50, 50), gradient("gf", fixed(-25, 0), fixed(25, 0), SUNSET))], blur(12), s=(150, 60)),
+        tile(12, 11, [group(circle(0, 0, 40), stroke(*green, 6))], shadow(opacity=220, softness=6), blur(6)),
+    ]
+    return with_letters(comp("shadows", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

@@ -430,7 +430,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     differ, and every GPU renderer is within 1 of 255 of the CPU reference).
     And text along a path (0.13 to 0.22 %).
     The effects that change colours, Fill, Tint and Tritone, are drawn, too (0.0 %).
-    *Not yet:* the other effects (blur, drop shadow), a mask's feather and expansion, expressions.
+    A mask's feather and expansion and the effects Gaussian Blur and Drop Shadow as well
+    (`Path.blurred`, `BlendMode.Mask`; no pixel is far from Skottie's, which does not know the
+    expansion).
+    *Not yet:* the other effects, layer styles, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A

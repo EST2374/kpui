@@ -176,12 +176,19 @@ internal class LottieText(
     /** What it says at [frame]: a text changes at once, from one keyframe to the next. */
     fun documentAt(frame: Float): LottieTextDocument? = documents.lastOrNull { it.time <= frame } ?: documents.firstOrNull()
 
+    /** Whether any letter it shows at [frame] has no shape in the file. */
+    fun needsFont(frame: Float, measure: (LottieFont, String) -> Float): Boolean =
+        laidOut(documentAt(frame) ?: return false, measure).any { it.glyph == null && !it.text.isBlank() }
+
+    private fun laidOut(document: LottieTextDocument, measure: (LottieFont, String) -> Float): List<LottieLetter> =
+        document.laidOut ?: layOut(document, measure).also { document.laidOut = it }
+
     /**
      * The letters of [document] at [frame], in the order they are drawn. [measure] tells how wide
      * a system font sets a text at size 100, where the file has no outline of a letter.
      */
     fun letters(document: LottieTextDocument, frame: Float, measure: (LottieFont, String) -> Float): List<LottiePlacedLetter> {
-        val letters = document.laidOut ?: layOut(document, measure).also { document.laidOut = it }
+        val letters = laidOut(document, measure)
         if (letters.isEmpty()) return emptyList()
         val walk = path?.at(frame)
         if (animators.isEmpty() && walk == null) {
