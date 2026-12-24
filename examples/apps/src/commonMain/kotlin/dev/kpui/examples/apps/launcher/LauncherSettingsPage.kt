@@ -124,6 +124,13 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
             }
         }
         shapeRow()
+        settingRow("Apps in the dock") {
+            for (size in LauncherSettings.DOCK_SIZES) {
+                choice("dock-size-$size", if (size == 0) "Off" else "$size", settings.dockSize == size, if (size == 0) "No dock" else "Up to $size") {
+                    model.changeSettings { it.copy(dockSize = size) }
+                }
+            }
+        }
         settingRow("Notification badges") {
             choice("badges-on", "Count", settings.badges && settings.badgeStyle == BadgeStyle.Count) {
                 model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Count) }

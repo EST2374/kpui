@@ -456,6 +456,8 @@ data class LauncherSettings(
     val grid: HomeGrid = HomeGrid.FourByFive,
     /** How app icons are cut. */
     val iconShape: IconShape = IconShape.System,
+    /** How many apps the dock takes, one of [DOCK_SIZES]; 0 hides it. */
+    val dockSize: Int = LauncherModel.DOCK_SIZE,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -471,11 +473,15 @@ data class LauncherSettings(
         "search-engine" to searchEngine.name.lowercase(),
         GRID to grid.key,
         "icon-shape" to iconShape.name.lowercase(),
+        "dock-size" to dockSize.toString(),
     )
 
     companion object {
         /** The key of [grid], which the layout's text needs to be read ([LauncherLayout.grid]). */
         const val GRID = "grid"
+
+        /** What the settings offer for [dockSize]. Fewer than five need no choice: the dock spreads what is in it. */
+        val DOCK_SIZES: List<Int> = listOf(0, LauncherModel.DOCK_SIZE, 6, LauncherModel.MAX_DOCK_SIZE)
 
         /** The settings in [map], with the default for every key it lacks or does not know. */
         fun of(map: Map<String, String>): LauncherSettings {
@@ -493,6 +499,7 @@ data class LauncherSettings(
                 searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
                 grid = HomeGrid.of(map[GRID]),
                 iconShape = IconShape.entries.firstOrNull { it.name.lowercase() == map["icon-shape"] } ?: default.iconShape,
+                dockSize = map["dock-size"]?.toIntOrNull()?.takeIf { it in DOCK_SIZES } ?: default.dockSize,
             )
         }
     }
@@ -666,8 +673,9 @@ class LauncherModel(
     val grid: HomeGrid get() = settings.grid
 
     /**
-     * The ids of the apps in the dock, left to right, at most [DOCK_SIZE]. Apps that were
-     * uninstalled leave it when the apps are read again ([refresh]).
+     * The ids of the apps in the dock, left to right, at most as many as the settings say. A
+     * hidden dock keeps its apps ([dockShown]). Apps that were uninstalled leave it when the apps
+     * are read again ([refresh]).
      */
     var dockIds by state(initialDock(dock))
         private set
@@ -1064,8 +1072,11 @@ class LauncherModel(
     /** How many notifications [app] has, as its badge shows them; 0 when badges are off. */
     fun badge(app: LauncherApp): Int = if (settings.badges) badges[app.id] ?: 0 else 0
 
-    /** Whether the dock has room for another app. */
-    val dockIsFull: Boolean get() = dockIds.size >= DOCK_SIZE
+    /** Whether the home screen has a dock: the settings can hide it. */
+    val dockShown: Boolean get() = settings.dockSize > 0
+
+    /** Whether the dock has no room for another app. */
+    val dockIsFull: Boolean get() = dockIds.size >= settings.dockSize
 
     /**
      * What the cells of page [index] show, in reading order: without the app being dragged, and
@@ -1439,14 +1450,16 @@ class LauncherModel(
     fun addToHome(app: LauncherApp) {
         menu = null
         if (isOnHome(app)) return
-        val target = pages.indices.firstOrNull { firstFree(it) >= 0 } ?: -1
-        val newPages = if (target >= 0) {
-            pages.mapIndexed { i, cells -> if (i == target) cells.toMutableList().apply { set(firstFree(i), app.id) } else cells }
-        } else {
-            pages + listOf(emptyPage().toMutableList().apply { set(0, app.id) })
-        }
+        val newPages = withApp(pages, app.id)
         changeLayout(dockIds, newPages)
-        page = if (target >= 0) target else newPages.lastIndex
+        page = newPages.indexOfFirst { app.id in it }
+    }
+
+    /** [pages] with the app [id] on the first free cell, or on a new page when every one is full. */
+    private fun withApp(pages: List<List<String?>>, id: String): List<List<String?>> {
+        val target = pages.indices.firstOrNull { firstFree(it, pages[it]) >= 0 }
+            ?: return pages + listOf(emptyPage().toMutableList().apply { set(0, id) })
+        return pages.mapIndexed { i, cells -> if (i == target) cells.toMutableList().apply { set(firstFree(i, cells), id) } else cells }
     }
 
     /**
@@ -1573,11 +1586,18 @@ class LauncherModel(
             catalog.shapeIcons(settings.iconShape)
             apps = sorted(catalog.apps())
         }
-        if (grid == before.grid) return save()
-        // The pages and the widgets go along.
-        val moved = regrid(pages, widgets, before.grid, grid)
-        widgets = moved.widgets
-        changeLayout(dockIds, moved.pages)
+        val inDock = if (dockShown) dockIds.take(settings.dockSize) else dockIds
+        if (grid == before.grid && inDock.size == dockIds.size) return save()
+        // The pages and the widgets go along with the grid.
+        var newPages = pages
+        if (grid != before.grid) {
+            val moved = regrid(pages, widgets, before.grid, grid)
+            widgets = moved.widgets
+            newPages = moved.pages
+        }
+        // What a smaller dock has no room for goes to the pages, unless it is there already.
+        for (id in dockIds.drop(inDock.size)) if (app(id)?.let { isOnHome(it) } == false) newPages = withApp(newPages, id)
+        changeLayout(inDock, newPages)
     }
 
     /** Asks the platform to let the launcher read notifications, for the badges. */
@@ -2133,7 +2153,7 @@ class LauncherModel(
         }
         is DropSlot.Dock -> {
             val count = dockIds.count { it != id }
-            if (count >= DOCK_SIZE || id in folders) null else DropSlot.Dock(slot.index.coerceIn(0, count))
+            if (count >= settings.dockSize || id in folders) null else DropSlot.Dock(slot.index.coerceIn(0, count))
         }
         is DropSlot.Folder -> {
             // An app onto another app or a folder; a folder goes into nothing, and an app back
@@ -2243,7 +2263,9 @@ class LauncherModel(
     /** The saved dock if there is one, else [fallback], else the first apps; without uninstalled apps. */
     private fun initialDock(fallback: List<String>): List<String> {
         val ids = LauncherLayout.parse(store.load())?.dock ?: fallback.ifEmpty { apps.take(DOCK_SIZE).map { it.id } }
-        return ids.filter { id -> app(id) != null }.distinct().take(DOCK_SIZE)
+        // A hidden dock still has its apps, however many they were.
+        val size = if (settings.dockSize > 0) settings.dockSize else MAX_DOCK_SIZE
+        return ids.filter { id -> app(id) != null }.distinct().take(size)
     }
 
     /** The saved folders, with their installed apps that are not in another folder (the dock may hold them too). */
@@ -2310,8 +2332,11 @@ class LauncherModel(
     }
 
     companion object {
-        /** How many apps the dock holds. */
+        /** How many apps the dock takes, unless the settings say something else. */
         const val DOCK_SIZE = 5
+
+        /** The most apps the settings let the dock take: seven icons still tell apart on a small phone. */
+        const val MAX_DOCK_SIZE = 7
 
         /** How long the hint of a double tap that could not lock stays. */
         const val LOCK_HINT_MILLIS = 4_000L
