@@ -401,6 +401,31 @@ class CameraTest {
     }
 
     @Test
+    fun theScreenStaysOnWhileFilmingAndCountingDown() {
+        val (window, model) = open()
+        window.renderFrame()
+        assertFalse(window.screenKeptOn, "a preview nobody uses may go dark")
+        model.nextTimer()
+        model.shutter()
+        window.renderFrame()
+        assertTrue(window.screenKeptOn, "the self-timer runs")
+        window.advance(3000)
+        window.renderFrame()
+        assertFalse(window.screenKeptOn)
+
+        model.nextTimer()
+        model.nextTimer()
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        window.renderFrame()
+        assertTrue(model.recording)
+        assertTrue(window.screenKeptOn, "a video runs")
+        model.shutter()
+        window.renderFrame()
+        assertFalse(window.screenKeptOn)
+    }
+
+    @Test
     fun goingAwayWhileFilmingKeepsTheVideo() {
         val camera = SampleCamera()
         val (_, model) = open(camera)

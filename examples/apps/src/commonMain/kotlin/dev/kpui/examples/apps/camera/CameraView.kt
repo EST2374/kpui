@@ -70,6 +70,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     override fun render(): Element = surface(themes) {
         // Black under the system bars; `surface` keeps the camera out of them.
         col(); bg(Color.Black)
+        // Nobody touches the phone while it films or counts down, and the screen going dark would
+        // send the app away, which ends the video.
+        if (model.recording || model.countdown != null) keepScreenOn()
         val pending = model.pending
         when (val status = model.status) {
             is CameraState.NoAccess -> noAccess(status.forGood)
