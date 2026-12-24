@@ -4,6 +4,8 @@ import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log2
@@ -14,7 +16,7 @@ import kotlin.math.sin
 private val mapsAccent = rgb(0x1F7A4D)
 
 /** The blue of the dot that says "you are here". */
-private val hereBlue = rgb(0x2F6FED)
+internal val hereBlue = rgb(0x2F6FED)
 
 /** What shows where no tile has come yet: the grey of OpenStreetMap's land. */
 private val ground = rgb(0xE6E4DF)
@@ -115,6 +117,41 @@ internal class HereWedge(val model: MapsModel) : View() {
 }
 
 /**
+ * The phone's dot with its wedge, and around it how sure the phone is of its place. A view of
+ * its own, so that the dot gliding over a map that stays where it is ([MapsModel.here]) draws
+ * this and not the map anew. It stands on the map's middle, where the camera looks.
+ */
+internal class HereDot(val model: MapsModel) : View() {
+    private val wedge = HereWedge(model)
+
+    override fun render(): Element = div {
+        absolute(); left(0.px); top(0.px); size(0.px)
+        val fix = model.here ?: return@div
+        val camera = model.camera
+        val x = camera.offsetX(fix.point)
+        val y = camera.offsetY(fix.point)
+        val radius = (fix.accuracy / Mercator.metresPerPixel(fix.point.latitude, camera.zoom)).toFloat()
+        // How sure the phone is, when that is more than the dot itself covers.
+        if (radius > HereWedge.DOT) {
+            div {
+                id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
+                roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
+            }
+        }
+        // Which way it points: a wedge in front of the dot.
+        div {
+            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
+            child(wedge)
+        }
+        div {
+            id("here"); absolute(); left((x - HereWedge.DOT).px); top((y - HereWedge.DOT).px); size((HereWedge.DOT * 2).px)
+            roundedFull(); bg(hereBlue); border(3.px, Color.White); shadowMd()
+            role(Role.Image); label("Your place")
+        }
+    }
+}
+
+/**
  * The map itself: the tiles under the camera, the phone's place and the marker of the place
  * shown. A view of its own, so that a drag, which moves the camera many times a second,
  * renders this and not the search and the buttons over it.
@@ -130,7 +167,7 @@ internal class MapSurface(val model: MapsModel) : View() {
     // Whether the drag turns the map instead of moving it.
     private var turns = false
 
-    private val wedge = HereWedge(model)
+    private val dot = HereDot(model)
 
     override fun render(): Element = div {
         val accent = theme.palette.accent
@@ -200,7 +237,7 @@ internal class MapSurface(val model: MapsModel) : View() {
             (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, wide, high, it) }
             // The wedge on the phone's dot points the way it points on the ground: up, on a map
             // that turns with it.
-            model.fix?.let { here(camera, it) }
+            child(dot)
         }
         // What is read and what stands on the ground stays upright on a turned map.
         div {
@@ -223,34 +260,11 @@ internal class MapSurface(val model: MapsModel) : View() {
             left = if ((routing || journeying) && desk) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
             bottom = when {
                 desk -> 10f
-                journeying -> JourneyPanels.BAR + 10f
+                journeying -> JourneyPanels.shownSheet(size.height, model.journey.sheetOpen) + 10f
                 routing && model.directions.editing == null -> DirectionsPanels.shownSheet(size.height, model.directions.collapsed) + 10f
                 else -> 10f
             },
         )
-    }
-
-    private fun Div.here(camera: MapCamera, fix: MapFix) {
-        val x = camera.offsetX(fix.point)
-        val y = camera.offsetY(fix.point)
-        val radius = (fix.accuracy / Mercator.metresPerPixel(fix.point.latitude, camera.zoom)).toFloat()
-        // How sure the phone is, when that is more than the dot itself covers.
-        if (radius > DOT) {
-            div {
-                id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
-                roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
-            }
-        }
-        // Which way it points: a wedge in front of the dot.
-        div {
-            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
-            child(wedge)
-        }
-        div {
-            id("here"); absolute(); left((x - DOT).px); top((y - DOT).px); size((DOT * 2).px)
-            roundedFull(); bg(hereBlue); border(3.px, Color.White); shadowMd()
-            role(Role.Image); label("Your place")
-        }
     }
 
     // A pin: a round head on a short stem that stands on the place.
@@ -266,7 +280,7 @@ internal class MapSurface(val model: MapsModel) : View() {
         }
     }
 
-    // Places' names over the tiles, each with its middle on its point, or beside its dot. They
+    // Places' names over the tiles, each with its middle on its point, or beside its mark. They
     // keep their size while two fingers zoom, and no tile's edge cuts them.
     // On a turned map the streets' names are written here as well, each along its street as it
     // now lies, and the way round that reads from the left.
@@ -318,11 +332,12 @@ internal class MapSurface(val model: MapsModel) : View() {
                 }
                 val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
                 val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
+                val transit = name.transit
+                if (transit != null) stopMark(transit, x, y, name.mark, palette.land)
+                if (!name.named) continue
                 val laid = layout(name.text, style)
-                if (name.dotted) {
-                    val dot = if (name.kind == LabelKind.Station) 3.5f else 2.5f
-                    quad(Rect(x - dot, y - dot, dot * 2f, dot * 2f), ink, radius = dot, borderWidth = 1f, borderColor = palette.land)
-                    text(name.text, x + dot + 4f, y - laid.height / 2f, style)
+                if (transit != null) {
+                    text(name.text, x + name.beside, y - laid.height / 2f, style)
                 } else {
                     text(name.text, x - laid.width / 2f, y - laid.height / 2f, style)
                 }
@@ -405,12 +420,25 @@ internal class MapSurface(val model: MapsModel) : View() {
                 // A tap on the map ends the search for now: its panel and the keyboard go. The
                 // routes' sheet goes down to its header, so that the map shows past it.
                 event.window.blur()
+                val searched = model.searchOpen
                 model.closeSearch()
                 model.directions.collapse()
+                if (model.journey.active) model.journey.lower()
+                // On a stop it asks what leaves there, unless it was to put the search away.
+                if (!searched) model.tapStop(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
             }
         }
-        onLongPress { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
-        onContextMenu { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
+        onLongPress(::pin)
+        onContextMenu(::pin)
+    }
+
+    // A point pressed on the map is an answer, so the typing ends first. A tap takes the focus
+    // out of a field by itself, a finger that is held does not: a word the keyboard still has in
+    // hand would arrive after the point, take it out of the field again and leave the suggestions
+    // over the route.
+    private fun pin(event: MouseEvent) {
+        event.window.blur()
+        model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
     }
 
     private fun closer(event: MouseEvent) {
@@ -424,7 +452,6 @@ internal class MapSurface(val model: MapsModel) : View() {
     private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
 
     private companion object {
-        const val DOT = HereWedge.DOT
         const val HEAD = 26f
         const val STEM = 12f
 
@@ -451,15 +478,20 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Maps")
     private val surface = MapSurface(model)
+    private val searchFocus = FocusHandle()
     private val compass = MapCompass(model)
     private val panels = DirectionsPanels(model)
-    private val travel = JourneyPanels(model)
+    private val travel = JourneyPanels(model, panels)
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
+    private var leaving: Job? = null
 
     // A finger on the place's card: dragged down far enough, it takes the card away.
     private val cardDrag = SheetDrag()
+
+    // What the card of a stop shows.
+    private val board = DeparturesPanel(model, cardDrag)
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
@@ -473,7 +505,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav, back = model::back) { screen ->
+        navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 MapsScreen.Map -> map()
                 MapsScreen.Settings -> settings()
@@ -485,8 +517,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // The map and what lies over it
     // -----------------------------------------------------------------------------------------
 
+    // The field gives up the focus before what it belongs to closes: a word its keyboard still
+    // composes would come in afterwards and open the panel again, and a tap into a field that
+    // kept the focus would not.
+    private fun back(): Boolean {
+        searchFocus.blur()
+        panels.leaveFields()
+        return model.back()
+    }
+
     private fun Div.map() = div {
         id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
+        if (model.closesOnBack) onBack { back() }
         child(surface)
         val journeying = model.journey.active
         val routing = model.directions.open && !journeying
@@ -496,9 +538,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The buttons and the credit make room for the card or the routes' sheet instead of
         // lying under it.
         val lift = when {
-            journeying -> travel.lift(size.width)
+            journeying -> travel.lift(size.width, size.height)
             routing -> panels.lift(size.width, size.height)
-            open -> CARD_HEIGHT
+            open -> cardHeight(model.place, size.height)
             else -> 0f
         }
         // And they stay clear of what hangs from the top: on a short phone the zoom, which two
@@ -521,12 +563,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         if (journeying) {
             // The screen stays on while the journey's panels show (FEEDBACK 192).
             keepScreenOn()
-            with(travel) { panels(size.width) }
+            with(travel) { panels(size.width, size.height) }
         } else if (routing) {
             with(panels) { panels(size.width, size.height) }
         } else {
             model.cover(0f, 0f, 0f)
-            placeCard(open)
+            placeCard(open, size.height)
             searchPanel()
             searchBar()
         }
@@ -535,7 +577,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.searchBar() = div {
         absolute(); left(12.px); right(12.px); top(12.px); row(); itemsCenter(); gap(8.px)
         textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
+            id("search-field"); trackFocus(searchFocus); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
             onSubmit { model.submit() }
             onFocusChange { focused -> if (focused) model.openSearch() }
         }) { model.type(it) }
@@ -677,7 +719,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
     // trouble, when there is any, stands beside it.
-    // On a phone the line leaves the scale its room: it takes the shorter words there.
+    // On a phone the line leaves the scale its room: it takes the shorter words there, and the
+    // trouble stands above it.
     private fun Div.credit(narrow: Boolean) = div {
         val words = if (narrow) model.shortCredit else model.credit
         // The plates are of the map's own colours, light or dark, like the tiles they lie on.
@@ -685,7 +728,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val plate = if (dark) DarkMap.color(Color.White).withAlpha(0.85f) else Color.White.withAlpha(0.85f)
         val ink = if (dark) rgb(0xC9CDD0) else rgb(0x30363A)
         val warning = if (dark) rgb(0xF0A08F) else rgb(0x8A1F11)
-        row(); itemsCenter(); gap(6.px)
+        if (narrow) { col(); itemsEnd(); gap(2.px) } else { row(); itemsCenter(); gap(6.px) }
         model.trouble?.let { trouble ->
             text(trouble) { size(11.px); color(warning); bg(plate); px(6.px); py(2.px); rounded(6.px) }
         }
@@ -702,20 +745,37 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // The card of the place shown, along the bottom edge. It slides up and fades in, and out
     // again; on its way out it shows what it showed and takes no presses.
-    private fun Div.placeCard(open: Boolean) {
+    private fun Div.placeCard(open: Boolean, mapHeight: Float) {
         val place = model.place ?: carded
         if (model.place != null) carded = model.place
         if (place == null) return
+        if (!open && leaving == null) {
+            // Once it has faded it goes altogether: a stop's list would still take the finger
+            // from the map under it.
+            leaving = launch {
+                delay(CARD_OUT.toLong())
+                leaving = null
+                if (model.place == null) {
+                    carded = null
+                    notify()
+                }
+            }
+        }
+        val high = cardHeight(place, mapHeight)
         // The card slides on a box of its own: an animated translation moves an element's
         // children but not its own background (FEEDBACK.md, 186).
         div {
-            absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col()
+            absolute(); left(0.px); right(0.px); bottom(0.px); h(high.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
             // Under the finger at once, and back down where it rests when let go short.
             animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
-            placeCardBody(place, open)
+            if (showsDepartures(place)) with(board) { card(place, open) } else placeCardBody(place, open)
         }
     }
+
+    private fun showsDepartures(place: MapPlace?) = place?.kind == PlaceKind.Stop && model.routes != null
+
+    private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
@@ -732,35 +792,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             div {
                 row(); itemsCenter(); gap(8.px)
                 text(place.name) { flex1(); size(18.px); weight(FontWeight.Medium); ellipsis() }
-                if (open) {
-                    div {
-                        id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-                        role(Role.Button); label("Close")
-                        active { bg(palette.surfacePressed) }
-                        onClick { if (!cardDrag.wasDrag) model.closePlace() }
-                        icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
-                    }
-                }
+                if (open) placeClose(model, cardDrag)
             }
             if (place.detail.isNotEmpty()) text(place.detail) { size(13.px); color(palette.textMuted); ellipsis() }
             // A place with a name also says where it is; a pin's detail already does.
-            if (place.kind == PlaceKind.Found) text(place.point.label()) { size(12.px); color(palette.textMuted) }
+            if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
             div { flex1() }
-            if (open) {
-                div {
-                    row(); justifyEnd(); gap(8.px)
-                    if (model.canOpenElsewhere) {
-                        button("Open in another app") {
-                            id("place-elsewhere"); onClick { if (!cardDrag.wasDrag) model.openElsewhere() }
-                        }
-                    }
-                    if (model.routes != null) {
-                        button("Directions", ButtonVariant.Primary) {
-                            id("place-directions"); onClick { if (!cardDrag.wasDrag) model.directionsTo(place) }
-                        }
-                    }
-                }
-            }
+            if (open) placeButtons(model, place, cardDrag)
         }
     }
 
@@ -877,5 +915,30 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         const val CARD_OUT = 150
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
+    }
+}
+
+/** The button that closes a place's card, dragged by [drag]. */
+internal fun Div.placeClose(model: MapsModel, drag: SheetDrag) = div {
+    val palette = theme.palette
+    id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+    role(Role.Button); label("Close")
+    active { bg(palette.surfacePressed) }
+    onClick { if (!drag.wasDrag) model.closePlace() }
+    icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
+}
+
+/** What can be done with [place], along the bottom of its card. */
+internal fun Div.placeButtons(model: MapsModel, place: MapPlace, drag: SheetDrag) = div {
+    row(); justifyEnd(); gap(8.px); flexNone()
+    if (model.canOpenElsewhere) {
+        button("Open in another app") {
+            id("place-elsewhere"); onClick { if (!drag.wasDrag) model.openElsewhere() }
+        }
+    }
+    if (model.routes != null) {
+        button("Directions", ButtonVariant.Primary) {
+            id("place-directions"); onClick { if (!drag.wasDrag) model.directionsTo(place) }
+        }
     }
 }

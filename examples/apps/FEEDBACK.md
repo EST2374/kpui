@@ -1871,3 +1871,26 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `scene3d` no longer take a picture off screen as large as the window. *Open:* what a
     phone saves by it is not measured yet; the weather's 24 frames a second are not asked for,
     since they only go evenly into a screen faster than 60 Hz.
+239. **What fades away still takes the finger (W8).** The card of a place stays in the tree while
+    it fades, and afterwards at an opacity of 0; as soon as the card held a list that scrolls,
+    the invisible list would have taken the drags meant for the map under it, and a test that
+    asks `shows(...)` still found its words. The view now starts a coroutine that takes the card out
+    once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
+    elements at an opacity of 0 having no hitboxes.
+235. **A `navHost`'s `back` is not asked on its first screen (W8, W7).** `navHost(nav, back =
+    model::back)` reads as if every back went through the model, which closes its search, its
+    card and its route before it pops. But the host registers its handler only while
+    `nav.canPop`, and rightly so, or Android would never leave the app; so with a route open
+    over the map, back closed Maps. The tests called `model.back()` and were content. *Now:* the
+    map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
+    *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
+    model.somethingOpen })`), and tests that press `window.back()`.
+236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
+    stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
+    every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
+    turned in the hand draws this and not the map". Neither did anything: a state property notifies
+    its entity, and every view that read anything of the model rendered with every step (four
+    views a step instead of one, found by a test that counted them). *Now:* what moves is in small
+    entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
+    that a change reaches every reader of the entity, and a way for a test to name the views that
+    rendered (`FrameStats` only counts them; the inspector knows).

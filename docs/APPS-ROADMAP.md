@@ -2123,6 +2123,106 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
   while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
   `TouchTest`. Left: the feel of it on the S24.
+- **What leaves a stop, tapped on the map.** A tap on a station or a stop (its dot or its
+  name) opens its card with the next departures: the line's badge, where it goes, the platform,
+  the minutes until it leaves (the time itself from an hour on), a delay in red with the
+  timetable's time struck through, a cancelled line struck through. A station or stop found by
+  the search has the same card. The departures come from Transitous too (MOTIS's `stoptimes`,
+  `Departures.kt`), asked by the place, since the map's tiles know no ids of the timetables:
+  every stop within 150 m, so that a square's trams and its underground are on one list, with
+  the stop's own name where it differs. One request when the card opens, one for "Refresh" and
+  one for "Later"; in between the minutes count down by the phone's clock and what has left
+  drops off the list. Not while the directions or a journey are open, and not on a server's
+  pictures, whose names nobody knows. Nine cases in `DeparturesTest`, one of them reading an
+  answer recorded once from the real server (Wien Hauptbahnhof, 23 December),
+  `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
+  platforms lie further than 150 m from its name on the map shows only a part of its lines;
+  the tap on a departure, which could show the line's way and its stops.
+- **Back closes what lies over the map.** The system's back left the app with a route open: a
+  `navHost` asks its `back` only while a screen lies below the one shown, and the map is the
+  first (FEEDBACK 235). The map has its own `onBack` now, while a journey, the directions, the
+  search or a place's card is open. And a point held on the map while a word is being typed
+  ends the typing first, so that the suggestions no longer come back over the route. Found in
+  the test of sprint 5 on the S24; two cases in `RoutesTest` press the window's back and hold a
+  finger, where the tests before called the model.
+- **A journey says where one is, and back leads to the routes** (from EST's notes, 23 December).
+  The bar along the bottom of a journey is a sheet now: under the arrival it marks the
+  traveller's place on the route ("At Town Hall", "Between Town Hall and Harbour", "180 m from
+  Town Hall"; by the timetable while the phone says nothing) and lists the steps still ahead with
+  platforms, delays and the stops of the line one is on. What lies behind is folded away. A drag
+  or a tap on the map lowers it to its header. Back during a journey goes to the list of routes
+  instead of the route's details, asked for anew when it is older than five minutes, and the
+  journey left stays on top of the list with "Go on". Four cases in `MapsJourneyTest`,
+  `maps-journey*` screenshots. Left: the look at it on the S24.
+- **The phone's dot glides** (from EST's notes, 23 December). The phone says where it is every
+  two seconds; the dot goes from one place to the next in that time at an even pace, and the map
+  that follows it goes along, instead of hopping. It takes no step smaller than half a pixel, so
+  that a walker costs three or four frames a second and not thirty; whoever asked for less motion
+  sees none, and a place outside the map or after a while away is jumped to. The journey reckons
+  with the phone's last word, not with the dot. What moves (the camera, the dot, the way the phone
+  points) is kept apart from `MapsModel` now: before, every step of a drag and every word of the
+  compass rendered the search and the buttons over the map as well (FEEDBACK 236). Two cases in
+  `MapsTest`. Left: the look at it, and its battery use on a tram, on the S24.
+- **Disruptions, and another way** (from EST's notes, 23 December). What the operators say about a
+  line (`alerts` in MOTIS's answers) stands with its ride in the list, the route's details and the
+  journey: works, strikes, a line that does not run in full view, what is only about the stops (a
+  lift out of order) behind one line. A journey says when a line ahead is cancelled, when a change
+  cannot be made any more or a later run took its place, and when a line has left before one was
+  at its stop; "Find another way" asks for routes from where the phone is, or aboard from the next
+  stop at the time it gets there. When the connection is missing from the server's answer, its
+  lines are asked for one by one (`trip`), at most as often as before. How much there is depends
+  on the operators: seen on 23 December, notices in Paris, Helsinki and the Netherlands, live
+  times and cancellations in Graz, none of either for Vienna's underground. Six cases in
+  `MapsJourneyTest`, a recorded answer from Paris in `RoutesTest`, `maps-notices*` and
+  `maps-trouble*` screenshots. Left: a real cancellation seen on the way.
+- **A journey goes on without the app** (from EST's notes, 23 December). With another app on
+  screen, or the screen off, a notification says what to do now ("Tram 1 towards Harbour, leaves
+  08:52 +3 from Town Hall", "Get off at Harbour, 2 stops left"), opens Maps with a tap and ends
+  the journey with "End"; its few letters ("08:52", "2 stops") stand beside the clock, in kpui's
+  own status bar (LAUNCHER-ROADMAP.md, H17) and, where Android 16 grants it, in the phone's.
+  What goes wrong while nobody looks is a notification of its own that may be heard. On Android
+  a foreground service holds it (`JourneyKeeper`), and the model outlives its activity
+  (`MapsHolder`). For the battery, the phone is asked for its place every five seconds on foot and
+  near a stop that matters, every thirty on a long ride and there without GPS; the map, the
+  compass and the gliding dot rest, and at the destination all of it does. There is no wake lock:
+  a phone that finds no place at all may sleep until the next one, and its words wait with it.
+  Without the leave to show notifications a journey rests while the app is away, as before. Four
+  cases in `MapsJourneyTest`, one in `StatusBarTest`; tried on an Android 16 emulator with a
+  made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
+  which nothing asks for the place any more. On the S24 (23 December) a
+  journey ran on behind another app and with the screen off, for 0.1 s of CPU in two minutes at
+  rest. Its status bar shows the notification's icon and not the letters, until "Live
+  notifications for all apps" is on in the developer options: Samsung else promotes only the
+  notifications of the apps on a list of its own. With the switch on, "21:19" stands beside the
+  clock there. An undocumented extra is said to get round the list; it is not used, since any
+  update may end it. A journey nobody ended is let go once its arrival is as long past as the
+  route takes (15 to 60 minutes) and the phone has come no closer since; else it would ask for
+  the place until the battery is empty. Left: a real ride on the S24, with its battery use; the
+  letters in kpui's own bar there.
+- **Time to get off.** Once the stop before the exit is behind and the exit near (700 metres, or two
+  minutes by the timetable), the journey's card says "Get off at the next stop" and the phone
+  buzzes twice; with another app on screen or the screen off it is a notification of its own,
+  felt and not heard unless the user gives its channel a sound. The phone's place decides where
+  it is fresh, so that a late tram whose operator says nothing is not left too early; underground,
+  where no place comes and the phone may sleep, an alarm at the timetable's time wakes it
+  (`MapsPlatform.wakeAt`). Three cases in `MapsJourneyTest`. Left: whether 700 metres and two
+  minutes are right on a tram, an underground and a train, on the S24.
+- **Notices at a stop.** The card of a stop says what the operators say about its lines at the time
+  they leave, behind one line above the departures ("2 notices about 7, 1"), for a big station has
+  a dozen: works and strikes first, then what is only about the stop, each once with the badges
+  of the lines it is about. They come with the departures; nothing more is asked. Two cases in
+  `DeparturesTest`, one of them with Helsinki's answer as recorded, `maps-stop-notices*` screenshots.
+- **Marks for stations and stops.** Where the map had a dot there is a badge with the front of what
+  stops there: a train, an underground train on a round one, a tram with its bow, a bus, each in
+  the colour its lines have in the routes (`StopMark.kt`, quads only, so that dozens of them cost
+  little while the map moves). A mark has its own room, no name runs into it, and it stands
+  upright on a turned map. Among the last places a tapped one says "Underground station" or "Tram
+  stop", and the lines' badges in routes, journeys and departures have an icon per kind too, where
+  all were a train. Looked at with the real tiles of Vienna, Berlin and London; cases in
+  `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. A stop whose
+  name finds no room shows its mark alone, once every name has its place, and says its name when
+  tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
+  and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
 
 ### W9 · Settings (maybe)
 
