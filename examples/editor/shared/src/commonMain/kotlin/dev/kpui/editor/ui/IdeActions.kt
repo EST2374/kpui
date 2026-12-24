@@ -137,6 +137,11 @@ object ReloadProject : Action {
     override val label: String get() = "Reload from disk"
 }
 
+/** Starts the language server of the file in front again, for one that stopped, is stuck or was installed only now. */
+object RestartLanguageServer : Action {
+    override val label: String get() = "Restart language server"
+}
+
 /** Shows or hides the problems the language servers found, in the tool window under the editors. */
 object ToggleProblems : Action {
     override val label: String get() = "Problems tool window"

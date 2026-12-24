@@ -218,6 +218,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Whether the settings dialog is open. */
     var settingsOpen: Boolean by state(false)
+
+    /** Whether the dialog about the language server of the file in front shows: its state, why it stopped, and a button to start it again. */
+    var serverOpen: Boolean by state(false)
         private set
 
     /** Whether the files opened lately are listed, to switch to one (Ctrl+E). */
@@ -1598,7 +1601,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val from = window.focusBehindPopovers
             val candidates = LinkedHashSet<Action>()
             for (binding in Kpui.keymap.bindings) binding.action?.let { candidates.add(it) }
-            candidates.addAll(listOf(Unsplit, ReloadProject, CloseProject))
+            candidates.addAll(listOf(Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
             candidates.remove(SearchEverywhere)
             val letters = query.filterNot { it.isWhitespace() }
             val scored = ArrayList<EverywhereHit.Command>()
@@ -1685,7 +1688,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             child(status)
             branches?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(SearchEverywhere, Unsplit, ReloadProject, CloseProject))
+                commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
             goToFile(this)
             goToSymbol(this)
@@ -1696,6 +1699,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             deleteDialog(this)
             if (shells != null) runDialog(this)
             settingsDialog(this)
+            serverDialog(this)
         }
         return root
     }
@@ -1733,6 +1737,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 listing(this@IdeView.root) { tree.reload() }
                 followGit()
             }
+            val served = files.activePath?.takeIf { languages.stateFor(it) != null }
+            if (served != null) onAction<RestartLanguageServer> { languages.restart(served) }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
             // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
             if (fs.managesFiles) {
@@ -1817,7 +1823,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
             switcher(this)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(SearchEverywhere, ReloadProject, CloseProject))
+                commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
             goToFile(this)
             goToSymbol(this)
@@ -1827,6 +1833,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             namePrompt(this)
             deleteDialog(this)
             settingsSheet(this)
+            serverDialog(this)
         }
         return root
     }
@@ -3524,6 +3531,45 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    /** What there is to say about the language server of the file in front, and a button that starts it again. */
+    private fun serverDialog(box: Div) {
+        val path = files.activePath
+        serversChanged
+        val server = if (serverOpen && path != null) languages.stateFor(path) else null
+        val said = when (server) {
+            is ServerState.Failed -> server.reason
+            is ServerState.Running -> "${server.name} is running"
+            else -> "Starting…"
+        }
+        box.dialog(server != null, onClose = { serverOpen = false }, title = "Language server") {
+            id("server")
+            col(); gap(12.px); minW(280.px); maxW(560.px)
+            val palette = theme.palette
+            text(said) { medium() }
+            val details = (server as? ServerState.Failed)?.details
+            if (details != null) div {
+                id("serverDetails")
+                bg(palette.window); border(1.px); borderColor(palette.border); rounded(6.px); p(8.px)
+                maxH(240.px); overflowYScroll()
+                selectableText(details) { textSize(12.px); wFull() }
+            }
+            if (server is ServerState.Failed) {
+                text("Until it runs the editor finds names by itself, in this project only.") { textColor(palette.textMuted); textSize(12.px) }
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Close") { onClick { serverOpen = false } }
+                button(if (server is ServerState.Failed) "Start again" else "Restart", ButtonVariant.Primary) {
+                    id("restartServer")
+                    onClick {
+                        if (path != null) languages.restart(path)
+                        serverOpen = false
+                    }
+                }
+            }
+        }
+    }
+
     /** The settings in a sheet, on a phone: dragged down or a tap above it closes them. */
     private fun settingsSheet(box: Div) {
         box.sheet(settingsOpen, onClose = { settingsOpen = false }) {
@@ -3661,11 +3707,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         if (warnings > 0) fact(this, if (warnings == 1) "1 warning" else "$warnings warnings", CodeColors.forTheme(theme).warning)
                         onClick { bottomTool = BottomTool.Problems }
                     }
-                    when (server) {
-                        is ServerState.Starting -> text("Starting language server…") { ellipsis() }
-                        is ServerState.Running -> text(server.name) { ellipsis() }
-                        is ServerState.Failed -> text(server.reason) { ellipsis() }
-                        null -> {}
+                    // A click says more, and starts it again.
+                    if (server != null) div {
+                        id("languageServer")
+                        val said = when (server) {
+                            is ServerState.Starting -> "Starting language server…"
+                            is ServerState.Running -> server.name
+                            is ServerState.Failed -> server.reason
+                        }
+                        val stopped = server is ServerState.Failed && !server.isMissing
+                        minW(0.px); cursorPointer(); keepFocus()
+                        role(Role.Button); label(said)
+                        hover { textColor(palette.text) }
+                        text(said) { maxLines(1); ellipsis(); if (stopped) color(palette.danger) }
+                        onClick { serverOpen = true }
                     }
                     fact(this, editor.status())
                     fact(this, "${size.tabSize} spaces")

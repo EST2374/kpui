@@ -103,6 +103,8 @@ class SocketLspTransport private constructor(private val connect: () -> Socket) 
         return messages.receiveCatching().getOrNull()
     }
 
+    override suspend fun lastWords(): String? = problem
+
     override fun close() {
         val open = synchronized(lock) {
             closed = true

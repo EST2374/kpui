@@ -55,7 +55,7 @@ class LspTest {
         val (client, end) = MemoryTransport.pair()
         val server = if (capabilities == null) FakeLanguageServer(end) else FakeLanguageServer(end, capabilities)
         server.start(backgroundScope)
-        val spec = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) client else null }
+        val spec = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin"), help = "Get it from somewhere") { if (installed) client else null }
         return Setup(LanguageService("/work/app", listOf(spec)) { backgroundScope }, server)
     }
 
@@ -424,10 +424,86 @@ class LspTest {
         val state = setup.service.stateFor("/work/app/A.kt")
         assertIs<ServerState.Failed>(state)
         assertEquals("Fake is not installed", state.reason)
+        assertTrue(state.isMissing)
+        assertEquals("Get it from somewhere", state.details)
         assertNull(setup.service.attach("/work/app/README.md", Document("x")), "no server for Markdown")
         val hover = async { lsp.hover(0) }
         runCurrent()
         assertNull(hover.await())
+    }
+
+    @Test
+    fun aServerThatStoppedSaysWhyAndStartsAgain() = runTest {
+        val servers = ArrayList<FakeLanguageServer>()
+        val clients = ArrayList<MemoryTransport>()
+        val spec = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) {
+            val (client, end) = MemoryTransport.pair()
+            clients += client
+            servers += FakeLanguageServer(end).also { it.start(backgroundScope) }
+            client
+        }
+        val service = LanguageService("/work/app", listOf(spec)) { backgroundScope }
+        service.restart("/work/app/A.kt")
+        assertEquals(0, servers.size, "nothing to start again yet")
+        val document = Document("one")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        runCurrent()
+        servers[0].publish(lsp.uri, mapOf("range" to FakeLanguageServer.range(0, 0, to = 3), "message" to "wrong"))
+        runCurrent()
+        assertEquals(1, lsp.diagnostics.size)
+        clients[0].words = "This build has expired."
+        clients[0].close()
+        runCurrent()
+        val state = assertIs<ServerState.Failed>(service.stateFor("/work/app/A.kt"))
+        assertEquals("Fake stopped" to "This build has expired.", state.reason to state.details)
+        assertEquals(false, state.isMissing)
+        // The new one gets the text as it is by then; what the old one found is gone.
+        document.replaceRanges(listOf(3..2), listOf(" two"))
+        service.restart("/work/app/A.kt")
+        assertIs<ServerState.Starting>(service.stateFor("/work/app/A.kt"))
+        assertEquals(0, lsp.diagnostics.size + service.problems().size)
+        runCurrent()
+        assertIs<ServerState.Running>(service.stateFor("/work/app/A.kt"))
+        assertEquals("one two", servers[1].texts[lsp.uri])
+        // One that runs is told to stop first, and nothing it says at its end counts any more.
+        service.restart("/work/app/A.kt")
+        service.restart("/work/app/A.kt")
+        runCurrent()
+        assertTrue(servers[1].exited)
+        assertEquals(3, servers.size, "asked twice, started once")
+        assertIs<ServerState.Running>(service.stateFor("/work/app/A.kt"))
+        document.replaceRanges(listOf(0..2), listOf("1"))
+        runCurrent()
+        assertEquals("1 two", servers[2].texts[lsp.uri])
+    }
+
+    @Test
+    fun anErrorTheServerShowedIsItsLastWord() = runTest {
+        val setup = setup()
+        setup.service.attach("/work/app/A.kt", Document("x"))
+        runCurrent()
+        setup.server.notify("window/showMessage", mapOf("type" to 3, "message" to "Hello"))
+        setup.server.notify("window/showMessage", mapOf("type" to 1, "message" to "No licence"))
+        runCurrent()
+        setup.server.end()
+        runCurrent()
+        assertEquals("No licence", assertIs<ServerState.Failed>(setup.service.stateFor("/work/app/A.kt")).details)
+    }
+
+    @Test
+    fun lastWordsAreTheLastLines() = runTest {
+        val words = LastWords()
+        for (i in 1..20) words.add("line $i")
+        words.add("  ")
+        words.add("\tat Main.kt")
+        words.add("x".repeat(5000))
+        words.end()
+        val lines = words.text()!!.lines()
+        assertEquals(listOf(12, 400), listOf(lines.size, lines.last().length))
+        assertEquals(listOf("line 11", "    at Main.kt"), listOf(lines.first(), lines[10]))
+        val other = LastWords().apply { stray = "Usage: server\n\n"; end() }
+        assertEquals("Usage: server", other.text())
+        assertNull(LastWords().apply { end() }.text())
     }
 
     @Test

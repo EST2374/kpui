@@ -9,6 +9,11 @@ class MemoryTransport(private val incoming: Channel<String>, private val outgoin
     var closed = false
         private set
 
+    /** What [lastWords] gives. */
+    var words: String? = null
+
+    override suspend fun lastWords(): String? = words
+
     override suspend fun send(message: String) {
         outgoing.send(message)
     }
@@ -124,6 +129,9 @@ class FakeLanguageServer(
     suspend fun notify(method: String, params: Any?) {
         transport.send(Json.write(mapOf("jsonrpc" to "2.0", "method" to method, "params" to params)))
     }
+
+    /** Stops, as a server that crashed does. */
+    fun end() = transport.close()
 
     /** Asks the client something, with [id]. */
     suspend fun request(id: Int, method: String, params: Any?) {

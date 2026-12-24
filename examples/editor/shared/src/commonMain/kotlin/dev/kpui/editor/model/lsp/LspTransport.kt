@@ -1,5 +1,11 @@
 package dev.kpui.editor.model.lsp
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
+
 /**
  * How messages reach a language server and come back: whole JSON-RPC messages as text, in
  * both directions. On the desktop that is a process the host starts, speaking over its standard
@@ -14,8 +20,53 @@ interface LspTransport : AutoCloseable {
     /** Waits for the next message from the server; `null` once the connection has ended. */
     suspend fun receive(): String?
 
+    /**
+     * What the server wrote for people before the connection ended (a process's last lines of
+     * error output), or why it could not be reached; `null` when it said nothing. For after the end.
+     */
+    suspend fun lastWords(): String? = null
+
     /** Ends the connection (for a process: stops it); [receive] gives `null` from then on. */
     override fun close()
+}
+
+/** Keeps the last lines a server's process writes to its error output, for [LspTransport.lastWords]. */
+internal class LastWords {
+    // Only the thread that reads the error output writes it.
+    @Volatile private var lines: List<String> = emptyList()
+    private val ended = CompletableDeferred<Unit>()
+
+    /** What came where messages belong but is none: some programs write there why they stop. */
+    @Volatile var stray: String = ""
+
+    fun add(line: String) {
+        if (line.isNotBlank()) lines = (lines + shown(line)).takeLast(MOST)
+    }
+
+    /** No line comes after this. */
+    fun end() {
+        ended.complete(Unit)
+    }
+
+    /**
+     * The lines, once all of them are there: the end of the messages can be seen before the last
+     * of the errors. Waits a moment only, as a program of the server's can keep the output open.
+     */
+    suspend fun text(): String? {
+        // On the wall clock, whatever the caller's dispatcher runs on.
+        withContext(Dispatchers.Default) { withTimeoutOrNull(WAIT_MILLIS) { ended.await() } }
+        val said = lines.ifEmpty { stray.lines().filter { it.isNotBlank() }.map(::shown).takeLast(MOST) }
+        return said.joinToString("\n").ifEmpty { null }
+    }
+
+    // A stack trace sets its lines in with tabs, which a text on the screen has no glyph for.
+    private fun shown(line: String): String = line.trimEnd().replace("\t", "    ").take(LONGEST)
+
+    private companion object {
+        const val MOST = 12
+        const val LONGEST = 400
+        const val WAIT_MILLIS = 1000L
+    }
 }
 
 /**
@@ -48,6 +99,9 @@ object ContentLengthFraming {
             }
             return messages ?: emptyList()
         }
+
+        /** The bytes that have come and are no whole message, as text. */
+        fun rest(): String = buffer.decodeToString(0, size)
 
         // Takes one message off the front of the buffer, if it is all there.
         private fun next(): String? {

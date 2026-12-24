@@ -3205,6 +3205,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
     Fetch run in the terminal. Not done: merging, deleting and renaming branches. Pictures
     `branches-*`.
+  - [x] Why a language server is gone: a click on it in the status bar shows the last lines it
+    wrote before it stopped (`kotlin-lsp` builds expire some weeks after their release), or how
+    to install it, and starts it again, as "Restart language server" does for one that is
+    stuck. A server on another computer says it too. Pictures `server-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

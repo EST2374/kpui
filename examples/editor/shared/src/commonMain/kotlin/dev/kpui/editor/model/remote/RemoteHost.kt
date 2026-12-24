@@ -5,10 +5,12 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspClient
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -159,11 +161,27 @@ class RemoteHost(
     private suspend fun relay(client: LspTransport, server: LspTransport) {
         try {
             coroutineScope {
-                val up = launch {
-                    while (true) server.send(client.receive() ?: break)
-                }
                 val down = launch {
                     while (true) client.send(server.receive() ?: break)
+                    // Its error output stays here; why it stopped goes over as an error it shows.
+                    server.lastWords()?.let { words ->
+                        val params = mapOf("type" to LspClient.ERROR, "message" to words)
+                        client.send(Json.write(mapOf("jsonrpc" to "2.0", "method" to "window/showMessage", "params" to params)))
+                    }
+                }
+                val up = launch {
+                    while (true) {
+                        val message = client.receive() ?: break
+                        try {
+                            server.send(message)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (gone: Exception) {
+                            // It stopped; its last words are still to be sent.
+                            down.join()
+                            break
+                        }
+                    }
                 }
                 // Whichever direction ends first ends the other.
                 launch {

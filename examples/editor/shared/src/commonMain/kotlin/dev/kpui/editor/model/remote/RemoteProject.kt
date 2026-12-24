@@ -173,16 +173,16 @@ class RemoteProject private constructor(
     private inner class ServerTransport(private val name: String) : LspTransport {
         private val connecting = Mutex()
         private var transport: LspTransport? = null
-        private var failed = false
+        private var problem: String? = null
         private var closed = false
 
         private suspend fun connected(): LspTransport? = connecting.withLock {
             transport?.let { return it }
-            if (failed || closed) return null
+            if (problem != null || closed) return null
             return try {
                 handshake(open(), token, RemoteProtocol.SERVER, name, randomBytes).first.also { transport = it }
             } catch (failure: RemoteException) {
-                failed = true
+                problem = failure.message ?: "$name is not reachable"
                 null
             }
         }
@@ -192,6 +192,9 @@ class RemoteProject private constructor(
         }
 
         override suspend fun receive(): String? = connected()?.receive()
+
+        // What the server itself wrote comes as a message, see [RemoteHost].
+        override suspend fun lastWords(): String? = problem
 
         override fun close() {
             closed = true
