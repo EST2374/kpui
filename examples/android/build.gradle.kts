@@ -87,4 +87,7 @@ android.sourceSets.getByName("main") {
 
 dependencies {
     implementation(project(":examples:android-shared"))
+    // Receives Shizuku's connection (SettingsActivity's ShizukuShell). Here and not in the shared
+    // library, since its manifest asks for Shizuku's permission, which no released app needs.
+    implementation(libs.shizuku.provider)
 }

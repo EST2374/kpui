@@ -289,6 +289,19 @@ class ClockModelTest {
     }
 
     @Test
+    fun anAlarmSomebodyWasSettingOutlivesTheWayBackIn() {
+        val model = model()
+        model.newAlarm()
+        model.changeDraft { it.copy(hour = 5, minute = 20) }
+        model.show(ClockTab.Alarms)
+        assertEquals(ClockScreen.EditAlarm, model.nav.top)
+        assertEquals(5, model.draft?.hour)
+        model.saveDraft()
+        model.show(ClockTab.Timer)
+        assertEquals(ClockScreen.Pages, model.nav.top)
+    }
+
+    @Test
     fun worldClockCities() {
         val model = model()
         model.cityQuery = "tokyo"

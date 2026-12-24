@@ -7,18 +7,18 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
     /** The Wi-Fi a password is being typed for. */
     private var asking by state<String?>(null)
     private var password by state("")
+
+    /** The network (its name) or the device (its path) whose row asks whether to forget it. */
+    private var forgetting by state<String?>(null)
     private var openField by state<String?>(null)
     private var place by state("")
     private var hourly by state(false)
 
-    /** Months away from the current one. */
-    private var offset by state(0)
-
     init {
         observe(model) {
             if (it.panel != Panel.Control) {
-                if (offset != 0) offset = 0
                 if (asking != null) { asking = null; password = "" }
+                if (forgetting != null) forgetting = null
                 if (openField != null) openField = null
             } else if (it.page == Page.Notifications) it.looked()
         }
@@ -320,10 +320,17 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             div {
                 col(); flex1(); minW(0.px)
                 text(wifi.name) { ellipsis() }
-                muted(listOfNotNull(if (wifi.active) "Connected" else if (wifi.saved != null) "Saved" else null, "${wifi.strength}%").joinToString(" · ")) { size(11.px) }
+                muted(
+                    if (forgetting == wifi.name) if (wifi.secured) "You need its password to connect again" else "It no longer connects by itself"
+                    else listOfNotNull(if (wifi.active) "Connected" else if (wifi.saved != null) "Saved" else null, "${wifi.strength}%").joinToString(" · "),
+                ) { size(11.px) }
+            }
+            if (forgetting == wifi.name) {
+                askToForget { model.system.forget(wifi) }
+                return@div
             }
             if (wifi.secured) icon(ShellIcons.Lock) { size(13.px); stroke(1.8f); color(palette.textMuted) }
-            if (wifi.saved != null) iconButton(ShellIcons.Trash, "Forget") { id("forget wifi"); onClick { model.system.forget(wifi) } }
+            if (wifi.saved != null) iconButton(ShellIcons.Trash, "Forget") { id("forget wifi"); onClick { forgetting = wifi.name } }
             when {
                 model.connecting == wifi.name -> muted("Connecting…")
                 wifi.active -> button("Disconnect") { id("leave"); onClick { model.system.disconnect(model.network) } }
@@ -339,6 +346,12 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             textField(password, placeholder = "Password", style = { id("password"); flex1(); password(); autoFocus(); onSubmit { send() } }) { password = it }
             button("Join", ButtonVariant.Primary, enabled = password.length >= 8) { id("join"); onClick { send() } }
         }
+    }
+
+    /** In the place of a row's buttons, once its trash was clicked: a stray click there forgets nothing. */
+    private fun Div.askToForget(forget: () -> Unit) {
+        button("Keep") { id("keep"); onClick { forgetting = null } }
+        button("Forget", ButtonVariant.Danger) { id("forget for good"); onClick { forgetting = null; forget() } }
     }
 
     private fun Div.bluetooth() {
@@ -373,9 +386,14 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         div {
             col(); flex1(); minW(0.px)
             text(device.name) { ellipsis() }
-            if (device.connected) muted(listOfNotNull("Connected", device.battery?.let { "$it% battery" }).joinToString(" · ")) { size(11.px) }
+            if (forgetting == device.path) muted("You have to pair it again to use it") { size(11.px) }
+            else if (device.connected) muted(listOfNotNull("Connected", device.battery?.let { "$it% battery" }).joinToString(" · ")) { size(11.px) }
         }
-        if (device.paired) iconButton(ShellIcons.Trash, "Forget") { id("forget device"); onClick { model.system.forget(device) } }
+        if (forgetting == device.path) {
+            askToForget { model.system.forget(device) }
+            return@div
+        }
+        if (device.paired) iconButton(ShellIcons.Trash, "Forget") { id("forget device"); onClick { forgetting = device.path } }
         if (model.connecting == device.path) muted("Connecting…")
         else button(if (!device.paired) "Pair" else if (device.connected) "Disconnect" else "Connect") { id("connect device"); onClick { model.connect(device) } }
     }
@@ -436,46 +454,119 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
 
     private fun Div.calendar() {
         val now = model.clock
-        val palette = theme.palette
-        val months = now.year * 12 + now.month - 1 + offset
-        val year = months.floorDiv(12)
-        val month = months.mod(12) + 1
         div {
             col()
             text(now.time) { size(44.px); weight(FontWeight.Light); lineHeight(1.1f) }
-            text("${WEEKDAYS[now.weekday]}, ${now.day} ${MONTHS[now.month - 1]} ${now.year}") { color(palette.textMuted) }
+            text("${WEEKDAYS[now.weekday]}, ${now.day} ${MONTHS[now.month - 1]} ${now.year}") { color(theme.palette.textMuted) }
         }
-        box {
-            div {
-                row(); itemsCenter()
-                text("${MONTHS[month - 1]} $year") { size(14.px); weight(FontWeight.Medium); flex1() }
-                if (offset != 0) button("Today") { id("today"); h(26.px); onClick { offset = 0 } }
-                iconButton(ShellIcons.Back, "Previous month") { id("previous"); onClick { offset-- } }
-                iconButton(ShellIcons.Forward, "Next month") { id("next"); onClick { offset++ } }
+        val entries = model.entries
+        if (entries == null) month(emptyList())
+        else div {
+            row(); gap(10.px); grow(); minH(0.px)
+            month(entries).apply { flex1() }
+            agenda(entries)
+        }
+    }
+
+    /** The month, with a dot in a calendar's colour below each day that it has something on. */
+    private fun ParentElement.month(entries: List<CalendarEntry>) = box {
+        val palette = theme.palette
+        val (year, month) = model.month
+        div {
+            row(); itemsCenter()
+            text("${MONTHS[month - 1]} $year") { size(14.px); weight(FontWeight.Medium); flex1() }
+            if (model.monthsAway != 0) button("Today") { id("today"); h(26.px); onClick { model.showThisMonth() } }
+            iconButton(ShellIcons.Back, "Previous month") { id("previous"); onClick { model.turnMonths(-1) } }
+            iconButton(ShellIcons.Forward, "Next month") { id("next"); onClick { model.turnMonths(1) } }
+        }
+        div {
+            grid(); gridCols(8); gapY(2.px)
+            onScrollWheel { model.turnMonths(if (it.deltaY > 0f) 1 else -1) }
+            fun cell(content: String, color: Color, block: Div.() -> Unit = {}) = div {
+                h(32.px); row(); center(); drop(10f)
+                text(content) { size(12.px); color(color) }
+                block()
             }
-            div {
-                grid(); gridCols(8); gapY(2.px)
-                onScrollWheel { offset += if (it.deltaY > 0f) 1 else -1 }
-                fun cell(content: String, color: Color, today: Boolean = false) = div {
-                    h(32.px); row(); center(); drop(10f)
-                    if (today) bg(palette.accent)
-                    text(content) { size(12.px); color(if (today) palette.onAccent else color) }
-                }
-                cell("", palette.textMuted)
-                for (day in WEEKDAYS) cell(day.take(2), palette.textMuted)
-                val first = weekdayOf(year, month, 1)
-                val days = daysIn(year, month)
-                // Always six weeks, so the panel keeps its height from month to month.
-                for (week in 0 until 6) {
-                    val monday = week * 7 + 1 - first
-                    val shown = monday <= days
-                    cell(if (shown) "${isoWeek(year, month, monday.coerceAtLeast(1))}" else "", palette.textMuted.withAlpha(0.5f))
-                    for (day in monday until monday + 7) {
-                        cell(if (day in 1..days) "$day" else "", palette.text, today = offset == 0 && day == now.day)
+            cell("", palette.textMuted)
+            for (day in WEEKDAYS) cell(day.take(2), palette.textMuted)
+            val first = weekdayOf(year, month, 1)
+            val days = daysIn(year, month)
+            val before = model.monthDays.first - 1
+            // Always six weeks, so the panel keeps its height from month to month.
+            for (week in 0 until 6) {
+                val monday = week * 7 + 1 - first
+                val shown = monday <= days
+                cell(if (shown) "${isoWeek(year, month, monday.coerceAtLeast(1))}" else "", palette.textMuted.withAlpha(0.5f))
+                for (day in monday until monday + 7) {
+                    if (day !in 1..days) { cell("", palette.text); continue }
+                    val today = model.monthsAway == 0 && day == model.clock.day
+                    cell("$day", if (today) palette.onAccent else palette.text) {
+                        if (today) bg(palette.accent)
+                        if (model.entries == null) return@cell
+                        id("day-$day"); relative(); cursorPointer()
+                        role(Role.Button); label("$day ${MONTHS[month - 1]}")
+                        if (before + day == model.listedDay) { selected(true); if (!today) bg(palette.accent.withAlpha(0.2f)) }
+                        if (!today) hover { bg(palette.surfaceHover) }
+                        onClick { model.chooseDay(before + day) }
+                        val colors = entries.filter { !it.done && before + day in it.firstDay..it.lastDay }.map { it.color }.distinct().take(3)
+                        if (colors.isNotEmpty()) div {
+                            absolute(); left(0.px); right(0.px); bottom(3.px); row(); justifyCenter(); gap(2.px)
+                            for (color in colors) div { size(4.px); roundedFull(); bg(if (today) palette.onAccent else rgb(color)) }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** What is on the day chosen, and what comes after it. */
+    private fun Div.agenda(entries: List<CalendarEntry>) = box {
+        val palette = theme.palette
+        val from = model.listedDay
+        val today = epochDay(model.clock.year, model.clock.month, model.clock.day).toLong()
+        val now = today * 1440 + model.clock.hour * 60 + model.clock.minute
+        w(206.px); flexNone(); minH(0.px)
+        div {
+            row(); itemsCenter(); h(26.px); flexNone()
+            text(dayName(from, today)) { size(14.px); weight(FontWeight.Medium); maxLines(1); flex1() }
+            if (model.calendarApp != null) iconButton(ShellIcons.Calendar, "Open the calendar") { id("open calendar"); onClick { model.openCalendar() } }
+        }
+        div {
+            // Its own place in the list for every day, or another one would open scrolled down.
+            id("agenda-$from"); col(); gap(10.px); grow(); minH(0.px); h(0.px); overflowYScroll()
+            val listed = entries.sortedWith(compareBy({ !it.allDay }, { it.start }, { it.title }))
+            for (day in from..model.monthDays.last) {
+                // What takes several days is there once: where it begins, or on the day chosen.
+                val here = listed.filter { if (day == from) day in it.firstDay..it.lastDay else day == it.firstDay }
+                if (here.isEmpty()) {
+                    if (day == from) muted("Nothing planned")
+                    continue
+                }
+                if (day != from) muted(dayName(day, today)) { pt(4.px) }
+                for ((index, entry) in here.withIndex()) entryRow(entry, day, "entry-$day-$index", over = entry.done || !entry.task && maxOf(entry.end, entry.start + 1) <= now)
+            }
+        }
+    }
+
+    private fun Div.entryRow(entry: CalendarEntry, day: Long, id: String, over: Boolean) = div {
+        val palette = theme.palette
+        id(id); row(); gap(8.px); flexNone()
+        if (model.calendarApp != null) { cursorPointer(); role(Role.Button); label(entry.title); onClick { model.openCalendar(entry) } }
+        if (over) opacity(0.5f)
+        div { w(3.px); flexNone(); roundedFull(); bg(rgb(entry.color)) }
+        div {
+            col(); gap(1.px); flex1(); minW(0.px)
+            text(entry.title.ifEmpty { "No title" }) { size(13.px); maxLines(2); if (entry.done) lineThrough() }
+            val hours = entry.hours(day)
+            muted(if (entry.task) (if (entry.allDay) "Task" else "Task, $hours") else hours) { size(11.px) }
+            if (entry.place.isNotEmpty()) muted(entry.place.replace('\n', ' ')) { size(11.px); maxLines(1) }
+        }
+    }
+
+    private fun dayName(day: Long, today: Long): String = when (day - today) {
+        0L -> "Today"
+        1L -> "Tomorrow"
+        else -> CalendarDate.ofEpochDay(day).let { "${WEEKDAYS[it.dayOfWeek - 1].take(2)} ${it.day} ${MONTHS[it.month - 1]}" }
     }
 
     private fun Div.notifications() {

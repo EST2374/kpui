@@ -25,6 +25,7 @@ import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
+import dev.kpui.examples.apps.calendar.HolidayCalendar
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
 import dev.kpui.examples.apps.calendar.CalendarReminders
@@ -49,13 +50,13 @@ fun phoneBackend(context: Context): Backend {
     val home = PhoneHomeNetwork.of(context)
     return Backend.shared(home, appInfo(context)) {
         DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android")
-    }
+    }.also { if (it.savePlace == null) it.savePlace = AndroidSavePlace(context.applicationContext) }
 }
 
 /**
  * The calendars this app keeps itself, in step with the user's kpui-backend ([CalendarSync]), and
  * beside them the phone's ([AndroidCalendars]), those the user subscribed to on the web
- * ([web]) and the contacts' [birthdays]. There is one of it in the process, for the calendar's screen and for what runs without
+ * ([web]) the contacts' [birthdays] and the public [holidays]. There is one of it in the process, for the calendar's screen and for what runs without
  * one: the sync once in an hour ([CalendarSyncJob]) and the reminders ([OwnReminderReceiver]).
  * Android's store reminds only of what is in it.
  * Everything here runs on the main thread, as receivers and activities do.
@@ -74,19 +75,24 @@ class OwnCalendars private constructor(private val context: Context) {
     /** The birthdays of the phone's contacts, once the user wants them here. */
     val birthdays = BirthdayCalendar(AndroidBirthdays(context), CalendarAlarms.settings)
 
+    /** The public holidays of the places the user chose. */
+    val holidays = HolidayCalendar(CalendarAlarms.settings)
+
     /** Whether there are calendars of the app's own: with an account, or left from one. */
     val any: Boolean get() = sync.signedIn || folder.list()?.any { !it.startsWith(".") } == true
 
     /** Whether there is anything to show without the phone's calendars. */
-    val showsAny: Boolean get() = any || web.any || birthdays.on
+    val showsAny: Boolean get() = any || web.any || birthdays.on || holidays.on
 
     /** Whether something is to be fetched once in an hour ([CalendarSyncJob]). */
     val fetches: Boolean get() = sync.signedIn || web.any
 
-    /** The phone's calendars, the app's own, those from the web and the birthdays. */
+    /** The phone's calendars, the app's own, those from the web, the birthdays and the public holidays. */
     val all: CalendarSource = withOthers(JoinedCalendars(AndroidCalendars(context), stored) { any })
 
-    private fun withOthers(source: CalendarSource) = JoinedCalendars.withBirthdays(JoinedCalendars.withSubscriptions(source, web), birthdays)
+    private fun withOthers(source: CalendarSource) = JoinedCalendars.withHolidays(
+        JoinedCalendars.withBirthdays(JoinedCalendars.withSubscriptions(source, web), birthdays), holidays,
+    )
 
     private var planning: Job? = null
 
@@ -103,6 +109,7 @@ class OwnCalendars private constructor(private val context: Context) {
             changed()
             CalendarChangesJob.wait(context)
         }
+        holidays.observe(::changed)
     }
 
     // What rings and reminds, and the widgets, after a change here or elsewhere.
@@ -119,7 +126,7 @@ class OwnCalendars private constructor(private val context: Context) {
 
     /** Shows what became due since the last time, and asks to be woken for what is due next ([CalendarReminders.round]). */
     suspend fun remind() {
-        if (!any && !birthdays.reminds && !(web.any && web.reminds())) return
+        if (!any && !birthdays.reminds && !holidays.reminds && !(web.any && web.reminds())) return
         val settings = CalendarAlarms.settings
         val zone = TimeZone.getDefault()
         val now = WallTime.of(System.currentTimeMillis(), zone)
@@ -187,7 +194,7 @@ class OwnCalendars private constructor(private val context: Context) {
         /** Shows the notifications of [events]. */
         fun notifyOf(context: Context, events: Collection<CalendarEvent>) {
             if (events.isEmpty()) return
-            val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_calendar, open = { notification ->
+            val host = AppNotifications(context, CalendarActivity::class.java, smallIcon = R.drawable.ic_calendar_notification, open = { notification ->
                 CalendarActivity.event(context, notification.target.orEmpty().removePrefix(CalendarNotes.TARGET))
             })
             val today = WallTime.day(WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()))
@@ -205,7 +212,7 @@ class OwnCalendars private constructor(private val context: Context) {
     }
 }
 
-/** Woken when an event of the app's own calendars, one of a calendar from the web or a birthday is due. */
+/** Woken when an event of the app's own calendars, one of a calendar from the web, a birthday or a public holiday is due. */
 class OwnReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()

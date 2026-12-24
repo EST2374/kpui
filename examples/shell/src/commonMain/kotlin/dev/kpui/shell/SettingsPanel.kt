@@ -24,7 +24,8 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
             segmentedButton(ThemeMode.entries, look.mode, label = { it.name }, style = { id("mode"); wFull() }) { model.chooseMode(it, look) }
             div {
                 row(); wrap(); gap(6.px)
-                for (scheme in SCHEMES) scheme(scheme)
+                for (scheme in SCHEMES) scheme(scheme.name)
+                scheme(WALLPAPER_SCHEME)
             }
             accents()
             div {
@@ -46,8 +47,8 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         }
     }
 
-    private fun Div.scheme(scheme: Scheme) = chip(scheme.name, selected = scheme.name == model.scheme) {
-        id("scheme-${scheme.name}")
+    private fun Div.scheme(scheme: String) = chip(scheme, selected = scheme == model.scheme) {
+        id("scheme-$scheme")
         onClick { model.chooseScheme(scheme, look) }
     }
 
@@ -71,7 +72,7 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
     }
 
     private fun Div.accents() {
-        val own = SCHEMES.first { it.name == model.scheme }
+        val own = model.schemeInUse
         colors("accent", "Accent", "The scheme's own", (if (theme.isDark) own.dark else own.light).accent, model.accent, hex, { hex = it }) { model.chooseAccent(it, look) }
     }
 

@@ -3,10 +3,13 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.counted
 import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
+import dev.kpui.examples.apps.readingMillis
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -461,7 +464,7 @@ class NotesModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showExported(ExportResult(written, total, e.message ?: e::class.simpleName ?: "error"))
+                showExported(ExportResult(written, total, reasonOf(e)))
             } finally {
                 exporting = false
             }
@@ -472,7 +475,7 @@ class NotesModel(
         exported = result
         exportMessageJob?.cancel()
         exportMessageJob = launch {
-            delay(EXPORT_MESSAGE_MILLIS)
+            delay(readingMillis(result.failed.orEmpty(), EXPORT_MESSAGE_MILLIS))
             exported = null
         }
     }
@@ -851,11 +854,44 @@ class NoteDraft(
         onChange()
     }
 
-    /** Removes the item [id]. */
+    /** Removes the item [id]; with something written in it, [undoRemoval] brings it back. */
     fun remove(id: Int) {
-        val list = blocks.filter { it.id != id }
-        blocks = list.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        val gone = blocks.firstOrNull { it.id == id } ?: return
+        val before = blocks
+        blocks = before.filter { it.id != id }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
         if (focused == id) focused = null
+        if (gone.text.isNotBlank()) offerUndo("Item removed", before)
+        onChange()
+    }
+
+    // What was removed last, with the blocks before and after it.
+    private class Removal(val text: String, val before: List<NoteBlock>, val after: List<NoteBlock>)
+
+    private var removal: Removal? by state(null)
+    private var removalJob: Job? = null
+
+    /**
+     * What was just removed, in words ("Item removed"), while [undoRemoval] can bring it back:
+     * for a few seconds, and until the note is written on.
+     */
+    val removed: String? get() = removal?.takeIf { it.after === blocks }?.text
+
+    private fun offerUndo(text: String, before: List<NoteBlock>) {
+        removal = Removal(text, before, blocks)
+        removalJob?.cancel()
+        removalJob = launch {
+            delay(NotesModel.UNDO_MILLIS)
+            removal = null
+        }
+    }
+
+    /** Brings back what [removed] names. */
+    fun undoRemoval() {
+        val last = removal?.takeIf { it.after === blocks } ?: return
+        removalJob?.cancel()
+        removal = null
+        typedCell = null
+        blocks = last.before
         onChange()
     }
 
@@ -904,18 +940,28 @@ class NoteDraft(
         writeTable(id, table.header + "", table.align + MdAlign.Start, table.rows.map { it + "" })
     }
 
-    /** Takes the last row of cells out of the table block [id], while a row is left to take. */
+    /**
+     * Takes the last row of cells out of the table block [id], while a row is left to take;
+     * with something written in it, [undoRemoval] brings it back.
+     */
     fun removeTableRow(id: Int) {
         val table = tableOf(id) ?: return
         if (table.rows.isEmpty()) return
+        val before = blocks
         writeTable(id, table.header, table.align, table.rows.dropLast(1))
+        if (table.rows.last().any { it.isNotBlank() }) offerUndo("Row removed", before)
     }
 
-    /** Takes the last column out of the table block [id], while one column is left to show. */
+    /**
+     * Takes the last column out of the table block [id], while one column is left to show; with
+     * something written in it, [undoRemoval] brings it back.
+     */
     fun removeTableColumn(id: Int) {
         val table = tableOf(id) ?: return
         if (table.header.size <= 1) return
+        val before = blocks
         writeTable(id, table.header.dropLast(1), table.align.dropLast(1), table.rows.map { it.dropLast(1) })
+        if (table.header.last().isNotBlank() || table.rows.any { it.lastOrNull().orEmpty().isNotBlank() }) offerUndo("Column removed", before)
     }
 
     /**
@@ -941,9 +987,13 @@ class NoteDraft(
         onChange()
     }
 
-    /** Removes every ticked item. */
+    /** Removes every ticked item; [undoRemoval] brings them back. */
     fun removeChecked() {
-        blocks = blocks.filter { !(it.item && it.checked) }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        val before = blocks
+        val gone = before.count { it.item && it.checked }
+        if (gone == 0) return
+        blocks = before.filter { !(it.item && it.checked) }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        offerUndo("${counted(gone, "item")} removed", before)
         onChange()
     }
 
