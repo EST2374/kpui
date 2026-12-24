@@ -10,13 +10,13 @@ import kotlin.test.assertTrue
 class SegmentedButtonTest {
     private enum class Unit(val label: String) { Celsius("°C"), Fahrenheit("°F"), Kelvin("K") }
 
-    private class Units(val width: Px? = null, val enabled: Boolean = true) : View() {
+    private class Units(val width: Px? = null, val height: Px? = null, val enabled: Boolean = true) : View() {
         var unit by state(Unit.Celsius)
         var changes by state(0)
 
         override fun render(): Element = surface {
             col(); p(16.px); itemsStart()
-            segmentedButton(Unit.entries, unit, label = { it.label }, enabled = enabled, style = { width?.let { w(it) } }) {
+            segmentedButton(Unit.entries, unit, label = { it.label }, enabled = enabled, style = { width?.let { w(it) }; height?.let { h(it) } }) {
                 unit = it; changes++
             }
         }
@@ -58,6 +58,17 @@ class SegmentedButtonTest {
         val widths = (0..2).map { narrow.boundsOf(it).width }
         assertTrue(widths.sum() < 300f, "as wide as the labels: $widths")
         assertTrue(widths.all { it > 28f }, "each label fits: $widths")
+    }
+
+    @Test
+    fun segmentsFillABarOfAnyHeight() {
+        for (height in listOf(24f, 44f, 60f)) {
+            val window = open(Units(height = height.px))
+            for (i in 0..2) assertEquals(height - 2f, window.boundsOf(i).height, 0.01f, "inside the border of $height")
+            host?.dispose()
+        }
+        val usual = open(Units())
+        assertEquals(theme.metrics.controlHeight.value - 2f, usual.boundsOf(0).height, 0.01f)
     }
 
     @Test

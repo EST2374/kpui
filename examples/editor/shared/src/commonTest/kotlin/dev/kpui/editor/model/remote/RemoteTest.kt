@@ -1,18 +1,29 @@
 package dev.kpui.editor.model.remote
 
+import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.MemoryTransport
+import dev.kpui.editor.model.lsp.ServerState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -91,6 +102,28 @@ class RemoteTest {
     }
 
     @Test
+    fun aHostWaitsForAProofNeitherForEverNorForAnyNumber() = runTest {
+        val said = ArrayList<String>()
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting) { said += it }
+        host.strangerMillis = 300
+        val silent = List(RemoteProtocol.STRANGERS) { Pipe() }
+        val waiting = silent.map { pipe -> backgroundScope.launch { host.serve(pipe.host) } }
+        for (pipe in silent) assertNotNull(pipe.client.receive(), "each is greeted")
+        // One more is sent away at once, without a word.
+        val late = Pipe()
+        host.serve(late.host)
+        assertNull(late.client.receive())
+        assertEquals(1, said.size, "$said")
+        // The silent ones are let go, and then there is room again.
+        waiting.forEach { it.join() }
+        for (pipe in silent) assertNull(pipe.client.receive())
+        host.strangerMillis = RemoteProtocol.STRANGER_MILLIS
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        assertEquals("/work/app", project.root)
+        project.close()
+    }
+
+    @Test
     fun theHostsLanguageServerAnswersThroughItsOwnConnection() = runTest {
         val echo = LanguageServerSpec("Echo", mapOf(".kt" to "kotlin")) { root -> EchoServer(root) }
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(echo), ::counting)
@@ -102,6 +135,78 @@ class RemoteTest {
         server.send("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
         assertEquals("""/work/app: {"jsonrpc":"2.0","id":1,"method":"initialize"}""", server.receive())
         server.close()
+        project.close()
+    }
+
+    @Test
+    fun whyTheHostsServerStoppedComesToThePhone() = runTest {
+        // One that stops at its first message and leaves lines behind, and one that is not there.
+        val expired = LanguageServerSpec("Old", mapOf(".kt" to "kotlin")) {
+            object : LspTransport {
+                private val ended = CompletableDeferred<String?>()
+                override suspend fun send(message: String) {
+                    ended.complete(null)
+                    throw IllegalStateException("Broken pipe")
+                }
+                override suspend fun receive(): String? = ended.await()
+                override suspend fun lastWords() = "This build has expired."
+                override fun close() {
+                    ended.complete(null)
+                }
+            }
+        }
+        val missing = LanguageServerSpec("None", mapOf(".cs" to "csharp")) { null }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(expired, missing), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        val service = LanguageService(project.root, project.servers) { backgroundScope }
+        suspend fun why(path: String): ServerState.Failed {
+            service.attach(path, Document("x"))
+            // The handshake runs on the wall clock.
+            return withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    while ((service.stateFor(path) as? ServerState.Failed)?.details == null) delay(5)
+                    service.stateFor(path) as ServerState.Failed
+                }
+            }
+        }
+        assertEquals("Old stopped" to "This build has expired.", why("/work/app/A.kt").let { it.reason to it.details })
+        assertEquals("None stopped" to "None is not installed here", why("/work/app/A.cs").let { it.reason to it.details })
+        project.close()
+    }
+
+    @Test
+    fun aLanguageServersConnectionComesBackAfterItWasLost() = runTest {
+        val servers = ArrayList<MemoryTransport>()
+        val fake = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) {
+            val (client, end) = MemoryTransport.pair()
+            FakeLanguageServer(end).start(backgroundScope)
+            client.also { servers += it }
+        }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(fake), ::counting)
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(host, opened = opened), TOKEN, backgroundScope, ::counting)
+        val service = LanguageService(project.root, project.servers) { backgroundScope }
+        val path = "/work/app/A.kt"
+        service.attach(path, Document("x"))
+        // The handshake runs on the wall clock.
+        suspend fun until(what: String, done: () -> Boolean) = withContext(Dispatchers.Default) {
+            assertNotNull(withTimeoutOrNull(10_000) { while (!done()) delay(5); true }, "$what: ${service.stateFor(path)}")
+        }
+        until("the server") { service.stateFor(path) is ServerState.Running }
+        // What Android does to the connections of an app in the background.
+        opened.last().client.close()
+        until("the end") { service.stateFor(path) is ServerState.Failed }
+        assertEquals("Fake: connection lost", (service.stateFor(path) as ServerState.Failed).reason)
+        service.comeBack()
+        until("the second") { service.stateFor(path) is ServerState.Running }
+        assertEquals(2, servers.size)
+        assertTrue(servers[0].closed, "the first server went with its connection")
+        // One that stops on the host is not started again.
+        servers[1].close()
+        until("the end") { service.stateFor(path) is ServerState.Failed }
+        assertEquals("Fake stopped", (service.stateFor(path) as ServerState.Failed).reason)
+        service.comeBack()
+        assertEquals(2, servers.size)
         project.close()
     }
 

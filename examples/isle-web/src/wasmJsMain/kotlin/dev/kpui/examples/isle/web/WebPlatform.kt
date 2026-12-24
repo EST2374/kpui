@@ -118,6 +118,16 @@ internal fun openAddress(address: String) {
     if (address.startsWith("https://") || address.startsWith("http://") || address.startsWith("mailto:")) openTab(address)
 }
 
+/** Calls [hidden] when the page is covered by another one or left, and [shown] when it is looked at again. */
+internal fun onPage(shown: () -> Unit, hidden: () -> Unit) {
+    js(
+        """{
+            document.addEventListener('visibilitychange', () => document.hidden ? hidden() : shown());
+            addEventListener('pagehide', () => hidden());
+        }""",
+    )
+}
+
 private fun dateNow(): Double = js("Date.now()")
 
 private fun hourCycle(): String = js("new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || 'h23'")
