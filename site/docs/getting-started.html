@@ -123,7 +123,7 @@ fun main() = application {
     window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
 }</code></pre>
 <p>The window draws with Skia. With <code>kpui-wgpu</code> on the class path and
-<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, for now on Linux. The process ends
+<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, on Linux and Windows. The process ends
 when the last window closes.</p>
 
 <h2 id="android">On Android</h2>
@@ -140,8 +140,8 @@ class MainActivity : ComponentActivity() {
 the back gesture reaches <code>onBack { }</code> handlers.</p>
 
 <h2 id="examples">Running the examples</h2>
-<p>The repository's gallery shows most of what kpui has, and two example apps, a chat and a
-music player, show it in apps:</p>
+<p>The repository's gallery shows most of what kpui has, and more than twenty example apps, from a
+calculator to a phone's home screen, show it in use:</p>
 <pre class="code"><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
 ./gradlew :examples:desktop:runChat                   # the chat app
 ./gradlew :examples:desktop:runToolbox                # every example app, opened from one page

@@ -38,7 +38,7 @@
           the Zed editor, to Kotlin: state in entities, views that are reused when nothing
           changed, a flat display list and a GPU renderer of its own. One code base runs on the
           desktop, as a native program, on Android, including plain Android projects, and in the
-          browser. A code editor and thirteen example apps are built on it, and they are what decides
+          browser. A code editor and more than twenty example apps are built on it, and they are what decides
           what comes next.
         </p>
         <div class="actions">
@@ -114,7 +114,7 @@
         <h2>The same counter, live</h2>
         <p>
           This is not a picture: kpui draws the counter from the code above in this page,
-          compiled to WebAssembly and drawn with WebGPU. Click it, or Tab to it and press Space.
+          compiled to WebAssembly and drawn with WebGPU, or WebGL 2 where there is none. Click it, or Tab to it and press Space.
           The <a href="components/">components</a> have a live demo each, and the
           <a href="gallery/">gallery</a> shows all of them in one window.
         </p>
@@ -157,14 +157,14 @@
       </article>
       <article>
         <h3><a href="components/">Components</a></h3>
-        <p>Buttons, switches, sliders, text fields, menus, dialogs, sheets, a drawer, a command
-          palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
+        <p>Buttons, switches, sliders, text fields, date and time pickers, menus, dialogs, sheets,
+          snackbars, a drawer, a command palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
           for custom drawing.</p>
       </article>
       <article>
         <h3>Its own GPU renderer</h3>
-        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into four kinds of
-          instances with a glyph atlas, and WGSL shaders draw them with WebGPU.</p>
+        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into a few kinds
+          of instances with a glyph atlas, and shaders draw them with WebGPU or WebGL 2.</p>
       </article>
       <article>
         <h3>The platform, from common code</h3>
@@ -175,7 +175,8 @@
       <article>
         <h3>Screen readers</h3>
         <p>Roles, labels, values and actions on elements; TalkBack on Android, AT-SPI on Linux
-          through AccessKit, and the JVM's accessibility API, down to the lines of an editor.</p>
+          through AccessKit, the JVM's accessibility API down to the lines of an editor, and
+          ARIA in the browser.</p>
       </article>
       <article>
         <h3>Tests that look</h3>
@@ -191,7 +192,7 @@
           <article>
             <h3>Desktop, JVM</h3>
             <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code>
-              (Linux for now).</p>
+              (Linux and Windows).</p>
             <span class="tag ok">Linux · Windows · macOS</span>
           </article>
           <article>
@@ -355,14 +356,13 @@
         <h2>Early, and honest about it</h2>
         <p>
           kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API
-          can still change. About 1,200 tests run on the JVM, on Kotlin/Native, in a headless
-          Chrome and under qemu for ARM64.
+          can still change. About 1,400 tests of the libraries run on the JVM, on Kotlin/Native, in a
+          headless Chrome and under qemu for ARM64, and 1,900 more cover the example apps.
         </p>
         <p>
-          Still open, each with a design and an issue: GPU and native windows on macOS and
-          Windows, screen readers there, Linux phones on real hardware, iOS, and Safari, which
-          is unchecked. Further out: a component set on par with
-          Material, navigation, and the phone apps on F-Droid.
+          Still open: GPU and native windows on macOS, screen readers on macOS and Windows, Linux
+          phones on real hardware, iOS, and Safari, which is unchecked. The phone apps are
+          not released yet; until then you can <a href="try/">try them in the browser</a>.
         </p>
         <div class="actions">
           <a class="btn primary" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
