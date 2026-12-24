@@ -64,6 +64,8 @@ class DatePickerTest {
         val max: CalendarDate? = null,
         val firstDayOfWeek: Int = 1,
         val enabled: Boolean = true,
+        val below: (Div.(CalendarDate) -> Unit)? = null,
+        val look: Div.() -> Unit = {},
     ) : View() {
         var day by state(CalendarDate(2026, 12, 20))
         var shown by state(CalendarDate(2026, 12, 20))
@@ -73,7 +75,7 @@ class DatePickerTest {
             col(); p(16.px)
             datePicker(
                 day, shown, onMonthChange = { shown = it }, today = CalendarDate(2026, 12, 18),
-                min = min, max = max, firstDayOfWeek = firstDayOfWeek, enabled = enabled,
+                min = min, max = max, firstDayOfWeek = firstDayOfWeek, enabled = enabled, below = below, style = look,
             ) { day = it; changes++ }
         }
     }
@@ -108,6 +110,38 @@ class DatePickerTest {
         // Weeks from Sunday: the 1st moves one column to the right and the 20th starts a row.
         assertEquals(first.x + 40f, sunday.boundsOf("day-1").x)
         assertEquals(first.x - 40f, sunday.boundsOf("day-20").x)
+    }
+
+    @Test
+    fun whatAnAppKnowsOfADayStandsUnderIt() {
+        val asked = HashSet<CalendarDate>()
+        val view = Booking(
+            max = CalendarDate(2026, 12, 28),
+            below = { date ->
+                asked += date
+                h(12.px); center()
+                if (date.day == 24 || date.day == 30) div { id("mark-${date.day}"); onHover { }; size(5.px); roundedFull(); bg(theme.palette.accent) }
+            },
+            look = { wFull() },
+        )
+        val window = open(view)
+        assertEquals((1..31).map { CalendarDate(2026, 12, it) }.toSet(), asked)
+        val day = window.boundsOf("day-24")
+        val mark = window.boundsOf("mark-24")
+        assertEquals(day.center.x, mark.center.x, 0.6f)
+        assertEquals(day.bottom + 6f, mark.center.y, 0.6f)
+        // Every week is as much higher, and the columns share the width of the box.
+        assertEquals(window.boundsOf("day-1").y + 52f, window.boundsOf("day-8").y)
+        assertEquals(368f / 7f, window.boundsOf("day-23").x - window.boundsOf("day-22").x, 1.01f)
+        window.screenshot(java.io.File("build/date-picker-below.png"))
+        // Under the number is the day as well, unless it cannot be chosen.
+        window.click(mark.center.x - 12f, mark.center.y)
+        window.renderFrame()
+        assertEquals(CalendarDate(2026, 12, 24), view.day)
+        val far = window.boundsOf("mark-30")
+        window.click(far.center.x - 12f, far.center.y)
+        window.renderFrame()
+        assertEquals(CalendarDate(2026, 12, 24), view.day)
     }
 
     @Test

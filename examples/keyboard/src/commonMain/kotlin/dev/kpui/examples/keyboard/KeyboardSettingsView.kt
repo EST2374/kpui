@@ -18,7 +18,7 @@ class KeyboardSettingsView(
     private val onTick: (KeyTick) -> Unit = {},
     private val onClose: () -> Unit = {},
 ) : View() {
-    private var askingToForget by state(false)
+    private var asking by state<Confirmation?>(null)
 
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
@@ -99,22 +99,7 @@ class KeyboardSettingsView(
             }
         }
         // Asked first, as every app asks before it deletes, so that a stray tap loses nothing.
-        dialog(askingToForget, onClose = { askingToForget = false }, title = "Forget everything learned?") {
-            text("The keyboard offers only its own word lists again, no next words until you type more, none of your slips, and no emoji as used last.") {
-                color(theme.palette.textMuted)
-            }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("confirm-cancel"); onClick { askingToForget = false } }
-                button("Forget", ButtonVariant.Danger) {
-                    id("confirm-delete")
-                    onClick {
-                        askingToForget = false
-                        model.forgetAll()
-                    }
-                }
-            }
-        }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     /** The letters as the keyboard shows them, at the height chosen, so the change is seen at once. */
@@ -242,7 +227,11 @@ class KeyboardSettingsView(
             button("Forget all", ButtonVariant.Danger) {
                 id("forget-all")
                 onClick {
-                    askingToForget = true
+                    asking = Confirmation(
+                        "Forget everything learned?",
+                        "The keyboard offers only its own word lists again, no next words until you type more, none of your slips, and no emoji as used last.",
+                        "Forget",
+                    ) { model.forgetAll() }
                 }
             }
         }
