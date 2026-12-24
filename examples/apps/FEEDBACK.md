@@ -2021,3 +2021,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
     and a margin. *Would help:* the thumb in the middle of whatever height the slider has.
     *Done:* the thumb is placed from the middle.
+247. **What is dragged to the edge of a list does not scroll it (calendar).** An event carried to the
+    evening has to take the hours along while the finger rests near their edge. The gallery's
+    selection wrote that loop first (a speed from how near the edge is, a coroutine that scrolls
+    every 16 ms and works out anew what is under the finger), the calendar wrote it again.
+    *Would help:* the scroller doing it for an `onDrag` inside it, and sending the drag a move
+    whenever the content passed under a finger that rests.
+248. **A test cannot pick something up (calendar).** `HeadlessWindow.drag` starts at once, which
+    scrolls; `onDragAfterLongPress` needs a finger that waits, so the test presses, advances, draws a
+    frame, moves and lifts by itself. *Would help:* `drag(..., pressMillis = 600)`.

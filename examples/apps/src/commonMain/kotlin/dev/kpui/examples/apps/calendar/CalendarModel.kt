@@ -482,13 +482,17 @@ class CalendarModel(
 
     /** Loads the calendars and the events around [day]. */
     fun load() {
+        reading()
+    }
+
+    private fun reading(): Job {
         if (watching == null) watching = own(source.observe { load() })
         val shown = CalendarDate.ofEpochDay(day).firstOfMonth
         // A month's page and its neighbours, and a margin so that not every swipe loads.
         val from = shown.plusMonths(-3).epochDay - 7
         val to = shown.plusMonths(5).epochDay + 7
         val round = ++loading
-        launch {
+        val job = launch {
             val infos = source.calendars()
             val events = source.events(from, to)
             val tasks = source.tasks()
@@ -509,6 +513,7 @@ class CalendarModel(
         if (nav.top == CalendarScreen.Search) loadSearch()
         loadOpened()
         planRings()
+        return job
     }
 
     // What another app asked for before the calendars were read, or could be.
@@ -732,6 +737,44 @@ class CalendarModel(
         if (draft.task?.dated != false) show(WallTime.day(draft.start))
         load()
         return true
+    }
+
+    /** [event] whole, as it is kept, or `null` when it is gone. */
+    internal suspend fun draftOf(event: CalendarEvent): EventDraft? = source.draft(event.id, event.start)
+
+    /**
+     * Moves [draft] to the time from [start] to [end], for the times [scope] names, and says so
+     * with a way back. Returns once the calendar shows it.
+     */
+    internal suspend fun move(draft: EventDraft, start: Long, end: Long, scope: EditScope) {
+        val id = source.save(EventEditorModel.moved(draft, start, end), scope)
+        if (id == null) {
+            problem = "The event could not be moved. The calendar may not be written to."
+            return
+        }
+        // The rest of a series is an event of its own, and rings as it did.
+        val ring = draft.id?.let(rings::of)
+        if (id != draft.id && ring != null) rings.set(id, ring)
+        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay)
+        val day = CalendarText.medium(what.firstDay, thisYear)
+        say(
+            when {
+                start == draft.start -> "Ends at ${CalendarWords.time(WallTime.ofDay(end), is24Hour)} now."
+                draft.allDay -> "Moved to $day."
+                else -> "Moved to $day, ${CalendarWords.time(WallTime.ofDay(start), is24Hour)}."
+            },
+        ) {
+            launch {
+                val now = source.draft(id, start)
+                if (now != null) {
+                    // All of a series gets its own repeat back; of a part only the times are known.
+                    val back = if (scope == EditScope.All) draft.copy(id = id, occurrence = now.occurrence) else EventEditorModel.moved(now, draft.start, draft.end)
+                    source.save(back, if (scope == EditScope.One && now.repeats) EditScope.One else EditScope.All)
+                }
+                load()
+            }
+        }
+        reading().join()
     }
 
     /**

@@ -2990,6 +2990,12 @@ that "remind me on that day to do this" rings.
   lead to the contact. On the phone they are read from its contacts, whichever account those are in
   (`AndroidBirthdays`), after asking for the permission; on the computer from the folder of kpui's
   contacts, or any folder `contacts` with vCards beside the calendar's (`StoredBirthdays`).
+- [x] **Moved by hand** (`HoursDrag`): in the week and the day an event goes to another time or day under
+  a finger that has rested on it, or under the mouse at once, by quarters of an hour; its lower edge
+  sets the end, and a free place dragged over is a new event of that length. The hours scroll along near
+  their edge, whole days move in the row above them. What it would become is shown before it is let go. Of a series the app asks which
+  times are meant, and "Undo" takes a move back. The editor is the way to the same for the keyboard and
+  for screen readers.
 - Left out on purpose: invitations and guests, attachments, and time zones of single events in
   the editor; of tasks, which one belongs under which other, and priorities, which are kept but not
   shown, and tasks in a calendar file or in a calendar from the web. Which events ring in the clock is each phone's

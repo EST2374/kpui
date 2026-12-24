@@ -174,20 +174,7 @@ class EventEditorModel(
     fun startAt(minute: Int) = moveStart(firstDay * WallTime.DAY + minute)
 
     private fun moveStart(start: Long) {
-        val now = draft
-        val turn = (WallTime.day(start) - WallTime.day(now.start))
-        draft = now.copy(start = start, end = start + now.end - now.start, repeat = now.repeat?.let { turned(it, turn, WallTime.day(start)) })
-    }
-
-    // The repeat of an event that moved by [by] days: Tuesdays become Wednesdays with it.
-    private fun turned(repeat: Repeat, by: Long, start: Long): Repeat {
-        if (by == 0L) return repeat
-        val turn = by.mod(7)
-        return repeat.copy(
-            days = ((repeat.days shl turn) or (repeat.days shr (7 - turn))) and 0b1111111,
-            nth = if (repeat.nth == 0) 0 else Repeat.nthOf(CalendarDate.ofEpochDay(start)),
-            until = repeat.until?.coerceAtLeast(start),
-        )
+        draft = moved(draft, start, start + draft.end - draft.start)
     }
 
     /** Ends on [day]; before the start, the start goes along. */
@@ -337,6 +324,23 @@ class EventEditorModel(
     companion object {
         // 9:00 on the day, in minutes before its midnight.
         private const val MORNING = -540
+
+        /** [event] from [start] to [end], with the days of its repeat turned along. */
+        fun moved(event: EventDraft, start: Long, end: Long): EventDraft {
+            val by = WallTime.day(start) - WallTime.day(event.start)
+            return event.copy(start = start, end = end, repeat = event.repeat?.let { turned(it, by, WallTime.day(start)) })
+        }
+
+        // The repeat of an event that moved by [by] days: Tuesdays become Wednesdays with it.
+        private fun turned(repeat: Repeat, by: Long, start: Long): Repeat {
+            if (by == 0L) return repeat
+            val turn = by.mod(7)
+            return repeat.copy(
+                days = ((repeat.days shl turn) or (repeat.days shr (7 - turn))) and 0b1111111,
+                nth = if (repeat.nth == 0) 0 else Repeat.nthOf(CalendarDate.ofEpochDay(start)),
+                until = repeat.until?.coerceAtLeast(start),
+            )
+        }
 
         /** What a change of [event], opened at one of its times, can be for. */
         fun scopesOf(event: EventDraft, repeatChanged: Boolean = false): List<EditScope> = when {

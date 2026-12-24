@@ -1126,7 +1126,7 @@ private fun appShots(shot: Shot) {
 
     // The calendar (W12): its four pages on a phone, the month and the week on a wide window, an
     // event with its editor, the calendars, and an event's alarm among the clock's.
-    fun calendar(name: String, width: Int, height: Int, mode: ThemeMode, page: dev.kpui.examples.apps.calendar.CalendarPage, step: (dev.kpui.examples.apps.calendar.CalendarModel) -> Unit = {}) {
+    fun calendar(name: String, width: Int, height: Int, mode: ThemeMode, page: dev.kpui.examples.apps.calendar.CalendarPage, hand: (HeadlessWindow) -> Unit = {}, step: (dev.kpui.examples.apps.calendar.CalendarModel) -> Unit = {}) {
         // Wednesday, 2 December 2026, 9:41.
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
         val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
@@ -1143,7 +1143,20 @@ private fun appShots(shot: Shot) {
             if (name.startsWith("calendar-file")) while (model.importing?.there == null) { Thread.sleep(5); window.advance(0) }
             window.renderFrame()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            hand(window)
         }
+    }
+    // An event under the finger, on its way to another day.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        calendar("calendar-drag" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Week, hand = { window ->
+            window.renderFrame()
+            val block = window.boundsOf("block-e12-${(dev.kpui.CalendarDate(2026, 12, 2).epochDay * 24 + 14) * 60 + 30}")
+            val at = dev.kpui.Point(block.center.x, block.y + 10f)
+            window.window.touchDown(0, at.x, at.y, 0)
+            window.advance(600)
+            window.renderFrame()
+            window.window.touchMove(0, at.x + 45f, at.y + 60f, 700)
+        })
     }
     for (page in dev.kpui.examples.apps.calendar.CalendarPage.entries) {
         val name = "calendar-" + page.name.lowercase()

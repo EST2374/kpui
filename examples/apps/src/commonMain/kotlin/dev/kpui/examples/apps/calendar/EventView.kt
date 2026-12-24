@@ -11,11 +11,11 @@ import dev.kpui.examples.apps.drop
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
 internal fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
 
-/** Which times of a repeating event are meant: the question, its [scopes] and what the answer does. */
-internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val run: (EditScope) -> Unit)
+/** Which times of a repeating event are meant: the question, its [scopes], what the answer does and what none does. */
+internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val cancelled: () -> Unit = {}, val run: (EditScope) -> Unit)
 
 internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit) =
-    dialog(asking != null, onClose = close, title = asking?.title) {
+    dialog(asking != null, onClose = { close(); asking?.cancelled?.invoke() }, title = asking?.title) {
         if (asking == null) return@dialog
         text("This event repeats.") { color(theme.palette.textMuted) }
         div {
@@ -30,7 +30,7 @@ internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit
                 id("scope-${scope.name.lowercase()}"); h(44.px)
                 onClick { close(); asking.run(scope) }
             }
-            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); onClick { close() } }
+            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); onClick { close(); asking.cancelled() } }
         }
     }
 
