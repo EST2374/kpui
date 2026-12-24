@@ -5,13 +5,15 @@ Each file shows a part of the format the way After Effects' exporter writes it: 
 eased keyframes, a path that changes its shape, trim paths, a repeater, parents, a position on a
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
-at frame 0, and text with the shapes of its letters, which are drawn by hand here: no font's.
+at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
+the even-odd rule, merged paths, blend modes, effects, soft masks and shadows.
 
     python3 kpui-core/scripts/lottie_samples.py
 
 rewrites kpui-core/src/desktopTest/resources/lottie/*.json.
 """
 import json
+import math
 import os
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "desktopTest", "resources", "lottie")
@@ -484,9 +486,252 @@ def letters():
     return with_letters(comp("letters", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
 
 
+def text_path():
+    """Texts along a path: from the left, the right and the middle, round a circle, on one that bends, and past its ends."""
+    red, blue = (0.91, 0.34, 0.31), (0.25, 0.49, 0.84)
+
+    def along(layer, pt, first=0, last=0, turning=1, back=0):
+        """`layer` along the path `pt`, which is a mask of it that cuts nothing."""
+        layer["hasMask"] = True
+        layer["masksProperties"] = [{"inv": False, "mode": "n", "pt": pt, "o": fixed(100), "x": fixed(0), "nm": "Path"}]
+        still = lambda v: v if isinstance(v, dict) else fixed(v)
+        layer["t"]["p"] = {"m": 0, "f": still(first), "l": still(last), "a": fixed(0), "p": fixed(turning), "r": fixed(back)}
+        return layer
+
+    def wave(high):
+        return {"i": [[-30, 0], [-30, 0], [-30, 0]], "o": [[30, 0], [30, 0], [30, 0]],
+                "v": [[0, 0], [80, -high], [160, 0]], "c": False}
+
+    ring = round_mask("n", 0, 0, 34)["pt"]
+    bends = {"a": 1, "k": [{"t": 0, "s": [wave(40)], **EASE}, {"t": 59, "s": [wave(-30)]}]}
+    layers = [
+        along(text_layer(1, says("TOTAL LOT", 22), layer_transform(p=(20, 60))), fixed(wave(40)), first=moving((0, 0), (59, 90))),
+        along(text_layer(2, says("TOTAL LOT", 22, red, j=1), layer_transform(p=(220, 60))), fixed(wave(40)), last=-10),
+        along(text_layer(3, says("TOTAL LOT", 22, blue, j=2), layer_transform(p=(20, 120))), bends),
+        along(text_layer(4, says("A LOT TO TILT", 18, red), layer_transform(p=(250, 140))), ring, first=moving((0, 0), (59, -100))),
+        along(text_layer(5, says("TOLL TILL", 18, blue), layer_transform(p=(350, 140))), ring, back=1),
+        along(text_layer(6, says("TOTAL", 22), layer_transform(p=(20, 190))), fixed(wave(30)), turning=0, first=20),
+        along(text_layer(7, says("LIT", 22, red), layer_transform(p=(20, 190)),
+                         [animator({"p": fixed(0, -12), "r": fixed(40)}, start=moving((0, 0), (59, 100)))]), fixed(wave(30)), first=110),
+    ]
+    return with_letters(comp("textpath", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
+
+
+def even_odd():
+    """Fills by the even-odd rule: rings, a star that crosses itself, a gradient, a clip and a matte."""
+    def odd(paint):
+        return {**paint, "r": 2}
+
+    blue, red = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31)
+    # Five points of a circle, every second one after the other.
+    star = [(round(40 * math.sin(4 * math.pi * k / 5), 3), round(-40 * math.cos(4 * math.pi * k / 5), 3)) for k in range(5)]
+    five = polyline(*star, closed=True)
+    turning = {"ty": "tr", "p": fixed(150, 50), "a": fixed(0, 0), "s": fixed(100, 100), "r": moving((0, 0), (59, 60)), "o": fixed(100)}
+    rings = [circle(0, 0, 84), circle(0, 0, 60), circle(0, 0, 36), circle(0, 0, 12)]
+    grown = {**circle(0, 0, 0), "s": moving((0, [20, 20]), (59, [80, 80]))}
+    parts = [
+        group(*rings, odd(fill(*blue)), tr=transform(p=(50, 50))),
+        group(five, odd(fill(*red)), tr=turning),
+        # The same shapes under a stroke, which goes by no rule, and by the other rule.
+        group(five, stroke(0.2, 0.2, 0.25, 2), fill(*red), tr=transform(p=(250, 50))),
+        group(box(0, 0, 80, 60, 10), grown, odd(gradient("gf", fixed(-40, -30), fixed(40, 30), SUNSET)), tr=transform(p=(50, 150))),
+    ]
+    clipped = shape_layer(2, "clipped", [group(five, circle(0, 0, 50), odd(fill(*blue)))], layer_transform(p=(150, 150), s=(110, 110)))
+    clipped.update(hasMask=True, masksProperties=[round_mask("a", 8, 0, 30)])
+    matte = shape_layer(3, "matte", [group(*rings, odd(fill(0, 0, 0)))], layer_transform(p=(250, 150)))
+    matte["td"] = 1
+    shown = shape_layer(4, "shown", [group(box(0, 0, 70, 70), fill(0.31, 0.64, 0.48))], layer_transform(p=(250, 150), r=15))
+    shown["tt"] = 1
+    layers = [shape_layer(1, "fills", parts, layer_transform()), clipped, matte, shown, solid(9, "#ffffff", 300, 200)]
+    return comp("evenodd", 300, 200, layers)
+
+
+def merge():
+    """Merge Paths in its five modes: filled, stroked, of groups, and of what overlaps itself."""
+    def merged(mode):
+        return {"ty": "mm", "mm": mode, "nm": "Merge Paths"}
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    sliding = {**circle(0, 0, 44), "p": moving((0, [-6, -14]), (59, [22, 10]))}
+    turned = group(box(0, 0, 60, 20, 6), tr={"ty": "tr", "p": fixed(6, 12), "a": fixed(0, 0), "s": fixed(100, 100),
+                                             "r": moving((0, 0), (59, 120)), "o": fixed(100)})
+    parts = []
+    for k, mode in enumerate((1, 2, 3, 4, 5)):
+        x = 45 + 80 * k
+        third = [] if mode == 4 else [turned]
+        parts.append(group(box(-8, -4, 44, 44, 8), sliding, *third, merged(mode), fill(*blue), tr=transform(p=(x, 45))))
+        parts.append(group(box(-8, -4, 44, 44, 8), sliding, *third, merged(mode), stroke(*red, 3), tr=transform(p=(x, 125))))
+    parts += [
+        # Shapes that do not touch, one that crosses itself, and pointed corners where outlines met.
+        group(polyline((-34, -24), (10, 20), (10, -24), (-34, 20), closed=True), circle(0, 0, 26), box(26, 0, 8, 50), merged(5),
+              {**stroke(*green, 3), "lc": 1, "lj": 1, "ml": 4}, tr=transform(p=(45, 205))),
+        # Merged twice: a ring, and then what of it lies in a star.
+        group(group(circle(0, 0, 60), circle(0, 0, 34), merged(3)),
+              {"ty": "sr", "sy": 1, "d": 1, "pt": fixed(5), "p": fixed(0, 0), "r": moving((0, 0), (59, 72)),
+               "ir": fixed(16), "is": fixed(0), "or": fixed(38), "os": fixed(0)},
+              merged(4), fill(*green), tr=transform(p=(125, 205))),
+        # Edges that lie on each other, in full or in part, and a corner on an edge.
+        group(box(-15, 0, 30, 30), box(15, 0, 30, 30), box(0, -20, 20, 10), merged(2), stroke(*blue, 3), tr=transform(p=(205, 205))),
+        group(box(0, 0, 50, 50), box(0, 0, 50, 50), box(12.5, 0, 25, 50), merged(5), fill(*blue), tr=transform(p=(285, 205))),
+        group(box(0, 0, 56, 40), polyline((-20, 30), (0, -20), (20, 30), closed=True), merged(3), gradient(
+            "gf", fixed(-30, 0), fixed(30, 0), SUNSET), tr=transform(p=(365, 205))),
+    ]
+    return comp("merge", 400, 250, [shape_layer(1, "merged", parts, layer_transform()), solid(2, "#ffffff", 400, 250)])
+
+
+def blend():
+    """A layer in each blend mode over stripes of all colours, faded ones, and one in a precomposition."""
+    stripes = ((0.91, 0.34, 0.31), (0.31, 0.64, 0.48), (0.25, 0.49, 0.84), (0.98, 0.78, 0.3), (0.12, 0.12, 0.15), (0.6, 0.6, 0.6))
+    backdrop = shape_layer(20, "stripes", [
+        group(box(200, 14 + 70 * row + 10 * k, 400, 10), fill(*color)) for row in range(4) for k, color in enumerate(stripes)
+    ], layer_transform())
+    layers = []
+    for k in range(16):
+        x, y = 50 + 100 * (k % 4), 40 + 70 * (k // 4)
+        body = [group(box(0, 0, 76, 56, 8), gradient("gf", moving((0, [-38, 0]), (59, [0, 0])), fixed(38, 28), SUNSET))]
+        # The faded ones in the last column: a mode and an opacity at once.
+        layer = shape_layer(k + 1, f"mode {k + 1}", body, layer_transform(p=(x, y), o=60 if k % 4 == 3 else 100))
+        layer["bm"] = k + 1
+        layers.append(layer)
+    # In a precomposition the mode mixes with what is in it.
+    dot = shape_layer(1, "dot", [group(circle(0, 0, 50), fill(0.2, 0.75, 0.9))], layer_transform(p=(60, 35)))
+    dot["bm"] = 1
+    asset = {"id": "inside", "layers": [dot, shape_layer(2, "card", [group(box(50, 35, 90, 56, 10), fill(0.98, 0.78, 0.3))], layer_transform())]}
+    inside = {"ddd": 0, "ind": 17, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 70,
+              "ip": 0, "op": 600, "st": 0, "bm": 0, "ks": layer_transform(p=(50, 320), a=(50, 35))}
+    masked = shape_layer(18, "masked", [group(box(0, 0, 90, 60), fill(0.91, 0.34, 0.31))], layer_transform(p=(150, 320)))
+    masked.update(hasMask=True, masksProperties=[round_mask("a", 0, 0, 26)], bm=10)
+    return comp("blend", 400, 360, layers + [inside, masked, backdrop, solid(30, "#f4f1ea", 400, 360)], assets=[asset])
+
+
+def effects():
+    """The effects that change colours: on shapes, a gradient, a text, a precomposition, faded, and one after the other."""
+    def effect(kind, *values):
+        still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+    def filled(color, opacity=1):
+        return effect(21, 0, 0, color, 0, 0, 0, opacity)
+
+    def tint(dark, bright, amount=100):
+        return effect(20, dark, bright, amount)
+
+    def tritone(bright, middle, dark, stays=0):
+        return effect(23, bright, middle, dark, stays)
+
+    navy, cream, red, green = (0.1, 0.12, 0.4, 1), (1, 0.95, 0.8, 1), (0.91, 0.34, 0.31, 1), (0.31, 0.64, 0.48, 1)
+    stripes = [group(box(-36 + 12 * k, 0, 12, 60), fill(*c)) for k, c in enumerate(
+        [(0, 0, 0), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48), (0.25, 0.49, 0.84), (0.98, 0.78, 0.3), (0.6, 0.6, 0.6), (1, 1, 1)])]
+
+    def tile(index, x, y, body, *efs, **more):
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(x, y), **more))
+        layer["ef"] = list(efs)
+        return layer
+
+    ball = [group(circle(0, 0, 60), gradient("gf", fixed(-30, 0), fixed(30, 0), SUNSET))]
+    words = text_layer(9, says("TOTAL", 24), layer_transform(p=(210, 190)))
+    words["ef"] = [filled(green)]
+    inside = {"ddd": 0, "ind": 10, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 70, "ip": 0, "op": 600,
+              "st": 0, "bm": 0, "ks": layer_transform(p=(350, 180), a=(50, 35)), "ef": [tint(navy, cream)]}
+    assets = [{"id": "inside", "layers": [tile(1, 50, 35, stripes[2:5], filled(red, 0.5)), tile(2, 50, 35, stripes)]}]
+    layers = [
+        tile(1, 50, 45, stripes, tint(navy, cream)),
+        tile(2, 150, 45, stripes, tint(navy, cream, moving((0, 0), (59, 100)))),
+        tile(3, 250, 45, stripes, tritone(cream, red, navy)),
+        tile(4, 350, 45, stripes, tritone(cream, green, navy, stays=60)),
+        tile(5, 50, 115, stripes[1:6], filled(red, moving((0, 1), (59, 0.3)))),
+        tile(6, 150, 115, stripes, tint(navy, cream), tint(red, green)),
+        tile(7, 250, 115, ball, tint(navy, cream)),
+        tile(8, 350, 115, ball, filled(green), o=60),
+        words, inside,
+    ]
+    return with_letters(comp("effects", 400, 220, layers + [solid(20, "#ffffff", 400, 220)], assets=assets))
+
+
+def soft_masks():
+    """Masks that fade out: one, several, on a layer that is turned and sized, and over an image's worth of shapes."""
+    square = [(-26, -26), (26, -26), (26, 26), (-26, 26)]
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+
+    def cut(kind, *where, f=0, **more):
+        made = mask(kind, square, **more) if not where else round_mask(kind, *where, **more)
+        made["f"] = f if isinstance(f, dict) else fixed(f, f)
+        return made
+
+    def tile(index, at, color, *cuts, **more):
+        body = [group(box(0, 0, 90, 90), fill(*color)), group(box(0, 0, 100, 100), fill(0.98, 0.78, 0.3))]
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+        layer["hasMask"] = True
+        layer["masksProperties"] = list(cuts)
+        return layer
+
+    wide = solid(8, "#e8574f", 200, 60)
+    wide["ks"] = layer_transform(p=(350, 150), a=(100, 30), s=(45, 45), r=20)
+    wide["hasMask"] = True
+    wide["masksProperties"] = [mask("a", [(30, 10), (170, 10), (170, 50), (30, 50)])]
+    wide["masksProperties"][0]["f"] = fixed(40, 40)
+    layers = [
+        tile(1, 0, blue, cut("a", f=moving((0, [4, 4]), (59, [40, 40])))),
+        tile(2, 1, red, cut("s", 0, 0, 26, f=20)),
+        tile(3, 2, green, cut("a", -14, 0, 20, f=16), cut("a", 14, 0, 20, f=16)),
+        tile(4, 3, blue, cut("a", f=10), cut("i", 8, 8, 24, f=10)),
+        tile(5, 4, red, cut("a", f=12, o=60), r=30),
+        tile(6, 5, green, cut("a", 0, 0, 30, f=24), cut("a", 0, 0, 12)),
+        tile(7, 6, blue, cut("a", 0, 0, 20, f=12, inv=True), s=(80, 80)),
+        wide,
+    ]
+    return comp("softmasks", 400, 200, layers + [solid(20, "#ffffff", 400, 200)])
+
+
+def shadows():
+    """Drop shadows and blurs: of shapes, a turned solid, a text and a precomposition."""
+    still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+
+    def effect(kind, *values):
+        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+    def shadow(color=(0, 0, 0, 1), opacity=128, direction=135, distance=10, softness=12, only=0):
+        return effect(25, color, opacity, direction, distance, softness, only)
+
+    def blur(amount, directions=1):
+        return effect(29, amount, directions, 0)
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    pair = [group(circle(-12, -8, 30), fill(*red)), group(box(8, 8, 36, 30), fill(*blue))]
+
+    def tile(index, at, body, *efs, **more):
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+        layer["ef"] = list(efs)
+        return layer
+
+    plate = solid(7, "#4fa37a", 60, 40)
+    plate["ks"] = layer_transform(p=(250, 150), a=(30, 20), r=moving((0, 0), (59, 90)))
+    plate["ef"] = [shadow(opacity=200, direction=90, distance=12, softness=8)]
+    words = text_layer(8, says("LOTTO", 26), layer_transform(p=(316, 160)))
+    words["ef"] = [shadow(color=(0.35, 0.2, 0.55, 1), opacity=255, distance=5, softness=6)]
+    inside = {"ddd": 0, "ind": 9, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600,
+              "st": 0, "bm": 0, "ks": layer_transform(p=(50, 250), a=(50, 50), s=(80, 80)), "ef": [blur(moving((0, 0), (59, 30)))]}
+    veiled = tile(10, 9, [group(box(0, 0, 70, 70), fill(*blue))], shadow(softness=20))
+    veiled["hasMask"] = True
+    veiled["masksProperties"] = [round_mask("a", 0, 0, 24)]
+    assets = [{"id": "inside", "layers": [tile(1, 0, pair)]}]
+    layers = [
+        tile(1, 0, pair, shadow()),
+        tile(2, 1, pair, shadow(softness=0, distance=moving((0, 0), (59, 20)))),
+        tile(3, 2, pair, shadow(opacity=255, softness=30, distance=0, color=(0.98, 0.6, 0.1, 1))),
+        tile(4, 3, pair, shadow(only=1)),
+        tile(5, 4, pair, blur(moving((0, 2), (59, 24)))),
+        tile(6, 5, pair, shadow(distance=8, direction=moving((0, 0), (59, 360))), r=30, s=(70, 70), o=70),
+        plate, words, inside, veiled,
+        tile(11, 10, [group(box(0, 0, 50, 50), gradient("gf", fixed(-25, 0), fixed(25, 0), SUNSET))], blur(12), s=(150, 60)),
+        tile(12, 11, [group(circle(0, 0, 40), stroke(*green, 6))], shadow(opacity=220, softness=6), blur(6)),
+    ]
+    return with_letters(comp("shadows", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))
