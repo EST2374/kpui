@@ -154,6 +154,27 @@ class SystemBarsTest {
     }
 
     @Test
+    fun aListOnAPageThatIsComingInFadesIntoThePagesColour() {
+        val sheet = rgb(0x111111)
+        val list = Screen {
+            div {
+                col(); sizeFull(); bg(sheet)
+                div {
+                    id("list"); flex1(); minH(0.px); col(); overflowYScroll()
+                    repeat(10) { div { h(30.px); flexNone() } }
+                }
+            }
+        }
+        val (window, _) = window {
+            root { div { flex1(); opacity(0.25f); child(list) } }
+        }
+        val veil = window.redraw().ops.filterIsInstance<DrawOp.Quad>().map { it.fill }.filterIsInstance<LinearGradient>().single()
+        // Not into a mix of it and what still shines through, which the list's kept picture
+        // would go on with once the page is there.
+        assertEquals(sheet, veil.stops.last().color.withAlpha(1f))
+    }
+
+    @Test
     fun withoutButtonsAListShowsToTheEdgeAsItIs() {
         SystemAppearance.barHasButtons = false
         val (window, _) = window {
@@ -283,6 +304,36 @@ class SystemBarsTest {
     }
 
     @Test
+    fun withTheKeyboardOpenTheButtonsAtASideStillFollowWhatIsBehindThem() {
+        // On its side: the buttons at the right, and at the foot nothing but the keyboard.
+        SystemAppearance.safeArea = Edges(20f, 30f, 80f, 0f)
+        SystemAppearance.keyboardHeight = 80f
+        val (window, _) = window {
+            div {
+                row(); sizeFull(); bg(page)
+                div { flex1() }
+                div { w(30.px); bg(head) }
+            }
+        }
+        assertEquals(true, window.isDarkBehindNavigationBar())
+        // Upright they are at the foot of the keyboard, whose height is without them.
+        SystemAppearance.safeArea = Edges(20f, 0f, 110f, 0f)
+        window.redraw()
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
+    fun aHostCanAskForTheColourAtTheFoot() {
+        val (window, screen) = window {
+            div { col(); sizeFull(); div { flex1() }; div { h(50.px); bg(if (flag) head else foot) } }
+        }
+        assertEquals(foot, window.colorAtFoot())
+        screen.flag = true
+        window.redraw()
+        assertEquals(head, window.colorAtFoot())
+    }
+
+    @Test
     fun whereTheSceneDoesNotTellTheRootsWordCounts() {
         var said = true
         val (window, _) = window {
@@ -328,6 +379,15 @@ class SystemBarsTest {
         scene.quad(Rect(0f, 0f, 10f, 10f), Corners.Zero, Color.Black)
         scene.popLayer()
         assertEquals(rgb(0x808080), scene.colorAt(5f, 5f))
+        // A layer that is still open is the ground of what comes into it, however faint it is.
+        scene.pushLayer(0.5f)
+        scene.quad(Rect(0f, 0f, 10f, 10f), Corners.Zero, Color.White)
+        scene.pushLayer(0.5f)
+        scene.quad(Rect(0f, 0f, 10f, 10f), Corners.Zero, Color.Black)
+        assertEquals(Color.Black, scene.colorAt(5f, 5f))
+        scene.popLayer()
+        assertEquals(rgb(0x808080), scene.colorAt(5f, 5f))
+        scene.popLayer()
         // Something drawn hides what was known, until a box covers it.
         scene.circle(20f, 20f, 10f, Color.Black)
         assertTrue(scene.colorAt(20f, 20f).alpha < 0xFF)
