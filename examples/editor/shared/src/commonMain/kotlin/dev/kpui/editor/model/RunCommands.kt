@@ -1,7 +1,39 @@
 package dev.kpui.editor.model
 
-/** A program or tests to start: what the tab is called ([name]), and the [command] for `sh` in [folder]. */
-data class RunTarget(val name: String, val command: String, val folder: String)
+/**
+ * A program or tests to start: what the tab is called ([name]), and the [command] for `sh` in
+ * [folder]. It was started from [file]; [tests] says how to read what became of the tests.
+ */
+data class RunTarget(val name: String, val command: String, val folder: String, val file: String = "", val tests: TestTask? = null) {
+    /** The same with nothing but the tests in [results]: those that failed, once more. */
+    fun only(results: List<TestResult>): RunTarget {
+        val task = tests ?: return this
+        val again = " (failed)"
+        return copy(name = name.removeSuffix(again) + again, command = task.command(results.map { TestName(it.className, it.method.ifEmpty { null }) }.distinct()))
+    }
+}
+
+/** What runs tests and writes down how they ended. */
+enum class TestTool { Gradle, Maven, DotNet }
+
+/** A test, or all of the class [className] (with its package, a class inside another one behind a `$`) when [test] is `null`. */
+data class TestName(val className: String, val test: String? = null)
+
+/** A task that runs tests: the command [base], to which the tests are added in the way of its [tool], and the folder it writes its [reports] to. */
+data class TestTask(val tool: TestTool, val base: String, val reports: String) {
+    /** The command that runs [only] these tests. */
+    fun command(only: List<TestName>): String = when (tool) {
+        // The task over all targets takes no filter.
+        TestTool.Gradle -> if (base.endsWith("allTests")) base else base + only.joinToString("") { " --tests " + RunCommands.quoted(it.className + if (it.test == null) "" else ".${it.test}") }
+        TestTool.Maven -> "$base -Dtest=" + RunCommands.quoted(only.joinToString(",") { it.className.substringAfterLast('.') + if (it.test == null) "" else "#${it.test}" })
+        // `~` is "contains": a test with parameters has them behind its name.
+        TestTool.DotNet -> "$base --filter " + RunCommands.quoted(only.joinToString("|") {
+            val name = "FullyQualifiedName~" + it.className.replace('$', '+')
+            // All of a class are its own and those of the classes in it.
+            if (it.test == null) "$name.|$name+" else "$name.${it.test}"
+        })
+    }
+}
 
 /**
  * The command that starts a [RunPlace], as one would type it: with the build tool that the file
@@ -19,17 +51,22 @@ class RunCommands(private val fs: ProjectFs) {
             RunKind.TestClass -> place.name
             RunKind.Test -> (place.classes.takeLast(1) + place.name).joinToString(".")
         }
-        val command = when (file.substringAfterLast('.').lowercase()) {
+        val start = when (file.substringAfterLast('.').lowercase()) {
             "kt", "java" -> gradle(path, folder, place) ?: maven(folder, file, place)
             "cs" -> dotnet(folder, place)
             "c", "cpp", "cc", "cxx" -> cmake(folder, file)
-            "py" -> (above(folder) { fs.isFolder(PathText.child(it, ".venv/bin/python")) == false }?.let { quoted(PathText.child(it, ".venv/bin/python")) } ?: "python3") + " " + quoted(file) to folder
-            else -> script(path, file) to folder
-        } ?: if (place.kind == RunKind.Program) alone(file)?.let { it to folder } else null
-        return command?.let { (line, where) -> RunTarget(title, line, where) }
+            "py" -> ((above(folder) { fs.isFolder(PathText.child(it, ".venv/bin/python")) == false }?.let { quoted(PathText.child(it, ".venv/bin/python")) } ?: "python3") + " " + quoted(file)).let { Start(it, folder) }
+            else -> Start(script(path, file), folder)
+        } ?: if (place.kind == RunKind.Program) alone(file)?.let { Start(it, folder) } else null
+        return start?.let { RunTarget(title, it.command, it.folder, path, it.tests) }
     }
 
-    private suspend fun gradle(path: String, folder: String, place: RunPlace): Pair<String, String>? {
+    private class Start(val command: String, val folder: String, val tests: TestTask? = null)
+
+    private fun tests(tool: TestTool, base: String, reports: String, folder: String, place: RunPlace): Start =
+        TestTask(tool, base, reports).let { Start(it.command(listOf(testName(place))), folder, it) }
+
+    private suspend fun gradle(path: String, folder: String, place: RunPlace): Start? {
         val module = above(folder) { has(it, "build.gradle.kts") || has(it, "build.gradle") } ?: return null
         val root = above(module) { has(it, "settings.gradle.kts") || has(it, "settings.gradle") } ?: module
         val build = read(PathText.child(module, "build.gradle.kts")) ?: read(PathText.child(module, "build.gradle")) ?: ""
@@ -38,54 +75,45 @@ class RunCommands(private val fs: ProjectFs) {
         // `src/desktopTest/kotlin/...`: the source set says which of a multiplatform module's tasks it is.
         val set = path.removePrefix(module).trimStart('/').split('/').let { parts -> if (parts.firstOrNull() == "src") parts.getOrNull(1) else null }
         val several = "multiplatform" in build
-        val task = if (place.kind == RunKind.Program) {
+        if (place.kind == RunKind.Program) {
             val own = "application" in build || "mainClass" in build
-            when {
+            val task = when {
                 own || !several -> "run"
                 set != null && set.endsWith("Main") -> "${set.removeSuffix("Main")}Run -DmainClass=${quoted(jvmClass(PathText.name(path), place))}"
                 else -> "run"
             }
-        } else {
-            val name = when {
-                !several || set == null || set == "test" -> "test"
-                set == "commonTest" -> jvmTarget.find(build)?.let { it.groupValues[1].ifEmpty { "jvm" } + "Test" } ?: "allTests"
-                else -> set
-            }
-            // Tests that passed count as done until something changes; whoever presses Run wants them to run.
-            val clean = if (name == "allTests") "" else "clean${name.replaceFirstChar { it.uppercase() }} $project"
-            "$clean$name --tests ${quoted(testName(place))}"
+            return Start("$gradle $project$task", root)
         }
-        return "$gradle $project$task" to root
+        val name = when {
+            !several || set == null || set == "test" -> "test"
+            set == "commonTest" -> jvmTarget.find(build)?.let { it.groupValues[1].ifEmpty { "jvm" } + "Test" } ?: hostTarget.find(build)?.let { it.value + "Test" } ?: "allTests"
+            else -> set
+        }
+        val results = PathText.child(module, "build/test-results")
+        if (name == "allTests") return tests(TestTool.Gradle, "$gradle $project$name", results, root, place)
+        // Tests that passed count as done until something changes; whoever presses Run wants them to run.
+        val clean = "clean${name.replaceFirstChar { it.uppercase() }}"
+        return tests(TestTool.Gradle, "$gradle $project$clean $project$name", PathText.child(results, name), root, place)
     }
 
-    private suspend fun maven(folder: String, file: String, place: RunPlace): Pair<String, String>? {
+    private suspend fun maven(folder: String, file: String, place: RunPlace): Start? {
         val module = above(folder) { has(it, "pom.xml") } ?: return null
         val maven = above(module) { has(it, "mvnw") }?.let { if (it == module) "./mvnw" else quoted(PathText.child(it, "mvnw")) } ?: "mvn"
-        val task = if (place.kind == RunKind.Program) {
-            "-q compile exec:java -Dexec.mainClass=${quoted(jvmClass(file, place))}"
-        } else {
-            val classes = if (place.kind == RunKind.Test) place.classes else place.classes + place.name
-            "test -Dtest=${quoted(classes.joinToString("$") + if (place.kind == RunKind.Test) "#${place.name}" else "")}"
-        }
-        return "$maven $task" to module
+        if (place.kind == RunKind.Program) return Start("$maven -q compile exec:java -Dexec.mainClass=${quoted(jvmClass(file, place))}", module)
+        return tests(TestTool.Maven, "$maven test", PathText.child(module, "target/surefire-reports"), module, place)
     }
 
-    private suspend fun dotnet(folder: String, place: RunPlace): Pair<String, String>? {
+    private suspend fun dotnet(folder: String, place: RunPlace): Start? {
         var project: String? = null
         val module = above(folder) { here -> names(here).firstOrNull { it.endsWith(".csproj") }?.also { project = it } != null } ?: return null
         val file = quoted(project ?: return null)
-        if (place.kind == RunKind.Program) return "dotnet run --project $file" to module
-        val name = (listOf(place.inPackage).filter { it.isNotEmpty() } + place.classes.joinToString("+").let { if (it.isEmpty()) emptyList() else listOf(it) }).joinToString(".")
-        // `~` is "contains": a test with parameters has them behind its name.
-        val filter = when {
-            place.kind == RunKind.Test -> "$name.${place.name}"
-            place.classes.isEmpty() -> listOf(place.inPackage, place.name).filter { it.isNotEmpty() }.joinToString(".") + "."
-            else -> "$name+${place.name}."
-        }
-        return "dotnet test $file --filter ${quoted("FullyQualifiedName~$filter")}" to module
+        if (place.kind == RunKind.Program) return Start("dotnet run --project $file", module)
+        // `obj` is where a project's leftovers go, and no repository takes it.
+        val base = "dotnet test $file --logger 'trx;LogFileName=tests.trx' --results-directory obj/kpui-editor"
+        return tests(TestTool.DotNet, base, PathText.child(module, "obj/kpui-editor"), module, place)
     }
 
-    private suspend fun cmake(folder: String, file: String): Pair<String, String>? {
+    private suspend fun cmake(folder: String, file: String): Start? {
         val module = above(folder) { has(it, "CMakeLists.txt") } ?: return null
         val lists = read(PathText.child(module, "CMakeLists.txt")) ?: return null
         val target = executable.findAll(lists).firstOrNull { made ->
@@ -94,7 +122,7 @@ class RunCommands(private val fs: ProjectFs) {
         // A file further down belongs to a CMakeLists.txt that the one on top adds.
         val top = above(module) { here -> read(PathText.child(here, "CMakeLists.txt"))?.let { projectCall.containsMatchIn(it) } == true } ?: module
         val within = module.removePrefix(top).trim('/').let { if (it.isEmpty()) "" else "$it/" }
-        return "cmake -S . -B build && cmake --build build --target ${quoted(target)} && ${quoted("./build/$within$target")}" to top
+        return Start("cmake -S . -B build && cmake --build build --target ${quoted(target)} && ${quoted("./build/$within$target")}", top)
     }
 
     // A script says in its first line what runs it, whether or not it may be executed itself.
@@ -127,10 +155,10 @@ class RunCommands(private val fs: ProjectFs) {
         return if (place.inPackage.isEmpty()) name else "${place.inPackage}.$name"
     }
 
-    private fun testName(place: RunPlace): String {
-        val classes = if (place.kind == RunKind.TestClass) place.classes + place.name else place.classes
-        val name = classes.joinToString("$") + if (place.kind == RunKind.Test) ".${place.name}" else ""
-        return if (place.inPackage.isEmpty()) name else "${place.inPackage}.$name"
+    private fun testName(place: RunPlace): TestName {
+        val inClass = place.kind == RunKind.TestClass
+        val name = (if (inClass) place.classes + place.name else place.classes).joinToString("$")
+        return TestName(if (place.inPackage.isEmpty()) name else "${place.inPackage}.$name", if (inClass) null else place.name)
     }
 
     // The first folder from [folder] upwards that [test] says yes to.
@@ -169,6 +197,7 @@ class RunCommands(private val fs: ProjectFs) {
 
     companion object {
         private val jvmTarget = Regex("""\bjvm\s*(?:\(\s*"(\w+)"\s*\)|\(\s*\)|\{)""")
+        private val hostTarget = Regex("""\b(?:linuxX64|macosArm64|macosX64|mingwX64)\b""")
         private val executable = Regex("""add_executable\s*\(\s*(\w[\w.+-]*)\s+([^)]*)\)""", RegexOption.IGNORE_CASE)
         private val projectCall = Regex("""^\s*project\s*\(""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 

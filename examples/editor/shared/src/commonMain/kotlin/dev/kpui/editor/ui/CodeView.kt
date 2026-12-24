@@ -36,6 +36,8 @@ import dev.kpui.editor.model.RunPlace
 import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.TestResult
+import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
@@ -311,6 +313,17 @@ class CodeView : View() {
 
     /** What the file is called: the language of what [onRun] starts comes from it. */
     var fileName: String by state("")
+
+    /** How the tests of the file ended the last time they ran, by [testKey]; the arrows beside them say it. */
+    var testStates: Map<String, TestState> by state(emptyMap())
+
+    // A class is as good as the worst of its tests, those of the classes in it as well.
+    private fun stateOf(place: RunPlace): TestState? {
+        val key = testKey(place)
+        if (place.kind != RunKind.TestClass) return testStates[key]
+        val inside = testStates.filterKeys { it.startsWith("$key.") || it.startsWith("$key$") }.values
+        return if (TestState.Failed in inside) TestState.Failed else if (TestState.Passed in inside) TestState.Passed else null
+    }
 
     // What each line drawn so far has to run, as long as the text stays the same.
     private val runPlaces = HashMap<Int, RunPlace?>()
@@ -3424,10 +3437,12 @@ class CodeView : View() {
 
     // The green arrow that starts what is on the line, two of them for all tests of a class.
     private fun runMarker(row: Div, place: RunPlace, width: Float, colors: CodeColors) {
+        val state = if (testStates.isEmpty()) null else stateOf(place)
+        val failed = theme.palette.danger
         row.div {
             id("run-${place.line}")
             w(width.px); hFull(); shrink0(); cursorPointer(); keepFocus()
-            role(Role.Button); label("Run ${place.name}")
+            role(Role.Button); label("Run ${place.name}" + if (state == null) "" else ", ${state.name.lowercase()} last time")
             hover { bg(colors.currentLine) }
             // The list would move the caret to the press.
             onMouseDown { }
@@ -3436,9 +3451,16 @@ class CodeView : View() {
                 val a = 4.5f
                 val right = this.width - NUMBER_GAP
                 val cy = height / 2f
-                fun triangle(x: Float) = path(Path().moveTo(x, cy - a).lineTo(x + a * 1.6f, cy).lineTo(x, cy + a).close(), fill = colors.addedName)
+                val ink = if (state == TestState.Failed) failed else colors.addedName
+                fun triangle(x: Float) = path(Path().moveTo(x, cy - a).lineTo(x + a * 1.6f, cy).lineTo(x, cy + a).close(), fill = ink)
                 triangle(right - a * 1.6f)
-                if (place.kind == RunKind.TestClass) triangle(right - a * 2.9f)
+                // A tick or a cross beside the arrow: red and green alone do not tell everyone.
+                val x = right - a * 3.6f
+                when (state) {
+                    TestState.Passed -> path(Path().moveTo(x, cy).lineTo(x + a * 0.55f, cy + a * 0.6f).lineTo(x + a * 1.5f, cy - a * 0.7f), stroke = ink, strokeWidth = 1.6f)
+                    TestState.Failed -> path(Path().moveTo(x, cy - a * 0.65f).lineTo(x + a * 1.3f, cy + a * 0.65f).moveTo(x + a * 1.3f, cy - a * 0.65f).lineTo(x, cy + a * 0.65f), stroke = ink, strokeWidth = 1.6f)
+                    else -> if (place.kind == RunKind.TestClass) triangle(right - a * 2.9f)
+                }
             }
             arrow.absolute(); arrow.inset(0.px)
             add(arrow)
@@ -4010,3 +4032,10 @@ private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, ou
     }
     return col
 }
+
+/** A test's name in its file: the classes around it, a `$` between them, then the test; for a class of tests the class alone. */
+internal fun testKey(place: RunPlace): String =
+    (place.classes.joinToString("$") + if (place.kind == RunKind.TestClass) "$" else ".").trimStart('$', '.') + place.name
+
+/** The same of a [result]. */
+internal fun testKey(result: TestResult): String = "${result.simpleClass}.${result.method}"

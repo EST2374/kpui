@@ -37,7 +37,12 @@ import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.RunCommands
 import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.RunTarget
+import dev.kpui.editor.model.TestResult
+import dev.kpui.editor.model.TestState
+import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
@@ -659,6 +664,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.declared = { name -> declarationsOf(name, path) }
         editor.code.fileName = PathText.name(path)
         if (shells != null) editor.code.onRun = { place -> run(path, place) }
+        editor.code.testStates = testStates[path].orEmpty()
         editor.code.projectImports = { projectImports(path) }
     }
 
@@ -2295,11 +2301,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     private fun terminalTool(): TerminalTool? {
         val start = shells ?: return null
-        return terminals ?: TerminalTool(start, root).also {
+        return terminals ?: TerminalTool(start, root, fs).also {
             it.fontSize = settings.fontSize
             it.onEmpty = { hideTerminal() }
             it.filesFor = { path, folder -> filesNamed(path, folder) }
             it.onOpenPlace = { files, place -> openPlace(files, place) }
+            it.onOpenTest = { target, test -> openTest(target, test) }
+            it.onRunFailed = { target, failed -> run(target.only(failed)) }
+            it.onTestsDone = { target, results -> noteTests(target, results) }
             terminals = it
         }
     }
@@ -2333,6 +2342,39 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             editors[path]?.reveal(LspRange(at, at))
         }
         focusCode()
+    }
+
+    // Goes to where [test] failed in the file it is in, else to the test itself.
+    private fun openTest(target: RunTarget, test: TestResult) {
+        val file = target.file
+        val name = PathText.name(file)
+        val failed = test.report().firstNotNullOfOrNull { line -> OutputPlaces.find(line).firstOrNull { it.line > 0 && PathText.name(it.path) == name } }
+        if (failed != null) return openPlace(listOf(file), failed)
+        launch {
+            val text = editors[file]?.code?.document?.rope ?: try {
+                Rope.of(fs.read(file))
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                return@launch
+            }
+            val lines = Highlighter(text, Tokenizer.forFile(name))
+            val line = (0 until text.lineCount).firstOrNull { RunPlaces.at(name, text, lines, it)?.let { place -> testKey(place) == testKey(test) } == true }
+            openPlace(listOf(file), OutputPlace(0, 0, file, (line ?: -1) + 1))
+        }
+    }
+
+    // How the tests of each file ended the last time, by their class and name.
+    private val testStates = HashMap<String, Map<String, TestState>>()
+
+    private fun noteTests(target: RunTarget, results: List<TestResult>) {
+        val latest = HashMap<String, TestState>()
+        for (result in results) {
+            val key = testKey(result)
+            // One that ran with several arguments has failed when one of them did.
+            if (latest[key] != TestState.Failed) latest[key] = result.state
+        }
+        testStates[target.file] = testStates[target.file].orEmpty() + latest
+        editors[target.file]?.let { tell(it, target.file) }
     }
 
     /** Shows the terminal under the editors and gives it the focus; the first time it starts a shell. */

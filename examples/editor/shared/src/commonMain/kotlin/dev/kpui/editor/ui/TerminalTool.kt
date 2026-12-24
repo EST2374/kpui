@@ -4,9 +4,12 @@ import dev.kpui.*
 import dev.kpui.editor.model.OutputPlace
 import dev.kpui.editor.model.OutputPlaces
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.TestReports
+import dev.kpui.editor.model.TestResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -25,11 +28,16 @@ import kotlin.time.TimeSource
  * those bound for [IdeKeys.TERMINAL].
  *
  * A file that the output names is underlined under the pointer, and a click opens it
- * ([filesFor], [onOpenPlace]).
+ * ([filesFor], [onOpenPlace]). Beside the output of tests stands how each ended, which is read
+ * from the files of the build tool in [fs].
  */
-class TerminalTool(private val shells: Shells, private val root: String) : View() {
+class TerminalTool(private val shells: Shells, private val root: String, private val fs: ProjectFs? = null) : View() {
     /** A tab: its [name] and the [terminal] in it, of a shell or of the program that [target] is. */
     class Tab internal constructor(val name: String, val folder: String, val terminal: Terminal, val target: RunTarget? = null) {
+        /** How the tests ended, where [target] runs some. */
+        var tests: TestPane? = null
+            internal set
+
         internal val focus = FocusHandle()
         internal var shell: Shell? = null
         internal var job: Job? = null
@@ -61,6 +69,17 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
 
     /** Called with a click on a file that the output names: the files it may be, and the place in it. */
     var onOpenPlace: (files: List<String>, place: OutputPlace) -> Unit = { _, _ -> }
+
+    /** Called with the tests of [RunTarget] when they are done. */
+    var onTestsDone: (target: RunTarget, results: List<TestResult>) -> Unit = { _, _ -> }
+
+    /** Called to go to the code of one of the tests of a [RunTarget]. */
+    var onOpenTest: (target: RunTarget, test: TestResult) -> Unit = { _, _ -> }
+
+    /** Called to run the tests of a [RunTarget] that failed once more. */
+    var onRunFailed: (target: RunTarget, failed: List<TestResult>) -> Unit = { target, failed -> run(target.only(failed)) }
+
+    private var testsWidth: Float by state(320f)
 
     // What was found for the paths of the line under the pointer; only of that one, so that a
     // file made later is seen the next time.
@@ -125,6 +144,11 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         val before = tabs.indexOfFirst { it.target?.name == target.name && it.target.folder == target.folder }
         val old = tabs.getOrNull(before)
         val tab = Tab(target.name, target.folder, Terminal(), target)
+        if (target.tests != null && fs != null) tab.tests = TestPane { filesFor(it, target.folder) }.also { pane ->
+            pane.onOpenTest = { onOpenTest(target, it) }
+            pane.onRunFailed = { onRunFailed(target, it) }
+            pane.onOpenPlace = { files, place -> onOpenPlace(files, place) }
+        }
         val hadFocus = old?.focus?.isFocused == true
         tabs = if (old == null) tabs + tab else tabs.toMutableList().also { it[before] = tab }
         active = tabs.indexOf(tab)
@@ -156,6 +180,23 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
     }
 
     private suspend fun run(tab: Tab, folder: String) {
+        val pane = tab.tests
+        val task = tab.target?.tests
+        if (pane == null || task == null || fs == null) {
+            runShell(tab, folder)
+            return
+        }
+        val reports = TestReports(fs, task)
+        reports.remember()
+        val code = runShell(tab, folder)
+        if (tab !in tabs) return
+        val results = if (code == null) emptyList() else reports.read(success = code == 0)
+        pane.finish(results)
+        if (results.isNotEmpty()) onTestsDone(tab.target, results)
+    }
+
+    // Until it ends, with which code; `null` if it could not be started.
+    private suspend fun runShell(tab: Tab, folder: String): Int? {
         val terminal = tab.terminal
         // The first frame makes the terminal as large as its box: a shell that starts at
         // another size draws its prompt twice. A box of just this size says nothing.
@@ -169,7 +210,7 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             note(terminal, failure.message ?: "Could not start ${shells.name}")
-            return
+            return null
         }
         tab.shell = shell
         terminal.onSend = shell::send
@@ -185,10 +226,11 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
             terminal.write("\u001b[0m\u001b[?25l\r\n")
             if (tab.stopped) terminal.write("Stopped\r\n")
             else terminal.write("${if (code == 0) "" else "\u001b[31m"}Process finished with exit code $code\u001b[0m\r\n")
-            return
+            return code
         }
         // A shell that could not even start has said why.
         if (code != 0 && started.elapsedNow() < TOO_SOON) note(terminal, "Ended with code $code") else remove(tab)
+        return code
     }
 
     private fun note(terminal: Terminal, text: String) = terminal.write("\r\n\u001b[31m$text\u001b[0m\r\n")
@@ -239,16 +281,27 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
             onAction<CloseTab> { close() }
             onAction<NextTab> { cycle() }
             onAction<PreviousTab> { cycle(forward = false) }
-            if (tab != null) terminalGrid(tab.terminal) {
-                id(tab.terminal)
-                flex1(); minW(0.px); minH(0.px); px(8.px); py(4.px)
-                textSize(size.px)
-                palette(palette)
-                links { line -> linksIn(line, tab.folder) }
-                label("Terminal ${tab.name}")
-                trackFocus(tab.focus)
-                keyContext(IdeKeys.TERMINAL)
-            }
+            val tests = tab?.tests
+            if (tab == null) return@div
+            if (tests == null) return@div output(this, tab, size, palette)
+            splitPane(testsWidth, { testsWidth = it }, minSize = 160f, maxSize = 640f, first = { child(tests) }, second = {
+                col(); flex1(); minW(0.px); minH(0.px)
+                val failed = tests.chosen
+                if (failed == null) output(this, tab, size, palette) else tests.failure(this, failed, size)
+            })
+        }
+    }
+
+    private fun output(box: Div, tab: Tab, size: Float, palette: TerminalPalette) {
+        box.terminalGrid(tab.terminal) {
+            id(tab.terminal)
+            flex1(); minW(0.px); minH(0.px); px(8.px); py(4.px)
+            textSize(size.px)
+            palette(palette)
+            links { line -> linksIn(line, tab.folder) }
+            label("Terminal ${tab.name}")
+            trackFocus(tab.focus)
+            keyContext(IdeKeys.TERMINAL)
         }
     }
 

@@ -94,6 +94,9 @@ class TerminalToolTest {
         window.renderFrame()
     }
 
+    // For what has a name only for a screen reader, as the arrows do.
+    private fun HeadlessWindow.says(name: String): Boolean = window.semantics().find(name) != null
+
     // For what another thread does.
     private fun until(window: HeadlessWindow, done: () -> Boolean) {
         repeat(500) {
@@ -418,6 +421,125 @@ class TerminalToolTest {
         assertFalse(window.shows("Run"))
     }
 
+    private val cart = """
+        package shop
+
+        class CartTest {
+            @Test
+            fun adds() {
+                assertEquals(6, cart.total)
+            }
+
+            @Test
+            fun empties() {
+                cart.clear()
+            }
+        }
+    """.trimIndent()
+
+    // Gradle's file about the two tests of [cart].
+    private fun report(failed: Boolean) = "<testsuite><testcase name=\"adds()\" classname=\"shop.CartTest\" time=\"0.02\">" +
+        (if (failed) "<failure message=\"expected:&lt;6&gt; but was:&lt;5&gt;\">java.lang.AssertionError: expected:&lt;6&gt; but was:&lt;5&gt;\n\tat org.junit.Assert.fail(Assert.java:89)\n\tat shop.Cart.check(Cart.kt:2)\n\tat shop.CartTest.adds(CartTest.kt:6)\n</failure>" else "") +
+        "</testcase><testcase name=\"empties()\" classname=\"shop.CartTest\" time=\"0.001\"/></testsuite>"
+
+    private val cartPath = "/work/shop/src/test/kotlin/CartTest.kt"
+    private val reportPath = "/work/shop/build/test-results/test/TEST-shop.CartTest.xml"
+
+    private fun shop() = TestDisk(
+        cartPath to cart, "/work/shop/src/main/kotlin/Cart.kt" to "package shop\nclass Cart\n",
+        "/work/shop/build.gradle.kts" to "", "/work/shop/settings.gradle.kts" to "", "/work/shop/gradlew" to "",
+    )
+
+    private fun openShop(disk: TestDisk): Pair<IdeView, HeadlessWindow> {
+        val ide = IdeView(disk, "/work/shop")
+        ide.mainMenu = true
+        ide.shells = shells
+        ide.bottomHeight = 300f
+        val window = HeadlessWindow(1000, 780, clock = clock) { ide }
+        host = window
+        pass(window)
+        ide.open(cartPath)
+        pass(window)
+        return ide to window
+    }
+
+    @Test
+    fun howTheTestsEndedShowsBesideTheOutput() {
+        val disk = shop()
+        // From a run long ago.
+        disk.contents[reportPath] = report(failed = false)
+        val (ide, window) = openShop(disk)
+        window.click("run-2")
+        until(window) { shells.started.size == 1 }
+        assertTrue(window.shows("Running tests…"))
+        shells.started[0].prints.trySend("CartTest > adds FAILED")
+        disk.contents[reportPath] = report(failed = true)
+        shells.started[0].end(1)
+        until(window) { ide.terminals!!.tabs.single().tests!!.results != null }
+        pass(window)
+        val pane = ide.terminals!!.tabs.single().tests!!
+        assertTrue(window.shows("1 failed, 1 passed") && window.shows("adds") && window.shows("empties"))
+        // The failure stands where the output was, without the test library's part of it.
+        assertEquals("adds", pane.chosen?.method)
+        assertTrue(window.shows("java.lang.AssertionError: expected:<6> but was:<5>"))
+        assertFalse(window.shows("CartTest > adds FAILED") || window.shows("    at org.junit.Assert.fail(Assert.java:89)"))
+
+        // A call leads into the code, also into another file.
+        window.clickText("    at shop.Cart.check(Cart.kt:2)")
+        pass(window)
+        assertEquals("/work/shop/src/main/kotlin/Cart.kt", ide.activePath())
+        window.clickText("    at shop.CartTest.adds(CartTest.kt:6)")
+        pass(window)
+        assertEquals(cartPath, ide.activePath())
+        val code = ide.activeEditor!!.code
+        assertEquals(5, code.document.rope.lineOf(code.document.primary.head))
+        // The arrows say it as well.
+        assertTrue(window.says("Run adds, failed last time") && window.says("Run empties, passed last time") && window.says("Run CartTest, failed last time"))
+
+        // The output is one click away.
+        window.clickText("Output")
+        pass(window)
+        assertNull(pane.chosen)
+        assertTrue(window.shows("CartTest > adds FAILED"))
+
+        // A test that passed has nothing to say: Enter goes to it.
+        window.clickText("empties")
+        window.key(Keys.Enter)
+        assertEquals(9, code.document.rope.lineOf(code.document.primary.head))
+        assertTrue(code.focus.isFocused)
+
+        // Only what failed runs again, in a tab of its own.
+        window.click("runFailed")
+        until(window) { shells.started.size == 2 }
+        assertEquals("./gradlew :cleanTest :test --tests shop.CartTest.adds", shells.started[1].command)
+        assertEquals(listOf("CartTest", "CartTest (failed)"), ide.terminals!!.tabs.map { it.name })
+        disk.contents[reportPath] = report(failed = false)
+        shells.started[1].end(0)
+        until(window) { window.shows("2 passed") }
+        assertTrue(window.says("Run adds, passed last time"))
+        assertNull(ide.terminals!!.tabs[1].tests!!.chosen)
+    }
+
+    @Test
+    fun aBuildThatFailsHasNoResults() {
+        val disk = shop()
+        disk.contents[reportPath] = report(failed = true)
+        val (ide, window) = openShop(disk)
+        window.click("run-4")
+        until(window) { shells.started.size == 1 }
+        shells.started[0].prints.trySend("e: Unresolved reference 'cart'.")
+        shells.started[0].end(1)
+        until(window) { ide.terminals!!.tabs.single().tests!!.results != null }
+        pass(window)
+        assertTrue(window.shows("No test ran") && window.shows("e: Unresolved reference 'cart'."))
+        assertEquals(emptyList(), ide.terminals!!.tabs.single().tests!!.results)
+        assertTrue(window.says("Run adds"))
+        // A program has no list of tests beside it.
+        assertNull(dev.kpui.editor.model.RunTarget("a", "a", "/").tests)
+    }
+
+    private fun IdeView.activePath(): String? = files.activePath
+
     private class Themed(private val theme: Theme, private val inner: View) : View() {
         override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
     }
@@ -463,16 +585,19 @@ class TerminalToolTest {
             pass(window)
             ide.open(path)
             pass(window)
-            window.click("run-15")
-            pass(window)
+            window.click("run-5")
+            until(window) { shells.started.size == 1 }
             val shell = shells.started.single()
-            assertEquals("./gradlew :cleanTest :test --tests 'shop.CartTest.an empty cart costs nothing'", shell.command)
+            assertEquals("./gradlew :cleanTest :test --tests shop.CartTest", shell.command)
             shell.prints.trySend(
                 "\u001b[1m> Task :test\u001b[0m\r\n\r\nCartTest > an empty cart costs nothing \u001b[31mFAILED\u001b[0m\r\n" +
-                    "    java.lang.AssertionError at CartTest.kt:17\r\n\r\n1 test completed, 1 failed\r\n",
+                    "    java.lang.AssertionError at CartTest.kt:17\r\n\r\n2 tests completed, 1 failed\r\n",
             )
+            disk.contents[reportPath] = "<testsuite><testcase name=\"addsUpWhatIsInIt\" classname=\"shop.CartTest\" time=\"0.021\"/>" +
+                "<testcase name=\"an empty cart costs nothing\" classname=\"shop.CartTest\" time=\"0.004\"><failure>java.lang.AssertionError: expected:&lt;0&gt; but was:&lt;6&gt;\n" +
+                "\tat org.junit.Assert.fail(Assert.java:89)\n\tat shop.CartTest.an empty cart costs nothing(CartTest.kt:17)\n</failure></testcase></testsuite>"
             shell.end(1)
-            pass(window)
+            until(window) { ide.terminals!!.tabs.single().tests!!.results != null }
             window.click("run-20")
             pass(window)
             shells.started[1].prints.trySend("\u001b[1m> Task :run\u001b[0m\r\n")

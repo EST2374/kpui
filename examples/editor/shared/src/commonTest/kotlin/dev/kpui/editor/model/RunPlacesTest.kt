@@ -159,6 +159,10 @@ class RunPlacesTest {
             "/p/libs/core/src/desktopMain/kotlin/demo/my-tool.kt" to main,
             "/p/libs/core/src/commonTest/kotlin/demo/ATest.kt" to test,
             "/p/libs/core/src/linuxX64Test/kotlin/demo/ATest.kt" to test,
+            "/p/libs/native/build.gradle.kts" to "plugins { kotlin(\"multiplatform\") }\nkotlin { linuxX64(); wasmJs { browser() } }",
+            "/p/libs/native/src/commonTest/kotlin/demo/ATest.kt" to test,
+            "/p/libs/web/build.gradle.kts" to "plugins { kotlin(\"multiplatform\") }\nkotlin { wasmJs { browser() } }",
+            "/p/libs/web/src/commonTest/kotlin/demo/ATest.kt" to test,
             "/q/build.gradle" to "", "/q/src/main/java/A.java" to "class A {\n    static void main(String[] a) {}\n}\n",
         )
         assertEquals("/p> ./gradlew :app:run", command(disk, "/p/app/src/main/kotlin/demo/App.kt"))
@@ -166,6 +170,9 @@ class RunPlacesTest {
         assertEquals("/p> ./gradlew :libs:core:desktopRun -DmainClass=demo.My_toolKt", command(disk, "/p/libs/core/src/desktopMain/kotlin/demo/my-tool.kt"))
         assertEquals("/p> ./gradlew :libs:core:cleanDesktopTest :libs:core:desktopTest --tests demo.ATest", command(disk, "/p/libs/core/src/commonTest/kotlin/demo/ATest.kt", RunKind.TestClass))
         assertEquals("/p> ./gradlew :libs:core:cleanLinuxX64Test :libs:core:linuxX64Test --tests demo.ATest", command(disk, "/p/libs/core/src/linuxX64Test/kotlin/demo/ATest.kt", RunKind.TestClass))
+        // Without a JVM target the machine's own, and else all, which take no single test.
+        assertEquals("/p> ./gradlew :libs:native:cleanLinuxX64Test :libs:native:linuxX64Test --tests demo.ATest", command(disk, "/p/libs/native/src/commonTest/kotlin/demo/ATest.kt", RunKind.TestClass))
+        assertEquals("/p> ./gradlew :libs:web:allTests", command(disk, "/p/libs/web/src/commonTest/kotlin/demo/ATest.kt", RunKind.TestClass))
         assertEquals("/q> gradle :run", command(disk, "/q/src/main/java/A.java"))
     }
 
@@ -180,11 +187,12 @@ class RunPlacesTest {
             "/c/tools/CMakeLists.txt" to "add_executable(tool\n    src/main.cpp src/other.cpp)\n",
             "/c/tools/src/main.cpp" to "int main() {}\n",
         )
+        val trx = "--logger 'trx;LogFileName=tests.trx' --results-directory obj/kpui-editor"
         assertEquals("/m> mvn -q compile exec:java -Dexec.mainClass=demo.A", command(disk, "/m/src/main/java/demo/A.java"))
         assertEquals("/m> mvn test -Dtest='ATest#one'", command(disk, "/m/src/test/java/demo/ATest.java", RunKind.Test))
         assertEquals("/s/App> dotnet run --project 'My App.csproj'", command(disk, "/s/App/Program.cs"))
-        assertEquals("/s/Tests> dotnet test Tests.csproj --filter 'FullyQualifiedName~Shop.Tests.ATest.One'", command(disk, "/s/Tests/Unit/ATest.cs", RunKind.Test))
-        assertEquals("/s/Tests> dotnet test Tests.csproj --filter 'FullyQualifiedName~Shop.Tests.ATest.'", command(disk, "/s/Tests/Unit/ATest.cs", RunKind.TestClass))
+        assertEquals("/s/Tests> dotnet test Tests.csproj $trx --filter 'FullyQualifiedName~Shop.Tests.ATest.One'", command(disk, "/s/Tests/Unit/ATest.cs", RunKind.Test))
+        assertEquals("/s/Tests> dotnet test Tests.csproj $trx --filter 'FullyQualifiedName~Shop.Tests.ATest.|FullyQualifiedName~Shop.Tests.ATest+'", command(disk, "/s/Tests/Unit/ATest.cs", RunKind.TestClass))
         assertEquals("/c> cmake -S . -B build && cmake --build build --target tool && ./build/tools/tool", command(disk, "/c/tools/src/main.cpp"))
     }
 
