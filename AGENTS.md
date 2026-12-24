@@ -27,8 +27,8 @@ new contributors.
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
-| Serve Isle and the example apps that run in a browser as a web page (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
-| Its tests in a headless Chrome (the apps' decimals in the browser against the JVM's) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
+| Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (every app starts; the stand-ins for Java's classes against the JVM's answers) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -114,8 +114,9 @@ examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/shell/    a Linux desktop shell: bar, control center, notifications and wallpaper as layers of a
                    Wayland compositor (Kotlin/Native; needs libsystemd to build)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
-examples/isle-web/ Isle and the example apps that run in a browser, as a web page (Kotlin/Wasm); it
-                   compiles those of examples/apps' sources that its build file lists
+examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
+                   launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
+                   sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
@@ -125,7 +126,8 @@ docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-R
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
+site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images,
+                   examples/web as /gallery/ and examples/isle-web as /try/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
