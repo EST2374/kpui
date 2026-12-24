@@ -8,7 +8,7 @@ import dev.kpui.*
  * `Kpui-Contract`), and so does every answer the server's, so that an app and a server of
  * different age can say which of them needs an update instead of failing at something.
  */
-const val CONTRACT = "0.23.0"
+const val CONTRACT = "0.24.0"
 
 internal const val CONTRACT_HEADER = "Kpui-Contract"
 
