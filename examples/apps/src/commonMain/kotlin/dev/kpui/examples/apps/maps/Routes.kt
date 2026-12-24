@@ -393,7 +393,7 @@ class Transitous(
                     when {
                         answer.status == 429 -> "The route server is busy. Try again in a minute."
                         !said.isNullOrBlank() -> "The route server said: $said"
-                        else -> "The route server answered ${answer.status}."
+                        else -> "The route server has a problem (${answer.status}). Try again later."
                     },
                 )
             }
@@ -517,7 +517,7 @@ class Transitous(
                 val time = at.departure ?: return@mapNotNull null
                 Departure(
                     mode = LegMode.of(entry["mode"] as? String),
-                    line = text(entry["displayName"]) ?: text(entry["routeShortName"]),
+                    line = text(entry["displayName"])?.withoutRun() ?: text(entry["routeShortName"]),
                     headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
                     stop = at.name,
                     time = time,
@@ -532,6 +532,11 @@ class Transitous(
             }
             return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
         }
+
+        // "RB14 (18623)", "S61 (Os 28251)": the run's number is for the railway, the stop's signs say RB14.
+        private fun String.withoutRun(): String = replace(RUN, "").ifEmpty { this }
+
+        private val RUN = Regex("\\s*\\([^()]*\\)$")
 
         // What a route does not say is left out, as MOTIS leaves it out.
         private fun entries(vararg pairs: Pair<String, Any?>): Map<String, Any?> =

@@ -2,8 +2,11 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 
-/** The card of a stop: its name, and what leaves it, soonest first. [drag] is the finger on its header. */
-internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag) {
+/**
+ * The card of a stop: its name, and what leaves it, soonest first. [drag] is the finger on its
+ * header, and [onThrow] takes the card away once that finger has thrown it down.
+ */
+internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag, private val onThrow: () -> Unit) {
     private val departures get() = model.departures
 
     /** The card for [place]; while it goes ([open] is false) nothing on it can be tapped. */
@@ -16,7 +19,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             // The list scrolls under a finger, so the header alone drags the card away.
             if (open) {
                 drag.dragZone(this) { pull, velocity ->
-                    if (pull > AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                    if (pull > AWAY || velocity > SheetDrag.FLING) onThrow()
                 }
             }
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
@@ -123,7 +126,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
     private fun Div.departureRow(index: Int, departure: Departure, place: MapPlace) = div {
         val palette = theme.palette
         id("departure-$index"); row(); itemsCenter(); gap(10.px); px(16.px); py(8.px); flexNone()
-        div { w(BADGE_WIDTH.px); flexNone(); row(); lineBadge(departure.mode, departure.line, departure.color, departure.textColor) }
+        div { minW(BADGE_WIDTH.px); flexNone(); row(); lineBadge(departure.mode, departure.line, departure.color, departure.textColor) }
         div {
             col(); flex1(); minW(0.px)
             text(departure.headsign.ifEmpty { departure.mode.label }) {
@@ -163,7 +166,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         // How far the header is dragged down for the card to go.
         const val AWAY = 80f
 
-        // The badges stand in a column; a train's longer name is as wide as it is.
+        // The badges stand in a column; a longer name makes its own wider and the destination begins after it.
         const val BADGE_WIDTH = 64f
     }
 }

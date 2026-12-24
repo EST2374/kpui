@@ -18,7 +18,8 @@ enum class RouteEnd { From, To }
  * APPS-ROADMAP.md). The ends are places of the search, the phone's place or a point pressed on
  * the map; the routes come from [MapsModel.routes] (Transitous unless the settings say
  * otherwise). Routes are asked for only when something the user did changes the question,
- * never per key: the ends, the way of travelling, the time.
+ * never per key: the ends, the way of travelling, the time. The places for an end show while it
+ * is typed, as in the map's search ([PlaceFinder]).
  *
  * What the user sees, in order: the two ends and how and when ([from], [to], [travel],
  * [timeMode]); the ways found ([plan], [options]); one of them in detail ([chosen]). The map
@@ -54,17 +55,20 @@ class Directions internal constructor(
     var editing: RouteEnd? by state(null)
         private set
 
-    /** Whether the search for an end is on its way. */
-    var searching: Boolean by state(false)
-        private set
+    // What was found for its words.
+    private val finder = PlaceFinder(maps)
 
-    /** What the search for the field found; `null` before it was sent off. */
-    var results: List<MapPlace>? by state(null)
-        private set
+    /** Whether places for the field are on their way. */
+    val searching: Boolean get() = finder.searching
 
-    /** Why the search found nothing, in words. */
-    var searchNote: String? by state(null)
-        private set
+    /** The places found for the field's words; `null` while there are none. */
+    val results: List<MapPlace>? get() = finder.results
+
+    /** Why there are none, in words. */
+    val searchNote: String? get() = finder.note
+
+    /** Whom [results] are owed to. */
+    val searchCredit: String? get() = finder.credit
 
     /** How the route may go. */
     var travel: TravelMode by state(TravelMode.Transit)
@@ -149,7 +153,9 @@ class Directions internal constructor(
     // The question the routes shown answer, to ask for the page before or after it.
     private var asked: RouteRequest? = null
     private var planJob: Job? = null
-    private var searchJob: Job? = null
+
+    // The place without a name that typing took out of its field, until something else is chosen.
+    private var typedOver: Pair<RouteEnd, MapPlace>? = null
     private var answeredAt = 0L
 
     // -----------------------------------------------------------------------------------------
@@ -173,8 +179,7 @@ class Directions internal constructor(
             to == null -> RouteEnd.To
             else -> null
         }
-        results = null
-        searchNote = null
+        finder.clear()
         plan()
     }
 
@@ -187,9 +192,8 @@ class Directions internal constructor(
         timeOpen = false
         chosen = null
         planJob?.cancel()
-        searchJob?.cancel()
+        finder.stop()
         planning = false
-        searching = false
         waiting = false
     }
 
@@ -197,17 +201,15 @@ class Directions internal constructor(
     fun edit(end: RouteEnd) {
         if (editing == end) return
         editing = end
-        results = null
-        searchNote = null
-        searchJob?.cancel()
-        searching = false
+        finder.clear()
+        // Words left there half typed go on where they were.
+        finder.type(typed(end))
     }
 
     /** Leaves the fields: the suggestions go. */
     fun stopEditing() {
         editing = null
-        searchJob?.cancel()
-        searching = false
+        finder.stop()
     }
 
     /**
@@ -221,23 +223,33 @@ class Directions internal constructor(
     fun unnamed(end: RouteEnd): MapPlace? =
         (if (end == RouteEnd.From) from else to)?.takeIf { it.kind == PlaceKind.Here || it.kind == PlaceKind.Pin }
 
-    /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
+    /** What was typed into [end]'s field and names no place yet; empty while a place is chosen there. */
+    fun typed(end: RouteEnd): String = if ((if (end == RouteEnd.From) from else to) != null) "" else words(end).trim()
+
+    /**
+     * The words of [end]'s field changed to [text]; the place chosen there goes when they no
+     * longer name it. One that the field left out ([unnamed]) comes back when all of what was
+     * typed instead is deleted: the field looks then as it did before.
+     */
     fun type(end: RouteEnd, text: String) {
         // A keyboard that lets go of a word reports the text as it was: nobody typed.
         if (text == words(end)) return
+        val before = typedOver?.takeIf { it.first == end }?.second
         val place = if (end == RouteEnd.From) from else to
-        if (end == RouteEnd.From) fromText = text else toText = text
-        if (place != null && text != place.name) {
-            if (end == RouteEnd.From) from = null else to = null
+        if (text.isEmpty() && before != null) {
+            setEnd(end, before)
+        } else {
+            unnamed(end)?.let { typedOver = end to it }
+            if (end == RouteEnd.From) fromText = text else toText = text
+            if (place != null && text != place.name) {
+                if (end == RouteEnd.From) from = null else to = null
+            }
         }
         editing = end
-        results = null
-        searchNote = null
-        searchJob?.cancel()
-        searching = false
+        finder.type(text)
     }
 
-    /** Searches for what [end]'s field says, as the map's search does: only when sent off. */
+    /** Sends what [end]'s field says off to the search, as Enter in the map's field does. */
     fun submit(end: RouteEnd) {
         val words = words(end).trim()
         if (words.isEmpty()) return
@@ -246,28 +258,7 @@ class Directions internal constructor(
             pick(end, MapPlace("Coordinates", point.label(), point, kind = PlaceKind.Pin))
             return
         }
-        val search = maps.placeSearch
-        if (search == null) {
-            results = null
-            searchNote = "The search is switched off in the settings."
-            return
-        }
-        searchJob?.cancel()
-        searching = true
-        searchNote = null
-        searchJob = launch {
-            try {
-                val found = search.search(words)
-                results = found
-                searchNote = if (found.isEmpty()) "Nothing found for \"$words\"." else null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = null
-                searchNote = "The search did not answer."
-            }
-            searching = false
-        }
+        finder.submit(words)
     }
 
     /** Takes [place] as [end] and looks for routes once both ends are there. */
@@ -275,10 +266,7 @@ class Directions internal constructor(
         setEnd(end, place)
         if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) maps.remember(place)
         editing = null
-        results = null
-        searchNote = null
-        searching = false
-        searchJob?.cancel()
+        finder.clear()
         plan()
     }
 
@@ -296,11 +284,13 @@ class Directions internal constructor(
         fromText = toText
         to = start
         toText = startText
+        typedOver = null
         editing = null
         plan()
     }
 
     private fun setEnd(end: RouteEnd, place: MapPlace) {
+        if (typedOver?.first == end) typedOver = null
         if (end == RouteEnd.From) {
             from = place
             fromText = place.name
@@ -635,6 +625,11 @@ class Directions internal constructor(
             else -> return false
         }
         return true
+    }
+
+    override fun release() {
+        finder.release()
+        super.release()
     }
 
     companion object {

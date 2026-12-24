@@ -222,7 +222,7 @@ class VectorTiles(
                     store?.write(name, StoredTile(answer.body, minOf(WebTiles.freshUntil(answer, now), now + REFRESH_MILLIS), null, null))
                     trouble = null
                 } else {
-                    trouble = "The map server answered ${answer.status}"
+                    trouble = serverTrouble(answer.status)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -237,7 +237,7 @@ class VectorTiles(
         val template = ((json?.get("tiles") as? List<*>)?.firstOrNull() as? String)
             ?.takeIf { (it.startsWith("https://") || it.startsWith("http://")) && "{z}" in it && "{x}" in it && "{y}" in it }
         if (template == null) {
-            trouble = "The map server's answer names no tiles"
+            trouble = "The map server sent something that is no map"
             return null
         }
         val maxZoom = ((json["maxzoom"] as? Double)?.toInt() ?: DEFAULT_MAX_ZOOM).coerceIn(0, 22)

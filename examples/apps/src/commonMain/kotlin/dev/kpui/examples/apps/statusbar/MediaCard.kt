@@ -228,7 +228,7 @@ internal class MediaCard(private val model: StatusBarModel, private val dragged:
         role(Role.Button); label(button.name); cursorPointer()
         active { opacity(0.6f) }
         onClick { if (!dragged()) model.pressMedia(index) }
-        img(glyphFor(button.glyph)) { size(22.px) }
+        img(button.glyph) { size(22.px); tint() }
     }
 
     private companion object {

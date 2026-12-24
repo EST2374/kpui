@@ -58,7 +58,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
             val rest = if (journey.sheetOpen) 0f else full - BAR
             val offset = DirectionsPanels.sheetOffset(full, rest + drag.pull, BAR)
             absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
-            animate(offset, if (drag.dragging) 0 else SNAP, from = offset + 24f) { y -> translate(0.px, y.px) }
+            animate(offset, SNAP, held = drag.dragging, velocity = drag.speed, from = offset + 24f) { y -> translate(0.px, y.px) }
             animate(1f, IN, from = 0f) { t -> opacity(t) }
             div {
                 val palette = theme.palette
@@ -67,7 +67,11 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                 div {
                     id("journey-sheet-top"); col(); flexNone(); h(BAR.px)
                     role(Role.Button); label(if (journey.sheetOpen) "The route" else "Show the route")
-                    drag.dragZone(this) { pull, velocity -> letGo(full, rest + pull, velocity) }
+                    drag.dragZone(this) { pull, velocity ->
+                        // Below its header the sheet gives only a little, whatever the finger's speed.
+                        if (rest + pull > full - BAR) drag.stand()
+                        letGo(full, rest + pull, velocity)
+                    }
                     onClick { if (!drag.wasDrag && !journey.sheetOpen) journey.raise() }
                     div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(palette.borderStrong) }
                     bar()
@@ -242,6 +246,6 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         fun shownSheet(height: Float, open: Boolean): Float = if (open) sheetHeight(height) else BAR
 
         private const val IN = 200
-        private const val SNAP = 220
+        private val SNAP = Spring(300)
     }
 }
