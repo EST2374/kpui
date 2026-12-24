@@ -63,12 +63,6 @@ for other people only once encryption, push and the privacy page are in.
   Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
   provider, so one account serves notes, files and chat. The app still works with any other
   homeserver, federated or not (C2); only the project's own server starts without federation.
-- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
-  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
-  first, so every message, member list and file stays on that server and erasure (GDPR
-  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
-  provider, so one account serves notes, files and chat. The app still works with any other
-  homeserver, federated or not (C2); only the project's own server starts without federation.
 
 ## Framework work this needs
 
