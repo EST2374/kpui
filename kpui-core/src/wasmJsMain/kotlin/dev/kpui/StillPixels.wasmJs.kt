@@ -1,6 +1,6 @@
 package dev.kpui
 
-// The installed decoder gives RGBA, premultiplied, row after row; it reads PNG only so far.
+// Images are RGBA here, premultiplied, row after row; there is no decoder for WebP so far.
 internal actual fun decodeStillPixels(bytes: ByteArray): StillPixels {
     val image = decodeImage(bytes)
     val rgba = image.platformImage as? ByteArray ?: throw IllegalArgumentException("The image decoder gave no pixels")

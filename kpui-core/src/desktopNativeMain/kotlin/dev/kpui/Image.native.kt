@@ -3,9 +3,9 @@ package dev.kpui
 import kotlin.concurrent.Volatile
 
 /**
- * Decodes images on the native desktop. kpui-core links no image library of its own, so the
- * module that brings the platform installs a decoder here before images are decoded
- * (`kpui-native` reads PNG with libpng). An [Image] it returns carries its pixels in
+ * Decodes images on the native desktop. kpui-core reads JPEG itself and links no image library, so
+ * the module that brings the platform installs a decoder here for everything else before images
+ * are decoded (`kpui-native` reads PNG with libpng). An [Image] it returns carries its pixels in
  * [Image.platformImage] as a `ByteArray`: RGBA, premultiplied, row after row, which is what the
  * GPU renderer's image store takes.
  */
@@ -17,6 +17,7 @@ object NativeImageDecoder {
 }
 
 actual fun decodeImage(bytes: ByteArray): Image {
+    if (isJpeg(bytes)) return jpegImage(bytes)
     val decoder = NativeImageDecoder.decode
         ?: throw UnsupportedOperationException("No image decoder installed: set NativeImageDecoder.decode (kpui-native does)")
     return decoder(bytes)

@@ -27,6 +27,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
   window has it. Android ignored the first request, and what a keyboard typed there never
   reached the field until it was tapped.
+- `kpui-core`: the inspector says what 3D costs: how long the `scene3d` scenes of a frame took,
+  how many triangles they had, and how many of those were worked out and sorted again because
+  something moved. The benchmark harness gets the same numbers in `FrameStats` (`scenes3d`,
+  `scene3dNanos`, `trianglesCopied`, `trianglesWorkedOut`, `trianglesSorted`).
 - `kpui-core` (Android): a field hears its keyboard where Android asks for an input connection
   while the window gets the focus and then goes on with the one before (Android 17 does).
   kpui took the latest one for the live one, and everything typed was dropped.
@@ -59,6 +63,46 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core` on Android: a native view in a `platformView` box keeps its size to the pixel while
   the box moves. The box's edges snap to pixels one by one, so the view grew and shrank by a pixel
   on its way and laid itself out again; now it grows once at most.
+- `kpui-core`: `smoothEdges = true` in a `scene3d` block smooths the outlines of the meshes and
+  grounds drawn after it, with every renderer: a band one pixel wide along each that fades
+  outwards. It is off unless asked for, since a mesh that moves costs up to about twice as much
+  with it.
+- `kpui-core`: `mendOverlaps = true` in a `scene3d` block puts triangles right that the sort by
+  their middles gets wrong, for renderers without a depth buffer (Skia, Android): a bottle no
+  longer shows through its holder. It is off unless asked for, since it takes a desktop a
+  millisecond or two, and a phone more, in each frame that moves. `WindowHost.hasDepthBuffer`
+  (and `DesktopSurface.hasDepthBuffer`) says that a renderer needs none of it.
+- `kpui-core`: metal, gloss, relief and glow in `scene3d`. `mesh.finish = Finish(metallic,
+  roughness, glow, ...)` has the mesh lit at each pixel: round highlights, a reflection of the
+  `Lighting.surroundings` (a sky and a ground as bright as the light, unless given), and
+  pictures that say where it is rough, metal, uneven or glowing. A model from a glTF file brings
+  all of that with its materials, so shiny ones look different now, and cost the graphics card
+  more; `Lighting(finishes = false)` draws them as before. With Skia on the desktop and on
+  Android from version 13 and with the GPU renderers; elsewhere they are lit at their vertices
+  as before.
+  `TrianglePictures` hands a renderer what it needs for it (`finishes`, `faces`, `tints`,
+  `finishLight`).
+- `kpui-gpu`: triangles with a `Finish` are instances of their own (`FinishTriangleInstance`,
+  `GpuFrame.finishTriangles`, with the lights behind them; the commands `DRAW_FINISH_TRIANGLES` and
+  `DRAW_DEPTH_FINISH_TRIANGLES`, the shaders `Shaders.FINISH_TRIANGLE_VERTEX` and `_FRAGMENT`). A backend
+  of your own draws them as it draws triangles with a picture, from one texture;
+  `GpuFrame.drawsDepth` says which commands need a depth buffer.
+- `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
+  and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
+  most glTF models. The pixels are those Skia gives, and there is no library to link and no
+  decoder to install for it; `NativeImageDecoder` and `WebImageDecoder` are asked for every other format.
+- `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
+  vertices too, with every renderer: a box with a picture on it, a painted face. They were
+  only looked at once per vertex. `Scene.triangles` and
+  `SceneVisitor.triangles` take `TrianglePictures` for it, a `TrianglePicture` for each
+  triangle with its places in it; a renderer that does not override the new function draws the
+  triangles' own colours as before.
+- `kpui-gpu`: the GPU renderers draw the pictures on triangles as instances of their own
+  (`PictureTriangleInstance`, `GpuFrame.pictureTriangles`, the commands
+  `DRAW_PICTURE_TRIANGLES` and `DRAW_DEPTH_PICTURE_TRIANGLES`). A backend of your own has to
+  draw both, and to go on with the depth buffer of the command before where
+  `GpuFrame.sharesDepth` says so. A picture seen from afar is drawn from a smaller copy of it, so
+  that it does not flicker.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`

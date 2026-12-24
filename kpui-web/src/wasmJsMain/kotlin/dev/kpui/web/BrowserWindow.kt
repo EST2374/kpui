@@ -66,6 +66,7 @@ class BrowserWindow private constructor(
     root: View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window
@@ -628,7 +629,7 @@ internal fun typedBy(key: String, modifiers: Modifiers): String? {
 
 /** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */
 private fun decodeImage(bytes: ByteArray): Image {
-    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG is decoded in the browser so far)")
+    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG and JPEG are decoded in the browser so far)")
     val out = ByteArray(pixels.argb.size * 4)
     for (i in pixels.argb.indices) {
         val p = pixels.argb[i]

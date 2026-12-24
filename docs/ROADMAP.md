@@ -2185,8 +2185,8 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
   app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
-  `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
-  the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
+  `ImageLoadingTest`. Not done: WebP and other formats on the native desktop (PNG and JPEG
+  only), a fade-in, and tiles of very large pictures (K9).
 
 **K9 · Zoom and pan.**
 - A container a pinch zooms and a drag pans, as a photo viewer's picture:

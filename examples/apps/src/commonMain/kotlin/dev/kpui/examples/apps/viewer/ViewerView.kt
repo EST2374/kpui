@@ -222,6 +222,9 @@ private fun inkOn(backdrop: Backdrop): Color = if (backdrop == Backdrop.Dark) rg
 private class ViewerStage(private val model: ViewerModel) : View() {
     private var from: Point? = null
 
+    // Where the last frame saw the model from: yaw, pitch, zoom and pan.
+    private var lastSeenFrom = FloatArray(0)
+
     // Made for one model and kept while it is shown.
     private var posed: Model3D? = null
     private var pose: ModelPose? = null
@@ -274,8 +277,14 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                 val seconds = model.secondsAt(frameTimeNanos)
                 when (content) {
                     is ViewerContent.Model -> {
-                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY)
-                        if (moves || turning) nextFrame()
+                        // A large model that moves takes a phone most of a frame as it is: what the
+                        // sort gets wrong is put right once it stands.
+                        val seenFrom = floatArrayOf(yaw, pitch, zoom, panX, panY)
+                        val moved = moves || turning || !seenFrom.contentEquals(lastSeenFrom)
+                        lastSeenFrom = seenFrom
+                        val mend = !moved || content.model.triangleCount <= MENDED_UP_TO
+                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY, mend)
+                        if (moves || turning) nextFrame() else if (!mend) nextFrame(SETTLED_AFTER)
                     }
                     is ViewerContent.Vector -> {
                         val box = placed(content.animation.width.toFloat(), content.animation.height.toFloat(), zoom, panX, panY)
@@ -308,7 +317,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
      */
     private fun PaintScope.scene(
         shown: Model3D, yaw: Float, pitch: Float, zoom: Float, animation: Int, seconds: Float, turned: Float,
-        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float,
+        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float, mend: Boolean,
     ) {
         if (posed !== shown || posedFor != animation) {
             if (posed !== shown) pose = shown.pose()
@@ -334,6 +343,9 @@ private class ViewerStage(private val model: ViewerModel) : View() {
         val lighting = if (dark) DarkLight(floor) else BrightLight(floor)
         val shadows = ground && shown.triangleCount <= SHADOWS_UP_TO
         scene3d(camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel), lighting) {
+            // Files bring parts that lie close together, a bottle in its holder.
+            mendOverlaps = mend
+            smoothEdges = true
             if (ground) ground(if (dark) DarkGround else LightGround, Lift.reset().translate(0f, floor, 0f), lit = false)
             model(pose, placed, castsShadow = shadows)
         }
@@ -415,6 +427,12 @@ private class ViewerStage(private val model: ViewerModel) : View() {
 
         /** Above this many triangles a model casts no shadow: its shadow costs as much as itself. */
         const val SHADOWS_UP_TO = 40_000
+
+        /** The triangles up to which a model that moves has its overlaps mended. */
+        const val MENDED_UP_TO = 10_000
+
+        /** How long after the last drag or zoom a larger one counts as standing, in milliseconds. */
+        const val SETTLED_AFTER = 120L
 
         /** Where the ground is this frame; one for all stages, which draw on one thread. */
         val Lift = Transform3D()

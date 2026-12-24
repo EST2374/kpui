@@ -916,6 +916,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     were sorted by their middle points, so the wall's large triangles came out in front of
     them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
     depth buffer (a later part of K16), or a sort by the nearest point and not the middle.
+    *Done:* the GPU renderers have the depth buffer; for the others `mendOverlaps = true` in the
+    `scene3d` block finds most of what the sort gets wrong. A layer stays exact, and free.
 112. **The keyboard was part of the bars.** Renaming a launcher folder squeezed the whole home
     screen above the keyboard, icons over each other, and the folder's panel slid under it:
     `SystemAppearance.safeArea` holds the keyboard with the bars, and `surface` pads by all of
@@ -1433,6 +1435,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     things are their own meshes on a higher `layer`, which means thinking about which layer
     every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
     Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+    *Done:* `mendOverlaps` (see 111) for models whose parts nobody wants to sort by hand, and the
+    note. The weather's room keeps its layers, which cost nothing.
 185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
     capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
     from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
@@ -1707,9 +1711,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the desk paints in less than half the time, waking up in a bit more than half. The runner
     gained little, as a third of the triangles were the runner's, most of them the shadows of the
     limbs and their soft rims. Shapes with a fraction of the corners cast them now
-    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
-    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
-    what a moving mesh costs.
+    (`castShadow`): a frame of the run paints in half the time. The numbers that
+    were missing are there now: the inspector (Ctrl+Shift+I in the examples) says how long the
+    3D scenes of a frame took and how many triangles were worked out and sorted again.
 
 219. **What moves a little kept the window drawing all the time (isle).** The island's sea,
     clouds and fire asked for the next frame in every frame (`nextFrame()`), as there was

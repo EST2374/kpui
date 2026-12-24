@@ -134,6 +134,9 @@ interface DesktopSurface {
         get() = null
         set(@Suppress("UNUSED_PARAMETER") value) {}
 
+    /** Whether it draws triangles by their depths, see [dev.kpui.WindowHost.hasDepthBuffer]. */
+    val hasDepthBuffer: Boolean get() = false
+
     /**
      * Draws a frame soon, on the UI thread. The surface asks [Window.draw] for the scene, at the
      * size of its component and the scale of the screen it is on.
@@ -170,6 +173,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
         override fun getInputMethodRequests(): InputMethodRequests? = this@SkiaDesktopSurface.inputMethodRequests
     }
     override val component: java.awt.Component get() = layer
+    private val triangles = SkiaTriangles()
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -180,7 +184,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 canvas.save()
                 canvas.scale(scale, scale)
                 val scene = window.draw(width / scale, height / scale, scale)
-                SkiaSceneRenderer(canvas).render(scene)
+                SkiaSceneRenderer(canvas, triangles).render(scene)
                 canvas.restore()
             }
         }
@@ -314,6 +318,8 @@ class DesktopWindow internal constructor(
     override fun requestFrame() {
         if (!closed) surface.requestFrame()
     }
+
+    override val hasDepthBuffer: Boolean get() = surface.hasDepthBuffer
 
     override fun requestFrameAfter(delayMillis: Long) {
         if (closed) return
