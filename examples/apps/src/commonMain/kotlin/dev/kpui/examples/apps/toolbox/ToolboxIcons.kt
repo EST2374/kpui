@@ -88,6 +88,13 @@ object ToolboxIcons {
         AppIconLayer("M54,54 L66,44", stroke = 4f, color = rgb(0x4FB283)),
     )
 
+    /** `ic_health`. */
+    val Health = AppIcon(
+        rgb(0xEE8078), rgb(0xB4384F),
+        AppIconLayer("M54,76 L35.4,57.4 a11.8,11.8 0 0 1 16.7,-16.7 l1.9,1.9 1.9,-1.9 a11.8,11.8 0 0 1 16.7,16.7 z", stroke = 4f),
+        AppIconLayer("M41,55 h6 l4,-6 5,11 3.5,-5 H67", stroke = 4f),
+    )
+
     /** `ic_calendar`. */
     val Calendar = AppIcon(
         rgb(0x4FB283), rgb(0x1F6E47),
@@ -153,7 +160,7 @@ object ToolboxIcons {
         AppIconLayer("M34,59 h6 M46,59 h30", stroke = 4f, color = rgb(0x5CC28A)),
     )
 
-    /** The animation viewer's, a cube; it has no Android icon to follow. */
+    /** `ic_viewer`. */
     val Viewer = AppIcon(
         rgb(0x7C6BF0), rgb(0x3E2FA8),
         AppIconLayer("M54,30 L76,42 L54,54 L32,42 z", color = Color.White),

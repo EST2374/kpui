@@ -18,6 +18,17 @@ enum class Quiet(val title: String) {
 }
 
 /**
+ * What the battery does, in the words of its page ([title]) and of its row in the list ([note]).
+ * A phone on its charger is not always charging: with battery protection it stops at 80 percent.
+ */
+enum class Charging(val title: String, val note: String?) {
+    Yes("Yes", "charging"),
+    No("No", null),
+    Full("Full", "full"),
+    Paused("Paused, though plugged in", "plugged in, not charging"),
+}
+
+/**
  * What the phone says about itself, as far as the platform lets an app read it. `null` is
  * "cannot be read here": the row then shows its title alone, never a guess.
  */
@@ -51,7 +62,8 @@ data class PhoneState(
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
-    val charging: Boolean? = null,
+    /** Whether the battery is filling up, which a phone on its charger need not do; `null` where nothing says. */
+    val charging: Charging? = null,
     val powerSaving: Boolean? = null,
     /** The battery's temperature in tenths of a degree Celsius, as Android gives it. */
     val batteryTemperature: Int? = null,
@@ -59,7 +71,7 @@ data class PhoneState(
     val batteryVoltage: Int? = null,
     /** The battery's health in a word or two: "Good", "Overheating". */
     val batteryHealth: String? = null,
-    /** How many times the battery went through a full charge (Android 14). */
+    /** How many times the battery went through a full charge (Android 14); `null` on a phone that does not count. */
     val batteryCycles: Int? = null,
     /** Bytes free and in all on the phone's own storage. */
     val storageFree: Long? = null,
@@ -88,6 +100,8 @@ enum class SettingsGroup(val title: String) {
     Connections("Connections"),
     SoundAndDisplay("Sound and display"),
     Phone("Phone"),
+    /** Android keeps these to itself: each row opens its page there. */
+    Security("Security and privacy"),
     Apps("Apps"),
 }
 
@@ -103,9 +117,10 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline"),
     Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
     Location("Location", SettingsGroup.Connections, "gps position"),
+    Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn"),
     Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
     Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
-    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence"),
+    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night"),
     Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size"),
     DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
@@ -113,7 +128,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Language("Language", SettingsGroup.Phone, "locale region"),
     Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
     DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
-    About("About phone", SettingsGroup.Phone, "version model update patch build"),
+    Accessibility("Accessibility", SettingsGroup.Phone, "talkback screen reader magnify zoom contrast captions hearing"),
+    About("About phone", SettingsGroup.Phone, "version model patch build"),
+    SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware"),
+    LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock"),
+    Privacy("Privacy", SettingsGroup.Security, "tracking ads microphone camera dashboard"),
+    Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
     Notifications("Notifications", SettingsGroup.Apps, "alerts kpui"),
     Permissions("Permissions", SettingsGroup.Apps, "access allow kpui"),
@@ -146,7 +166,7 @@ enum class Grant(val title: String, val why: String) {
     ),
     DoNotDisturb(
         "Do not disturb access",
-        "Lets kpui Settings turn Do not disturb on and off and put the phone on silent. " +
+        "Lets kpui Settings turn Do not disturb on and off, keep schedules for it and put the phone on silent. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     UsageAccess(
@@ -365,6 +385,21 @@ interface PhoneSettings {
      * without [Grant.UsageAccess] or where it cannot be read.
      */
     suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = null
+
+    /**
+     * kpui's own Do not disturb schedules; `null` where they cannot be read, which on Android
+     * is without [Grant.DoNotDisturb].
+     */
+    suspend fun schedules(): List<QuietSchedule>? = null
+
+    /**
+     * Keeps [schedule]: a new one (an empty [QuietSchedule.id]) is added, another replaces the
+     * one with its id. Android wants [Grant.DoNotDisturb] for it.
+     */
+    suspend fun saveSchedule(schedule: QuietSchedule): Change = Change.Failed
+
+    /** Removes the schedule with [id]. */
+    suspend fun removeSchedule(id: String): Change = Change.Failed
 }
 
 /**
@@ -479,7 +514,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", "charging".takeIf { charging == true }, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -494,6 +529,12 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DefaultApps -> "Browser, assistant and the rest"
     PhoneSetting.Notifications -> "What the kpui apps may show"
     PhoneSetting.Permissions -> "What the kpui apps may use"
+    PhoneSetting.Sim -> "Operators and eSIMs"
+    PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
+    PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
+    PhoneSetting.LockScreen -> "Password, fingerprint, face"
+    PhoneSetting.Privacy -> "What apps saw and used"
+    PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
     PhoneSetting.Everything -> "Android's own settings"
     else -> isOn(setting)?.let { if (it) "On" else "Off" }
@@ -504,11 +545,10 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
  * a name and its value; those that cannot be read are left out.
  */
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
-    fun yesNo(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
             "Charge" to battery?.let { "$it %" },
-            "Charging" to yesNo(charging),
+            "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,
             "Voltage" to batteryVoltage?.let { "${it / 1000}.${(it % 1000 / 10).toString().padStart(2, '0')} V" },
@@ -716,12 +756,40 @@ class SamplePhoneSettings(
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> =
         if (Grant.UsageAccess in granted) used.filterKeys { id -> apps.any { it.id == id } } else emptyMap()
 
+    /** The schedules kept, as Android would keep kpui's rules. */
+    val schedulesKept: MutableList<QuietSchedule> = sampleSchedules.toMutableList()
+    private var lastScheduleId = schedulesKept.size
+
+    override suspend fun schedules(): List<QuietSchedule>? = if (Grant.DoNotDisturb in granted) schedulesKept.toList() else null
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        val at = schedulesKept.indexOfFirst { it.id == schedule.id }
+        when {
+            schedule.id.isEmpty() -> schedulesKept.add(schedule.copy(id = "rule-${++lastScheduleId}"))
+            at >= 0 -> schedulesKept[at] = schedule
+            else -> return Change.Failed
+        }
+        return Change.Done
+    }
+
+    override suspend fun removeSchedule(id: String): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        return if (schedulesKept.removeAll { it.id == id }) Change.Done else Change.Failed
+    }
+
     companion object {
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
             PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
-            PhoneSetting.Battery,
+            PhoneSetting.Battery, PhoneSetting.DoNotDisturb,
+        )
+
+        /** A night every day, and mornings of work that are kept but switched off. */
+        val sampleSchedules = listOf(
+            QuietSchedule("rule-1", "Night", QuietSchedule.EVERY_DAY, 22 * 60 + 30, 6 * 60 + 45, Quiet.Priority),
+            QuietSchedule("rule-2", "Focus", QuietSchedule.WEEKDAYS, 9 * 60, 11 * 60 + 30, Quiet.Alarms, enabled = false),
         )
 
         // In the storage's own unit, so that the parts add up to what [sample] says is used.
@@ -804,7 +872,7 @@ class SamplePhoneSettings(
             autoRotate = false,
             darkMode = false,
             battery = 82,
-            charging = true,
+            charging = Charging.Yes,
             powerSaving = false,
             batteryTemperature = 315,
             batteryVoltage = 4210,

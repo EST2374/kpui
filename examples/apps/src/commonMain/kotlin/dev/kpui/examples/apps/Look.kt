@@ -75,8 +75,9 @@ object AppLook : Entity() {
     /** The name of the settings store the hosts keep the look in. */
     const val STORE = "look"
 
-    private const val SHAPE = "shape"
-    private const val COLOR = "color"
+    /** The keys there of the shape's name and of the colour as RRGGBB; neither is there for the look as designed. */
+    const val SHAPE = "shape"
+    const val COLOR = "color"
 
     /** The shape of buttons, cards and fields. */
     var shape by state(AppShape.Drop)

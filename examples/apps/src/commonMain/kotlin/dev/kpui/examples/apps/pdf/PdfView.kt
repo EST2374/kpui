@@ -317,15 +317,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     // A link out of the document says where it goes before it goes there.
     private fun Div.leaveDialog() {
-        val address = model.leaving
-        dialog(address != null, onClose = { model.stay() }, title = "Open this link?") {
-            text(address.orEmpty()) { size(14.px); color(theme.palette.textMuted) }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("link-stay"); onClick { model.stay() } }
-                button("Open", ButtonVariant.Primary) { id("link-open"); onClick { model.leave() } }
-            }
+        val question = model.leaving?.let { address ->
+            Confirmation("Open this link?", address, "Open", danger = false) { model.leave(address) }
         }
+        confirmDialog(question, onClose = { model.stay() })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -335,6 +330,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
     private fun Div.searchBar(document: PdfDocument) = div {
         val palette = theme.palette
         id("search-bar"); row(); itemsCenter(); gap(2.px); h(52.px); pl(12.px); pr(8.px); flexNone()
+        // The reader is the first screen, where the `navHost` leaves back to the system: without
+        // a handler here, back would close the document instead of the search.
+        onBack { model.back() }
         borderB(1.px); borderColor(palette.border)
         if (!document.searchable) {
             text("Searching the text needs Android 15.") { flex1(); size(13.px); color(palette.textMuted) }

@@ -4,13 +4,19 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspClient
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The side of [RemoteProtocol] that has the project: it serves the folder [root] of [fs] and
@@ -18,8 +24,11 @@ import kotlinx.coroutines.launch
  * platform accepts them (`EditorServer` on the JVM) and calls it for each, in parallel.
  *
  * Only paths inside [root] are served: a path with a `..` part or outside the folder is
- * refused. [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from
- * it. [log] hears who connected and what was refused.
+ * refused. Of Git it says and does what the editor's own commands need for the files below
+ * [root]. A client is as good as someone at this computer's keyboard: the build files and Git
+ * hooks that it can write are run here. So the token is worth as much as a password.
+ * [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from it. [log]
+ * hears who connected and what was refused.
  */
 class RemoteHost(
     val root: String,
@@ -29,19 +38,27 @@ class RemoteHost(
     private val randomBytes: (Int) -> ByteArray,
     private val log: (String) -> Unit = {},
 ) {
+    /** How long a client has for its proof; tests wait less. */
+    internal var strangerMillis = RemoteProtocol.STRANGER_MILLIS
+
     private val base = root.replace('\\', '/').trimEnd('/')
+
+    private val git = GitHost(root, fs, ::below)
+
+    // One place for each client whose proof is still to come.
+    private val strangers = Semaphore(RemoteProtocol.STRANGERS)
 
     /** Talks to the client at the other end of [transport] until the connection ends, then closes it. */
     suspend fun serve(transport: LspTransport) {
         try {
             val nonce = RemoteProtocol.nonce(randomBytes)
-            transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
-            val answer = RemoteProtocol.receiveObject(transport) ?: return
+            val answer = answerOfStranger(transport, nonce) ?: return
             if (!RemoteProtocol.same(answer["proof"].asString(), RemoteProtocol.clientProof(token, nonce))) {
                 log("Refused a client with a wrong token")
                 refuse(transport, "Wrong token")
                 return
             }
+            transport.trust()
             val clientNonce = answer["nonce"].asString() ?: return refuse(transport, "No nonce")
             val purpose = answer["purpose"].asString()
             val server = if (purpose == RemoteProtocol.SERVER) {
@@ -55,6 +72,12 @@ class RemoteHost(
                 "proof" to RemoteProtocol.hostProof(token, clientNonce),
                 "root" to root,
                 "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages) },
+                "managesFiles" to fs.managesFiles,
+                "deletesToTrash" to fs.deletesToTrash,
+                "git" to (fs.git != null),
+                "commits" to (fs.git?.commits == true),
+                "splits" to (fs.git?.splits == true),
+                "saysEnd" to true,
             )
             if (server == null) {
                 transport.send(Json.write(welcome))
@@ -71,6 +94,26 @@ class RemoteHost(
         }
     }
 
+    // Greets a client and waits for its proof, but neither for ever nor for any number of them:
+    // each connection keeps a thread and a socket, and whoever can reach the port can open one.
+    private suspend fun answerOfStranger(transport: LspTransport, nonce: String): Map<String, Any?>? {
+        if (!strangers.tryAcquire()) {
+            log("Refused a client: too many others have not shown the token yet")
+            return null
+        }
+        try {
+            // On the wall clock, as the client's side of the handshake.
+            return withContext(Dispatchers.Default) {
+                withTimeoutOrNull(strangerMillis) {
+                    transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
+                    RemoteProtocol.receiveObject(transport)
+                }
+            }
+        } finally {
+            strangers.release()
+        }
+    }
+
     private suspend fun refuse(transport: LspTransport, reason: String) {
         transport.send(Json.write(mapOf("error" to reason)))
     }
@@ -80,7 +123,8 @@ class RemoteHost(
         val ended = CompletableDeferred<Unit>()
         coroutineScope {
             val rpc = JsonRpc(transport)
-            rpc.onRequest = { method, params ->
+            rpc.onRequest = request@{ method, params ->
+                if (method == "ping") return@request null
                 val path = inside(params["path"].asString())
                 when (method) {
                     "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
@@ -89,7 +133,23 @@ class RemoteHost(
                         fs.write(path, params["text"].asString() ?: throw LspException(INVALID, "No text"))
                         null
                     }
-                    else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
+                    "createFile" -> {
+                        fs.createFile(path)
+                        null
+                    }
+                    "createFolder" -> {
+                        fs.createFolder(path)
+                        null
+                    }
+                    "rename" -> {
+                        fs.rename(below(path), inside(params["to"].asString()))
+                        null
+                    }
+                    "delete" -> {
+                        fs.delete(below(path))
+                        null
+                    }
+                    else -> git.answer(method, path, params)
                 }
             }
             rpc.onNotification = { method, params ->
@@ -97,9 +157,14 @@ class RemoteHost(
                 when {
                     id == null -> {}
                     method == "watch" -> {
-                        val folder = runCatching { inside(params["path"].asString()) }.getOrNull()
-                        val handle = folder?.let { fs.watch(it) { changed -> rpc.notify("changed", mapOf("id" to id, "path" to changed)) } }
-                        if (handle != null) watches.put(id, handle)?.close()
+                        val folder = params["path"].asString()
+                        val watch = { path: String ->
+                            val handle = fs.watch(path) { changed -> rpc.notify("changed", mapOf("id" to id, "path" to changed)) }
+                            if (handle != null) watches.put(id, handle)?.close()
+                        }
+                        if (runCatching { inside(folder) }.isSuccess) folder?.let(watch)
+                        // Git's own folder is above a project that is only a part of its repository.
+                        else launch { if (folder != null && folder == git.folder()) watch(folder) }
                     }
                     method == "unwatch" -> watches.remove(id)?.close()
                 }
@@ -116,11 +181,28 @@ class RemoteHost(
     private suspend fun relay(client: LspTransport, server: LspTransport) {
         try {
             coroutineScope {
-                val up = launch {
-                    while (true) server.send(client.receive() ?: break)
-                }
                 val down = launch {
                     while (true) client.send(server.receive() ?: break)
+                    // Its error output stays here; why it stopped goes over as an error it shows.
+                    server.lastWords()?.let { words ->
+                        val params = mapOf("type" to LspClient.ERROR, "message" to words)
+                        client.send(Json.write(mapOf("jsonrpc" to "2.0", "method" to "window/showMessage", "params" to params)))
+                    }
+                    client.send(RemoteProtocol.SERVER_ENDED)
+                }
+                val up = launch {
+                    while (true) {
+                        val message = client.receive() ?: break
+                        try {
+                            server.send(message)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (gone: Exception) {
+                            // It stopped; its last words are still to be sent.
+                            down.join()
+                            break
+                        }
+                    }
                 }
                 // Whichever direction ends first ends the other.
                 launch {
@@ -146,6 +228,13 @@ class RemoteHost(
             log("Refused a path outside the project: $path")
             throw LspException(INVALID, "Not in the project: $path")
         }
+        return path
+    }
+
+    // The project's own folder is served, but it is not the client's to rename or delete.
+    private fun below(path: String): String {
+        inside(path)
+        if (path.replace('\\', '/').trimEnd('/') == base) throw LspException(INVALID, "That is the project itself: $path")
         return path
     }
 

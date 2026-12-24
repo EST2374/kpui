@@ -18,7 +18,6 @@ import android.os.Process
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.text.format.DateFormat
-import android.view.WindowInsetsController
 import dev.kpui.CalendarDate
 import dev.kpui.Image
 import dev.kpui.Kpui
@@ -55,31 +54,9 @@ class IsleActivity : Activity() {
         )
     }
 
-    private var buttonsAtNight: Boolean? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKpuiContent { IsleView(model) }
-        model.observe { if (model.dark != buttonsAtNight) showButtons(model.dark) }
-        // The page draws behind the navigation buttons itself.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-    }
-
-    /**
-     * The sky behind the status bar always wants white signs, the bar behind the navigation
-     * buttons dark ones by day. kpui gives both the same (FEEDBACK.md), so the buttons' are set
-     * here, once its first frame has set its own.
-     */
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) showButtons(model.dark)
-    }
-
-    private fun showButtons(night: Boolean) {
-        buttonsAtNight = night
-        if (Build.VERSION.SDK_INT < 30) return
-        val dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (night) 0 else dark, dark)
     }
 
     // Apps may have come or gone meanwhile, and the time has moved on.
@@ -174,7 +151,10 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds
         var found = emptyList<AppShortcut>()
         quietly {
             found = launcherApps.getShortcuts(query, user).orEmpty().filter { it.isEnabled }.sortedBy { it.rank }
-                .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+                .map { info ->
+                    val icon = runCatching { launcherApps.getShortcutIconDrawable(info, activity.resources.displayMetrics.densityDpi) }.getOrNull()
+                    AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon?.toImage((24 * density).toInt()))
+                }
         }
         return found
     }
@@ -185,11 +165,11 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds
         quietly { launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user) }
     }
 
-    override fun showClock() = quietly {
+    override fun showClock(app: LauncherApp?) = quietly {
         activity.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
     }
 
-    override fun showCalendar() = quietly {
+    override fun showCalendar(app: LauncherApp?) = quietly {
         activity.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
     }
 

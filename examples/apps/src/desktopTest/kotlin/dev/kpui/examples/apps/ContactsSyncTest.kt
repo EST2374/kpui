@@ -77,6 +77,27 @@ class ContactsSyncTest {
 
     private fun person(name: String, vararg numbers: Pair<String, String>) = ContactDraft(null, name, numbers.map { DraftNumber(it.second, it.first) })
 
+    @Test
+    fun whatAnotherProgramWroteIsThereOnceReadAgain() = runBlocking {
+        val phone = Device("phone")
+        phone.save(person("Anna", "Mobile" to "0650 1"))
+        val anna = phone.source.contacts().single().id
+        var told = 0
+        phone.source.observe { told++ }
+
+        val book = File(folder, "phone/personal")
+        File(book, "zoe.vcf").writeText(VCard.create(person("Zoe", "Home" to "01 2"), "zoe", now))
+        assertEquals(listOf("Anna Mobile:0650 1"), phone.shows())
+        phone.source.store.loadAgain()
+        assertEquals(listOf("Anna Mobile:0650 1", "Zoe Home:01 2"), phone.shows())
+        assertEquals(1, told)
+        assertEquals(anna, phone.source.contacts().first().id)
+
+        File(book, "zoe.vcf").delete()
+        phone.source.store.loadAgain()
+        assertEquals(listOf("Anna Mobile:0650 1"), phone.shows())
+    }
+
     // As an iPhone writes a card, with a picture and a label of its own.
     private val apple = """
         BEGIN:VCARD
@@ -108,7 +129,7 @@ class ContactsSyncTest {
         assertEquals(120, card.photo!!.size)
 
         val numbers = listOf(DraftNumber("+43 660 1234567", "Ferienhaus", 0), DraftNumber("0650 7654322", "Work", 1), DraftNumber("01 23", "Oma, Opa"))
-        val changed = card.with(ContactDraft(1, card.name, numbers, true, listOf(DraftEmail("anna@example.org", "School", 0))), now)
+        val changed = card.with(ContactDraft(1, card.name, numbers, true, listOf(DraftEmail("anna@example.org", "School", 0)), "1990-05-01"), now)
         val after = VCard(changed)
         assertEquals(card.name, after.name)
         assertTrue(after.starred)
@@ -124,6 +145,30 @@ class ContactsSyncTest {
         assertEquals("Anna Huber", renamed.name)
         assertEquals(emptyList(), renamed.numbers + renamed.emails)
         assertTrue("N:Huber;Anna;;;" in renamed.text && "Hauptstraße" in renamed.text)
+    }
+
+    @Test
+    fun aBirthdayIsWrittenChangedAndTakenAway() {
+        val card = VCard(apple)
+        fun with(day: String, on: VCard = card) = VCard(on.with(ContactDraft(1, on.name, birthday = day), now))
+        assertEquals("1991-06-02", with("1991-06-02").person.birthday)
+        assertFalse("1990-05-01" in with("1991-06-02").text)
+        // Without a year as Apple's programs read it.
+        val yearless = with("--02-29")
+        assertTrue("BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29" in yearless.text, yearless.text)
+        assertEquals("--02-29", yearless.person.birthday)
+        assertFalse("BDAY" in with("", yearless).text)
+        // What this app cannot read is not lost by a change of something else.
+        val words = VCard("BEGIN:VCARD\nFN:Zoë\nBDAY;VALUE=text:in spring\nEND:VCARD")
+        assertEquals("", words.person.birthday)
+        assertTrue("in spring" in with("", words).text)
+        assertEquals("1990-05-01", VCard(VCard.create(ContactDraft(null, "Zoë", birthday = "1990-05-01"), "x", now)).person.birthday)
+
+        val pc = Device("pc")
+        pc.save(ContactDraft(null, "Anna Berg", birthday = "1990-05-01"))
+        assertEquals(listOf("1990-05-01"), runBlocking { pc.source.contacts() }.map { it.birthday })
+        pc.edit("Anna Berg") { assertEquals("1990-05-01", it.birthday); it.copy(starred = true) }
+        assertEquals("1990-05-01", runBlocking { pc.source.contacts() }.single().birthday)
     }
 
     @Test
@@ -241,13 +286,45 @@ class ContactsSyncTest {
             window.clickText("Anna Berg"); window.advance(400)
             tap("contact-edit"); tap("editor-delete")
             assertTrue(window.shows("on all your"))
-            tap("confirm-delete")
+            tap("confirm-action")
             pc.syncNow()
             assertEquals(1, server.items(account, "contacts").size)
         } finally {
             window.dispose()
             model.release()
             pc.sync.release()
+        }
+    }
+
+    // R9 of docs/UPDATES-ROADMAP.md: a server from before it kept contacts.
+    @Test
+    fun aServerWithoutContactsIsNamedAboveTheListAndGetsThemOnceItIsUpdated() {
+        val pc = Device("pc")
+        server.unknown += listOf("address_books", "contacts")
+        pc.save(person("Anna Berg", "Mobile" to "0660 1"))
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker, pc.source, contactsOnly = true)
+        val window = HeadlessWindow(420, 760, clock = clock) { PhoneView(model, phoneThemes(ThemeMode.Light), pc.sync.account()) }
+        try {
+            model.resume()
+            window.advance(0)
+            pc.signIn()
+            repeat(2) { runBlocking { pc.sync.sync.syncNow() } }
+            window.advance(0)
+            assertTrue(window.shows("Your server needs an update"))
+            assertTrue(window.shows("Anna Berg"))
+            server.unknown.clear()
+            pc.syncNow()
+            window.advance(0)
+            assertFalse(window.shows("Your server needs an update"))
+            val phone = Device("phone")
+            phone.signIn(); phone.syncNow()
+            assertEquals(pc.shows(), phone.shows())
+        } finally {
+            window.dispose()
         }
     }
 }

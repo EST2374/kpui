@@ -107,6 +107,9 @@ def check(tag):
         if earlier != version and version_code(earlier) >= code:
             problems.append(f"{app} {earlier} is out already, with versionCode {version_code(earlier)}; {name} has {code}")
     problems += text_problems(app, code)
+    # F-Droid's main repository looks for the texts there and nowhere else in the source (R10).
+    if not os.path.isdir(os.path.join(ROOT, "src", app, "fastlane")):
+        problems.append("the link src to examples/released-apps/src is missing: F-Droid would show the app without its texts")
     if problems:
         sys.exit("\n".join(problems))
     print(f"{app} {name} ({code})")

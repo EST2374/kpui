@@ -69,6 +69,7 @@ public final class dev/kpui/AnimatedImage {
 
 public final class dev/kpui/AnimatedImage$Companion {
 	public final fun gif ([B)Ldev/kpui/AnimatedImage;
+	public final fun png ([B)Ldev/kpui/AnimatedImage;
 	public final fun read ([B)Ldev/kpui/AnimatedImage;
 	public final fun webp ([B)Ldev/kpui/AnimatedImage;
 }
@@ -121,6 +122,30 @@ public final class dev/kpui/BackGesturePhase : java/lang/Enum {
 
 public abstract interface class dev/kpui/BaselineFunction {
 	public abstract fun baseline (FF)F
+}
+
+public final class dev/kpui/BlendMode : java/lang/Enum {
+	public static final field Add Ldev/kpui/BlendMode;
+	public static final field Color Ldev/kpui/BlendMode;
+	public static final field ColorBurn Ldev/kpui/BlendMode;
+	public static final field ColorDodge Ldev/kpui/BlendMode;
+	public static final field Darken Ldev/kpui/BlendMode;
+	public static final field Difference Ldev/kpui/BlendMode;
+	public static final field Exclusion Ldev/kpui/BlendMode;
+	public static final field HardLight Ldev/kpui/BlendMode;
+	public static final field Hue Ldev/kpui/BlendMode;
+	public static final field Lighten Ldev/kpui/BlendMode;
+	public static final field Luminosity Ldev/kpui/BlendMode;
+	public static final field Mask Ldev/kpui/BlendMode;
+	public static final field Multiply Ldev/kpui/BlendMode;
+	public static final field Normal Ldev/kpui/BlendMode;
+	public static final field Overlay Ldev/kpui/BlendMode;
+	public static final field Saturation Ldev/kpui/BlendMode;
+	public static final field Screen Ldev/kpui/BlendMode;
+	public static final field SoftLight Ldev/kpui/BlendMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BlendMode;
+	public static fun values ()[Ldev/kpui/BlendMode;
 }
 
 public final class dev/kpui/BoxShadow {
@@ -228,6 +253,7 @@ public final class dev/kpui/Color : dev/kpui/Fill {
 	public static final fun isTransparent-impl (I)Z
 	public static final fun lighten-77tOVko (IF)I
 	public static final fun mix-_IMOIRk (IIF)I
+	public static final fun times-77tOVko (IF)I
 	public fun toString ()Ljava/lang/String;
 	public static fun toString-impl (I)Ljava/lang/String;
 	public final synthetic fun unbox-impl ()I
@@ -324,8 +350,10 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
 	public final fun animate (FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun animate (FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public final fun animate (FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun animate$default (Ldev/kpui/Div;FLdev/kpui/Spring;ZFFLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun autoFocus ()Ldev/kpui/Div;
 	protected fun buildLayout (Ldev/kpui/Window;)Ldev/kpui/LayoutNode;
 	public final fun caretBounds (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -333,6 +361,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	protected final fun clearChildren ()V
 	public final fun enabled (Z)Ldev/kpui/Div;
 	public final fun expanded (Z)Ldev/kpui/Div;
+	public final fun filesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;
@@ -344,6 +373,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Div;
 	public final fun imeEditable (Ldev/kpui/ImeEditable;)Ldev/kpui/Div;
+	public final fun inert (Z)Ldev/kpui/Div;
+	public static synthetic fun inert$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
@@ -354,6 +385,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun level (I)Ldev/kpui/Div;
 	public final fun liveRegion (Ldev/kpui/LiveRegion;)Ldev/kpui/Div;
 	public static synthetic fun liveRegion$default (Ldev/kpui/Div;Ldev/kpui/LiveRegion;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun modal (Z)Ldev/kpui/Div;
+	public static synthetic fun modal$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -367,7 +400,11 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun onDragAfterLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -381,12 +418,15 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onPressCancel (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onScrollWheel (ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onSizeChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTouch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	protected fun paintOverlay (Ldev/kpui/Rect;Ldev/kpui/Window;)V
 	protected fun prepare (Ldev/kpui/Window;)V
 	public final fun rangeValue (FLkotlin/ranges/ClosedFloatingPointRange;)Ldev/kpui/Div;
+	public final fun revealOnShow (Z)Ldev/kpui/Div;
+	public static synthetic fun revealOnShow$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Div;
 	public final fun scrollbars (Z)Ldev/kpui/Div;
 	public final fun selected (Z)Ldev/kpui/Div;
@@ -397,6 +437,31 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun whenDisabled (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/DragAxis : java/lang/Enum {
+	public static final field Both Ldev/kpui/DragAxis;
+	public static final field Horizontal Ldev/kpui/DragAxis;
+	public static final field Vertical Ldev/kpui/DragAxis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/DragAxis;
+	public static fun values ()[Ldev/kpui/DragAxis;
+}
+
+public final class dev/kpui/DragEvent : dev/kpui/InputEvent {
+	public final fun getCancelled ()Z
+	public final fun getDeltaX ()F
+	public final fun getDeltaY ()F
+	public final fun getLocalPosition ()Ldev/kpui/Point;
+	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getMovedX ()F
+	public final fun getMovedY ()F
+	public final fun getPhase ()Ldev/kpui/GesturePhase;
+	public final fun getPointer ()Ldev/kpui/PointerKind;
+	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getStart ()Ldev/kpui/Point;
+	public final fun getVelocityX ()F
+	public final fun getVelocityY ()F
 }
 
 public abstract interface class dev/kpui/DrawOp {
@@ -421,10 +486,12 @@ public final class dev/kpui/DrawOp$Glyphs : dev/kpui/DrawOp {
 
 public final class dev/kpui/DrawOp$Picture : dev/kpui/DrawOp {
 	public fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Ldev/kpui/Rect;
 	public final fun getImage ()Ldev/kpui/Image;
 	public final fun getRadii ()Ldev/kpui/Corners;
 	public final fun getSource ()Ldev/kpui/Rect;
+	public final fun getTint-pBnECoE ()Ldev/kpui/Color;
 }
 
 public final class dev/kpui/DrawOp$PlatformView : dev/kpui/DrawOp {
@@ -457,6 +524,8 @@ public final class dev/kpui/DrawOp$PushLayer : dev/kpui/DrawOp {
 	public fun <init> (F)V
 	public fun <init> (FFFF)V
 	public fun <init> (FFFFF)V
+	public fun <init> (FLdev/kpui/BlendMode;)V
+	public final fun getBlend ()Ldev/kpui/BlendMode;
 	public final fun getOpacity ()F
 	public final fun getOriginX ()F
 	public final fun getOriginY ()F
@@ -491,9 +560,11 @@ public final class dev/kpui/DrawOp$Text : dev/kpui/DrawOp {
 public final class dev/kpui/DrawOp$Triangles : dev/kpui/DrawOp {
 	public fun <init> ([F[IIFF)V
 	public fun <init> ([F[IIFF[F)V
+	public fun <init> ([F[IIFF[FLdev/kpui/TrianglePictures;)V
 	public final fun getColors ()[I
 	public final fun getCount ()I
 	public final fun getDepths ()[F
+	public final fun getPictures ()Ldev/kpui/TrianglePictures;
 	public final fun getX ()F
 	public final fun getXy ()[F
 	public final fun getY ()F
@@ -685,6 +756,32 @@ public final class dev/kpui/FilesKt {
 public abstract interface class dev/kpui/Fill {
 }
 
+public final class dev/kpui/Finish {
+	public fun <init> ()V
+	public synthetic fun <init> (FFIFLdev/kpui/TrianglePicture;Ldev/kpui/TrianglePicture;FLdev/kpui/TrianglePicture;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFIFLdev/kpui/TrianglePicture;Ldev/kpui/TrianglePicture;FLdev/kpui/TrianglePicture;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getGlow-YtzwoA8 ()I
+	public final fun getGlowPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getGlowStrength ()F
+	public final fun getMetallic ()F
+	public final fun getNormalPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getNormalScale ()F
+	public final fun getRoughMetalPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getRoughness ()F
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/FinishLight {
+	public static final field Companion Ldev/kpui/FinishLight$Companion;
+	public static final field LAMPS I
+	public static final field ROWS I
+	public fun <init> ()V
+	public final fun getNumbers ()[F
+}
+
+public final class dev/kpui/FinishLight$Companion {
+}
+
 public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static final field Column Ldev/kpui/FlexDirection;
 	public static final field Row Ldev/kpui/FlexDirection;
@@ -819,7 +916,12 @@ public final class dev/kpui/FrameStats {
 	public final fun getLayoutNanos ()J
 	public final fun getPaintNanos ()J
 	public final fun getRenderNanos ()J
+	public final fun getScene3dNanos ()J
+	public final fun getScenes3d ()I
 	public final fun getTotalNanos ()J
+	public final fun getTrianglesCopied ()I
+	public final fun getTrianglesSorted ()I
+	public final fun getTrianglesWorkedOut ()I
 	public final fun getViewsRendered ()I
 }
 
@@ -935,6 +1037,7 @@ public abstract class dev/kpui/ImageRequest {
 	public fun <init> ()V
 	public abstract fun getKey ()Ljava/lang/Object;
 	public abstract fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun loadAnimation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -979,6 +1082,8 @@ public final class dev/kpui/Img : dev/kpui/Element, dev/kpui/Styled {
 	public final fun getImage ()Ldev/kpui/Image;
 	public fun getStyle ()Ldev/kpui/Style;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
+	public final fun tint ()Ldev/kpui/Img;
+	public final fun tint-QcI4YJc (Ldev/kpui/Color;)Ldev/kpui/Img;
 }
 
 public final class dev/kpui/Inherited {
@@ -1024,10 +1129,11 @@ public final class dev/kpui/KeyBinding {
 }
 
 public final class dev/kpui/KeyEvent : dev/kpui/InputEvent {
-	public fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;Z)V
-	public synthetic fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getKey ()Ljava/lang/String;
 	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getText ()Ljava/lang/String;
 	public final fun isRepeat ()Z
 }
 
@@ -1153,14 +1259,16 @@ public abstract interface class dev/kpui/Length : dev/kpui/GridTrack {
 public final class dev/kpui/Lighting {
 	public static final field Companion Ldev/kpui/Lighting$Companion;
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Ldev/kpui/Surroundings;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Ldev/kpui/Surroundings;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAmbient-YtzwoA8 ()I
 	public final fun getColor-YtzwoA8 ()I
 	public final fun getDirection ()Ldev/kpui/Point3D;
+	public final fun getFinishes ()Z
 	public final fun getFog ()Ldev/kpui/Fog;
 	public final fun getPoints ()Ljava/util/List;
 	public final fun getShadows ()Ldev/kpui/CastShadows;
+	public final fun getSurroundings ()Ldev/kpui/Surroundings;
 }
 
 public final class dev/kpui/Lighting$Companion {
@@ -1217,6 +1325,10 @@ public final class dev/kpui/LoadedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/ImageRequest;)V
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/LoadedImg;
 	public final fun getRequest ()Ldev/kpui/ImageRequest;
+	public final fun placeholder (Ldev/kpui/ImageRequest;)Ldev/kpui/LoadedImg;
+	public final fun play (Z)Ldev/kpui/LoadedImg;
+	public static synthetic fun play$default (Ldev/kpui/LoadedImg;ZILjava/lang/Object;)Ldev/kpui/LoadedImg;
+	public final fun tint-QcI4YJc (Ldev/kpui/Color;)Ldev/kpui/LoadedImg;
 }
 
 public final class dev/kpui/LookupKt {
@@ -1224,9 +1336,13 @@ public final class dev/kpui/LookupKt {
 	public static final fun click (Ldev/kpui/Window;FF)V
 	public static final fun click (Ldev/kpui/Window;Ldev/kpui/Found;)V
 	public static final fun click (Ldev/kpui/Window;Ljava/lang/Object;)V
-	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;)V
+	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;)V
+	public static synthetic fun clickText$default (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
+	public static final fun dragFiles (Ldev/kpui/Window;Ljava/lang/Object;)Z
 	public static final fun dropFiles (Ldev/kpui/Window;Ljava/lang/Object;[Ljava/lang/String;)Z
+	public static final fun find (Ldev/kpui/Window;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static final fun find (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
+	public static synthetic fun find$default (Ldev/kpui/Window;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static final fun hoverText (Ldev/kpui/Window;Ljava/lang/String;)V
 	public static final fun shows (Ldev/kpui/Window;Ljava/lang/String;)Z
@@ -1296,11 +1412,13 @@ public final class dev/kpui/Mesh {
 	public final fun clear ()Ldev/kpui/Mesh;
 	public final fun color-77tOVko (I)I
 	public final fun corner (II)I
+	public final fun getFinish ()Ldev/kpui/Finish;
 	public final fun getTriangleCount ()I
 	public final fun getVertexCount ()I
 	public final fun normal (I)Ldev/kpui/Point3D;
 	public final fun position (I)Ldev/kpui/Point3D;
 	public final fun recolor-pUXEatA (I)Ldev/kpui/Mesh;
+	public final fun setFinish (Ldev/kpui/Finish;)V
 	public fun toString ()Ljava/lang/String;
 	public final fun triangle (III)Ldev/kpui/Mesh;
 	public final fun vertex-_Cbh7oU (FFFFFFI)I
@@ -1347,6 +1465,7 @@ public final class dev/kpui/Model3D {
 	public final fun getNodeNames ()Ljava/util/List;
 	public final fun getTriangleCount ()I
 	public final fun pose ()Ldev/kpui/ModelPose;
+	public final fun recolored (Lkotlin/jvm/functions/Function3;)Ldev/kpui/Model3D;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1635,6 +1754,7 @@ public final class dev/kpui/PaintScope {
 	public final fun getFrameTimeNanos ()J
 	public final fun getHeight ()F
 	public final fun getInSight ()Z
+	public final fun getScale ()F
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
 	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;)V
@@ -1668,15 +1788,20 @@ public final class dev/kpui/Path {
 	public static final field Companion Ldev/kpui/Path$Companion;
 	public fun <init> ()V
 	public final fun arcTo (FFFZZFF)Ldev/kpui/Path;
+	public final fun blurred (F)Ldev/kpui/Path;
 	public final fun close ()Ldev/kpui/Path;
 	public final fun coordinate (I)F
 	public final fun cubicTo (FFFFFF)Ldev/kpui/Path;
+	public final fun evenOdd (Z)Ldev/kpui/Path;
+	public static synthetic fun evenOdd$default (Ldev/kpui/Path;ZILjava/lang/Object;)Ldev/kpui/Path;
+	public final fun getBlur ()F
 	public final fun getCoordinateCount ()I
 	public final fun getPlatformPath ()Ljava/lang/Object;
 	public final fun getPoints ()Ljava/util/List;
 	public final fun getRevision ()I
 	public final fun getVerbCount ()I
 	public final fun getVerbs ()Ljava/util/List;
+	public final fun isEvenOdd ()Z
 	public final fun lineTo (FF)Ldev/kpui/Path;
 	public final fun moveTo (FF)Ldev/kpui/Path;
 	public final fun quadTo (FFFF)Ldev/kpui/Path;
@@ -1706,6 +1831,7 @@ public final class dev/kpui/PathClip {
 	public final fun getHoles ()Ljava/util/List;
 	public final fun getPlatformClip ()Ljava/lang/Object;
 	public final fun getShapes ()Ljava/util/List;
+	public final fun isSoft ()Z
 	public final fun setPlatformClip (Ljava/lang/Object;)V
 }
 
@@ -1794,6 +1920,15 @@ public final class dev/kpui/PickedFile {
 	public final fun getType ()Ljava/lang/String;
 	public final fun read (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PictureRepeat : java/lang/Enum {
+	public static final field Clamp Ldev/kpui/PictureRepeat;
+	public static final field Mirror Ldev/kpui/PictureRepeat;
+	public static final field Repeat Ldev/kpui/PictureRepeat;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/PictureRepeat;
+	public static fun values ()[Ldev/kpui/PictureRepeat;
 }
 
 public final class dev/kpui/PinchEvent : dev/kpui/InputEvent {
@@ -2147,6 +2282,7 @@ public final class dev/kpui/Scene {
 	public final fun line-CEF0BCc (FFFFIF)V
 	public final fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public final fun picture-fMo4Jxs (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;I)V
 	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
 	public final fun popLayer ()V
@@ -2155,6 +2291,7 @@ public final class dev/kpui/Scene {
 	public final fun pushLayer (F)V
 	public final fun pushLayer (FFFF)V
 	public final fun pushLayer (FFFFF)V
+	public final fun pushLayer (FLdev/kpui/BlendMode;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;I)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/Scene;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;IILjava/lang/Object;)V
 	public final fun replay (Ldev/kpui/SceneVisitor;)V
@@ -2162,6 +2299,7 @@ public final class dev/kpui/Scene {
 	public final fun text (Ldev/kpui/TextLayout;FF)V
 	public final fun triangles ([F[IIFF)V
 	public final fun triangles ([F[IIFF[F)V
+	public final fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
 	public final fun vector-QP1HL1A (Ldev/kpui/Path;FFFFLdev/kpui/Color;Ldev/kpui/Color;F)V
 }
 
@@ -2174,12 +2312,16 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getCamera ()Ldev/kpui/Camera;
 	public final fun getHeight ()F
 	public final fun getLighting ()Ldev/kpui/Lighting;
+	public final fun getMendOverlaps ()Z
+	public final fun getSmoothEdges ()Z
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
 	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
 	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
+	public final fun setMendOverlaps (Z)V
+	public final fun setSmoothEdges (Z)V
 	public final fun softShadow-fHICWn0 (FFFFFI)V
 	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V
 }
@@ -2198,6 +2340,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
 	public abstract fun popLayer ()V
@@ -2205,11 +2348,13 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public abstract fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
 	public abstract fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
 	public abstract fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
@@ -2218,10 +2363,13 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
 	public static fun line-CEF0BCc (Ldev/kpui/SceneVisitor;FFFFIF)V
 	public static fun path (Ldev/kpui/SceneVisitor;Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
+	public static fun picture-4uBMfFY (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFFF)V
+	public static fun pushLayer (Ldev/kpui/SceneVisitor;FLdev/kpui/BlendMode;)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
+	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;)V
 }
 
 public final class dev/kpui/ScrollEvent : dev/kpui/InputEvent {
@@ -2240,6 +2388,8 @@ public final class dev/kpui/ScrollHandle {
 	public final fun getScrollX ()F
 	public final fun getScrollY ()F
 	public final fun isAtBottom ()Z
+	public final fun reveal (Ljava/lang/Object;Z)V
+	public static synthetic fun reveal$default (Ldev/kpui/ScrollHandle;Ljava/lang/Object;ZILjava/lang/Object;)V
 	public final fun scrollTo (FF)V
 	public final fun scrollToBottom ()V
 	public final fun scrollToTop ()V
@@ -2455,6 +2605,16 @@ public final class dev/kpui/SizeClass : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/SizeClass;
 }
 
+public final class dev/kpui/Spring {
+	public fun <init> ()V
+	public fun <init> (I)V
+	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDurationMillis ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/StaleRead {
 	public final fun getDifference ()Ljava/lang/String;
 	public final fun getMessage ()Ljava/lang/String;
@@ -2475,8 +2635,8 @@ public abstract interface class dev/kpui/StateSaver {
 
 public final class dev/kpui/Style {
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FLjava/lang/Boolean;FIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FLjava/lang/Boolean;FLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ldev/kpui/Display;
 	public final fun component10 ()Ldev/kpui/Length;
 	public final fun component11 ()Ldev/kpui/Length;
@@ -2531,12 +2691,14 @@ public final class dev/kpui/Style {
 	public final fun component56 ()F
 	public final fun component57 ()Ldev/kpui/Edges;
 	public final fun component58 ()F
+	public final fun component59 ()Ljava/lang/Boolean;
 	public final fun component6 ()Ldev/kpui/Length;
+	public final fun component60 ()F
 	public final fun component7 ()Ldev/kpui/Length;
 	public final fun component8 ()Ldev/kpui/Length;
 	public final fun component9 ()Ldev/kpui/Length;
-	public final fun copy-wBBJTIY (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;F)Ldev/kpui/Style;
-	public static synthetic fun copy-wBBJTIY$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FIILjava/lang/Object;)Ldev/kpui/Style;
+	public final fun copy-XlbxPYo (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FLjava/lang/Boolean;F)Ldev/kpui/Style;
+	public static synthetic fun copy-XlbxPYo$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;FLjava/lang/Boolean;FIILjava/lang/Object;)Ldev/kpui/Style;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignItems ()Ldev/kpui/Align;
 	public final fun getAlignSelf ()Ldev/kpui/Align;
@@ -2555,6 +2717,7 @@ public final class dev/kpui/Style {
 	public final fun getGapX ()F
 	public final fun getGapY ()F
 	public final fun getGridAutoRows ()Ldev/kpui/GridTrack;
+	public final fun getGridColumnFit ()F
 	public final fun getGridColumnSpan ()I
 	public final fun getGridColumnStart ()I
 	public final fun getGridColumns ()Ljava/util/List;
@@ -2586,6 +2749,7 @@ public final class dev/kpui/Style {
 	public final fun getShadows ()Ljava/util/List;
 	public final fun getShrink ()F
 	public final fun getStrikethrough ()Ljava/lang/Boolean;
+	public final fun getTabularNums ()Ljava/lang/Boolean;
 	public final fun getTextAlign ()Ldev/kpui/TextAlign;
 	public final fun getTextColor-pBnECoE ()Ldev/kpui/Color;
 	public final fun getTextDirection ()Ldev/kpui/TextDirection;
@@ -2614,6 +2778,7 @@ public final class dev/kpui/Style {
 	public final fun setGapX (F)V
 	public final fun setGapY (F)V
 	public final fun setGridAutoRows (Ldev/kpui/GridTrack;)V
+	public final fun setGridColumnFit (F)V
 	public final fun setGridColumnSpan (I)V
 	public final fun setGridColumnStart (I)V
 	public final fun setGridColumns (Ljava/util/List;)V
@@ -2645,6 +2810,7 @@ public final class dev/kpui/Style {
 	public final fun setShadows (Ljava/util/List;)V
 	public final fun setShrink (F)V
 	public final fun setStrikethrough (Ljava/lang/Boolean;)V
+	public final fun setTabularNums (Ljava/lang/Boolean;)V
 	public final fun setTextAlign (Ldev/kpui/TextAlign;)V
 	public final fun setTextColor-QcI4YJc (Ldev/kpui/Color;)V
 	public final fun setTextDirection (Ldev/kpui/TextDirection;)V
@@ -2710,6 +2876,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun flex (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun flex1 (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun flexNone (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun flexWeight (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun fontFamily (Ldev/kpui/Styled;Ljava/lang/String;)Ldev/kpui/Styled;
 	public static final fun fontWeight-DshOvAo (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun gap-oHydkiY (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
@@ -2719,6 +2886,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun gridAutoRows (Ldev/kpui/Styled;Ldev/kpui/GridTrack;)Ldev/kpui/Styled;
 	public static final fun gridCols (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun gridCols (Ldev/kpui/Styled;[Ldev/kpui/GridTrack;)Ldev/kpui/Styled;
+	public static final fun gridColsFit-oHydkiY (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun gridRows (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun gridRows (Ldev/kpui/Styled;[Ldev/kpui/GridTrack;)Ldev/kpui/Styled;
 	public static final fun grow (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
@@ -2815,6 +2983,8 @@ public final class dev/kpui/StyledKt {
 	public static final fun size (Ldev/kpui/Styled;Ldev/kpui/Length;)Ldev/kpui/Styled;
 	public static final fun size (Ldev/kpui/Styled;Ldev/kpui/Length;Ldev/kpui/Length;)Ldev/kpui/Styled;
 	public static final fun sizeFull (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun tabularNums (Ldev/kpui/Styled;Z)Ldev/kpui/Styled;
+	public static synthetic fun tabularNums$default (Ldev/kpui/Styled;ZILjava/lang/Object;)Ldev/kpui/Styled;
 	public static final fun textCenter (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun textColor-GKXrQ6I (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun textDirection (Ldev/kpui/Styled;Ldev/kpui/TextDirection;)Ldev/kpui/Styled;
@@ -2838,6 +3008,13 @@ public abstract interface class dev/kpui/Subscription {
 	public abstract fun cancel ()V
 }
 
+public final class dev/kpui/Surroundings {
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAbove-YtzwoA8 ()I
+	public final fun getBelow-YtzwoA8 ()I
+	public final fun getHorizon-YtzwoA8 ()I
+}
+
 public final class dev/kpui/SystemAppearance {
 	public static final field INSTANCE Ldev/kpui/SystemAppearance;
 	public final fun getContentIsDark ()Ljava/lang/Boolean;
@@ -2858,6 +3035,7 @@ public final class dev/kpui/SystemAppearance {
 
 public final class dev/kpui/SystemAppearanceKt {
 	public static final fun reportContentBehindBars-GKXrQ6I (ZI)V
+	public static final fun reportContentBehindBars-hCK7bRE (ZZI)V
 }
 
 public final class dev/kpui/Terminal : dev/kpui/Entity {
@@ -2919,6 +3097,7 @@ public final class dev/kpui/TerminalGrid : dev/kpui/Div {
 	public final fun cursorBlink (Z)Ldev/kpui/TerminalGrid;
 	public final fun getSelection ()Ljava/lang/String;
 	public final fun getTerminal ()Ldev/kpui/Terminal;
+	public final fun links (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public final fun palette (Ldev/kpui/TerminalPalette;)Ldev/kpui/TerminalGrid;
 }
 
@@ -2927,6 +3106,13 @@ public final class dev/kpui/TerminalGridKt {
 	public static final fun terminalGrid (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/ParentElement;Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
+}
+
+public final class dev/kpui/TerminalLink {
+	public fun <init> (IILkotlin/jvm/functions/Function0;)V
+	public final fun getEnd ()I
+	public final fun getOpen ()Lkotlin/jvm/functions/Function0;
+	public final fun getStart ()I
 }
 
 public final class dev/kpui/TerminalPalette {
@@ -3144,11 +3330,12 @@ public final class dev/kpui/TextSpan : dev/kpui/Styled {
 
 public final class dev/kpui/TextStyle {
 	public fun <init> ()V
-	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-YtzwoA8 ()I
 	public final fun component10 ()Ldev/kpui/TextShadow;
 	public final fun component11 ()Ldev/kpui/TextDirection;
+	public final fun component12 ()Z
 	public final fun component2 ()F
 	public final fun component3-ocGq6bw ()I
 	public final fun component4 ()Ljava/lang/String;
@@ -3157,8 +3344,8 @@ public final class dev/kpui/TextStyle {
 	public final fun component7 ()Ldev/kpui/TextAlign;
 	public final fun component8 ()Z
 	public final fun component9 ()Z
-	public final fun copy-dm8yto0 (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;)Ldev/kpui/TextStyle;
-	public static synthetic fun copy-dm8yto0$default (Ldev/kpui/TextStyle;IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ILjava/lang/Object;)Ldev/kpui/TextStyle;
+	public final fun copy-o8pV0-s (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;Z)Ldev/kpui/TextStyle;
+	public static synthetic fun copy-o8pV0-s$default (Ldev/kpui/TextStyle;IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ZILjava/lang/Object;)Ldev/kpui/TextStyle;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlign ()Ldev/kpui/TextAlign;
 	public final fun getColor-YtzwoA8 ()I
@@ -3170,6 +3357,7 @@ public final class dev/kpui/TextStyle {
 	public final fun getLineHeight ()Ljava/lang/Float;
 	public final fun getShadow ()Ldev/kpui/TextShadow;
 	public final fun getStrikethrough ()Z
+	public final fun getTabularNums ()Z
 	public final fun getUnderline ()Z
 	public fun hashCode ()I
 	public final fun refine (Ldev/kpui/Style;)Ldev/kpui/TextStyle;
@@ -3248,6 +3436,31 @@ public final class dev/kpui/Transform3D {
 	public final fun translate (FFF)Ldev/kpui/Transform3D;
 }
 
+public final class dev/kpui/TrianglePicture {
+	public fun <init> (Ldev/kpui/Image;Ldev/kpui/PictureRepeat;Ldev/kpui/PictureRepeat;Z)V
+	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/PictureRepeat;Ldev/kpui/PictureRepeat;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getImage ()Ldev/kpui/Image;
+	public final fun getRepeatX ()Ldev/kpui/PictureRepeat;
+	public final fun getRepeatY ()Ldev/kpui/PictureRepeat;
+	public final fun getSmooth ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/TrianglePictures {
+	public fun <init> (I)V
+	public final fun finish ()V
+	public final fun getEdition ()I
+	public final fun getFaces ()[F
+	public final fun getFinishLight ()Ldev/kpui/FinishLight;
+	public final fun getFinishes ()[Ldev/kpui/Finish;
+	public final fun getLight ()[I
+	public final fun getPictures ()[Ldev/kpui/TrianglePicture;
+	public final fun getPlaces ()[F
+	public final fun getRoom ()I
+	public final fun getTints ()[I
+	public final fun setEdition (I)V
+}
+
 public final class dev/kpui/UniformList : dev/kpui/Div {
 	public fun <init> (IFLkotlin/jvm/functions/Function2;)V
 }
@@ -3280,6 +3493,7 @@ public final class dev/kpui/VirtualClock : kotlinx/coroutines/CoroutineDispatche
 }
 
 public final class dev/kpui/VirtualList : dev/kpui/Div {
+	public final fun fillFromBottom ()Ldev/kpui/VirtualList;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun startAtEnd (Z)Ldev/kpui/VirtualList;
 	public static synthetic fun startAtEnd$default (Ldev/kpui/VirtualList;ZILjava/lang/Object;)Ldev/kpui/VirtualList;
@@ -3292,13 +3506,25 @@ public final class dev/kpui/VirtualListKt {
 	public static synthetic fun list-X5yPy9g$default (Ldev/kpui/ParentElement;ILkotlin/jvm/functions/Function1;FLdev/kpui/ListHandle;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/VirtualList;
 }
 
+public final class dev/kpui/Wheel : dev/kpui/Div {
+}
+
+public final class dev/kpui/WheelKt {
+	public static final fun wheel-lxhS7uk (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-lxhS7uk$default (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+	public static final fun wheel-tn0n6qE (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-tn0n6qE$default (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+}
+
 public final class dev/kpui/Window {
 	public fun <init> (Ldev/kpui/WindowHost;Ldev/kpui/View;)V
 	public final fun acceptsFiles (FF)Z
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;)F
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
+	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFF)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
+	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FLdev/kpui/Spring;ZFFILjava/lang/Object;)F
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
@@ -3310,6 +3536,7 @@ public final class dev/kpui/Window {
 	public final fun canScroll (FFFF)Z
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
+	public final fun claimPress ()V
 	public final fun close ()V
 	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z
@@ -3320,6 +3547,8 @@ public final class dev/kpui/Window {
 	public final fun dispatch (Ldev/kpui/Action;)Z
 	public final fun dispatch (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun dispose ()V
+	public final fun dragFiles (FF)Z
+	public final fun dragFilesExit ()V
 	public final fun draw (FFFJ)Ldev/kpui/Scene;
 	public static synthetic fun draw$default (Ldev/kpui/Window;FFFJILjava/lang/Object;)Ldev/kpui/Scene;
 	public final fun dropFiles (FFLjava/util/List;Ldev/kpui/Modifiers;)Z
@@ -3367,6 +3596,7 @@ public final class dev/kpui/Window {
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun isActive (Ldev/kpui/ElementId;)Z
+	public final fun isFilesOver (Ldev/kpui/ElementId;)Z
 	public final fun isFlinging ()Z
 	public final fun isFocusVisible (Ldev/kpui/ElementId;)Z
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
@@ -3376,8 +3606,8 @@ public final class dev/kpui/Window {
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
-	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;Z)Z
-	public static synthetic fun keyDown$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ZILjava/lang/Object;)Z
+	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;)Z
+	public static synthetic fun keyDown$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;ILjava/lang/Object;)Z
 	public final fun keyUp (Ljava/lang/String;Ldev/kpui/Modifiers;)Z
 	public static synthetic fun keyUp$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ILjava/lang/Object;)Z
 	public final fun mouseDown (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLjava/lang/Object;)V
@@ -3440,6 +3670,7 @@ public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public fun closeWindow ()V
 	public abstract fun getClipboardText ()Ljava/lang/String;
+	public fun getHasDepthBuffer ()Z
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
@@ -3458,6 +3689,7 @@ public abstract interface class dev/kpui/WindowHost {
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public static fun closeWindow (Ldev/kpui/WindowHost;)V
+	public static fun getHasDepthBuffer (Ldev/kpui/WindowHost;)Z
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
@@ -3474,6 +3706,7 @@ public final class dev/kpui/WindowInfo {
 }
 
 public final class dev/kpui/WindowInfoKt {
+	public static final fun contentSize ()Ldev/kpui/Size;
 	public static final fun windowActive ()Z
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
@@ -3547,6 +3780,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V
 	public fun popLayer ()V
@@ -3554,6 +3788,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun pushLayer (F)V
 	public fun pushLayer (FFFF)V
 	public fun pushLayer (FFFFF)V
+	public fun pushLayer (FLdev/kpui/BlendMode;)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
 	public final fun setScale (F)V
@@ -3561,6 +3796,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun text (Ldev/kpui/TextLayout;FF)V
 	public fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
 	public fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
@@ -3625,6 +3861,7 @@ public final class dev/kpui/android/ContentImage : dev/kpui/ImageRequest {
 	public final fun getThumbnail ()Z
 	public final fun getUri ()Landroid/net/Uri;
 	public fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun loadAnimation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -3644,6 +3881,7 @@ public final class dev/kpui/android/KpuiBitmapKt {
 
 public final class dev/kpui/android/KpuiInitProvider : android/content/ContentProvider {
 	public fun <init> ()V
+	public fun call (Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;
 	public fun delete (Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I
 	public fun getType (Landroid/net/Uri;)Ljava/lang/String;
 	public fun insert (Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;
@@ -3687,6 +3925,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
 	public fun getClipboardText ()Ljava/lang/String;
+	public fun getHasDepthBuffer ()Z
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
 	public final fun isInputMethod ()Z
 	public final fun isOverlay ()Z
@@ -3719,6 +3958,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 }
 
 public final class dev/kpui/android/KpuiViewKt {
+	public static final fun drawBehindSystemBars (Landroid/app/Activity;)V
 	public static final fun setKpuiContent (Landroid/app/Activity;Lkotlin/jvm/functions/Function0;)Ldev/kpui/android/KpuiView;
 }
 

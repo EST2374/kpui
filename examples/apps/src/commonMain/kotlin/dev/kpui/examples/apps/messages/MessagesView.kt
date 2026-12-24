@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.messages
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
@@ -23,6 +24,12 @@ private const val COUNTER_FROM = 20
 
 /** How long a code's chip says "Copied" after a tap. */
 private const val COPIED_MILLIS = 1600L
+
+/** How wide a link's preview is, on a screen with room for it. */
+private const val PREVIEW_WIDTH = 270f
+
+/** A page with a picture and lines on it: the preview of a link. */
+private const val PREVIEW_ICON = "M5 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4zM3.5 12h17M7.5 16h9M7 8h.01"
 
 /** Messages of one sender this close together form a run: one time under the last of them. */
 private const val RUN_MILLIS = 2 * 60_000L
@@ -52,9 +59,37 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The message whose code was copied last, whose chip says so for a moment (S1).
     private var copiedCode by state<String?>(null)
 
+    // The question before something is lost, or before a sender no longer reaches the user.
+    private var asking by state<Confirmation?>(null)
+
+    // Leaves the conversation; one with a voice message that was not sent asks first.
+    private fun leaveConversation(leave: () -> Unit) {
+        if (!model.holdsVoiceMessage) leave()
+        else askVoiceMessage("It is not sent yet.", leave)
+    }
+
+    private fun askVoiceMessage(detail: String, run: () -> Unit) {
+        asking = Confirmation("Delete the voice message?", detail, "Delete", cancel = "Keep it", run = run)
+    }
+
+    private fun askBlock(conversation: Conversation) {
+        asking = Confirmation(
+            "Block ${conversation.title}?", "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".", "Block",
+        ) { model.block(conversation) }
+    }
+
+    private fun askSpam(conversation: Conversation) {
+        val blocks = model.canBlock && !conversation.group && !model.isBlocked(conversation)
+        asking = Confirmation(
+            "Report this as spam?",
+            "The conversation moves to the spam folder and no longer notifies." + if (blocks) " Its number is blocked too: calls from it no longer reach you." else "",
+            "Report",
+        ) { model.reportSpam(conversation) }
+    }
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav) { screen ->
+        navHost(model.nav, back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true }) { screen ->
             when (screen) {
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
@@ -67,6 +102,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
         }
         chosenSheet()
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -98,7 +134,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             model.access,
             title = "Your messages",
             why = "The app shows your SMS and MMS conversations, with the names from your contacts. " +
-                "Nothing leaves the phone.",
+                "Nothing leaves the phone but what you send and the links you open.",
             icon = AppIcons.Chat,
         ) {
             val forwarding = model.forwarding
@@ -142,8 +178,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val conversations = model.listed
         if (model.loaded && conversations.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text("No messages yet.") { color(theme.palette.textMuted) }
+                emptyPage("No messages yet.", "What you write and get is listed here, one row for each person.")
             }
             return
         }
@@ -252,7 +287,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
         topBar(
-            conversation.title, onBack = { model.close() }, subtitle = number,
+            conversation.title, onBack = { leaveConversation { model.close() } }, subtitle = number,
             leading = { portrait(conversation, 36.px) },
             style = { borderB(1.px); borderColor(palette.border) },
         ) {
@@ -269,13 +304,13 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
                 if (blockable) {
                     if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
-                    else item("Block number") { model.block(conversation) }
+                    else item("Block number") { askBlock(conversation) }
                 }
                 // Archiving is kpui's own mark: the phone's messages stay as they are (S1).
                 if (model.isArchived(conversation)) item("Unarchive") { model.unarchive(conversation) }
                 else item("Archive") { model.archive(conversation) }
                 if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
-                else item("Report spam") { model.reportSpam(conversation) }
+                else item("Report spam") { askSpam(conversation) }
             }
         }
         val messages = model.messages
@@ -301,23 +336,11 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 messagesHandle.scrollToItem(maxOf(0, at - 1))
             }
         }
-        if (rows.size <= SHORT_THREAD_ROWS && target == null) {
-            // A short conversation sits at the bottom, above the composer, as in Google's
-            // Messages, not under the header: a column at least as tall as the space puts its
-            // rows at its end. The list cannot (FEEDBACK.md, apps 160), so a short one is a
-            // plain column; a search's jump still needs the list's handle.
-            div {
-                id("messages"); flex1(); minH(0.px); overflowYScroll(); stickToBottom()
-                div {
-                    id("short-thread"); col(); justifyEnd(); minH(Fraction(1f)); py(8.px)
-                    for (index in rows.indices) div { messageRow(rows, index, conversation) }
-                }
-            }
-        } else {
-            list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
-                estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
-                messageRow(rows, index, conversation)
-            }
+        // A short conversation sits at the bottom, above the composer, as in Google's Messages.
+        list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
+            estimatedHeight = 56.px, handle = messagesHandle,
+            block = { id("messages"); flex1(); py(8.px); fillFromBottom(); stickToBottom() }) { index ->
+            messageRow(rows, index, conversation)
         }
         // The list says something came later, but it is not here: an RCS chat.
         val last = messages.lastOrNull()
@@ -405,7 +428,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     role(Role.Button); label("Cancel recording")
                     size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
                     active { bg(palette.surfacePressed) }
-                    onClick { model.cancelRecording() }
+                    onClick {
+                        if (model.worthAsking) askVoiceMessage("It is still being recorded.") { model.cancelRecording() } else model.cancelRecording()
+                    }
                     icon(AppIcons.Close) { size(20.px); stroke(2f); color(palette.textMuted) }
                 }
                 div {
@@ -415,7 +440,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     div {
                         row(); itemsCenter(); gap(6.px)
                         div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); tabularNums(); flexNone() }
                         // What still fits in the message, so that the stop at the end is no surprise.
                         text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
                     }
@@ -588,7 +613,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
                 bg(Color.Black.withAlpha(0.55f))
                 keepFocus()
-                onClick { model.detach(attachment) }
+                onClick {
+                    if (model.isRecording(attachment)) askVoiceMessage("It is taken out of this message for good.") { model.detach(attachment) } else model.detach(attachment)
+                }
                 icon(AppIcons.Close) { size(14.px); stroke(2.5f); color(Color.White) }
             }
         }
@@ -1014,6 +1041,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         col(); px(12.px); pt(if (firstOfRun) 8.px else 2.px)
         if (message.outgoing) itemsEnd() else itemsStart()
+        // Nobody opens a link by mistake in what was reported as spam.
+        val links = model.links.available && !model.isSpam(conversation)
         // The message a search led to stands out until the conversation is left.
         if (message.id == model.marked) {
             bg(palette.accent.withAlpha(0.14f)); pb(4.px)
@@ -1040,6 +1069,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     is MessagePart.Text -> if (part.text.isNotBlank()) text(part.text) {
                         size(15.px)
                         if (message.outgoing) color(palette.onAccent)
+                        if (links) for (find in findsIn(part.text, model.dates.day(message.at))) span(find.start, find.end) {
+                            id("link-${message.id}-${find.start}")
+                            underline()
+                            if (!message.outgoing) textColor(palette.accent)
+                            onClick { model.links.open(find.target) }
+                        }
                     }
                     is MessagePart.Picture -> picture(part)
                     is MessagePart.Video -> video(part, message.outgoing)
@@ -1053,6 +1088,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
+        if (links) linksIn(message.text).firstOrNull()?.let { linkPreview(message, it) }
         if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
             // On a phone with two SIMs, which one it came in on or went with (S6).
             val time = model.dates.time(message.at) + (model.simLabelOf(message)?.let { " · $it" } ?: "")
@@ -1075,6 +1111,63 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         // A one-time code someone sent: one tap copies it, as Google's Messages offers (S1).
         if (!message.outgoing) oneTimeCode(message.text)?.let { code -> codeChip(message, code) }
+    }
+
+    /**
+     * Under a message with a link: the way to its preview, and the preview once it is there.
+     * Loading it takes a tap ([LinkPreviews] says why).
+     */
+    private fun ParentElement.linkPreview(message: Message, link: TextLink) {
+        val palette = theme.palette
+        when (val state = model.links.of(link.address)) {
+            is LinkState.Loaded -> previewCard(message, state.preview)
+            LinkState.None -> text("No preview for ${siteOf(link.address)}") { size(12.px); color(palette.textMuted); pt(6.px); px(6.px) }
+            else -> {
+                val loading = state == LinkState.Loading
+                div {
+                    id("preview-${message.id}")
+                    role(Role.Button)
+                    row(); itemsCenter(); gap(6.px); h(32.px); pl(10.px); pr(14.px); mt(6.px); roundedFull(); flexNone()
+                    border(1.px, palette.border)
+                    if (!loading) {
+                        cursorPointer()
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.links.load(link.address) }
+                    }
+                    icon(PREVIEW_ICON) { size(16.px); stroke(2f); color(palette.accent) }
+                    // Whom the tap asks, since the link may say another name than its site has.
+                    val says = when (state) {
+                        LinkState.Loading -> "Loading…"
+                        LinkState.Failed -> "Couldn't load · Try again"
+                        else -> "Preview of ${siteOf(link.address)}"
+                    }
+                    text(says) { size(13.px); weight(FontWeight.Medium); color(palette.accent); ellipsis() }
+                }
+            }
+        }
+    }
+
+    /** What a page says about itself; a tap opens the page. */
+    private fun ParentElement.previewCard(message: Message, preview: LinkPreview) {
+        val palette = theme.palette
+        div {
+            id("preview-card-${message.id}")
+            role(Role.Button); label("Open ${preview.title}, ${preview.site}")
+            col(); w(PREVIEW_WIDTH.px); maxW(Fraction(0.78f)); mt(4.px); rounded(18.px); overflowHidden(); cursorPointer(); flexNone()
+            bg(palette.surface)
+            active { bg(palette.surfacePressed) }
+            onClick { model.links.open(TextTarget.Web(preview.address)) }
+            preview.picture?.let { picture ->
+                val height = (PREVIEW_WIDTH * picture.height / picture.width.coerceAtLeast(1)).coerceIn(90f, 200f)
+                img(picture) { w(Fraction(1f)); h(height.px); fit(ObjectFit.Cover); flexNone() }
+            }
+            div {
+                col(); gap(2.px); py(10.px); px(14.px)
+                text(preview.title) { size(14.px); weight(FontWeight.Medium); maxLines(2) }
+                if (preview.text.isNotEmpty()) text(preview.text) { size(13.px); color(palette.textMuted); maxLines(2) }
+                text(preview.site) { size(12.px); color(palette.textMuted); ellipsis() }
+            }
+        }
     }
 
     /** The chip under a message with a one-time code; it says "Copied" for a moment after a tap. */
@@ -1158,30 +1251,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             div {
                 col(); flex1(); minW(0.px); gap(6.px)
-                fun seekTo(event: MouseEvent) {
-                    if (duration <= 0) return
-                    val at = (event.localPosition.x / event.bounds.width).coerceIn(0f, 1f)
-                    model.voice.seek(part, (at * duration).toLong())
-                }
-                div {
-                    id("seek-${part.key}")
-                    h(20.px); flex(); itemsCenter(); cursorPointer()
-                    role(Role.Slider); label("Position"); valueText(clipTime(position))
-                    onMouseDown { seekTo(it) }
-                    onMouseMove { if (it.isDragging) seekTo(it) else it.propagate() }
-                    div {
-                        grow(); h(4.px); roundedFull(); overflowHidden()
-                        bg(ink.withAlpha(0.25f))
-                        div { hFull(); w(Fraction(fraction)); bg(if (outgoing) palette.onAccent else palette.accent) }
-                    }
-                }
+                slider(
+                    fraction, showThumb = false, track = ink.withAlpha(0.25f), fill = if (outgoing) palette.onAccent else palette.accent,
+                    style = { id("seek-${part.key}"); label("Position"); valueText(clipTime(position)) },
+                ) { at -> if (duration > 0) model.voice.seek(part, (at * duration).toLong()) }
                 val time = when {
                     failed -> "Can't play this sound"
                     loaded && (playing || position > 0) -> "${clipTime(position)} / ${clipTime(duration)}"
                     duration > 0 -> "Voice message · ${clipTime(duration)}"
                     else -> "Voice message"
                 }
-                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); ellipsis() }
+                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); tabularNums(); ellipsis() }
             }
         }
     }
@@ -1200,7 +1280,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("picture-${part.key}")
             w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
             onClick { model.showPicture(part.key) }
-            if (image != null) {
+            val moving = model.moving(part)
+            if (image != null && moving != null) {
+                img(moving) { w(width.px); h(height.px); rounded(14.px); bg(theme.palette.surfacePressed); play() }
+            } else if (image != null) {
                 img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
             } else {
                 bg(theme.palette.surfacePressed)
@@ -1268,10 +1351,3 @@ private const val EXCERPT_LEAD = 24
 
 /** About how many characters of a hit's text its line shows on a phone. */
 private const val EXCERPT_SHOWN = 36
-
-/**
- * Up to this many rows (messages and day headers) a conversation is a plain column that sits at
- * the bottom while it is shorter than the screen; longer ones are a list that builds only what
- * is in view. Forty rows fill a phone several times, and a desktop window about twice.
- */
-private const val SHORT_THREAD_ROWS = 40
