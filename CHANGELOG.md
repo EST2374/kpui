@@ -33,6 +33,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
   say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
   color)`.
+- `kpui-core` (Android): an app that the user leaves forgets most of the pictures `Kpui.images`
+  kept, down to a quarter of its limit (16 MB of 64). What was on the screen last stays. Before,
+  they went only once Android counted the app among the background ones that it may end.
+- `kpui-core` (Android): settings work in an app with several processes (`android:process`).
+  With `Kpui.settingsHost = AndroidSettingsHost(this)` in `Application.onCreate`, a further
+  process reads and writes them through the main one, and its stores hear of every change.
+  Before, two processes overwrote each other's values. `Window.ask` and `pickFiles` get their
+  answer there too: kpui's request activity runs in the process that asked.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

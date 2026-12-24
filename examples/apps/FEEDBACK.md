@@ -1351,6 +1351,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     still brings the real preferences.
     The keyboard has since become an app of its own whose main process it runs in, and the
     workaround went with it; the trap stays for any app with a second process.
+    *Since then:* the camera and the photos have a process of their own (`:media`), and
+    `AndroidSettingsHost` works across processes: a further one reads and writes through the
+    main one and hears of its changes. It still has to be named in `Application.onCreate`.
 172. **A second app module copies the apps' look (W10).** The keyboard became a module of its
     own so that its APK carries no other app; `drop`, `kpuiThemes` and the delete confirmation
     live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in

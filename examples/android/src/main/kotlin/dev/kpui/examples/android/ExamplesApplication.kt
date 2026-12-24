@@ -7,20 +7,28 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
+import dev.kpui.android.AndroidSettingsHost
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 
 /**
- * The examples' process: what every app shares is set once here, before any activity starts.
- * Today that is where the apps' feedback buttons send their reports (Feedback.kt): the
- * feedback service a build names, the phone's mail app, or the browser.
+ * What every app shares is set once here, before any activity starts, in each of the two
+ * processes: the main one with the home screen and most apps, and `:media` with the camera and
+ * the photos, whose memory Android can take back while the home screen stays. Between the two
+ * only the settings are shared; anything else kept in an `object` exists twice.
+ *
+ * Beside the settings' host that is where the apps' feedback buttons send their reports
+ * (Feedback.kt): the feedback service a build names, the phone's mail app, or the browser.
  */
 class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        @OptIn(ExperimentalKpuiApi::class)
+        Kpui.settingsHost = AndroidSettingsHost(this)
         // The shape and the colour the user picked for all apps, before the first one shows.
         AppLook.keepIn(Kpui.settings(AppLook.STORE))
         LookProvider.announceChanges(this)
