@@ -727,17 +727,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             text("Make kpui your messages app") { size(24.px); weight(FontWeight.Medium) }
             val held = model.role.held == true
+            // What changes, in a sentence each: what is lost and how to get back, nothing that the titles say already.
             for ((title, body) in listOf(
                 "New messages come here" to
-                    "kpui receives your SMS and MMS and stores them on the phone, where every messages app finds them.",
+                    "They stay on the phone, where every messages app finds them.",
                 "Chat messages (RCS) stop" to
-                    "Only the phone's own messages app can use chat. While kpui is the default, the phone sends and " +
-                    "receives SMS and MMS, and people who wrote to you in chat get SMS from you.",
-                "Or keep chat" to
-                    "kpui can also run beside the phone's own messages app, which then stays the default and keeps " +
-                    "chat on: see “Chat messages (RCS)” in the list's menu.",
+                    "Only the phone's own messages app can use chat. People who wrote to you in chat get SMS from you.",
                 "You can switch back" to
-                    "In the phone's settings, under default apps, choose another SMS app. Your messages stay where they are.",
+                    "Under default apps in the phone's settings. Your messages stay where they are.",
             )) {
                 div {
                     col(); gap(4.px)
@@ -757,8 +754,16 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     }
                 }
             } else {
-                button("Make default", ButtonVariant.Primary, enabled = !model.role.asking) {
-                    id("become-default-button"); mt(6.px); selfStart(); onClick { model.becomeDefault() }
+                div {
+                    row(); itemsCenter(); gap(10.px); wrap(); mt(6.px)
+                    button("Make default", ButtonVariant.Primary, enabled = !model.role.asking) {
+                        id("become-default-button"); onClick { model.becomeDefault() }
+                    }
+                    // The other way of running the app has a page of its own: a button to it, not a
+                    // paragraph that says where in a menu it is.
+                    if (model.canShowChats) button("Keep chat instead", ButtonVariant.Ghost) {
+                        id("keep-chat"); onClick { model.showChats() }
+                    }
                 }
             }
         }
@@ -840,11 +845,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
                 val (title, body) = when (model.mode) {
                     MessagesMode.Default -> "Now: kpui is your messages app" to
-                        "The phone has chat turned off, and everything comes as SMS and MMS. To get chats back, make " +
-                        "$app the default again; kpui can then show them from its notifications."
+                        "Chat is off, everything comes as SMS and MMS. To get chats back, make $app the default again."
                     MessagesMode.Beside -> "Now: beside $app" to
-                        "$app stays your messages app and keeps chat on. kpui shows its chats as they arrive, " +
-                        "together with your SMS and MMS."
+                        "$app keeps chat on. kpui shows its chats as they arrive, with your SMS and MMS."
                     MessagesMode.Reading -> "Now: SMS and MMS only" to
                         "$app is your messages app. kpui shows the phone's SMS and MMS, but no chats."
                 }
@@ -853,14 +856,13 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             backupSection(
                 "How it works",
-                "No app but the phone's own may read or send chat messages. What Android allows, if you say so, is " +
-                    "reading another app's notifications and answering through them, as a watch or a car does. " +
-                    "kpui keeps the chat messages it sees in the notifications of $app, and sends your answers through them.",
+                "Only the phone's own app may read and send chat messages. If you allow it, kpui reads them from the " +
+                    "notifications of $app and answers through those, as a watch or a car does.",
             ) {}
             backupSection(
                 "What kpui can see then",
-                "Android gives this access for the notifications of every app at once. kpui looks only at those of " +
-                    "Google Messages and Samsung Messages, keeps their messages on this phone, and sends nothing anywhere.",
+                "Android gives this access for every app's notifications at once. kpui reads only those of Google " +
+                    "Messages and Samsung Messages, keeps them on this phone and sends nothing anywhere.",
             ) {
                 if (model.mode == MessagesMode.Default) {
                     text("While kpui is the default app there are no chats to see.") { size(13.px); color(palette.textMuted) }
@@ -877,9 +879,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 } else {
                     button("Open notification access", ButtonVariant.Primary) { id("chat-access"); selfStart(); onClick { model.openChatAccess() } }
                     text(
-                        "If Android says the setting is restricted: it locks this switch for apps installed from a file. " +
-                            "Open kpui's page under Apps in the phone's settings, tap ⋮ there and choose “Allow restricted " +
-                            "settings”, then come back.",
+                        "If Android calls the setting restricted, as it does for apps installed from a file: open kpui " +
+                            "under Apps in the phone's settings, tap ⋮, choose “Allow restricted settings” and come back.",
                     ) { size(13.px); color(palette.textMuted) }
                 }
             }
@@ -887,12 +888,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 col(); gap(8.px)
                 text("What it cannot do") { size(17.px); weight(FontWeight.Medium) }
                 for (limit in listOf(
-                    "Show chats from before you turned this on.",
-                    "Show messages that never notify: a chat that is open in $app or muted, and messages you read " +
-                        "first on the web or a watch.",
-                    "Show what you send from $app itself.",
-                    "Show pictures, videos and voice messages of a chat: they appear as the words the notification has for them.",
-                    "Start a new chat. You answer one while $app shows its notification; without one, your message goes as SMS.",
+                    "Show chats from before you turned this on, or what you send from $app itself.",
+                    "Show messages that never notify: a chat that is open in $app or muted, or read first on the web or a watch.",
+                    "Show pictures, videos and voice messages: they appear as the notification's words for them.",
+                    "Start a chat. You answer while $app shows its notification; without one, your message goes as SMS.",
                     "Show typing and read receipts.",
                 )) {
                     div {
