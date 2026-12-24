@@ -85,6 +85,34 @@ class GenerateUiTest {
             |
         """.trimMargin(),
         "/work/plf/kt/Kinds.kt" to "package a\n\nobject Cash {\n    val unit = 1\n}\n\nenum class State(val code: Int) {\n    Open(1);\n}\n\nclass Plain {\n    var a: Int = 0\n    val b = listOf(1)\n}\n",
+        "/work/plf/java/Person.java" to """
+            |package school;
+            |
+            |public abstract class Person {
+            |    private final String name;
+            |
+            |    protected Person(String name) {
+            |        this.name = name;
+            |    }
+            |
+            |    @Override
+            |    public boolean equals(Object o) {
+            |        return o instanceof Person that && name.equals(that.name);
+            |    }
+            |}
+            |
+        """.trimMargin(),
+        "/work/plf/java/Student.java" to """
+            |package school;
+            |
+            |/** Somebody who learns. */
+            |public class Student extends Person {
+            |    private int number;
+            |    private boolean active = true;
+            |    private double[] marks;
+            |}
+            |
+        """.trimMargin(),
         "/work/plf/Plf.Application/obj/Generated.cs" to "public class Generated { public int Id { get; set; } }\n",
         "/work/plf/Plf.Application/Infrastructure/AppointmentContext.cs" to """
             |using Microsoft.EntityFrameworkCore;
@@ -405,6 +433,43 @@ class GenerateUiTest {
     }
 
     @Test
+    fun javaClassesGetTheirConstructorAccessorsAndEquality() {
+        val (ide, window) = open("/work/plf/java/Student.java")
+        val doc = ide.activeEditor!!.code.document
+        fun generate(what: String) {
+            rightClick(window, "number")
+            window.clickText("Generate…")
+            settle(window, 300)
+            window.clickText(what)
+            settle(window, 300)
+        }
+        // What the superclass takes comes first, and a field with a value is left out.
+        generate("Constructor")
+        window.key(Keys.Enter)
+        settle(window, 300)
+        assertTrue("    public Student(String name, int number, double[] marks) {\n        super(name);\n        this.number = number;\n        this.marks = marks;\n    }\n" in doc.rope.toString(), doc.rope.toString())
+        // The superclass has an equals of its own, so it is asked; Arrays and Objects are imported.
+        generate("equals() and hashCode()")
+        window.key(Keys.Enter)
+        settle(window, 300)
+        val text = doc.rope.toString()
+        assertTrue("if (!super.equals(o)) return false;" in text, text)
+        assertTrue(text.startsWith("package school;\n\nimport java.util.Arrays;\nimport java.util.Objects;\n\n/** Somebody"), text)
+        generate("Getter")
+        window.click("pick-1")
+        settle(window)
+        window.click("pick-ok")
+        settle(window, 300)
+        assertTrue("public int getNumber() {" in doc.rope.toString() && "isActive()" !in doc.rope.toString(), doc.rope.toString())
+        // The menu offers what is not there yet.
+        rightClick(window, "number")
+        window.clickText("Generate…")
+        settle(window, 300)
+        assertEquals(emptyList(), window.find { it.text == "equals() and hashCode()" })
+        assertEquals(1, window.find { it.text == "toString()" }.size)
+    }
+
+    @Test
     fun menuPictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
@@ -433,6 +498,15 @@ class GenerateUiTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
+        val java = open("/work/plf/java/Student.java", Theme.dark(), scale = 2f).second
+        rightClick(java, "number")
+        java.clickText("Generate…")
+        settle(java, 300)
+        java.screenshot(File(out, "ide-generate-java-menu.png"))
+        java.clickText("Getter and Setter")
+        settle(java, 300)
+        java.screenshot(File(out, "ide-generate-java.png"))
+        host?.dispose()
         val (ide, window) = open("$model/ConfirmedAppointmentState.cs", Theme.light(), scale = 2f)
         caretAfter(ide, window, "Infotext { get; set; }")
         window.key("insert", Modifiers(alt = true))

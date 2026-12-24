@@ -23,6 +23,7 @@ import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.LineChange
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
+import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.KotlinCode
 import dev.kpui.editor.model.KotlinTokenizer
 import dev.kpui.editor.model.CsMember
@@ -532,7 +533,9 @@ class CodeView : View() {
      * of a base class, the entities of a DbContext. The IDE reads them; without it only this
      * file's are known.
      */
-    var projectClasses: suspend () -> List<CsClass> = { CSharpCode.classes(document.rope) }
+    var projectClasses: suspend () -> List<CsClass> = {
+        if (importLanguage == ImportLanguage.Java) JavaCode.classes(document.rope) else CSharpCode.classes(document.rope)
+    }
 
     /** The path of the file shown (its name where it has none), which says its language for imports and where a header is from it. */
     var filePath: String = ""
@@ -546,7 +549,7 @@ class CodeView : View() {
 
     /**
      * Whether a name typed that only one import brings gets it at once, as IntelliJ's "Add
-     * unambiguous imports on the fly" does: classes in Kotlin and C#, C#'s extension methods,
+     * unambiguous imports on the fly" does: classes in Kotlin, Java and C#, C#'s extension methods,
      * and the headers of C and C++.
      */
     var autoImport: Boolean = true
@@ -1640,7 +1643,7 @@ class CodeView : View() {
     private fun importProposals(prefix: String, start: Int, have: Set<String>): List<CompletionItem> {
         val lang = importLanguage ?: return emptyList()
         if (prefix.isEmpty() || start > 0 && document.rope[start - 1] == '.') return emptyList()
-        // Classes in Kotlin and C#, from their capital on, so that `co` still lists the file's
+        // Classes in Kotlin, Java and C#, from their capital on, so that `co` still lists the file's
         // names alone; in C and C++ functions too, from three letters on.
         val c = lang == ImportLanguage.C || lang == ImportLanguage.Cpp
         if (if (c) prefix.length < 3 else !prefix[0].isUpperCase()) return emptyList()
@@ -1713,7 +1716,7 @@ class CodeView : View() {
 
     /**
      * Imports, as one step for undo, the names typed lately that only one import brings, but
-     * not the one the caret is still on: classes in Kotlin and C#, C#'s extension methods,
+     * not the one the caret is still on: classes in Kotlin, Java and C#, C#'s extension methods,
      * and the headers of C and C++. Returns what it imported.
      */
     fun addUnambiguousImports(known: ProjectImports = knownImports ?: ProjectImports.None, anyName: Boolean = false): List<String> {
@@ -1739,7 +1742,7 @@ class CodeView : View() {
     // Which names are imported without asking: not Kotlin's functions, which a member of the
     // same name may mean (a view's `launch`).
     private fun autoImports(language: ImportLanguage, name: String): Boolean = when (language) {
-        ImportLanguage.Kotlin -> name.first().isUpperCase()
+        ImportLanguage.Kotlin, ImportLanguage.Java -> name.first().isUpperCase()
         ImportLanguage.CSharp -> name.first().isUpperCase() || name.startsWith(".") || name.startsWith("[")
         ImportLanguage.C, ImportLanguage.Cpp -> true
     }
@@ -2152,8 +2155,9 @@ class CodeView : View() {
      * and CLion; a dialog then asks which fields and properties it is made from. C#: a
      * constructor, the protected one EF Core needs, properties for fields, Equals and
      * GetHashCode, ToString, and in a DbContext its DbSet properties. Kotlin: a secondary
-     * constructor, equals and hashCode, toString. C++: a constructor, getters and setters, the
-     * equality operators and `operator<<`. Elsewhere a note says so.
+     * constructor, equals and hashCode, toString. Java: the same, getters and setters. C++: a
+     * constructor, getters and setters, the equality operators and `operator<<`. Elsewhere a
+     * note says so.
      */
     fun showGenerate() {
         if (readOnly) return
@@ -2162,7 +2166,7 @@ class CodeView : View() {
         closeCompletion()
         val language = importLanguage
         if (language == null || !generates()) {
-            note("Generate knows classes of C#, Kotlin and C++", caret)
+            note("Generate knows classes of Java, C#, Kotlin and C++", caret)
             return
         }
         val cls = classAt(document.rope, caret)
@@ -2205,6 +2209,27 @@ class CodeView : View() {
                     offer("toString()") { c, rope, at, m -> Generate.kotlinToString(rope, c, m, unit, at) }
                 }
             }
+            ImportLanguage.Java -> {
+                // An enum without a `;` after its entries has no place for a member.
+                val open = !cls.isEnum || cls.lastFieldEnd >= 0
+                val own = cls.members.filter { !it.isStatic }
+                if (open && !cls.isData) {
+                    items += "Constructor" to { chooseConstructor(cls) }
+                    val get = cls.members.filter { Generate.javaGetterName(it) !in cls.methods }
+                    val set = cls.members.filter { it.mutable && Generate.javaSetterName(it) !in cls.methods }
+                    fun accessors(title: String, of: List<CsMember>, getters: Boolean, setters: Boolean) {
+                        if (of.isEmpty()) return
+                        items += title to { chooseMembers(title, cls, of.map { !it.isStatic }, of) { c, rope, at, m -> Generate.javaAccessors(rope, c, m, getters, setters, unit, at) } }
+                    }
+                    accessors("Getter", get, getters = true, setters = false)
+                    accessors("Setter", set, getters = false, setters = true)
+                    accessors("Getter and Setter", cls.members.filter { it in get || it in set }.takeIf { set.isNotEmpty() && get.isNotEmpty() }.orEmpty(), getters = true, setters = true)
+                }
+                if (!cls.isEnum && "equals" !in cls.methods) items += "equals() and hashCode()" to { chooseJavaEquality(cls, own) }
+                if (open && "toString" !in cls.methods) {
+                    items += "toString()" to { chooseMembers("toString()", cls, own.map { true }, own) { c, rope, at, m -> Generate.javaToString(rope, c, m, unit, at) } }
+                }
+            }
             else -> {
                 offer("Constructor", cls.members.map { !it.isStatic && !it.hasInitializer }) { c, rope, at, m -> Generate.cppConstructor(rope, c, m, unit, at) }
                 offer("Getter") { c, rope, at, m -> Generate.cppAccessors(rope, c, m, true, false, unit, at) }
@@ -2225,6 +2250,7 @@ class CodeView : View() {
     private fun classAt(rope: Rope, offset: Int): CsClass? = when (importLanguage) {
         ImportLanguage.CSharp -> CSharpCode.classAt(rope, offset)
         ImportLanguage.Kotlin -> KotlinCode.classAt(rope, offset)
+        ImportLanguage.Java -> JavaCode.classAt(rope, offset)
         ImportLanguage.Cpp -> CppCode.classAt(rope, offset)
         else -> null
     }
@@ -2245,32 +2271,52 @@ class CodeView : View() {
         picker = Picker(spotAt(document.primary.head), title, rows, ticked, 0, cls.name, { made(chosen(it))?.text }) { generate(chosen(it)) }
     }
 
-    // A C# constructor also hands on the base class's parameters: those of its longest
-    // constructor, wherever in the project it is.
+    // A constructor of C# and Java also hands on the base class's parameters: those of its
+    // longest constructor, wherever in the project it is.
     private fun chooseConstructor(cls: CsClass) {
         launch {
-            val base = if (cls.baseClass == null) emptyList() else try {
-                projectClasses().firstOrNull { it.name == cls.baseClass }?.constructors?.maxByOrNull { it.size } ?: emptyList()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                emptyList()
+            val base = if (cls.baseClass == null) emptyList() else {
+                classesOfProject().firstOrNull { it.name == cls.baseClass }?.constructors?.maxByOrNull { it.size } ?: emptyList()
+            }
+            if (importLanguage == ImportLanguage.Java) {
+                // A `final` field with a value has it for good.
+                val settable = cls.members.filter { !it.isStatic && (it.mutable || !it.hasInitializer) }
+                chooseMembers("Constructor", cls, settable.map { !it.hasInitializer }, settable) { c, rope, at, m ->
+                    Generate.javaConstructor(rope, c, m, base, document.indentUnit, at)
+                }
+                return@launch
             }
             chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { c, rope, at, m -> Generate.constructor(rope, c, m, base, document.indentUnit, at) }
         }
+    }
+
+    // equals and hashCode of Java, which ask the superclass as well where one of the project
+    // above [cls] has an equals: what that compares belongs to the object too.
+    private fun chooseJavaEquality(cls: CsClass, members: List<CsMember>) {
+        launch {
+            val classes = if (cls.baseClass == null) emptyList() else classesOfProject()
+            val above = generateSequence(classes.firstOrNull { it.name == cls.baseClass }) { c -> classes.firstOrNull { it.name == c.baseClass } }.take(8)
+            val callSuper = above.any { "equals" in it.methods }
+            chooseMembers("equals() and hashCode()", cls, members.map { true }, members) { c, rope, at, m ->
+                Generate.javaEquality(rope, c, m, callSuper, document.indentUnit, at)
+            }
+        }
+    }
+
+    // [projectClasses], or none where they cannot be read.
+    private suspend fun classesOfProject(): List<CsClass> = try {
+        projectClasses()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        emptyList()
     }
 
     // The DbSet properties of a DbContext: every class of the project but those it has a set
     // of already, the ones with an `Id` ticked.
     private fun chooseEntities(cls: CsClass) {
         launch {
-            val classes = try {
-                projectClasses()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                emptyList()
-            }
+            val classes = classesOfProject()
             val existing = cls.members.map { it.type }.toSet()
             // What a DbSet can be of: a class of its own, not static, not generic, not a struct.
             val entities = classes.filter {
@@ -2309,7 +2355,7 @@ class CodeView : View() {
         doc.replaceRanges(listOf(made.start until made.end), listOf(made.text))
         doc.setCaret(made.start + made.caret)
         refresh(reveal = true)
-        // What the code uses gets its imports: HashCode in C#, std::ostream in C++.
+        // What the code uses gets its imports: HashCode in C#, Objects in Java, std::ostream in C++.
         typedFrom = doc.rope.lineOf(made.start)
         typedTo = doc.rope.lineOf(minOf(doc.rope.length, made.start + made.text.length))
         if (autoImport) launch { addUnambiguousImports(importsOfProject(), anyName = true) }

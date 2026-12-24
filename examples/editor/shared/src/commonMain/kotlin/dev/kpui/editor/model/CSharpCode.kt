@@ -4,7 +4,7 @@ package dev.kpui.editor.model
 data class CsParameter(val type: String, val name: String)
 
 /**
- * A field or property of a class, as Generate offers it (C#, and Kotlin and C++ read the same
+ * A field or property of a class, as Generate offers it (C#, and Kotlin, Java and C++ read the same
  * way): its [name] and [type] as written, whether it is a [property], whether it has an
  * initializer (`= new()`), and whether it is static. Computed properties (`=> ...`, a getter
  * with a body) are not members here: nothing assigns them.
@@ -17,13 +17,13 @@ data class CsMember(
     val isStatic: Boolean,
     /** Where the declaration ends: the end of its line, after which generated code may go. */
     val endOffset: Int,
-    /** Whether it can be assigned after construction: C#'s but `readonly` fields, C++'s but `const` ones, Kotlin's `var` and not `val`. */
+    /** Whether it can be assigned after construction: C#'s but `readonly` fields, C++'s but `const` ones, Java's but `final` ones, Kotlin's `var` and not `val`. */
     val mutable: Boolean = true,
 )
 
 /**
- * A class, record or struct of a C# file (or a class of Kotlin or C++, read by [KotlinCode]
- * and [CppCode]): its [name], what it derives from ([baseClass], the first type of its base
+ * A class, record or struct of a C# file (or a class of Kotlin, Java or C++, read by
+ * [KotlinCode], [JavaCode] and [CppCode]): its [name], what it derives from ([baseClass], the first type of its base
  * list unless that names an interface by the `I` convention), its members and constructors,
  * and where its body is: the offsets of its braces, -1 for a Kotlin class without a body.
  */
@@ -41,7 +41,7 @@ data class CsClass(
     val lastFieldEnd: Int = -1,
     /** The end of the line of the last constructor's body; -1 without any. */
     val lastConstructorEnd: Int = -1,
-    /** Kotlin: a data class, which has equals, hashCode and toString already. */
+    /** Kotlin: a data class, which has equals, hashCode and toString already. Java: a record, which has a constructor as well. */
     val isData: Boolean = false,
     /** Kotlin: whether the primary constructor takes parameters, which a secondary one must hand on. */
     val hasPrimaryParameters: Boolean = false,
@@ -55,7 +55,7 @@ data class CsClass(
     val isSealed: Boolean = false,
     /** Kotlin: an `object`, which nobody constructs and which is equal to itself alone. */
     val isObject: Boolean = false,
-    /** Kotlin: an enum class, whose equals and hashCode are final. */
+    /** Kotlin and Java: an enum, whose equals and hashCode are final. */
     val isEnum: Boolean = false,
     /** C#: a static class, which has no objects: nothing to construct, compare or print. */
     val isStatic: Boolean = false,
@@ -65,6 +65,8 @@ data class CsClass(
     val isNested: Boolean = false,
     /** C#: the names of its properties and constants that are no [members], since nothing assigns them. */
     val computed: Set<String> = emptySet(),
+    /** Java: the names of its methods, so that no getter is offered twice. */
+    val methods: Set<String> = emptySet(),
 )
 
 /**

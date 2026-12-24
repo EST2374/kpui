@@ -3031,6 +3031,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Generate makes is now asked in a dialog that ticks the members and shows the code they
     make; C# fields can get properties, with or without a setter. Pictures `ide-code-menu`,
     `ide-generate-dialog`.
+  - [x] Java without a language server: colours (`JavaTokenizer`), the structure and Go to
+    Class, imports by themselves (the JDK, JUnit, JPA and the project's own classes), live
+    templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
+    `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
+    with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

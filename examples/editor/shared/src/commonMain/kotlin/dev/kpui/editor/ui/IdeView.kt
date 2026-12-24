@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.OutputPlace
@@ -875,7 +876,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
-                editor.code.projectClasses = { projectClasses() }
+                editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
                 tell(editor, path)
                 apply(settings, editor)
                 editor.open(path)
@@ -3411,16 +3412,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         SymbolKind.Property -> "property"
     }
 
-    // The C# classes of the project, for Generate: open files as they are in their editors,
-    // the others as on disk.
-    private suspend fun projectClasses(): List<CsClass> {
+    // The classes of the project in the language of [forPath], Java or C#, for Generate: open
+    // files as they are in their editors, the others as on disk.
+    private suspend fun projectClasses(forPath: String): List<CsClass> {
+        val java = forPath.endsWith(".java")
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
         if (indexStale || index.files.isEmpty()) {
             indexStale = false
             index.scan()
         }
-        val sources = index.files.filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
+        val sources = index.files.filter { it.path.endsWith(if (java) ".java" else ".cs") }.take(MAX_GENERATE_FILES)
         val out = ArrayList<CsClass>()
         for (file in sources) {
             val rope = open[file.path] ?: try {
@@ -3430,7 +3432,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             } catch (failure: Exception) {
                 continue
             }
-            out += withContext(Dispatchers.Default) { CSharpCode.classes(rope) }
+            out += withContext(Dispatchers.Default) { if (java) JavaCode.classes(rope) else CSharpCode.classes(rope) }
         }
         return out
     }
@@ -3975,7 +3977,7 @@ private const val GIT_DELAY = 200L
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L
 
-// The most C# files Generate reads for base classes and entities.
+// The most C# or Java files Generate reads for base classes and entities.
 private const val MAX_GENERATE_FILES = 2000
 
 // The most files read for the names a project offers to import.

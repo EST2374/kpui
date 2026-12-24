@@ -9,8 +9,9 @@ data class Generated(val start: Int, val end: Int, val text: String, val caret: 
 /**
  * IntelliJ's (and Rider's) Alt+Insert for C#: constructors from the fields and properties of
  * a class, with the base class's parameters handed on; the protected parameterless
- * constructor EF Core needs; properties for fields; Equals and GetHashCode, ToString; and the DbSet properties of a
- * DbContext. Each returns one edit, placed as Rider places it: at a blank line of the class
+ * constructor EF Core needs; properties for fields; Equals and GetHashCode, ToString; and
+ * the DbSet properties of a DbContext. Below them what IntelliJ and CLion make for Kotlin,
+ * Java and C++. Each returns one edit, placed as Rider places it: at a blank line of the class
  * body the caret is on, else constructors after the last field or property and methods at
  * the end of the body. Lines end as the file's do.
  */
@@ -188,6 +189,147 @@ object Generate {
         val values = members.joinToString(", ") { "${it.name}=\$${it.name}" }
         return place(rope, cls, listOf("override fun toString(): String = \"${cls.name}($values)\""), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Java, as IntelliJ generates it
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * A constructor of [cls] that sets [members] from parameters of the same names, after those
+     * of [base] (a constructor of the superclass), which it hands on with `super(...)`. An
+     * abstract class's is protected, and an enum's can only be private, which goes unsaid.
+     */
+    fun javaConstructor(rope: Rope, cls: CsClass, members: List<CsMember>, base: List<CsParameter>, indentUnit: String, caret: Int): Generated {
+        val used = HashSet<String>()
+        val handed = base.map { unique(it.name, used) }
+        val own = members.map { unique(it.name, used) }
+        val types = base.map { it.type } + members.map { it.type }
+        // Only the last parameter can take any number of values.
+        val parameters = types.zip(handed + own).withIndex().joinToString(", ") { (i, p) ->
+            "${if (i < types.lastIndex) p.first.replace("...", "[]") else p.first} ${p.second}"
+        }
+        val visibility = if (cls.isEnum) "" else if (cls.isAbstract) "protected " else "public "
+        if (parameters.isEmpty()) return placeJava(rope, cls, listOf("$visibility${cls.name}() {", "}"), indentUnit, caret, constructor = true)
+        val lines = ArrayList<String>()
+        lines += "$visibility${cls.name}($parameters) {"
+        if (base.isNotEmpty()) lines += "${indentUnit}super(${handed.joinToString(", ")});"
+        members.forEachIndexed { i, m -> lines += "${indentUnit}this.${m.name} = ${own[i]};" }
+        lines += "}"
+        return placeJava(rope, cls, lines, indentUnit, caret, constructor = true)
+    }
+
+    /**
+     * The name of the getter of a Java field: `getName`, `isOpen` for a `boolean`. As the
+     * JavaBeans have it, a second capital keeps the first letter small: `getxAxis`.
+     */
+    fun javaGetterName(member: CsMember): String {
+        if (member.type != "boolean") return "get" + beanName(member.name)
+        // `boolean isOpen` has the name already.
+        return if (IS_NAME.matches(member.name)) member.name else "is" + beanName(member.name)
+    }
+
+    /** The name of the setter of a Java field: `setName`, also `setOpen` for a `boolean isOpen`. */
+    fun javaSetterName(member: CsMember): String =
+        "set" + if (member.type == "boolean" && IS_NAME.matches(member.name)) member.name.substring(2) else beanName(member.name)
+
+    private fun beanName(field: String): String =
+        if (field.length > 1 && field[1].isUpperCase()) field else field.replaceFirstChar { it.uppercaseChar() }
+
+    private val IS_NAME = Regex("""is[A-Z].*""")
+
+    /** A getter, a setter or both for each of [members]; none that [cls] has already, and no setter for a `final` one. */
+    fun javaAccessors(rope: Rope, cls: CsClass, members: List<CsMember>, getters: Boolean, setters: Boolean, indentUnit: String, caret: Int): Generated {
+        val lines = ArrayList<String>()
+        fun method(head: String, body: String) {
+            if (lines.isNotEmpty()) lines += ""
+            lines += "$head {"
+            lines += indentUnit + body
+            lines += "}"
+        }
+        for (m in members) {
+            val shared = if (m.isStatic) "static " else ""
+            if (getters && javaGetterName(m) !in cls.methods) method("public $shared${m.type} ${javaGetterName(m)}()", "return ${m.name};")
+            if (setters && m.mutable && javaSetterName(m) !in cls.methods) {
+                method("public ${shared}void ${javaSetterName(m)}(${m.type} ${m.name})", "${if (m.isStatic) cls.name else "this"}.${m.name} = ${m.name};")
+            }
+        }
+        return placeJava(rope, cls, lines, indentUnit, caret)
+    }
+
+    /**
+     * equals and hashCode that compare [members], and what the superclass compares where it
+     * has an equals of its own ([callSuper]). They use `java.util.Objects`, and `Arrays` for
+     * arrays, which the editor imports.
+     */
+    fun javaEquality(rope: Rope, cls: CsClass, members: List<CsMember>, callSuper: Boolean, indentUnit: String, caret: Int): Generated {
+        // Names that no field has, which they would hide.
+        val used = members.mapTo(HashSet()) { it.name }
+        val parameter = unique("o", used)
+        val that = unique("that", used)
+        val lines = ArrayList<String>()
+        lines += "@Override"
+        lines += "public boolean equals(Object $parameter) {"
+        lines += "${indentUnit}if (this == $parameter) return true;"
+        lines += "${indentUnit}if ($parameter == null || getClass() != $parameter.getClass()) return false;"
+        if (callSuper) lines += "${indentUnit}if (!super.equals($parameter)) return false;"
+        if (members.isEmpty()) {
+            lines += "${indentUnit}return true;"
+        } else {
+            val stars = if (cls.typeParameters.isEmpty()) "" else "<" + List(topLevelCommas(cls.typeParameters) + 1) { "?" }.joinToString(", ") + ">"
+            lines += "$indentUnit${cls.name}$stars $that = (${cls.name}$stars) $parameter;"
+            lines += "${indentUnit}return " + members.joinToString(" && ") { m ->
+                val other = "$that.${m.name}"
+                when {
+                    m.type.endsWith("[][]") -> "Arrays.deepEquals(${m.name}, $other)"
+                    m.type.endsWith("[]") -> "Arrays.equals(${m.name}, $other)"
+                    // `==` says that NaN differs from itself, and an object has to equal itself.
+                    m.type == "double" -> "Double.compare(${m.name}, $other) == 0"
+                    m.type == "float" -> "Float.compare(${m.name}, $other) == 0"
+                    m.type in JAVA_PRIMITIVES -> "${m.name} == $other"
+                    else -> "Objects.equals(${m.name}, $other)"
+                }
+            } + ";"
+        }
+        lines += "}"
+        lines += ""
+        lines += "@Override"
+        lines += "public int hashCode() {"
+        val values = (if (callSuper) listOf("super.hashCode()") else emptyList()) + members.map { m ->
+            if (m.type.endsWith("[][]")) "Arrays.deepHashCode(${m.name})" else if (m.type.endsWith("[]")) "Arrays.hashCode(${m.name})" else m.name
+        }
+        lines += "${indentUnit}return " + if (values.isEmpty()) "getClass().hashCode();" else "Objects.hash(${values.joinToString(", ")});"
+        lines += "}"
+        return placeJava(rope, cls, lines, indentUnit, caret)
+    }
+
+    /** toString that names the class and [members] with their values, as IntelliJ writes it: `Point{x=1, name='a'}`. */
+    fun javaToString(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val lines = ArrayList<String>()
+        lines += "@Override"
+        lines += "public String toString() {"
+        if (members.isEmpty()) {
+            lines += "${indentUnit}return \"${cls.name}{}\";"
+        } else {
+            lines += "${indentUnit}return \"${cls.name}{\" +"
+            members.forEachIndexed { i, m ->
+                val before = if (i == 0) "" else ", "
+                val value = when {
+                    m.type.endsWith("[][]") -> "Arrays.deepToString(${m.name})"
+                    m.type.endsWith("[]") -> "Arrays.toString(${m.name})"
+                    else -> m.name
+                }
+                lines += indentUnit.repeat(3) + if (m.type == "String") "\"$before${m.name}='\" + $value + '\\'' +" else "\"$before${m.name}=\" + $value +"
+            }
+            lines += indentUnit.repeat(3) + "'}';"
+        }
+        lines += "}"
+        return placeJava(rope, cls, lines, indentUnit, caret)
+    }
+
+    private fun placeJava(rope: Rope, cls: CsClass, lines: List<String>, indentUnit: String, caret: Int, constructor: Boolean = false): Generated =
+        place(rope, cls, lines, indentUnit, caret, atEnd = !constructor, afterConstructors = constructor, braceOnOwnLine = false)
+
+    private val JAVA_PRIMITIVES = setOf("boolean", "byte", "char", "short", "int", "long", "float", "double")
 
     // -----------------------------------------------------------------------------------------
     // C++, as CLion generates it, inside the class
