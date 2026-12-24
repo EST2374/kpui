@@ -276,7 +276,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     app in a scrolling column; `click("kids-app-sample.music")` fails with "No visible element"
     because the row is below the fold. The test picks apps near the top instead. *Would help:*
     `HeadlessWindow.click` scrolling the element into view first (I2's `scrollIntoView` is
-    there), or a `scrollTo(id)` for tests.
+    there), or a `scrollTo(id)` for tests. *Done:* `scrollTo(key)`; `click` stays honest about
+    what a user could click.
 21. **What made the kids mode easy:** it took one entity, one file of views and no framework
     change. Returning early from `render` swaps the whole launcher, and none of the home
     screen's gesture handlers reach the tiles. `VirtualClock` let a test wait out the 30
@@ -428,7 +429,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     while the grid is flung, as Samsung's does, but nothing tells the view that the list moved:
     `ListHandle.firstVisibleIndex` can be read in a handler, not watched from `render`. The
     thumb shows only while the finger is on the strip. *Would help:* an `onScroll` on a list
-    or scroll container, or the handle as state that `render` may read.
+    or scroll container, or the handle as state that `render` may read. *Done:* the handle's
+    indices and `isAtEnd` are state; the grid shows where it is at its edge while it scrolls.
 21. **The release after a drag is also a click.** The fast scroller's strip turns a tap into
     a tap on the cell beneath it, and the release that ended a scrub came as a click too (down
     and up on the same element), opening a photo. Workaround: a flag set by the drag. A long
@@ -729,6 +731,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `window.window.find` reads the last frame, while `HeadlessWindow`'s own lookups draw one
     first, so a helper that finds a bubble by its text drew a frame itself. *Would help:*
     `HeadlessWindow.longPress(key)` and `longPressText(text)`, beside `click` and `clickText`.
+    *Done,* both.
 68. **What made S3 easy:** `textArea(minLines = 1)` with a `maxH` is the whole growing
     composer; `keepFocus()` on the send button kept the keyboard and the word being typed;
     `sheet` gave the long-press actions with dragging and the scrim; `onLongPress` beside
@@ -1088,7 +1091,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     reading it in `render` shows the number of the last render. The reader became a `pager`,
     whose `onPageChange` says it. *Would help:* `onScroll { first, offset -> }` on `list` (or
     a handle whose values are state a view can read), so that a number, a scroll bar of the
-    app's own or a "new messages" pill can follow a list.
+    app's own or a "new messages" pill can follow a list. *Done:* a view beside the list reads
+    `firstVisibleIndex`, `lastVisibleIndex` or `isAtEnd` of the handle.
 126. **A zoomed picture is asked for at its unzoomed size (W7).** `zoomPan` scales what was
     painted, so the `img` of a page inside it is still asked for at the box's size and is
     soft at a zoom of 3. The reader listens to `onZoomChange`, keeps a detail per page and
@@ -1277,6 +1281,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
     focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
     (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
+    *Done* for the rows: `uniformList(handle = ...)`, which the grid uses for the arrow and page
+    keys. Sideways it still reckons with the widths of its columns.
 152. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
     picture fitted into its stage, and its links are boxes in the page's points. Where the
     paper lies is known only while painting (a canvas's `width` and `height`, as the search's
@@ -1921,7 +1927,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
     as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
     (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
-    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.
+    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends. *Done:*
+    `AndroidFiles.received(intent)`, which had the sends, answers for `ACTION_VIEW` too, and the
+    viewer uses it. The PDF reader and the logs read parts of a file, which a `PickedFile`
+    cannot (133).
 235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
     apps of an open folder were missing in the tree: the page around the folder closes it on a
     tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the

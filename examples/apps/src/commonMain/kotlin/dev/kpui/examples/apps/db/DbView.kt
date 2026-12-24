@@ -34,9 +34,8 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
     private var copied by state<Pair<Int, Int>?>(null)
 
     // The rows scroll up and down in their list, the whole grid sideways.
-    private val rowsScroll = ScrollHandle()
+    private val rowsList = ListHandle()
     private val sideways = ScrollHandle()
-    private val down = Asked { rowsScroll.scrollY }
     private val across = Asked { sideways.scrollX }
 
     override fun render(): Element = surface(themes) {
@@ -227,8 +226,8 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                     Keys.Down -> 1 to 0
                     Keys.Left -> 0 to -1
                     Keys.Right -> 0 to 1
-                    Keys.PageUp -> -page(result.rows.size) to 0
-                    Keys.PageDown -> page(result.rows.size) to 0
+                    Keys.PageUp -> -page() to 0
+                    Keys.PageDown -> page() to 0
                     // As in a spreadsheet: Home and End go along the row, with Ctrl to the first and last cell.
                     Keys.Home -> (if (event.modifiers.primary) -far else 0) to -far
                     Keys.End -> (if (event.modifiers.primary) far else 0) to far
@@ -237,7 +236,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                 when {
                     model.editing != null && event.key == Keys.Escape -> model.cancelEdit()
                     model.editing != null -> event.propagate()
-                    move != null -> model.moveCell(move.first, move.second)?.let { (position, column) -> reveal(position, column, widths, numbers, result.rows.size) }
+                    move != null -> model.moveCell(move.first, move.second)?.let { (position, column) -> reveal(position, column, widths, numbers) }
                     cell == null -> event.propagate()
                     event.key == "c" && event.modifiers.primary -> copy(event.window, cell)
                     (event.key == Keys.Enter || event.key == "f2") && editable -> model.edit(cell.first, cell.second)
@@ -270,7 +269,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                     }
                 }
             }
-            uniformList(result.rows.size, ROW.px, block = { id("rows"); flex1(); w(total.px); trackScroll(rowsScroll) }) { position ->
+            uniformList(result.rows.size, ROW.px, block = { id("rows"); flex1(); w(total.px) }, handle = rowsList) { position ->
                 val r = model.rowAt(position)
                 val values = result.rows[r]
                 row(); itemsCenter()
@@ -314,19 +313,12 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         }
     }
 
-    // The height of the rows' list as of its last paint: what is to scroll beyond it, taken from all of it.
-    private fun rowsHeight(count: Int): Float = count * ROW - rowsScroll.maxScrollY
-
     // The rows a page key moves: those in view, less one that stays for orientation.
-    private fun page(count: Int): Int = maxOf(1, (rowsHeight(count) / ROW).toInt() - 1)
+    private fun page(): Int = maxOf(1, rowsList.lastVisibleIndex - rowsList.firstVisibleIndex)
 
     // Scrolls as little as it takes to show the cell at [position] and [column] whole.
-    private fun reveal(position: Int, column: Int, widths: FloatArray, numbers: Float, count: Int) {
-        val top = position * ROW
-        val height = rowsHeight(count)
-        val y = down.now
-        if (top < y) down.ask(top) { rowsScroll.scrollToY(it) }
-        else if (top + ROW > y + height) down.ask(top + ROW - height) { rowsScroll.scrollToY(it) }
+    private fun reveal(position: Int, column: Int, widths: FloatArray, numbers: Float) {
+        rowsList.revealItem(position)
         var left = numbers
         for (c in 0 until column) left += widths[c]
         val right = left + widths[column]

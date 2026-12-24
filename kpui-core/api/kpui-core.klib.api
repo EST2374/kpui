@@ -1672,6 +1672,8 @@ final class dev.kpui/ListHandle { // dev.kpui/ListHandle|null[0]
         final fun <get-firstVisibleOffset>(): kotlin/Float // dev.kpui/ListHandle.firstVisibleOffset.<get-firstVisibleOffset>|<get-firstVisibleOffset>(){}[0]
     final val isAtEnd // dev.kpui/ListHandle.isAtEnd|{}isAtEnd[0]
         final fun <get-isAtEnd>(): kotlin/Boolean // dev.kpui/ListHandle.isAtEnd.<get-isAtEnd>|<get-isAtEnd>(){}[0]
+    final val lastVisibleIndex // dev.kpui/ListHandle.lastVisibleIndex|{}lastVisibleIndex[0]
+        final fun <get-lastVisibleIndex>(): kotlin/Int // dev.kpui/ListHandle.lastVisibleIndex.<get-lastVisibleIndex>|<get-lastVisibleIndex>(){}[0]
 
     final fun revealItem(kotlin/Int) // dev.kpui/ListHandle.revealItem|revealItem(kotlin.Int){}[0]
     final fun scrollToEnd() // dev.kpui/ListHandle.scrollToEnd|scrollToEnd(){}[0]
@@ -3553,7 +3555,7 @@ final class dev.kpui/TrianglePictures { // dev.kpui/TrianglePictures|null[0]
 }
 
 final class dev.kpui/UniformList : dev.kpui/Div { // dev.kpui/UniformList|null[0]
-    constructor <init>(kotlin/Int, kotlin/Float, kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>) // dev.kpui/UniformList.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
+    constructor <init>(kotlin/Int, kotlin/Float, dev.kpui/ListHandle? = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>) // dev.kpui/UniformList.<init>|<init>(kotlin.Int;kotlin.Float;dev.kpui.ListHandle?;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 }
 
 final class dev.kpui/ViewElement : dev.kpui/Element { // dev.kpui/ViewElement|null[0]
@@ -4181,7 +4183,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/Function1<dev.kpui/Text,
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
-final fun (dev.kpui/ParentElement).dev.kpui/uniformList(kotlin/Int, dev.kpui/Px, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/UniformList // dev.kpui/uniformList|uniformList@dev.kpui.ParentElement(kotlin.Int;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/uniformList(kotlin/Int, dev.kpui/Px, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., dev.kpui/ListHandle? = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/UniformList // dev.kpui/uniformList|uniformList@dev.kpui.ParentElement(kotlin.Int;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;dev.kpui.ListHandle?;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/zoomPan(kotlin/Float = ..., kotlin/Function1<kotlin/Float, kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/ZoomPan, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/ZoomPan // dev.kpui/zoomPan|zoomPan@dev.kpui.ParentElement(kotlin.Float;kotlin.Function1<kotlin.Float,kotlin.Unit>?;kotlin.Function1<dev.kpui.ZoomPan,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/Scene3DScope).dev.kpui/model(dev.kpui/Model3D, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/model|model@dev.kpui.Scene3DScope(dev.kpui.Model3D;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 final fun (dev.kpui/Scene3DScope).dev.kpui/model(dev.kpui/ModelPose, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/model|model@dev.kpui.Scene3DScope(dev.kpui.ModelPose;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
@@ -4195,6 +4197,7 @@ final fun (dev.kpui/Window).dev.kpui/dropFiles(kotlin/Any, kotlin/Array<out kotl
 final fun (dev.kpui/Window).dev.kpui/find(kotlin/Any, kotlin/Function1<dev.kpui/Found, kotlin/Boolean> = ...): kotlin.collections/List<dev.kpui/Found> // dev.kpui/find|find@dev.kpui.Window(kotlin.Any;kotlin.Function1<dev.kpui.Found,kotlin.Boolean>){}[0]
 final fun (dev.kpui/Window).dev.kpui/find(kotlin/Function1<dev.kpui/Found, kotlin/Boolean> = ...): kotlin.collections/List<dev.kpui/Found> // dev.kpui/find|find@dev.kpui.Window(kotlin.Function1<dev.kpui.Found,kotlin.Boolean>){}[0]
 final fun (dev.kpui/Window).dev.kpui/hoverText(kotlin/String) // dev.kpui/hoverText|hoverText@dev.kpui.Window(kotlin.String){}[0]
+final fun (dev.kpui/Window).dev.kpui/scrollTo(kotlin/Any) // dev.kpui/scrollTo|scrollTo@dev.kpui.Window(kotlin.Any){}[0]
 final fun (dev.kpui/Window).dev.kpui/shows(kotlin/String): kotlin/Boolean // dev.kpui/shows|shows@dev.kpui.Window(kotlin.String){}[0]
 final fun <#A: dev.kpui/ParentElement> (#A).dev.kpui/child(dev.kpui/Element): #A // dev.kpui/child|child@0:0(dev.kpui.Element){0§<dev.kpui.ParentElement>}[0]
 final fun <#A: dev.kpui/ParentElement> (#A).dev.kpui/child(dev.kpui/View): #A // dev.kpui/child|child@0:0(dev.kpui.View){0§<dev.kpui.ParentElement>}[0]
@@ -4377,7 +4380,7 @@ final fun dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/
 final fun dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
-final fun dev.kpui/uniformList(kotlin/Int, dev.kpui/Px, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/UniformList // dev.kpui/uniformList|uniformList(kotlin.Int;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
+final fun dev.kpui/uniformList(kotlin/Int, dev.kpui/Px, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., dev.kpui/ListHandle? = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/UniformList // dev.kpui/uniformList|uniformList(kotlin.Int;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;dev.kpui.ListHandle?;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun dev.kpui/windowActive(): kotlin/Boolean // dev.kpui/windowActive|windowActive(){}[0]
 final fun dev.kpui/windowSize(): dev.kpui/Size // dev.kpui/windowSize|windowSize(){}[0]
 final fun dev.kpui/windowSizeClass(): dev.kpui/SizeClass // dev.kpui/windowSizeClass|windowSizeClass(){}[0]

@@ -816,7 +816,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 if (model.selecting) model.toggleSelected(item) else model.open(item)
             }
             val at = scrubAt
-            if (at != null) {
+            if (at == null) child(handle, { ScrollPlace(handle) }) { it.rows = rows.size }
+            else {
                 val row = rows[(at * (rows.size - 1)).toInt()]
                 val first = when (row) {
                     is GridRow.Cells -> row.items.first()
@@ -837,6 +838,44 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         text(model.monthOf(model.dates.day(first.taken))) { size(14.px); weight(FontWeight.SemiBold); maxLines(1) }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Where the grid is among its rows, beside it while it scrolls and a moment after. It reads
+     * where the list is, so it renders again as that changes, and the grid does not.
+     */
+    private class ScrollPlace(private val list: ListHandle) : View() {
+        var rows by state(0)
+
+        // Where the list lay still last, once it was shown; elsewhere it moves, or did a moment ago.
+        private var restsAt = -1
+        private var seenAt = -1
+        private var resting: Job? = null
+
+        override fun render(): Element = div {
+            absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
+            val first = list.firstVisibleIndex
+            if (restsAt < 0) restsAt = first
+            val moving = first != restsAt
+            if (first != seenAt) {
+                seenAt = first
+                resting?.cancel()
+                resting = launch {
+                    delay(PLACE_MILLIS)
+                    restsAt = first
+                    notify()
+                }
+            }
+            // From one end of the strip to the other, however many rows are in view at once.
+            val way = rows - 1 - (list.lastVisibleIndex - first)
+            val at = if (way > 0) (first.toFloat() / way).coerceIn(0f, 1f) else 0f
+            div {
+                id("fast-scroller-place")
+                absolute(); right(2.px); top(Fraction(at)); mt((-THUMB_H * at).px); w(6.px); h(THUMB_H.px); roundedFull()
+                bg(theme.palette.textMuted)
+                animate(if (moving) 1f else 0f, if (moving) PLACE_IN else PLACE_OUT) { t -> if (t == 0f) hidden() else opacity(t * 0.7f) }
             }
         }
     }
@@ -1786,6 +1825,11 @@ private const val HEADER = 44f
 private const val FAST_SCROLL_ROWS = 40
 private const val SCROLLER_W = 16f
 private const val THUMB_H = 44f
+
+// How long the grid's place stays beside it once it lies still, and how it comes and goes.
+private const val PLACE_MILLIS = 900L
+private const val PLACE_IN = 100
+private const val PLACE_OUT = 250
 private const val BUBBLE_W = 170f
 /** How far two fingers spread or close before the grid changes by a column. */
 private const val PINCH_STEP = 1.3f

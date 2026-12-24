@@ -986,6 +986,30 @@ class Window(private val host: WindowHost, private val root: View) {
         return changedBySizes
     }
 
+    /** Has the frame that is being painted drawn again before it shows, with [id] laid out anew. */
+    internal fun drawAgain(id: ElementId) {
+        sizeHandlers.add { invalidate(id) }
+        sizesToTell.add(Size(0f, 0f))
+    }
+
+    // The handles of lists that show other items than those told to the views that read them.
+    private val listsToTell = ArrayList<ListHandle>()
+
+    /** Notes that [handle]'s list, which is being painted, shows other items than before. */
+    internal fun reportList(handle: ListHandle) {
+        if (handle !in listsToTell) listsToTell.add(handle)
+    }
+
+    // After the frame, and not before it shows as sizes are: a list that is flung comes to other
+    // items in most frames, and drawing each of them twice would cost more than a number that is
+    // a frame late.
+    private fun tellLists() {
+        if (listsToTell.isEmpty()) return
+        val handles = listsToTell.toList()
+        listsToTell.clear()
+        for (handle in handles) handle.tell()
+    }
+
     // When the first frame since the last one was asked for ([scheduleFrame]): the time of the
     // change that frame shows, such as a popover closing. 0 for none.
     @Volatile private var askedNanos = 0L
@@ -1224,6 +1248,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // frame is drawn again; only the views of the containers that scrolled do any work.
             val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
             if (tellSizes()) host.requestFrame()
+            tellLists()
             reportSemantics()
             val handles = handlesBack
             if (handles != reportedBack) {

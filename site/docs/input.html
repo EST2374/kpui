@@ -235,6 +235,12 @@ or a path, not content: a model whose screens need loading passes its own
 <code>handle.reveal("warnings")</code> shows what was given <code>id("warnings")</code>.
 <code>revealOnShow()</code> on a row opens a long list there. <code>stickToBottom()</code> keeps a chat or a log at its newest
 line as content arrives.</p>
+<p><code>list</code> and <code>uniformList</code> build only the rows in view and take a
+<code>ListHandle</code> instead: <code>scrollToItem(index)</code>, <code>revealItem(index)</code>
+and <code>scrollToEnd()</code> go to rows that are not built yet, and
+<code>firstVisibleIndex</code>, <code>lastVisibleIndex</code> and <code>isAtEnd</code> say where
+it is. A view that reads them renders again as they change: a page number beside the pages, a
+button back to the newest message.</p>
 
 <h2 id="text">Text entry</h2>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard

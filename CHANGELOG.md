@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a view that reads `ListHandle.firstVisibleIndex`, the new `lastVisibleIndex` or
+  `isAtEnd` renders again when they change, for a page number or a scroll bar beside a list; and
+  `uniformList` takes a `ListHandle` too, to go to a row and to tell which are in view.
+- `kpui-core` on Android: `AndroidFiles.received(intent)` also answers with the file of an "open
+  with" (`ACTION_VIEW`).
+- `kpui-core` for tests: `HeadlessWindow.longPress` (an id or a place) and `longPressText` hold a
+  finger down, and `scrollTo(key)` scrolls a row further down into view.
 - `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
   panel that fades out no longer takes the taps meant for what is under it.
 - `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's

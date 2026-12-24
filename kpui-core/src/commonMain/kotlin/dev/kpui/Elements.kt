@@ -1017,6 +1017,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
 class UniformList(
     private val count: Int,
     private val itemHeight: Float,
+    private val handle: ListHandle? = null,
     private val item: Div.(Int) -> Unit,
 ) : Div() {
     // The rows built so far, for the indices from [builtFrom] up to [builtTo]. The list is laid
@@ -1046,11 +1047,18 @@ class UniformList(
         val state = cx.state(elementId)
         // The viewport height is only known after layout, so the previous frame's value decides
         // which rows to build; the first frame assumes the list could fill the window.
-        val viewport = (state.slots[VIEWPORT] as? Float) ?: cx.height
+        val known = state.slots[VIEWPORT] as? Float
+        val viewport = known ?: cx.height
+        val asked = handle != null && handle.isPending
+        if (handle != null) {
+            handle.attach(cx, elementId, state.slot(POSITION) { ListMemory() })
+            // Before the first paint tells the list's height, only a place at its top is known.
+            if (known != null) carryOut(handle, state, viewport)
+        }
         // A list that sticks to its end and was there (a new one counts) is moved to the end
         // while it is painted, after the rows were chosen: choose the rows down there now, or
         // they come a frame late, after a blank one (FEEDBACK.md, apps 115).
-        val keptAtEnd = sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        val keptAtEnd = !asked && sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
         val firstVisible = if (keptAtEnd) {
             max(0, count - ceil(viewport / itemHeight).toInt())
         } else {
@@ -1083,6 +1091,22 @@ class UniformList(
         if (to < count) add(filler("kpui.after", (count - to) * itemHeight))
     }
 
+    /** Scrolls to what [handle] was asked for, in a list whose box is [height] high. */
+    private fun carryOut(handle: ListHandle, state: ElementState, height: Float) {
+        val request = handle.take()
+        if (request == ListHandle.NONE) return
+        val room = height - style.padding.vertical - style.borderWidths.vertical
+        val most = max(0f, count * itemHeight - room)
+        val top = handle.index.coerceIn(0, max(0, count - 1)) * itemHeight
+        val y = when (request) {
+            ListHandle.TOP -> top + handle.offset
+            ListHandle.END -> most
+            else -> if (top < state.scrollY || itemHeight > room) top else max(state.scrollY, top + itemHeight - room)
+        }
+        // Kept within the range now and not only by the paint: the rows are chosen by it.
+        state.scrollY = y.coerceIn(0f, most)
+    }
+
     private fun filler(key: Any, height: Float): Div {
         val box = Div()
         box.id(key)
@@ -1102,10 +1126,20 @@ class UniformList(
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(bounds.height / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from < builtFrom || to > builtTo) cx.invalidate(elementId)
+        if (handle == null) return
+        val position = state.slot(POSITION) { ListMemory() }
+        val inner = bounds.height - style.padding.vertical - style.borderWidths.vertical
+        position.anchorIndex = firstVisible.coerceIn(0, max(0, count - 1))
+        position.anchorOffset = max(0f, state.scrollY - position.anchorIndex * itemHeight)
+        position.lastIndex = min(count, ceil((state.scrollY + inner) / itemHeight).toInt()) - 1
+        position.atEnd = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        // Asked for before the list had a height: carried out before anyone sees this frame.
+        if (previous == null && handle.isPending) cx.drawAgain(elementId) else handle.painted(cx)
     }
 
     private companion object {
         const val VIEWPORT = "kpui.viewport"
+        const val POSITION = "kpui.position"
         const val OVERSCAN = 3
     }
 }
@@ -1180,8 +1214,9 @@ fun uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = UniformList(count, itemHeight.value, item).apply(block)
+): UniformList = UniformList(count, itemHeight.value, handle, item).apply(block)
 
 /**
  * Adds a virtualised list. [block] styles the list itself (give it a height or `flex1()`),
@@ -1192,13 +1227,16 @@ fun uniformList(
  *     text(names[index])
  * }
  * ```
+ *
+ * A [ListHandle] scrolls to an item from code and tells which are in view.
  */
 fun ParentElement.uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = add(UniformList(count, itemHeight.value, item).apply(block))
+): UniformList = add(UniformList(count, itemHeight.value, handle, item).apply(block))
 
 /** Creates standalone empty space that takes up all free room along a flex container's main axis. */
 fun spacer(): Div = Div().flex1()
