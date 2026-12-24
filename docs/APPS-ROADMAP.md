@@ -3056,7 +3056,9 @@ became a page of kpui Health.
   found in the accelerometer too, and of a walk the count that saw more of it holds. The
   "significant motion" sensor wakes the phone when it is carried, and a minute after the last step
   the accelerometer and the wake lock are off again. A walk on the S24: 159 of about 170 steps,
-  the sensor 89.
+  the sensor 89. What shakes a phone in a hand or a car can look like a walk, so found steps count
+  only within a minute of a word of the phone's own counter, and wait for it until then. A stricter
+  rhythm would cost real steps: on the recorded walk the gaps differ by a fifth to a third.
 - [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
   steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
   one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when

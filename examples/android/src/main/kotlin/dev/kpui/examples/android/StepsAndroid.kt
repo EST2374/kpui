@@ -46,19 +46,28 @@ object Steps {
 
     private var made: StepsModel? = null
     private var platform: AndroidStepsPlatform? = null
+    private var told = 0
 
     /** The model of the process, made for [context] the first time. */
     fun of(context: Context): StepsModel = made ?: make(context.applicationContext).also { made = it }
 
     private fun make(context: Context): StepsModel {
         val platform = AndroidStepsPlatform(
-            context, { of(context).watch() }, { steps, from, to -> of(context).find(steps, from, to) },
+            context, { watched(of(context)) }, { steps, from, to -> of(context).find(steps, from, to) },
         ) { of(context).read(it) }.also { platform = it }
         return StepsModel(
             Kpui.settings("steps"), AndroidClockTime(context), platform, NumberSymbols.system(),
             // Calendar counts Sunday as 1; the app's days start with Monday.
             firstDayOfWeek = (Calendar.getInstance(Locale.getDefault()).firstDayOfWeek + 5) % 7 + 1,
         )
+    }
+
+    private fun watched(model: StepsModel) {
+        // The one trace of a drive that looked like a walk, for whoever wonders about the count.
+        val refused = model.log.refused
+        if (refused != told) Log.i("kpui-steps", "$refused steps so far that only the motion showed")
+        told = refused
+        model.watch()
     }
 
     /**
@@ -96,7 +105,7 @@ object Steps {
 private class AndroidStepsPlatform(
     private val context: Context,
     begin: () -> Unit,
-    found: (steps: Int, from: Long, to: Long) -> Unit,
+    found: (steps: Int, from: Long, to: Long) -> Boolean,
     private val read: (StepReading) -> Unit,
 ) : StepsPlatform {
     private val sensors = context.getSystemService(SensorManager::class.java)

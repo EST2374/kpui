@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.steps
 import dev.kpui.CalendarDate
 import dev.kpui.SettingsStore
 import java.util.TimeZone
+import kotlin.math.abs
 
 /**
  * What the phone's step counter said once. The sensor counts from the phone's start and never
@@ -47,6 +48,16 @@ class StepLog(private val settings: SettingsStore) {
     // The steps of the walk that is watched now, by the phone's counter and by [StepFinder].
     private var counted = 0L
     private var found = 0L
+
+    // What was found while the phone's counter was silent, and when that last told of steps.
+    private class Doubted(val steps: Int, val from: Long, val to: Long)
+
+    private val doubted = ArrayList<Doubted>()
+    private var toldAt = Long.MIN_VALUE
+
+    /** How many steps were found that the phone's counter did not bear out, since the process began. */
+    var refused = 0
+        private set
 
     /** When the first reading came, in milliseconds since 1970; that day began without the app. */
     var since: Long? = null
@@ -100,8 +111,19 @@ class StepLog(private val settings: SettingsStore) {
         if (steps <= 0L) return false
         val known = maxOf(counted, found)
         counted += steps
-        return give(maxOf(counted, found) - known, from, reading.at, zone)
+        toldAt = reading.at
+        var brought = give(maxOf(counted, found) - known, from, reading.at, zone)
+        // Its first word comes late on some phones, but then the walk was one from its beginning.
+        val waiting = doubted.iterator()
+        for (seen in waiting) {
+            if (!borneOut(seen.to)) continue
+            waiting.remove()
+            if (believe(seen.steps, seen.from, seen.to, zone)) brought = true
+        }
+        return brought
     }
+
+    private fun borneOut(at: Long): Boolean = toldAt != Long.MIN_VALUE && abs(at - toldAt) <= TOLD_WITHIN
 
     /** The phone's motion is watched from now on: what [find] says and what [add] says are the same steps. */
     fun watch() {
@@ -110,11 +132,30 @@ class StepLog(private val settings: SettingsStore) {
     }
 
     /**
-     * Counts the [steps] that a [StepFinder] saw between [from] and [to], as far as the phone's own
-     * counter did not tell of them since [watch], and returns whether that brought any. Of the two
-     * the one that saw more of the walk is right: both leave steps out rather than making them up.
+     * Takes the [steps] that a [StepFinder] saw between [from] and [to] and returns whether that
+     * is a walk. It is one when the phone's own counter told of steps too, [TOLD_WITHIN] before or
+     * after: that leaves many out but knows a car, whose shaking can look like steps for a while.
+     * Until it tells of some the steps wait.
+     *
+     * They count as far as the counter did not tell of them since [watch]. Of the two the one that
+     * saw more of the walk is right.
      */
     fun find(steps: Int, from: Long, to: Long, zone: TimeZone): Boolean {
+        if (borneOut(to)) {
+            believe(steps, from, to, zone)
+            return true
+        }
+        val waiting = doubted.iterator()
+        for (seen in waiting) {
+            if (to - seen.to in 0..WAITS) continue
+            refused += seen.steps
+            waiting.remove()
+        }
+        doubted += Doubted(steps, from, to)
+        return false
+    }
+
+    private fun believe(steps: Int, from: Long, to: Long, zone: TimeZone): Boolean {
         val known = maxOf(counted, found)
         found += steps
         return give(maxOf(counted, found) - known, from, to, zone)
@@ -138,6 +179,8 @@ class StepLog(private val settings: SettingsStore) {
         changedYears.clear()
         last = null
         watch()
+        doubted.clear()
+        toldAt = Long.MIN_VALUE
         since = null
         firstDay = null
         for (key in settings.keys) if (key == RECENT || key == UNREAD || key.startsWith(YEAR)) settings.remove(key)
@@ -259,6 +302,15 @@ class StepLog(private val settings: SettingsStore) {
 
         /** The longest time steps are spread over: a phone that did not run the app for a year. */
         private const val LONGEST_GAP = 366L * 86_400_000L
+
+        /**
+         * How far from a word of the phone's counter found steps are believed. The Galaxy S24's was
+         * silent for up to a minute of a walk, and a silence of two is bridged from both its ends.
+         */
+        const val TOLD_WITHIN = 60_000L
+
+        // A counter may keep its steps back for five minutes to let the phone sleep.
+        private const val WAITS = 10 * 60_000L
 
         private const val HOUR = 3_600_000L
         private const val DAY = 86_400_000L

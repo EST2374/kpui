@@ -17,18 +17,19 @@ import dev.kpui.examples.apps.steps.StepFinder
  * or slow walk on some phones (measured on the Galaxy S24: 33 and 26 of 100 steps).
  *
  * The accelerometer is on only while the phone is carried: Android's "significant motion" sensor
- * wakes the phone when that begins, and after [STILL_MILLIS] without a step everything is off
+ * wakes the phone when that begins, and after [STILL_MILLIS] without a walk everything is off
  * again until the next time. In between the processor stays awake, which the accelerometer needs,
  * since it wakes nothing by itself. A screen that shows the steps keeps it on without that.
  *
  * [begin] is called when it begins to look, [found] with steps and the times of the first and the
- * last of them in milliseconds since 1970, both on the thread of [handler].
+ * last of them in milliseconds since 1970 and says whether they are a walk: a car that shakes the
+ * phone is none, and shall not keep it awake. Both are called on the thread of [handler].
  */
 internal class MotionSteps(
     context: Context,
     private val handler: Handler,
     private val begin: () -> Unit,
-    private val found: (steps: Int, from: Long, to: Long) -> Unit,
+    private val found: (steps: Int, from: Long, to: Long) -> Boolean,
 ) {
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val accelerometer = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -53,9 +54,9 @@ internal class MotionSteps(
             val at = event.timestamp / 1_000_000L
             val steps = finder.add(at, event.values[0], event.values[1], event.values[2])
             if (steps == 0) return
-            lastStep = SystemClock.elapsedRealtime()
-            val boot = System.currentTimeMillis() - lastStep
-            found(steps, boot + finder.from, boot + finder.to)
+            val now = SystemClock.elapsedRealtime()
+            val boot = System.currentTimeMillis() - now
+            if (found(steps, boot + finder.from, boot + finder.to)) lastStep = now
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
