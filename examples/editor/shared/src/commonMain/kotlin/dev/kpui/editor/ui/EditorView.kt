@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.PathText
@@ -123,6 +124,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     /** Shows [text] as the content of a file named [name]; its extension picks the highlighting. */
     fun show(name: String, text: String) = show(name, Rope.of(text), null)
+
+    /** Makes the commit that a merge waits for, once no conflict is left in the text; `null` offers nothing. */
+    internal var onSolved: (() -> Unit)? by state(null)
 
     /** Which commit the project last asked Git about for [CodeView.committed], and by what name; `null` for none. */
     internal var comparedWith: String? = null
@@ -620,12 +624,55 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     button("Open a file", ButtonVariant.Primary) { onClick { pick() } }
                 }
             } else {
+                if (code.inConflict) conflictBar(this)
                 child(code)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
             }
         }
         return root
+    }
+
+    // How many places both sides of a merge changed, and what is to stay of the one at the caret.
+    private fun conflictBar(box: Div) {
+        val palette = theme.palette
+        val colors = CodeColors.forTheme(theme)
+        val all = code.conflicts()
+        val here = code.conflictAtCaret()
+        val phone = windowSizeClass() == SizeClass.Compact
+        val high = if (phone) 44.px else 24.px
+        box.div {
+            id("conflicts")
+            row(); itemsCenter(); gap(if (phone) 2.px else 6.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0()
+            bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
+            fun act(key: String, name: String, says: String, enabled: Boolean = true, press: () -> Unit) = button(name, ButtonVariant.Ghost) {
+                id(key); h(high); shrink0(); enabled(enabled); label(says); tooltip(says); keepFocus()
+                if (phone) px(8.px)
+                onClick { press() }
+            }
+            val done = onSolved
+            text(
+                when {
+                    all.isEmpty() -> "No conflict left in this file"
+                    here != null -> if (phone) "${all.indexOf(here) + 1} of ${all.size}" else "Conflict ${all.indexOf(here) + 1} of ${all.size}"
+                    else -> if (all.size == 1) "1 conflict" else "${all.size} conflicts"
+                },
+            ) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px); if (all.isNotEmpty()) textColor(colors.warning) }
+            if (all.isEmpty()) {
+                if (done != null) act("commitMerge", "Commit merge…", "Show what the merge commits") { done() }
+                return@div
+            }
+            act("previousConflict", "↑", "Previous conflict") { code.goToConflict(forward = false) }
+            act("nextConflict", "↓", "Next conflict") { code.goToConflict() }
+            // The colour of each side's lines in the text.
+            fun side(key: String, name: String, says: String, color: Color?, side: ConflictSide) {
+                if (color != null) div { size(8.px); shrink0(); rounded(2.px); bg(color) }
+                act(key, if (phone) name else "Keep ${name.lowercase()}", says, enabled = here != null) { code.resolveConflict(side) }
+            }
+            side("keepMine", "Mine", "Keep the lines of this branch" + here?.mine?.takeIf { it != "HEAD" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
+            side("keepTheirs", "Theirs", "Keep the lines that come in" + here?.theirs?.takeIf { it.isNotEmpty() }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
+            side("keepBoth", "Both", "Keep both, mine first", null, ConflictSide.Both)
+        }
     }
 
     private fun findBar(box: Div) {

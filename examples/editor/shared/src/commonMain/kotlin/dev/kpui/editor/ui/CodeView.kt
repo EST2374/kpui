@@ -2,6 +2,8 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.Brackets
+import dev.kpui.editor.model.Conflict
+import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Fold
@@ -292,6 +294,64 @@ class CodeView : View() {
             changesFor = text to before
         }
         return changes
+    }
+
+    /**
+     * Whether Git has the file as one that a merge changed on both sides: the lines of each lie
+     * on a colour of their own then, and [resolveConflict] keeps one of them, or both. Elsewhere
+     * such marks are only text, as in a test's or a guide's sample.
+     */
+    var inConflict: Boolean by state(false)
+
+    // The conflicts, found once per text.
+    private var conflicts: List<Conflict> = emptyList()
+    private var conflictsFor: Rope? = null
+
+    /** The conflicts that are left in the text, from the top; none unless [inConflict]. */
+    fun conflicts(): List<Conflict> {
+        track()
+        val text = document.rope
+        if (!inConflict || text.length > MAX_COMPARED) return emptyList()
+        if (conflictsFor !== text) {
+            conflicts = Conflict.allIn(text.toString())
+            conflictsFor = text
+        }
+        return conflicts
+    }
+
+    /** The conflict that the caret is in, or `null`. */
+    fun conflictAtCaret(): Conflict? {
+        val all = conflicts()
+        if (all.isEmpty()) return null
+        val line = document.rope.lineOf(document.primary.head)
+        return all.firstOrNull { line >= it.fromLine && line < it.toLine }
+    }
+
+    /** Puts the caret into the next conflict, or into the one before, going round at the ends. */
+    fun goToConflict(forward: Boolean = true) {
+        val all = conflicts()
+        if (all.isEmpty()) return
+        val line = document.rope.lineOf(document.primary.head)
+        val target = if (forward) all.firstOrNull { it.fromLine > line } ?: all.first()
+        else all.lastOrNull { it.toLine <= line } ?: all.last()
+        showConflict(target)
+    }
+
+    private fun showConflict(conflict: Conflict) {
+        document.setCaret(document.rope.lineStart(conflict.fromLine))
+        refresh(reveal = true)
+    }
+
+    /** Leaves of the conflict at the caret what [side] says, as one step to undo, and goes to the next one. */
+    fun resolveConflict(side: ConflictSide) {
+        val conflict = conflictAtCaret() ?: return
+        if (readOnly) return
+        document.replaceRanges(listOf(conflict.start until conflict.end), listOf(conflict.keep(side)))
+        val rest = conflicts()
+        val next = rest.firstOrNull { it.start >= conflict.start } ?: rest.firstOrNull()
+        if (next != null) return showConflict(next)
+        document.setCaret(conflict.start)
+        refresh(reveal = true)
     }
 
     /**
@@ -900,6 +960,8 @@ class CodeView : View() {
         val semantic = semanticTokens
         val overlaid = Tokens()
         val changed = lineChanges()
+        val open = conflicts()
+        val here = conflictAtCaret()
         val runs = onRun
         val shownChange = changeCard
 
@@ -935,7 +997,10 @@ class CodeView : View() {
                     uses = uses, guides = guideColumns(indent, indentStep),
                     columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
                 )
-                if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                // The caret's line stays in its side's colour: whose it is matters more there.
+                val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
+                if (fight != null) bg(conflictColor(fight, line, fight === here, colors))
+                else if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
                 if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
@@ -1713,6 +1778,14 @@ class CodeView : View() {
     }
 
     // Alt+Enter's imports for the name at [offset]: one for each thing that brings it.
+    // As the bar over the text has them, for the keys.
+    private fun conflictActions(): List<Pair<CodeAction, () -> Unit>> {
+        if (conflictAtCaret() == null) return emptyList()
+        return listOf("Keep my lines" to ConflictSide.Mine, "Keep their lines" to ConflictSide.Theirs, "Keep both" to ConflictSide.Both).map { (title, side) ->
+            CodeAction(title, "quickfix.conflict", false, null, null, null) to { resolveConflict(side) }
+        }
+    }
+
     private suspend fun importActions(offset: Int): List<Pair<CodeAction, () -> Unit>> {
         val lang = importLanguage ?: return emptyList()
         val (start, end) = document.wordAt(offset)
@@ -2474,7 +2547,7 @@ class CodeView : View() {
         val before = document.version
         actionsJob = launch {
             // The editor's own first: the imports the name at the caret is missing.
-            val local = importActions(sel.head)
+            val local = conflictActions() + importActions(sel.head)
             val found = if (lsp == null) emptyList() else try {
                 lsp.codeActions(sel.start, sel.end)
             } catch (cancelled: CancellationException) {
@@ -3599,6 +3672,17 @@ class CodeView : View() {
                 lastWindow = it.window
                 showChange(change, line)
             }
+        }
+    }
+
+    // Whose the line is; the marks and what both had before are grey. The one that the bar's
+    // buttons mean, which the caret is in, stands out from the others.
+    private fun conflictColor(conflict: Conflict, line: Int, isHere: Boolean, colors: CodeColors): Color {
+        val alpha = if (isHere) 0.3f else 0.13f
+        return when (conflict.sideOf(line)) {
+            ConflictSide.Mine -> colors.changed.withAlpha(alpha)
+            ConflictSide.Theirs -> colors.added.withAlpha(alpha)
+            else -> colors.removed.withAlpha(alpha)
         }
     }
 

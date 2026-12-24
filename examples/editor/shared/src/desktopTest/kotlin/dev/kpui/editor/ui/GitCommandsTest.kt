@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
@@ -14,6 +15,7 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlin.io.path.exists
@@ -123,12 +125,20 @@ class GitCommandsTest {
             asked += "merge ${branch.name}"
             if (branch.name == "main") status = status.copy(commit = "c9")
             if (branch.name != "fix/cart-total") return null
+            beforeMerge = disk.contents.getValue(cart)
+            disk.contents[cart] = "package shop\n\nclass Cart {\n" +
+                "<<<<<<< HEAD\n    val items = ArrayList<Item>()\n    val coupons = ArrayList<Coupon>()\n=======\n    val items = LinkedHashSet<Item>()\n>>>>>>> fix/cart-total\n" +
+                "\n    fun isEmpty() = items.isEmpty()\n\n" +
+                "<<<<<<< HEAD\n    fun total(discount: Int) = items.sumOf { it.price } - discount\n=======\n    fun total() = max(0, items.sumOf { it.price })\n>>>>>>> fix/cart-total\n}\n"
             status = status.copy(merging = true, changes = status.changes + (cart to GitChange.Conflicted))
             return "Automatic merge failed"
         }
 
+        private var beforeMerge = ""
+
         override suspend fun abortMerge(root: String): String? {
             asked += "abort"
+            disk.contents[cart] = beforeMerge
             status = status.copy(merging = false, changes = status.changes + (cart to GitChange.Modified))
             return null
         }
@@ -510,6 +520,52 @@ class GitCommandsTest {
         assertEquals(listOf("merge fix/cart-total", "abort"), git.asked)
         assertEquals("", ide.commits!!.message)
         assertTrue(window.find { it.key == "abortMerge" }.isEmpty())
+    }
+
+    @Test
+    fun solvesTheConflictsOfAMergeInTheText() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen && window.shows("1 file is in conflict.") }
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("Solve…") }
+        window.click("openFile")
+        until(window, "the conflicts") { window.shows("2 conflicts") }
+        val code = ide.editorOf(cart)!!.code
+        // Away from them the buttons do nothing: which one they mean has to be seen.
+        window.click("keepMine")
+        assertEquals(2, code.conflicts().size)
+        window.click("previousConflict")
+        assertTrue(window.shows("Conflict 2 of 2"))
+        window.click("nextConflict")
+        assertTrue(window.shows("Conflict 1 of 2"))
+        window.click("keepBoth")
+        assertTrue(window.shows("Conflict 1 of 1"), "on to the next one")
+        assertTrue("\n    val coupons = ArrayList<Coupon>()\n    val items = LinkedHashSet<Item>()\n\n" in code.rope.toString())
+        code.edit(EditCommand.ShowActions)
+        until(window, "the actions") { window.shows("Keep their lines") }
+        window.clickText("Keep their lines")
+        assertTrue(window.shows("No conflict left in this file"))
+        assertTrue(code.rope.toString().endsWith("\n    fun total() = max(0, items.sumOf { it.price })\n}\n"))
+        // One step back brings one of them back.
+        window.window.keyDown("z", Modifiers(control = true))
+        window.renderFrame()
+        assertEquals(1, code.conflicts().size)
+        code.goToConflict()
+        code.resolveConflict(ConflictSide.Mine)
+        ide.editorOf(cart)!!.save()
+        window.renderFrame()
+        window.click("commitMerge")
+        until(window, "what is solved") { window.shows("src, solved") && !window.shows("1 file is in conflict.") }
+        assertFalse("<<<<" in disk.contents.getValue(cart))
+        ide.commits!!.message = "Merge"
+        ide.commits!!.commit()
+        until(window, "the commit") { git.made.size == 1 }
+        // Without a merge such marks are text.
+        ide.show("$root/guide.md", "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n")
+        pass(window, 300)
+        assertTrue(window.find { it.key == "nextConflict" }.isEmpty())
     }
 
     @Test
@@ -904,7 +960,12 @@ class GitCommandsTest {
             until(window, "the conflict") { window.shows("1 file is in conflict.") }
             settle(window)
             window.screenshot(File(out, "git-phone-conflict-$name.png"))
-            git.status = git.status.copy(merging = false, changes = git.status.changes + (cart to GitChange.Modified))
+            ide.open(cart)
+            until(window, "the bar") { window.shows("2 conflicts") }
+            window.click("nextConflict")
+            settle(window)
+            window.screenshot(File(out, "git-phone-solve-$name.png"))
+            runBlocking { git.abortMerge(root) }
         }
     }
 
@@ -959,6 +1020,15 @@ class GitCommandsTest {
             window.renderFrame()
             assertTrue(window.shows("Take the discount off the total"))
             window.screenshot(File(out, "authors-$name.png"))
+            ide.branches!!.merge(GitBranch("fix/cart-total"))
+            until(window, "the conflict") { ide.commitOpen && window.shows("1 file is in conflict.") }
+            ide.open(cart)
+            until(window, "the bar") { window.shows("2 conflicts") }
+            window.click("nextConflict")
+            window.window.mouseMove(600f, 700f)
+            pass(window, 300)
+            window.screenshot(File(out, "conflicts-$name.png"))
+            runBlocking { git.abortMerge(root) }
         }
     }
 }

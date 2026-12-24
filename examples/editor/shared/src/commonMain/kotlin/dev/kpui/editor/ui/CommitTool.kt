@@ -33,7 +33,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             if (change != null && change != GitChange.Untracked && status?.merging != true) row.button("Rollback…", ButtonVariant.Ghost) {
                 id("rollbackFile"); h(height); shrink0(); onClick { asked = path }
             }
-            if (change != GitChange.Deleted) row.button("Open file", ButtonVariant.Ghost) {
+            if (change != GitChange.Deleted) row.button(if (path in unsolved) "Solve…" else "Open file", if (path in unsolved) ButtonVariant.Primary else ButtonVariant.Ghost) {
                 id("openFile"); h(height); shrink0(); onClick { onOpen(path) }
             }
         }
@@ -99,6 +99,10 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     private var selected: Any? by state(null)
     private var folded: Set<Boolean> by state(emptySet())
     private var asked: String? by state(null)
+
+    // The files in conflict that still have Git's marks in them.
+    private var unsolved: Set<String> by state(emptySet())
+    private var looking: Job? = null
     private var aborting: Boolean by state(false)
     private val field = FocusHandle()
     private val list = FocusHandle()
@@ -140,6 +144,17 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         chosen = chosen.filterKeys { it in paths }
         val path = shown
         if (path != null) show(path.takeIf { it in paths })
+        looking?.cancel()
+        if (now == null || GitChange.Conflicted !in now.changes.values) unsolved = emptySet()
+        else looking = launch {
+            try {
+                unsolved = unsolved(now)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Looked at again before the commit, which then says what is wrong.
+            }
+        }
         if (now != null && merges && message.isBlank()) launch {
             val text = try {
                 fs.read(PathText.child(now.folder, "MERGE_MSG"))
@@ -229,11 +244,13 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
-    // The files whose conflicts are not solved: Git would take them with its marks in the text.
+    // The files with marks of a conflict in the text, which Git would take as they are.
+    private suspend fun unsolved(now: GitStatus): Set<String> = now.changes.filter { it.value == GitChange.Conflicted }.keys.filterTo(HashSet()) { path ->
+        fs.isFolder(path) == false && fs.read(path).lineSequence().any { it.startsWith("<<<<<<< ") }
+    }
+
     private suspend fun marked(paths: List<String>, now: GitStatus): String? {
-        val open = now.changes.filter { it.value == GitChange.Conflicted }.keys.filter { path ->
-            (path in paths || now.merging) && fs.isFolder(path) == false && fs.read(path).lineSequence().any { it.startsWith("<<<<<<< ") }
-        }
+        val open = unsolved(now).filter { it in paths || now.merging }
         return if (open.isEmpty()) null else "Still in conflict: " + open.joinToString { PathText.name(it) }
     }
 
@@ -327,8 +344,8 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 text(now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
                 button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); if (phone) { size(44.px); textSize(20.px) } else h(24.px); onClick { onClose() } }
             }
-            val conflicts = now?.changes?.values?.count { it == GitChange.Conflicted } ?: 0
-            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Both versions are marked there: keep what is right, then commit.") {
+            val conflicts = unsolved.size
+            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Open ${if (conflicts == 1) "it" else "each"} and keep what is right, then commit.") {
                 px(12.px); pb(6.px); shrink0(); textColor(CodeColors.forTheme(theme).warning); textSize(12.px)
             }
             when {
@@ -439,7 +456,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 }
                 val folder = relative(path).substringBeforeLast('/', "")
                 val was = now.renamedFrom[path]?.let { PathText.name(it) }?.takeIf { it != PathText.name(path) }
-                text(listOfNotNull(folder.ifEmpty { null }, was?.let { "was $it" }, "in conflict".takeIf { change == GitChange.Conflicted }).joinToString(", ")) {
+                text(listOfNotNull(folder.ifEmpty { null }, was?.let { "was $it" }, if (change != GitChange.Conflicted) null else if (path in unsolved) "in conflict" else "solved").joinToString(", ")) {
                     textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0()
                 }
             }

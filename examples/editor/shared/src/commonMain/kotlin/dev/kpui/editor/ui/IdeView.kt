@@ -674,6 +674,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // Gives the editor of path the text it had in the last commit, to mark what changed.
     private suspend fun compare(path: String, git: Git, status: GitStatus?) {
         val editor = editors[path] ?: return
+        editor.code.inConflict = status?.of(path) == GitChange.Conflicted
+        editor.onSolved = if (git.commits) { { openCommit() } } else null
         // Read again only for another commit, or another name in it.
         val version = if (status?.commit == null || !PathText.isInside(path, root)) null
         else status.commit + " " + (status.renamedFrom[path] ?: path)

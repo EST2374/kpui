@@ -3208,6 +3208,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the current one, rename or delete it; where commits are on no other branch, it says how many
     are lost first. A merge that stops at a conflict goes on where the commit is made, or is
     given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+  - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
+    Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
+    text goes from one place to the next and keeps mine, theirs or both of the one at the caret
+    (Alt+Enter there has the same), each as one step to undo. The commit's panel says which files
+    are still open and which are solved. Not done: the version before both, and a view of the
+    three side by side. Pictures `conflicts-*`, `git-phone-solve-*`.
   - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
     a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
     them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
