@@ -2566,6 +2566,15 @@ class WindowTest {
         copy.close().moveTo(1f, 2f)
         assertEquals(path.outlineHash(), copy.outlineHash())
         assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
+        // The rule it is filled by is a change like any other, once.
+        val before = path.revision
+        val hash = path.outlineHash()
+        path.platformPath = "made by the non-zero rule"
+        assertTrue(path.evenOdd().isEvenOdd)
+        assertEquals(null, path.platformPath)
+        assertEquals(before + 1, path.evenOdd().revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(hash, path.evenOdd(false).outlineHash())
     }
 
     @Test

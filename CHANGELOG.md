@@ -194,6 +194,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   that move, turn, grow, fade and colour its letters, words or lines one after the other. The
   letters are the shapes that the file brings with it; those it has none of come from the
   system's fonts.
+- `kpui-core`: `Path.evenOdd()` fills a path by the even-odd rule, SVG's `fill-rule="evenodd"` and
+  Android's `fillType="evenOdd"`: every second shape within another is a hole, whichever way it
+  runs. An icon drawn for that rule no longer has to have its holes turned round.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.

@@ -724,6 +724,7 @@ class AndroidSceneRenderer : SceneVisitor {
 
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()
+        if (source.isEvenOdd) result.fillType = AndroidPath.FillType.EVEN_ODD
         val p = source.coordinates
         var i = 0
         for (k in 0 until source.verbCount) {

@@ -1746,12 +1746,15 @@ public final class dev/kpui/Path {
 	public final fun close ()Ldev/kpui/Path;
 	public final fun coordinate (I)F
 	public final fun cubicTo (FFFFFF)Ldev/kpui/Path;
+	public final fun evenOdd (Z)Ldev/kpui/Path;
+	public static synthetic fun evenOdd$default (Ldev/kpui/Path;ZILjava/lang/Object;)Ldev/kpui/Path;
 	public final fun getCoordinateCount ()I
 	public final fun getPlatformPath ()Ljava/lang/Object;
 	public final fun getPoints ()Ljava/util/List;
 	public final fun getRevision ()I
 	public final fun getVerbCount ()I
 	public final fun getVerbs ()Ljava/util/List;
+	public final fun isEvenOdd ()Z
 	public final fun lineTo (FF)Ldev/kpui/Path;
 	public final fun moveTo (FF)Ldev/kpui/Path;
 	public final fun quadTo (FFFF)Ldev/kpui/Path;

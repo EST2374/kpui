@@ -20,6 +20,10 @@ import kotlin.math.tan
  * [Verb.Close] none. The coordinates are kept in a `FloatArray`, so that a path of thousands
  * of points is not thousands of boxed numbers, and only the building calls change them, which
  * is what tells renderers ([revision], [platformPath]) that it changed.
+ *
+ * Where shapes of one path lie over each other, their directions decide what is filled (the
+ * non-zero rule): a shape within another is a hole only if it runs the other way round. With
+ * [evenOdd] every second shape is a hole, whichever way it runs.
  */
 class Path {
     enum class Verb { Move, Line, Quad, Cubic, Close }
@@ -96,10 +100,27 @@ class Path {
     var revision = 0
         private set
 
+    /** Whether the path is filled by the even-odd rule, see [evenOdd]. */
+    var isEvenOdd = false
+        private set
+
     private var lastX = 0f
     private var lastY = 0f
     private var startX = 0f
     private var startY = 0f
+
+    /**
+     * Fills this path by the even-odd rule, SVG's `fill-rule="evenodd"` and Android's
+     * `fillType="evenOdd"`: a point is inside if a line from it to the outside crosses the
+     * outline an odd number of times. With [on] false it is the non-zero rule again, which a
+     * path starts with. Strokes look the same either way.
+     */
+    fun evenOdd(on: Boolean = true): Path = apply {
+        if (isEvenOdd == on) return@apply
+        isEvenOdd = on
+        platformPath = null
+        revision++
+    }
 
     fun moveTo(x: Float, y: Float): Path = apply {
         add(Verb.Move, 2)
@@ -151,9 +172,9 @@ class Path {
         coordinateArray[coordinateCount++] = y
     }
 
-    /** A number that is the same for paths with the same verbs and coordinates. */
+    /** A number that is the same for paths with the same verbs, coordinates and fill rule. */
     internal fun outlineHash(): Int {
-        var hash = verbCount
+        var hash = if (isEvenOdd) verbCount.inv() else verbCount
         for (i in 0 until verbCount) hash = hash * 31 + verbArray[i].ordinal
         for (i in 0 until coordinateCount) hash = hash * 31 + coordinateArray[i].toBits()
         return hash

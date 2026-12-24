@@ -380,6 +380,29 @@ class PipelinesTest {
         }
     }
 
+    /** Fills by the even-odd rule: rings, a star that crosses itself, its stroke, and paths to cut with. */
+    @Test
+    fun evenOddPaths() {
+        fun rings() = Path().apply {
+            for (r in listOf(40f, 28f, 16f, 5f)) {
+                moveTo(50f - r, 50f).arcTo(r, r, 0f, false, true, 50f + r, 50f).arcTo(r, r, 0f, false, true, 50f - r, 50f).close()
+            }
+        }
+        fun star() = Path().moveTo(50f, 8f).lineTo(75f, 85f).lineTo(10f, 38f).lineTo(90f, 38f).lineTo(25f, 85f).close()
+        val sunset = listOf(LinearGradient.Stop(0f, rgb(0xFAC74D)), LinearGradient.Stop(1f, rgb(0x59338C)))
+        check("even-odd", 320, 200) {
+            vector(rings().evenOdd(), 0f, 0f, 1f, 1f, rgb(0x2F6FEB), null, 0f)
+            vector(star().evenOdd(), 100f, 0f, 1f, 1f, rgb(0xD63B30), null, 0f)
+            // Beside it by the rule it starts with, and as a line, which knows no rule.
+            vector(star(), 200f, 0f, 1f, 1f, rgb(0xD63B30), null, 0f)
+            vector(star().evenOdd(), 0f, 100f, 1f, 1f, null, rgb(0x1B1D21), 2f)
+            val page = Path().moveTo(105f, 105f).lineTo(195f, 105f).lineTo(195f, 195f).lineTo(105f, 195f).close()
+            val cut = Path().apply { for (r in listOf(40f, 20f)) moveTo(150f - r, 150f).lineTo(150f, 150f - r).lineTo(150f + r, 150f).lineTo(150f, 150f + r).close() }
+            path(page, 0f, 0f, PathPaint(PathGradient.linear(105f, 105f, 195f, 195f, sunset), listOf(PathClip(listOf(cut.evenOdd())))))
+            path(star().evenOdd(), 210f, 100f, PathPaint(PathGradient.linear(0f, 0f, 100f, 100f, sunset)))
+        }
+    }
+
     /**
      * What a canvas draws hundreds of in a frame, without a path or an atlas mask for any. This
      * picture is little but edges, on which the two smooth differently (Skia by how much of a
