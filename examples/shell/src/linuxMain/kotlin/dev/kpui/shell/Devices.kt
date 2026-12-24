@@ -7,6 +7,8 @@ import kotlinx.coroutines.*
 internal class Devices(private val model: ShellModel, private val bus: Bus, private val onUi: suspend (() -> Unit) -> Unit) {
     private var adapter: String? = null
     private var batteryPath: String? = null
+    /** The profiles' service can take a minute to answer, and a connection serves one call at a time. */
+    private val profiles = Bus(system = true)
 
     suspend fun readBluetooth() {
         val objects = bus.call(BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")?.firstOrNull() as? Map<*, *>
@@ -93,18 +95,26 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
                 if (one?.get("ChargeThresholdSupported") == true) one["ChargeThresholdEnabled"] == true else null,
             )
         }
-        val power = bus.properties(PROFILES, "/org/freedesktop/UPower/PowerProfiles", PROFILES)
-        val profiles = (power?.get("Profiles") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("Profile") as? String }
+        onUi { model.battery = battery }
+    }
+
+    /**
+     * Asks for the power profiles, which starts their service where it does not run yet. systemd
+     * has that wait for the whole machine to be up, so for the network too: up to a minute
+     * after somebody signed in.
+     */
+    suspend fun readProfiles() {
+        val power = profiles.call(PROFILES, PROFILES_PATH, Bus.PROPERTIES, "GetAll", "s", PROFILES, seconds = 90)?.firstOrNull() as? Map<*, *>
+        val names = (power?.get("Profiles") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("Profile") as? String }
         onUi {
-            model.battery = battery
-            model.profiles = profiles
+            model.profiles = names
             model.profile = power?.get("ActiveProfile") as? String ?: ""
         }
     }
 
     suspend fun setProfile(name: String) {
-        bus.set(PROFILES, "/org/freedesktop/UPower/PowerProfiles", PROFILES, "ActiveProfile", "s", name)
-        readPower()
+        profiles.set(PROFILES, PROFILES_PATH, PROFILES, "ActiveProfile", "s", name)
+        readProfiles()
     }
 
     suspend fun limitCharging(on: Boolean) {
@@ -120,5 +130,6 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         const val UPOWER = "org.freedesktop.UPower"
         private const val UPOWER_DEVICE = "org.freedesktop.UPower.Device"
         const val PROFILES = "org.freedesktop.UPower.PowerProfiles"
+        const val PROFILES_PATH = "/org/freedesktop/UPower/PowerProfiles"
     }
 }

@@ -128,6 +128,11 @@ it takes 0.02 to 0.07 s of processor time a minute and wakes about three times a
 Kotlin's garbage collector, which comes every ten seconds even where there is nothing to collect,
 is told to wait for garbage instead (`main`).
 
+Right after the machine started, a service may answer late: systemd starts the one for the power
+profiles only once everything else is up, the network included. So the windows and the
+applications are read on a thread apart from the services, and the profiles by themselves; until
+Hyprland said which monitor is in use, a panel opened with a key is on the first.
+
 With NVIDIA's driver there is a thread `[vkps] Update` in the process that wakes as often as the
 screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen (driver 620.85).
 It is the driver's own, runs while nothing is drawn, and neither another present mode nor giving

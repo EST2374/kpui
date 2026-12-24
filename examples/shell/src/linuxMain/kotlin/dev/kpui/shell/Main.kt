@@ -131,6 +131,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
             docks.remove(gone)?.close()
             if (model.panelScreen == gone) model.close()
         }
+        // Until the compositor says which one is in use, and where it never does: a panel opened with a key needs one to be on.
+        if (screens.none { it.name == model.focusedScreen }) model.focusedScreen = screens.first().name
         for (screen in screens) {
             // One that is only being set up has no size yet.
             if (screen.height <= 0) continue

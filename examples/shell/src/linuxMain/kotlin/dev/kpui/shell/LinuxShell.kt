@@ -115,8 +115,8 @@ internal class LinuxShell : ShellSystem {
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, machine, ::onUi)
         followClock { model.followMinute() }
-        scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
-        scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
+        scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
+        scope.launch { model.wallpapers = withContext(Threads.desk) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -124,6 +124,8 @@ internal class LinuxShell : ShellSystem {
         readMedia = watcher { readPlayer() }
         readBluetooth = watcher { devices.readBluetooth() }
         readPower = watcher { devices.readPower() }
+        // Its service may only start with the first question, and at the machine's start late: that has a thread of its own to wait on.
+        val readProfiles = watcher(on = Kpui.uiDispatcher) { Threads.aside { devices.readProfiles() } }
         // One try to connect is a dozen changes within a tenth of a second.
         val readNetwork = watcher(settle = 400) { connections.read() }
         val readLight = watcher { readLights() }
@@ -144,11 +146,12 @@ internal class LinuxShell : ShellSystem {
             system = true, names = emptyList(),
             rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
                 "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'" +
-                "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${Devices.BLUEZ}'",
+                listOf(Devices.BLUEZ, Devices.PROFILES).map { "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='$it'" },
             onCall = { agent.call(it) },
             onConnect = { agent.register(changes) },
         ) {
             when {
+                it.member == "NameOwnerChanged" && it.args.firstOrNull() == Devices.PROFILES || it.path == Devices.PROFILES_PATH -> readProfiles()
                 it.member == "NameOwnerChanged" -> if (it.args.getOrNull(2) == "") agent.lost() else { agent.register(changes); readBluetooth() }
                 it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
                 it.path.startsWith("/org/freedesktop/UPower") -> readPower()
@@ -165,8 +168,8 @@ internal class LinuxShell : ShellSystem {
 
         if (hyprland != null) {
             // A change of workspace is several events at once, and one look shows them all.
-            val readWindows = watcher(millis = NEVER, settle = 0) { readWindows(hyprland) }
-            val readLayout = watcher(millis = NEVER) { readLayout(hyprland) }
+            val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows(hyprland) }
+            val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout(hyprland) }
             Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() else if (name == "activelayout" || name == "configreloaded") readLayout() } }
         }
         scope.launch {
@@ -188,11 +191,11 @@ internal class LinuxShell : ShellSystem {
      * every [millis] in case nobody called. Changes come in bunches: it waits [settle]
      * milliseconds for the rest of one.
      */
-    private fun watcher(millis: Long = FALLBACK, settle: Long = 60, read: suspend () -> Unit): () -> Unit {
+    private fun watcher(millis: Long = FALLBACK, settle: Long = 60, on: CoroutineDispatcher = Threads.reads, read: suspend () -> Unit): () -> Unit {
         val asked = Channel<Unit>(Channel.CONFLATED)
         scope.launch {
             while (true) {
-                withContext(Threads.reads) { read() }
+                withContext(on) { read() }
                 if (millis == NEVER) asked.receive() else withTimeoutOrNull(millis) { asked.receive() }
                 if (settle > 0) delay(settle)
             }
@@ -805,8 +808,8 @@ internal class LinuxShell : ShellSystem {
                 onUi { model.emojis = list }
             }
             panel == Panel.Monitors -> readMonitors()
-            panel == Panel.Wallpapers -> scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
-            panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
+            panel == Panel.Wallpapers -> scope.launch { model.wallpapers = withContext(Threads.desk) { readWallpapers() } }
+            panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
             panel == Panel.Control && page == Page.Audio -> readAudio()

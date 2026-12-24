@@ -3,15 +3,8 @@ package dev.kpui.shell
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import platform.posix.SIGTERM
-import platform.posix.getpid
-import platform.posix.kill
-import platform.posix.remove
-import platform.posix.setenv
-import platform.posix.unsetenv
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,8 +12,7 @@ import kotlin.test.assertNull
 
 /** BlueZ's questions over a bus of the test's own; without a `dbus-daemon` there is nothing to ask over. */
 class BluetoothAgentTest {
-    private val socket = "/tmp/kpui-shell-bus-${getpid()}"
-    private val daemon = output("dbus-daemon --session --fork --nopidfile --print-pid --address=unix:path=$socket")?.trim()?.toIntOrNull()
+    private val own = OwnSystemBus()
 
     private val system: ShellSystem = object : ShellSystem {
         override fun answer(pairing: Pairing, code: String?) { agent.answer(pairing, code) }
@@ -30,25 +22,19 @@ class BluetoothAgentTest {
     private val agent: BluetoothAgent = BluetoothAgent(model, { "Phone" }) { questions.trySend(it) }
 
     @AfterTest
-    fun cleanUp() {
-        daemon?.let { kill(it, SIGTERM) }
-        unsetenv("DBUS_SYSTEM_BUS_ADDRESS")
-        remove(socket)
-    }
+    fun cleanUp() = own.end()
 
     @Test
     fun answersBluezOnceTheUserDid() = runBlocking {
-        if (daemon == null) return@runBlocking
-        setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=$socket", 1)
+        if (!own.runs) return@runBlocking
         val registered = CompletableDeferred<String>()
         val bluez = BusListener(system = true, names = listOf("org.bluez"), rules = emptyList(), onCall = {
             if (it.member == "RegisterAgent") registered.complete(it.sender)
             "" to emptyList()
         }) {}
         Threads.forever("test-bluez") { bluez.run() }
-        val bus = Bus(system = true)
         withTimeout(20_000) {
-            while (bus.call("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", "s", "org.bluez")?.first() != true) delay(20)
+            own.waitFor("org.bluez")
             lateinit var listener: BusListener
             listener = BusListener(system = true, names = emptyList(), rules = emptyList(), onCall = agent::call, onConnect = { agent.register(listener) }) {}
             Threads.forever("test-agent") { listener.run() }
