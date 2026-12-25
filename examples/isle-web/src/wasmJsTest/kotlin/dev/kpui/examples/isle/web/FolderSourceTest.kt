@@ -179,7 +179,7 @@ class FolderSourceTest {
     }
 }
 
-private fun emptyFolder(name: String): Promise<JsAny> = js(
+internal fun emptyFolder(name: String): Promise<JsAny> = js(
     """(async () => {
         const all = await navigator.storage.getDirectory();
         await all.removeEntry(name, { recursive: true }).catch(() => {});

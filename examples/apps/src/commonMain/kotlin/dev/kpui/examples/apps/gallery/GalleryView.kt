@@ -71,7 +71,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 
     private fun askDelete(album: Album) =
-        ask("Delete the album \"${album.name}\"?", "Only the album goes. Its photos and videos stay on the phone.", "Delete album") { model.deleteAlbum(album) }
+        ask("Delete the album \"${album.name}\"?", "Only the album goes. Its photos and videos stay ${if (model.source.folderName == null) "on the phone" else "where they are"}.", "Delete album") { model.deleteAlbum(album) }
 
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
@@ -116,7 +116,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
                 row(); itemsCenter(); h(60.px); px(20.px); flexNone()
-                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(24.px); weight(FontWeight.Medium) }
+                text(if (model.tab == GalleryTab.Albums) "Albums" else model.source.folderName ?: "Photos") { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
                 child(feedback)
                 if (model.access.allowed) {
                     div {
@@ -134,13 +134,21 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     }
                 }
                 // The trash is under the albums, as the phone's gallery keeps it in its menu.
-                if (model.tab == GalleryTab.Albums && model.canChange) {
+                if (model.tab == GalleryTab.Albums && model.source.canTrash) {
                     div {
                         id("open-trash")
                         size(44.px); center(); flexNone(); cursorPointer()
                         role(Role.Button); label("Trash")
                         onClick { model.openTrash() }
                         icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                    }
+                }
+                val others = model.source.others
+                if (others.isNotEmpty()) div {
+                    flexNone()
+                    headerButton("photos-more", GalleryIcons.More, "More") { othersOpen = !othersOpen }
+                    menu(othersOpen, onClose = { othersOpen = false }, placement = Placement.BelowEnd) {
+                        for (place in others) item(place.name) { model.open(place) }
                     }
                 }
             }
@@ -208,7 +216,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // Out of the album and not deleted, so nothing asks before it: the line that says so has an Undo.
             action("selection-remove", GalleryIcons.TakeOut, "Take out", "Take out of the album") { model.removeFromAlbum(model.selection) }
         }
-        if (model.canChange) action("selection-trash", GalleryIcons.Trash, "Delete") {
+        if (model.source.canTrash) action("selection-trash", GalleryIcons.Trash, "Delete") {
             val items = model.selection
             ask("Move ${countedMedia(items)} to the trash?", "They stay there for 30 days, then they are deleted for good.", "Move to trash") { model.trashSelected() }
         }
@@ -375,7 +383,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        text("Items are deleted for good after 30 days. The phone's own gallery may keep a trash of its own, which is not shown here.") {
+        text("Items are deleted for good after 30 days." + if (model.source.folderName == null) " The phone's own gallery may keep a trash of its own, which is not shown here." else "") {
             px(16.px); pb(10.px); size(12.px); color(palette.textMuted); flexNone()
         }
         if (items.isEmpty()) {
@@ -437,6 +445,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         mediaGrid("album-grid", albumGridList) { model.albumRows(it) }
         if (model.selecting) selectionActions()
     }
+
+    // Whether the menu with the other places for photos is open.
+    private var othersOpen by state(false)
 
     // Whether the menu of the own album open is.
     private var albumMenuOpen by state(false)
@@ -665,7 +676,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.grid() {
         if (model.loaded && model.media.isEmpty()) {
             div {
-                emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
+                if (model.source.folderName == null) emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
+                else emptyPage("No photos here.", "Neither this folder nor those in it have pictures or videos.")
+            }
+            return
+        }
+        val progress = model.source.progress
+        if (!model.loaded && progress != null) {
+            val palette = theme.palette
+            div {
+                flex1(); center()
+                text("${progress.first} of ${progress.second} photos read.") { size(14.px); color(palette.textMuted) }
             }
             return
         }
@@ -956,7 +977,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     row(); itemsCenter(); gap(3.px); px(5.px); py(2.px); rounded(4.px)
                     bg(rgb(0x000000).withAlpha(0.35f))
                     icon(AppIcons.Play) { size(10.px); color(rgb(0xFFFFFF)) }
-                    text(model.durationOf(item.durationMillis)) { size(11.px); weight(FontWeight.SemiBold); color(rgb(0xFFFFFF)) }
+                    if (item.durationMillis > 0) text(model.durationOf(item.durationMillis)) { size(11.px); weight(FontWeight.SemiBold); color(rgb(0xFFFFFF)) }
                 }
             }
         }
@@ -1323,8 +1344,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun Div.pictureLayers(item: MediaItem, zoomed: Boolean, playing: Boolean) {
             val picture = model.source.picture(item)
             val thumbnail = model.source.thumbnail(item)
+            // Of an unknown size its box is the whole stage, which would cut it.
+            val fit = if (item.width > 0 && item.height > 0) ObjectFit.Cover else ObjectFit.Contain
             if (picture.key in unreadable) {
-                img(thumbnail) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+                img(thumbnail) { absolute(); inset(0.px); fit(fit) }
                 // A video plays without its thumbnail.
                 if (item.video) {
                     videoLayers(item)
@@ -1342,7 +1365,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // at the most; tiles of a 200 MP photo at the zoom's resolution are K9's.
             val request = CappedPicture(picture, if (zoomed) ZOOMED_PIXELS else Long.MAX_VALUE) { key -> unreadable = unreadable + key }
             img(request) {
-                absolute(); inset(0.px); fit(ObjectFit.Cover)
+                absolute(); inset(0.px); fit(fit)
                 placeholder(thumbnail)
                 if (!item.video) play(playing)
             }
@@ -1356,8 +1379,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun Div.videoLayers(item: MediaItem) {
             val video = model.video?.takeIf { it.item.id == item.id }
             val key = video?.player?.key
+            val elsewhere = video != null && key == null && model.source.playsElsewhere
             when {
-                video != null && video.failed -> div {
+                video != null && video.failed && !elsewhere -> div {
                     absolute(); inset(0.px); center(); col(); gap(6.px); p(24.px)
                     bg(Black.withAlpha(0.6f))
                     text("This video cannot be played") { size(15.px); color(White) }
@@ -1376,7 +1400,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         // Beside the page in front it only says what it is; ended, it plays again.
                         if (video != null) {
                             cursorPointer()
-                            onClick { video.play() }
+                            onClick { if (elsewhere) model.openWith() else video.play() }
                         }
                         icon(AppIcons.Play) { size(28.px); color(White) }
                     }
@@ -1410,7 +1434,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         roundButton("viewer-more", GalleryIcons.More, "More") { menuOpen = !menuOpen }
                         menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                             item("Details") { model.openDetails() }
-                            item("Set as wallpaper") { model.setAsWallpaper() }
+                            if (model.source.canSetAsWallpaper) item("Set as wallpaper") { model.setAsWallpaper() }
                             item("Add to an album") { addToAlbum(listOf(item)) }
                             if (model.album?.own == true) item("Take out of this album") { model.removeFromAlbum(listOf(item)) }
                             if (model.isChosenCover) {
@@ -1442,7 +1466,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
                         if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                         barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
-                        barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") {
+                        if (model.source.canTrash) barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") {
                             ask("Move to the trash?", "The ${if (item.video) "video" else "photo"} stays there for 30 days, then it is deleted for good.", "Move to trash") { model.trashShown() }
                         }
                     }
@@ -1526,7 +1550,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             line("Resolution", "${item.width} × ${item.height} ($mp MP)")
         }
         line("Size", model.sizeOf(item.bytes))
-        if (item.video) line("Length", model.durationOf(item.durationMillis))
+        if (item.video && item.durationMillis > 0) line("Length", model.durationOf(item.durationMillis))
         // What the photo's own data says, once it is read.
         val info = model.infoOf(item)
         if (info != null) {

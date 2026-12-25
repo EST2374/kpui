@@ -19,9 +19,7 @@ import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.db.DbModel
 import dev.kpui.examples.apps.db.DbView
 import dev.kpui.examples.apps.db.SampleDatabase
-import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MediaItem
-import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.health.HealthView
 import dev.kpui.examples.apps.health.SampleUse
 import dev.kpui.examples.apps.logs.LogModel
@@ -62,7 +60,6 @@ import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.gallery.GalleryView
-import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 
 /** What an app is started with in the page. */
 internal class WebHost(
@@ -111,7 +108,8 @@ internal class WebApp(
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
  * and gone when the page is loaded again. The notes, the calendar and the contacts begin with
  * samples too, and keep what is written into them in the browser ([KeptFiles]). The files app opens
- * a folder of the user's own beside its samples ([FilesPage]). The calculator counts, the clock and
+ * a folder of the user's own beside its samples ([FilesPage]), and so does the photos app
+ * ([PhotosPage]). The calculator counts, the clock and
  * the calendar go by the browser's time, and the weather and the map are the real ones unless the
  * page is opened with `?sample`.
  *
@@ -179,10 +177,9 @@ internal val webApps: List<WebApp> = listOf(
         installMusicKeys()
         RunningApp(MusicView())
     },
-    WebApp(entry("photos", "Photos", "Albums, search and an editor, with made-up pictures", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
-        val media = SampleMedia(now(), picture = ::landscape, toImage = ::imageOf, pixelSide = 800)
-        val model = GalleryModel(host.asker, media, BrowserDates, settings = Kpui.settings("photos"))
-        RunningApp(PhotosView(model), resume = model::resume)
+    WebApp(entry("photos", "Photos", "Albums, search and an editor, for made-up pictures or a folder of yours", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
+        val page = PhotosPage(host.asker)
+        RunningApp(page, resume = page::resume)
     },
     WebApp(entry("camera", "Camera", "Photo and video, with a made-up camera", ToolboxIcons.Camera, "video"), "Media", 250f) {
         val camera = SampleCamera(pictures = { taken -> LandscapeRequest(taken) })

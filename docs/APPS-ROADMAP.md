@@ -886,6 +886,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
+**In the browser** (2026-12-25): the page of the example apps (`/try/?app=photos`) opens a
+folder of the user's own beside the made-up photos, with the folders in it as albums
+(`FolderMedia` on what the files app has for that, W4). When, where and with what a photo was
+taken is in its first 128 KB, which `PhotoHead` reads in common code; other files go by when they
+were changed. In Chromium's browsers the editor saves its copies into the folder and the trash is
+the one the files app has there; Firefox and Safari hand the files over to be looked at, and the
+app offers neither. Favourites are kept by the page, since a file has no place for them. A video
+shows its first picture and plays in a tab: a page cannot put a player among kpui's elements yet.
+6,000 photos take 6 to 7 seconds at every visit, and the app counts along. `PhotoHeadTest`;
+`FolderMediaTest` on the browser's own storage, in Chrome and Firefox.
+
 ## Messages
 
 ### S1 · Reading the phone's messages
