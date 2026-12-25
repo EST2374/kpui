@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a permission whose question the user closed without an answer (back, or
+  a tap beside it) is `Denied`, not `DeniedForGood`: the app may ask again. So far it sent the
+  user to the settings instead.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
