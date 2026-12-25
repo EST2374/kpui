@@ -213,8 +213,16 @@ class NotesModel(
 
     /** Opens [note], to read or to write as [reading] says. */
     fun open(note: Note) {
+        val screen = NotesScreen.Open(note.name)
+        // Its card tapped again, beside it: what is being written goes on.
+        if (nav.top == screen) return
         startDraft(note, new = false, read = reading)
-        nav.push(NotesScreen.Open(note.name))
+        showFromList(screen)
+    }
+
+    // On a tablet the list stays beside what is open, whose place [screen] takes then.
+    private fun showFromList(screen: NotesScreen) {
+        if (nav.canPop) nav.reset(listOf(NotesScreen.List, screen)) else nav.push(screen)
     }
 
     /** Starts a new note, with [title] and [body] when another app shared them, and opens it. */
@@ -558,13 +566,13 @@ class NotesModel(
     /** Opens the account the notes sync with. */
     fun openAccount() {
         saveNow()
-        nav.push(NotesScreen.Account)
+        showFromList(NotesScreen.Account)
     }
 
     /** Opens the trash. */
     fun openTrash() {
         saveNow()
-        nav.push(NotesScreen.Trash)
+        showFromList(NotesScreen.Trash)
     }
 
     /** Takes [note] out of the trash, back to the notes as last changed now. */
