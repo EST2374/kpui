@@ -96,6 +96,74 @@ class PagerTest {
         assertEquals(null, again["A0"])
     }
 
+    @Test
+    fun aSwipeDoesNotClickWhatItBeganOn() {
+        val clicks = ArrayList<Int>()
+        val (window, view, _) = window { view ->
+            pager(count = 3, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                div { size(200.px); onClick { clicks += index }; text("Page $index") }
+            }
+        }
+        // The page follows the finger, so what it pressed is still under it when it lifts after a rest.
+        fun swipe(from: Float, to: Float, at: Long) {
+            window.touchDown(0, from, 30f, at)
+            window.redraw(at)
+            window.touchMove(0, (from + to) / 2f, 30f, at + 200)
+            window.redraw(at + 200)
+            window.touchMove(0, to, 30f, at + 400)
+            window.redraw(at + 400)
+            window.touchUp(0, to, 30f, at + 900)
+        }
+        swipe(150f, 20f, 1_000)
+        assertEquals(1, view.page)
+        assertEquals(emptyList(), clicks, "a page that turned was not tapped")
+        window.redraw(3_000)
+        window.redraw(4_000)
+        swipe(100f, 40f, 5_000)
+        assertEquals(1, view.page)
+        assertEquals(emptyList(), clicks, "nor one that was let go of halfway")
+        window.redraw(7_000)
+        window.redraw(8_000)
+        swipe(30f, 33f, 9_000)
+        assertEquals(listOf(1), clicks, "a finger that trembles taps")
+    }
+
+    private fun turning() = window { view ->
+        pager(count = 9, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index -> text("Page $index") }
+    }
+
+    @Test
+    fun whereTheFingerLiftsCountsWithoutAMoveThere() {
+        val (window, view, _) = turning()
+        window.touchDown(0, 180f, 30f, 1_000)
+        window.touchMove(0, 120f, 30f, 1_300)
+        window.touchUp(0, 40f, 30f, 2_500)
+        assertEquals(1, view.page, "past the middle where it lifted")
+        window.redraw(3_000)
+        window.redraw(4_000)
+        // Nothing at all between the touch and the lift.
+        window.touchDown(0, 180f, 30f, 5_000)
+        window.touchUp(0, 40f, 30f, 6_500)
+        assertEquals(2, view.page)
+    }
+
+    @Test
+    fun aFlickThatCatchesThePagerOnItsWayTurnsTheNextPage() {
+        val (window, view, _) = turning()
+        fun flick(by: Float, at: Long) {
+            window.touchDown(0, 100f, 30f, at)
+            for (step in 1..3) window.touchMove(0, 100f + by * step / 3f, 30f, at + step * 10)
+            window.touchUp(0, 100f + by, 30f, at + 30)
+            window.redraw(at + 31)
+        }
+        window.redraw(1_000)
+        // A short way each time, begun long before the page before it is in place.
+        for (n in 0 until 4) flick(-30f, 1_000L + n * 60)
+        assertEquals(4, view.page)
+        for (n in 0 until 3) flick(30f, 1_300L + n * 60)
+        assertEquals(1, view.page, "and back")
+    }
+
     // -----------------------------------------------------------------------------------------
     // What is shown and what is built
     // -----------------------------------------------------------------------------------------
@@ -176,8 +244,8 @@ class PagerTest {
         window.mouseUp(60f, 100f)
         // Without a flick the pager keeps the page the position is less than half into, and
         // glides back within its settle time.
-        assertEquals(200f, window.redraw(200L).pageXs()["Page 1"])
-        assertEquals(0f, window.redraw(200L).pageXs()["Page 0"])
+        assertEquals(200f, window.redraw(360L).pageXs()["Page 1"])
+        assertEquals(0f, window.redraw(360L).pageXs()["Page 0"])
         assertEquals(emptyList<Int>(), view.changes, "going back reports nothing")
     }
 
@@ -254,6 +322,24 @@ class PagerTest {
         // The settle glides the rest of the way, and is over within its longest time.
         val midway = window.redraw(60L).pageXs()["Page 1"]!!
         assertTrue(midway in 0f..200f, "page 1 gliding at $midway")
+        assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
+    }
+
+    @Test
+    fun aPageGoesOnAsFastAsTheFingerWas() {
+        val (window, view, _) = window { view ->
+            pager(count = 6, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                text("Page $index")
+            }
+        }
+        window.redraw(0L)
+        window.mouseDown(150f, 100f)
+        window.mouseMove(40f, 100f)
+        assertEquals(90f, window.redraw(16L).pageXs()["Page 1"])
+        window.withReleaseVelocity(-500f, 0f) { window.mouseUp(40f, 100f) }
+        // 4 px in 8 ms are the finger's. A glide of a fixed length began four times as fast.
+        val moved = 90f - window.redraw(24L).pageXs()["Page 1"]!!
+        assertTrue(moved in 3.5f..8f, "moved $moved px")
         assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
     }
 

@@ -133,6 +133,8 @@ class Lighting(
  *
  * A mesh that lies wholly outside the view is left out as a whole, before any of its vertices
  * is moved: what is behind the camera costs next to nothing.
+ * Of one that moves and reaches in, the triangles beside the canvas are left out before they
+ * are lit and sorted, so a long row of houses that goes by costs little more than those in sight.
  */
 class Scene3DScope internal constructor() {
     /** The camera of the scene being drawn. */
@@ -299,6 +301,9 @@ class Scene3DScope internal constructor() {
     private var depths = FloatArray(256)
     private var nearest = 0f
     private var furthest = 0f
+    // The same for the corners of the triangles left out beside the canvas ([beside]), along z.
+    private var besideNear = 0f
+    private var besideFar = 0f
     private var triangles = 0
     private var castTriangles = 0
 
@@ -435,6 +440,10 @@ class Scene3DScope internal constructor() {
         vertices = 0
         triangles = 0
         castTriangles = 0
+        nearest = Float.MAX_VALUE
+        furthest = -Float.MAX_VALUE
+        besideNear = -Float.MAX_VALUE
+        besideFar = 0f
         near = camera.near
         far = camera.far
         val f = 1f / tan(camera.fieldOfView * PI.toFloat() / 360f)
@@ -994,6 +1003,13 @@ class Scene3DScope internal constructor() {
             shown.fill(HIDDEN, 0, mesh.triangleCount)
         }
         val shown = shown
+        // What lies wholly beside the canvas is not worth its light, its band and its place in
+        // the order. Kept for later frames it may be, which can have a wider canvas. Four pixels
+        // to spare, for a band that still reaches in.
+        val whole = keeping != null
+        val edgeX = focalX / (1f + 4f * pixel * focalX)
+        val edgeY = focalY / (1f + 4f * pixel * focalY)
+        var alone = true
         for (t in 0 until mesh.triangleCount) {
             val a = base + indices[t * 3]
             val b = base + indices[t * 3 + 1]
@@ -1012,6 +1028,15 @@ class Scene3DScope internal constructor() {
             val facing = (e1y * e2z - e1z * e2y) * ax + (e1z * e2x - e1x * e2z) * ay + (e1x * e2y - e1y * e2x) * az
             // A rim lies flat on the ground and is seen from above; its corners go either way.
             if (!rim && (if (mirrored) facing <= 0f else facing >= 0f)) continue
+            if (!whole && aIn && bIn && cIn && beside(a, b, c, edgeX, edgeY)) {
+                if (smooth) shown[t] = BESIDE
+                // The first one stays, so that its layer is one of the frame's whatever moves
+                // out of sight: the layers in use are what the depths are shared out among.
+                if (alone) { alone = false } else { pass(a, b, c); continue }
+                used[a] = true; used[b] = true; used[c] = true
+                keep(a, b, c, level)
+                continue
+            }
             used[a] = true; used[b] = true; used[c] = true
             if (smooth) shown[t] = if (aIn && bIn && cIn) SHOWN else CUT
             if (aIn && bIn && cIn) {
@@ -1032,6 +1057,29 @@ class Scene3DScope internal constructor() {
         }
     }
 
+    /** Whether a triangle before the camera lies wholly beyond one of the canvas' four edges. */
+    private fun beside(a: Int, b: Int, c: Int, edgeX: Float, edgeY: Float): Boolean {
+        val az = vz[a]; val bz = vz[b]; val cz = vz[c]
+        val ax = vx[a] * edgeX; val bx = vx[b] * edgeX; val cx = vx[c] * edgeX
+        if ((ax < az && bx < bz && cx < cz) || (ax > -az && bx > -bz && cx > -cz)) return true
+        val ay = vy[a] * edgeY; val by = vy[b] * edgeY; val cy = vy[c] * edgeY
+        return (ay < az && by < bz && cy < cz) || (ay > -az && by > -bz && cy > -cz)
+    }
+
+    /**
+     * Leaves a triangle out, but not the distances it spans: the order and the depths of all
+     * others are relative to those, and what stands still is only merged ([merge]) while they
+     * stay the same.
+     */
+    private fun pass(a: Int, b: Int, c: Int) {
+        val az = vz[a]; val bz = vz[b]; val cz = vz[c]
+        val distance = -(az + bz + cz) / 3f
+        if (distance < nearest) nearest = distance
+        if (distance > furthest) furthest = distance
+        besideNear = max(besideNear, max(az, max(bz, cz)))
+        besideFar = min(besideFar, min(az, min(bz, cz)))
+    }
+
     /**
      * Adds the band along the outline of [mesh], whose vertices begin at [base]: from each edge
      * between a triangle that shows and one that does not, a pixel outwards, where it is gone.
@@ -1045,7 +1093,7 @@ class Scene3DScope internal constructor() {
             val other = edges[e * 4 + 3]
             val one = shown[first]
             val two = if (other >= 0) shown[other] else HIDDEN
-            if (one == two || one == CUT || two == CUT) continue
+            if ((one == HIDDEN) == (two == HIDDEN) || one == CUT || two == CUT || one == BESIDE || two == BESIDE) continue
             val t = if (one == SHOWN) first else other
             val corner = mesh.edgeCorner(e, one != SHOWN)
             val a = base + indices[t * 3 + corner]
@@ -1450,13 +1498,8 @@ class Scene3DScope internal constructor() {
         ensureTriangles(triangles + 1)
         val at = triangles * 3
         corners[at] = a; corners[at + 1] = b; corners[at + 2] = c
-        if (triangles == 0) {
-            nearest = distance; furthest = distance
-        } else if (distance < nearest) {
-            nearest = distance
-        } else if (distance > furthest) {
-            furthest = distance
-        }
+        if (distance < nearest) nearest = distance
+        if (distance > furthest) furthest = distance
         levels[triangles] = level
         if (level == CAST_LEVEL) castTriangles++
         depths[triangles] = distance
@@ -1577,12 +1620,8 @@ class Scene3DScope internal constructor() {
             if (entry.finish != null) { pictured = true; finished = true }
             if (entry.copied != entry.copiedBefore) { sameCalls = false; entry.copiedBefore = entry.copied }
             if (!entry.copied || entry.triangleCount == 0) continue
-            if (total == 0) {
-                nearest = entry.nearest; furthest = entry.furthest
-            } else {
-                if (entry.nearest < nearest) nearest = entry.nearest
-                if (entry.furthest > furthest) furthest = entry.furthest
-            }
+            if (entry.nearest < nearest) nearest = entry.nearest
+            if (entry.furthest > furthest) furthest = entry.furthest
             total += entry.triangleCount
             castTriangles += entry.castCount
         }
@@ -1678,6 +1717,10 @@ class Scene3DScope internal constructor() {
         val scaleY = halfH * focalY
         var wMax = 0f
         var wMin = Float.MAX_VALUE
+        if (besideFar < 0f) {
+            wMax = -1f / besideNear
+            wMin = -1f / besideFar
+        }
         for (i in 0 until vertices) {
             // Vertices behind the near plane are used by no triangle that is kept.
             if (!used[i]) continue
@@ -1821,7 +1864,8 @@ class Scene3DScope internal constructor() {
     ): Int {
         var out = 0
         var from = stillFrom
-        for (k in freshFrom..freshTo) {
+        var k = freshFrom
+        while (true) {
             val to = if (k == freshTo) stillTo else stillBefore(from, sortKeys[order[k]], callOf[order[k]], stillTo)
             if (to > from) {
                 stillXy.copyInto(xy, out * 6, from * 6, to * 6)
@@ -1831,21 +1875,38 @@ class Scene3DScope internal constructor() {
                 out += to - from
                 from = to
             }
-            if (k < freshTo) out = write(k, k + 1, xy, colors, depths, pictures, out)
+            if (k == freshTo) return out
+            // And those that follow before the next kept one.
+            val first = k++
+            while (k < freshTo && (from == stillTo || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
+            out = write(first, k, xy, colors, depths, pictures, out)
         }
-        return out
     }
 
-    /** The first kept triangle, from [from] on, that is not drawn before one with [key] of [call]. */
+    /**
+     * The first kept triangle, from [from] on, that is not drawn before one with [key] of
+     * [call]. It is mostly close by, so the steps grow from there until they pass it.
+     */
     private fun stillBefore(from: Int, key: Int, call: Int, to: Int = stillCount): Int {
         var low = from
-        var high = to
+        var high = from
+        var step = 1
+        while (high < to && stillComesBefore(high, key, call)) {
+            low = high + 1
+            high += step
+            step *= 2
+        }
+        if (high > to) high = to
         while (low < high) {
             val middle = (low + high) ushr 1
-            val other = stillKeys[middle]
-            if (other < key || (other == key && stillCalls[middle] < call)) low = middle + 1 else high = middle
+            if (stillComesBefore(middle, key, call)) low = middle + 1 else high = middle
         }
         return low
+    }
+
+    private fun stillComesBefore(at: Int, key: Int, call: Int): Boolean {
+        val other = stillKeys[at]
+        return other < key || (other == key && stillCalls[at] < call)
     }
 
     /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
@@ -2039,6 +2100,7 @@ class Scene3DScope internal constructor() {
         private const val HIDDEN: Byte = 0
         private const val SHOWN: Byte = 1
         private const val CUT: Byte = 2
+        private const val BESIDE: Byte = 3
 
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)

@@ -168,6 +168,72 @@ class StepLogTest {
         assertTrue(settings["recent"]!!.startsWith("kpui-steps 1\n"))
     }
 
+    private fun find(steps: Int, from: Long, to: Long) = log.find(steps, from, to, vienna)
+
+    @Test
+    fun theOneThatSawMoreOfAWalkCounts() {
+        val nine = at(wednesday, 9)
+        read(1000, at(wednesday, 8))
+        log.watch()
+        assertTrue(read(1010, nine))
+        assertTrue(find(30, nine, nine + 20_000))
+        assertEquals(30, log.total(wednesday))
+        // The counter was silent and tells of the same steps later.
+        assertFalse(read(1020, nine + 60_000))
+        assertTrue(read(1040, nine + 80_000))
+        assertEquals(40, log.total(wednesday), "the counter is ahead")
+        assertTrue(find(5, nine + 80_000, nine + 85_000))
+        assertEquals(40, log.total(wednesday))
+        assertTrue(find(15, nine + 85_000, nine + 95_000))
+        assertEquals(50, log.total(wednesday))
+        // The next walk begins with nothing.
+        log.watch()
+        assertTrue(read(1050, at(wednesday, 10)))
+        assertEquals(60, log.total(wednesday))
+    }
+
+    @Test
+    fun foundStepsWaitForThePhonesCounter() {
+        val nine = at(wednesday, 9)
+        read(1000, at(wednesday, 8))
+        log.watch()
+        assertFalse(find(20, nine, nine + 12_000))
+        assertFalse(find(30, nine + 12_000, nine + 30_000))
+        assertEquals(0, log.total(wednesday))
+        assertTrue(read(1008, nine + 40_000))
+        assertEquals(50, log.total(wednesday), "a walk from its beginning")
+        // Its silence of a minute on a walk does no harm.
+        assertTrue(find(100, nine + 40_000, nine + 100_000))
+        assertEquals(150, log.total(wednesday))
+    }
+
+    @Test
+    fun aCarBringsNoSteps() {
+        val nine = at(wednesday, 9)
+        read(1000, at(wednesday, 8))
+        log.watch()
+        read(1100, nine)
+        // Four minutes after the walk to the car, and as long as the drive takes.
+        for (minute in 4L..34L) assertFalse(find(12, nine + minute * 60_000, nine + minute * 60_000 + 7_000))
+        assertEquals(100, log.total(wednesday))
+        log.watch()
+        assertTrue(read(1106, nine + 50 * 60_000L))
+        assertEquals(106, log.total(wednesday), "the drive is not counted with the walk after it")
+        assertFalse(find(12, nine + 60 * 60_000L, nine + 60 * 60_000L + 7_000))
+        assertEquals(31 * 12, log.refused)
+    }
+
+    @Test
+    fun aCounterThatKeepsItsStepsBackBearsThemOutLater() {
+        val nine = at(wednesday, 9)
+        read(1000, at(wednesday, 8))
+        log.watch()
+        for (ten in 0L..23L) assertFalse(find(18, nine + ten * 10_000, nine + ten * 10_000 + 10_000))
+        // Five minutes later it hands over what it counted, with the times of the steps.
+        for (ten in 1L..24L) read(1000 + ten * 10, nine + ten * 10_000)
+        assertEquals(24 * 18, log.total(wednesday))
+    }
+
     @Test
     fun deletingLeavesNothing() {
         read(0, at(wednesday - 70, 8))

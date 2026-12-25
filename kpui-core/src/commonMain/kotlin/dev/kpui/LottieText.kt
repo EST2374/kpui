@@ -170,19 +170,28 @@ internal class LottieText(
     /** What turns and grows around one point: 1 a letter, 2 a word, 3 a line, 4 the text. */
     private val grouping: Int,
     private val alignment: LottieProp?,
+    private val path: LottieTextPath?,
     private val glyph: (LottieFont, String) -> LottieGlyph?,
 ) {
     /** What it says at [frame]: a text changes at once, from one keyframe to the next. */
     fun documentAt(frame: Float): LottieTextDocument? = documents.lastOrNull { it.time <= frame } ?: documents.firstOrNull()
+
+    /** Whether any letter it shows at [frame] has no shape in the file. */
+    fun needsFont(frame: Float, measure: (LottieFont, String) -> Float): Boolean =
+        laidOut(documentAt(frame) ?: return false, measure).any { it.glyph == null && !it.text.isBlank() }
+
+    private fun laidOut(document: LottieTextDocument, measure: (LottieFont, String) -> Float): List<LottieLetter> =
+        document.laidOut ?: layOut(document, measure).also { document.laidOut = it }
 
     /**
      * The letters of [document] at [frame], in the order they are drawn. [measure] tells how wide
      * a system font sets a text at size 100, where the file has no outline of a letter.
      */
     fun letters(document: LottieTextDocument, frame: Float, measure: (LottieFont, String) -> Float): List<LottiePlacedLetter> {
-        val letters = document.laidOut ?: layOut(document, measure).also { document.laidOut = it }
+        val letters = laidOut(document, measure)
         if (letters.isEmpty()) return emptyList()
-        if (animators.isEmpty()) {
+        val walk = path?.at(frame)
+        if (animators.isEmpty() && walk == null) {
             return letters.map { LottiePlacedLetter(it, Matrix2D.translate(it.x, it.y), document.fill, document.stroke, document.strokeWidth) }
         }
         val last = letters.last()
@@ -199,6 +208,7 @@ internal class LottieText(
             }
         }
         val shifts = tracked(document, letters, holds, frame)
+        if (walk != null && walk.forced) spread(letters, shifts, walk)
         val align = alignment?.at(frame)
         val alignX = (align?.getOrElse(0) { 0f } ?: 0f) / 200f
         val alignY = (align?.getOrElse(1) { 0f } ?: 0f) / 100f * CAPITALS * document.size
@@ -219,7 +229,7 @@ internal class LottieText(
             val pivotX = (left + right) / 2f + (right - left) * alignX
             for (i in groupFrom until groupTo) {
                 val x = letters[i].x + shifts[i]
-                out.add(placed(document, letters[i], i, holds, frame, x, pivotX - x, alignY))
+                out.add(placed(document, letters[i], i, holds, frame, x, pivotX - x, alignY, walk))
             }
             groupFrom = groupTo
         }
@@ -263,9 +273,39 @@ internal class LottieText(
         return shifts
     }
 
+    /** Moves each line to the start of [walk] and its letters apart until the last one stands at the end. */
+    private fun spread(letters: List<LottieLetter>, shifts: FloatArray, walk: LottieTextPath.Walk) {
+        var from = 0
+        while (from < letters.size) {
+            var to = from + 1
+            while (to < letters.size && letters[to].line == letters[from].line) to++
+            var end = to
+            while (end > from + 1 && letters[end - 1].text.isBlank()) end--
+            val left = letters[from].x + shifts[from]
+            val width = letters[end - 1].x + shifts[end - 1] + letters[end - 1].advance - left
+            val gap = if (end - from > 1) (walk.length + walk.last - walk.first - width) / (end - from - 1) else 0f
+            for (i in from until to) shifts[i] += walk.first - left + (i - from) * gap
+            from = to
+        }
+    }
+
+    /**
+     * How far along [walk] a letter at 0 stands: a text starts at its beginning, ends at its end
+     * or has its middle there, and the box of one that is wrapped does.
+     */
+    private fun begin(document: LottieTextDocument, walk: LottieTextPath.Walk): Float {
+        if (walk.forced) return 0f
+        val room = walk.length - (document.box?.width ?: 0f)
+        return -(document.box?.x ?: 0f) + when (document.justify) {
+            1 -> room + walk.last
+            2 -> (room + walk.first + walk.last) / 2f
+            else -> walk.first
+        }
+    }
+
     private fun placed(
         document: LottieTextDocument, letter: LottieLetter, index: Int, holds: Array<FloatArray>, frame: Float,
-        x: Float, pivotX: Float, pivotY: Float,
+        x: Float, pivotX: Float, pivotY: Float, walk: LottieTextPath.Walk?,
     ): LottiePlacedLetter {
         var moveX = 0f; var moveY = 0f
         var anchorX = 0f; var anchorY = 0f
@@ -304,7 +344,14 @@ internal class LottieText(
             m = Matrix2D.rotate(axis).times(shear).times(Matrix2D.rotate(-axis)).times(m)
         }
         if (turn != 0f) m = Matrix2D.rotate(turn).times(m)
-        m = Matrix2D.translate(x + moveX + pivotX, letter.y + moveY + pivotY).times(m)
+        if (walk == null) {
+            m = Matrix2D.translate(x + moveX + pivotX, letter.y + moveY + pivotY).times(m)
+        } else {
+            // The middle of the letter stands on the path, whatever it turns around.
+            val middle = if (grouping == 1) pivotX else letter.advance / 2f
+            m = walk.matrix(begin(document, walk) + x + moveX + middle)
+                .times(Matrix2D.translate(pivotX - middle, letter.y - (document.box?.y ?: 0f) + moveY + pivotY)).times(m)
+        }
         return LottiePlacedLetter(
             letter, m,
             fill?.let { faded(it, opacity * fillOpacity) },
@@ -402,7 +449,7 @@ internal class LottieText(
             letters.add(text.substring(at, next))
             at = next
         }
-        val apart = animators.isNotEmpty() || document.tracking != 0f ||
+        val apart = animators.isNotEmpty() || path != null || document.tracking != 0f ||
             letters.any { !it.isBlank() && glyph(document.font, it) != null }
         if (apart) return letters
         if (document.box == null) return listOf(text)

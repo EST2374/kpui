@@ -12,7 +12,7 @@ import java.util.TimeZone
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
  * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
  * one comes from that the user subscribed to ([SubscribedCalendars]) or that shows what another
- * app keeps ([BirthdayCalendar]). [tasks] is whether it holds
+ * app keeps ([BirthdayCalendar]) or the law says ([HolidayCalendar]). [tasks] is whether it holds
  * tasks beside events ([TaskState]), which Android's store and most calendars on the web do not.
  */
 data class CalendarInfo(
@@ -341,7 +341,7 @@ object Series {
 
 /** Calendars kept in memory: the desktop, the tests and the screenshots. */
 class MemoryCalendars(
-    private val infos: List<CalendarInfo> = listOf(CalendarInfo("personal", "Personal", 0x2E8B57, "This phone", tasks = true)),
+    internal val infos: List<CalendarInfo> = listOf(CalendarInfo("personal", "Personal", 0x2E8B57, "This phone", tasks = true)),
     events: List<EventDraft> = emptyList(),
     /** What the clock shows, for ticks. */
     private val now: () -> Long = { WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()) },
@@ -352,6 +352,9 @@ class MemoryCalendars(
     private var kept: List<Kept> = events.mapIndexed { index, event -> Kept(event.copy(id = event.id ?: "e${index + 1}")) }
     private var made = events.size
     private var listeners = emptyList<() -> Unit>()
+
+    /** Every event and task as it is kept, a series at its first time: what fills another place with the same. */
+    internal val all: List<EventDraft> get() = kept.map { it.event }
 
     /** Whether [save] and [delete] work; a test turns it off to see what a failure shows. */
     var saves: Boolean = true
