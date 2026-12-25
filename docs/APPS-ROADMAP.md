@@ -99,6 +99,8 @@ items marked "maybe" aside), new app features pause for a checkpoint:
 - [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
   K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
   points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
+  [#575](https://github.com/EST2374/kpui/issues/575) (2026-12-24): `confirmDialog` is in
+  kpui-components, and the keyboard and the apps ask with it.
   First part of [#573](https://github.com/EST2374/kpui/issues/573) (2026-12-23): `onSizeChange`
   tells an element's size ([ARCHITECTURE.md](ARCHITECTURE.md), "An element's size"); the photo
   editor's stage and Maps' directions card use it. Left there: the room that bars and the
@@ -1510,7 +1512,10 @@ Then:
     calendars over CardDAV and CalDAV. The account screen of every app that syncs makes the
     password each of them needs, shows it once with the server and the name to copy, and lists
     and deletes them (`AppPasswordsView`, the server's API tokens).
-  - [ ] On the S24, whose store is Samsung's own.
+  - [ ] On the S24, whose store is Samsung's own. Tried on 2026-12-24 over USB: a new contact, a
+    change and a deletion reached the server in two to three seconds, one of the server's the
+    phone, and three minutes with the screen off cost 130 ms of processor time. Left: with the
+    process gone, the hourly sync, and a birthday that Samsung's own app wrote.
 
 ## More apps
 

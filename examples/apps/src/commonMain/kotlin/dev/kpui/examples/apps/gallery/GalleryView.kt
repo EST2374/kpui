@@ -2,14 +2,14 @@ package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
@@ -37,7 +37,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Photos")
 
-    // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
+    // What a delete asks before it happens: the phone's gallery asks too.
     private var asking: Confirmation? by state(null)
 
     // The album whose menu is open and where. The album stays while the menu fades out.
@@ -45,7 +45,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private var arrangingAt: Point? by state(null)
 
     private fun ask(title: String, detail: String, action: String = "Delete", run: () -> Unit) {
-        asking = Confirmation(title, detail, action, run)
+        asking = Confirmation(title, detail, action, run = run)
     }
 
     // What goes into an album once the user says into which; kept while the dialog fades out.
@@ -91,7 +91,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         chooseAlbumDialog()
         nameDialog()
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
@@ -646,8 +646,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.grid() {
         if (model.loaded && model.media.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text("No photos yet.") { color(theme.palette.textMuted) }
+                emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
             }
             return
         }
@@ -1564,14 +1563,22 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // How large the editor's stage is, between its bar and its panel.
     private var editStage by state(Size.Zero)
 
+    /** Closes the editor; one with changes asks first, and one that saves is waited for. */
+    private fun leaveEditor(editor: PhotoEditor) {
+        if (editor.saving) return
+        if (editor.edit.isNone) model.closeEditor()
+        else asking = discardChanges("The photo stays as it was. \"Save copy\" keeps what you changed.") { model.closeEditor() }
+    }
+
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
         col(); sizeFull(); bg(Black)
-        onBack { model.back() }
+        onBack { leaveEditor(editor) }
+        confirmDialog(asking, onClose = { asking = null })
         val edit = editor.edit
         div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(12.px); flexNone()
-            roundButton("edit-close", GalleryIcons.Close, "Close") { model.closeEditor() }
+            roundButton("edit-close", GalleryIcons.Close, "Close") { leaveEditor(editor) }
             roundButton("edit-undo", GalleryIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             roundButton("edit-redo", GalleryIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
             div { flex1() }
@@ -1593,6 +1600,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text(if (editor.saving) "Saving…" else "Save copy") {
                     size(15.px); weight(FontWeight.Medium); color(if (enabled) theme.palette.onAccent else White.withAlpha(0.5f))
                 }
+            }
+        }
+        if (editor.saveFailed) {
+            text("The copy could not be saved. There may be too little free space. Your changes are still here.") {
+                flexNone(); px(20.px); pb(8.px); size(14.px); color(White); textCenter()
             }
         }
         // Room for the picture with the crop handles, which stick out half beyond its corners:

@@ -769,6 +769,21 @@ class DialogSample : View() {
     }
 }
 
+class ConfirmSample : View() {
+    private var notes by state(listOf("Garden", "Soup"))
+    private var asking by state<Confirmation?>(null)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (note in notes) button("Delete $note", ButtonVariant.Danger) {
+            onClick {
+                asking = Confirmation("Delete $note?", "It cannot be brought back.", "Delete") { notes = notes - note }
+            }
+        }
+        confirmDialog(asking, onClose = { asking = null })
+    }
+}
+
 class SnackbarSample : View() {
     private var trashed by state<String?>(null)
 
@@ -903,6 +918,7 @@ val componentSamples: List<() -> View> = listOf(
     { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
+    { ConfirmSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
@@ -1056,6 +1072,18 @@ class GuideSamplesTest {
         window.click("file")
         window.clickText("Save")
         assertTrue(window.shows("Saved 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun aNoteIsDeletedOnlyAfterAYes() {
+        val window = HeadlessWindow(480, 360) { ConfirmSample() }
+        window.clickText("Delete Garden")
+        window.click("confirm-cancel")
+        assertTrue(window.shows("Delete Garden"))
+        window.clickText("Delete Garden")
+        window.click("confirm-action")
+        assertTrue(!window.shows("Delete Garden") && window.shows("Delete Soup"))
         window.dispose()
     }
 

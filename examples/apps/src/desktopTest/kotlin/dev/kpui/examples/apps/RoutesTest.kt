@@ -292,7 +292,7 @@ class RoutesTest {
         http.answer = HttpAnswer(429, ByteArray(0))
         assertEquals("The route server is busy. Try again in a minute.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
         http.answer = HttpAnswer(503, ByteArray(0))
-        assertEquals("The route server answered 503.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
+        assertEquals("The route server has a problem (503). Try again later.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
         http.offline = true
         assertFailsWith<IOException> { transitous.plan(request) }
     }

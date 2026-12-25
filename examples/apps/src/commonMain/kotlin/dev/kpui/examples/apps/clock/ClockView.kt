@@ -1,10 +1,11 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
-import dev.kpui.examples.apps.Confirmation
+import dev.kpui.examples.apps.Access
+import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
@@ -40,11 +41,19 @@ object ClockIcons {
  * timer, switched by a bar at the bottom; an alarm's editor and the city list over them. What
  * rings covers everything ([RingingView]).
  */
-class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : View() {
+class ClockView(
+    val model: ClockModel,
+    val themes: Themes = clockThemes(),
+    /**
+     * Whether the app may show notifications, where that is asked for (Android 13 on): without
+     * them an alarm sounds and nothing on the screen stops it, so the pages say so.
+     */
+    private val notifications: AccessModel? = null,
+) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Clock")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The editor's dial: the minutes rather than the hours.
@@ -55,19 +64,29 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         val ringing = model.ringing
         if (ringing != null) {
             ringingScreen(model, ringing)
             return@surface
         }
-        navHost(model.nav, back = { if (model.nav.top == ClockScreen.EditAlarm) model.closeEditor() else model.nav.pop(); true }) { screen ->
+        navHost(model.nav, back = { if (model.nav.top == ClockScreen.EditAlarm) leaveEditor() else model.nav.pop(); true }) { screen ->
             when (screen) {
                 ClockScreen.Pages -> pages()
                 ClockScreen.EditAlarm -> model.draft?.let { editor(it) }
                 ClockScreen.AddCity -> addCity()
             }
         }
+    }
+
+    /** Closes the alarm's editor without saving; one with something changed asks first. */
+    private fun leaveEditor() {
+        fun leave() {
+            pickingMinutes = false
+            model.closeEditor()
+        }
+        if (!model.draftChanged) leave()
+        else asking = discardChanges(if (model.draftIsNew) "The new alarm is not saved yet." else "What you changed is not saved yet.") { leave() }
     }
 
     private fun Div.pages() {
@@ -108,6 +127,19 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         icon(path) { size(24.px); stroke(1.8f) }
     }
 
+    /** Asks for the notifications as soon as something would ring without them ([rings]). */
+    private fun ParentElement.notificationsNotice(rings: Boolean) {
+        val access = notifications ?: return
+        val forGood = access.access == Access.DeniedForGood
+        if (!rings || !forGood && access.access != Access.Denied) return
+        div {
+            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(12.px); mb(12.px); pl(16.px); pr(6.px); py(8.px); flexNone()
+            drop(theme.palette.surface, 14f)
+            text("Allow notifications. Without them nothing shows on the screen to stop what rings.") { flex1(); minW(0.px); size(14.px) }
+            button(if (forGood) "Settings" else "Allow", ButtonVariant.Ghost) { id("clock-allow"); onClick { access.request() } }
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // Alarms
     // -----------------------------------------------------------------------------------------
@@ -118,6 +150,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         whatsNew { mx(12.px); mb(12.px) }
         moving { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
+        notificationsNotice(rings = next != null)
         text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
             px(20.px); pb(12.px); size(14.px); color(palette.textMuted)
         }
@@ -219,7 +252,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 id("edit-cancel"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
                 label("Cancel")
                 active { bg(palette.surfacePressed) }
-                onClick { model.closeEditor() }
+                onClick { leaveEditor() }
                 icon(ClockIcons.Close) { size(22.px); stroke(2f) }
             }
             text(if (model.draftIsNew) "New alarm" else "Edit alarm") { flex1(); size(20.px) }
@@ -249,7 +282,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
             if (!model.draftIsNew) {
                 button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick {
                     pickingMinutes = false
-                    asking = Confirmation("Delete this alarm?", "It will not ring again.") { model.deleteDraft() }
+                    asking = Confirmation("Delete this alarm?", "It will not ring again.", "Delete") { model.deleteDraft() }
                 } }
             }
         }
@@ -445,6 +478,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private fun Div.timerPage() {
         val palette = theme.palette
         header("Timer")
+        notificationsNotice(rings = model.timerSet)
         if (model.timerSet) {
             val remaining = model.timerRemaining
             val length = model.timerLength.coerceAtLeast(remaining).coerceAtLeast(1L)

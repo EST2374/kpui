@@ -407,15 +407,13 @@ class IsleView(
                 button("Done", ButtonVariant.Primary) { id("date-done"); onClick { model.closeDate() } }
             }
         }
-        dialog(model.resetOpen, { model.resetOpen = false }, "Put everything back?") {
-            col(); gap(16.px); maxW(340.px)
-            text("The hour, the weather, the colours and the dock go back to how they were at first.")
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Cancel", ButtonVariant.Ghost) { onClick { model.resetOpen = false } }
-                button("Put back", ButtonVariant.Danger) { id("reset-yes"); onClick { model.reset(); stage.resetView() } }
-            }
+        val putBack = if (!model.resetOpen) null else Confirmation(
+            "Put everything back?", "The hour, the weather, the colours and the dock go back to how they were at first.", "Put back",
+        ) {
+            model.reset()
+            stage.resetView()
         }
+        confirmDialog(putBack, onClose = { model.resetOpen = false }) { maxW(340.px) }
     }
 
     internal companion object {

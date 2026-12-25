@@ -102,6 +102,10 @@ class WeatherModel(
     var locating: Boolean by state(false)
         private set
 
+    /** Whether the phone's place could not be found the last time, although the app may look for it. */
+    var locateFailed: Boolean by state(false)
+        private set
+
     /** The [Place.id] of the place on [WeatherScreen.Home]. */
     var selected: String by state(settings[SELECTED] ?: Place.HERE)
         private set
@@ -231,9 +235,11 @@ class WeatherModel(
                 location = asker.ask(PermissionRequest(listOf(LOCATION)))[LOCATION]
             }
             if (location == PermissionState.Granted) {
+                locate()
+                // Not found, and never before: the page with the button stays and says why.
+                if (here == null) return@launch
                 selected = Place.HERE
                 settings[SELECTED] = Place.HERE
-                locate()
                 nav.popTo { it == WeatherScreen.Home }
             }
         }
@@ -247,6 +253,7 @@ class WeatherModel(
             null
         }
         locating = false
+        locateFailed = found == null
         if (found != null) {
             val place = found.copy(here = true)
             here = place

@@ -63,6 +63,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: links in a terminal's output: `TerminalGrid.links { line -> listOf(TerminalLink(...)) }`
   says what in a line opens something. The one under the pointer is underlined, over the
   rows its line was wrapped into, and a click opens it.
+- `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
+  done, with the question as a value (`Confirmation`: title, detail, the name of the action and
+  what it does). The focus starts on the button that leaves things as they are.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

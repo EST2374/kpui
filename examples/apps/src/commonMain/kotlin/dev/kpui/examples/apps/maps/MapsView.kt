@@ -507,6 +507,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var searchField by state(model.searchServer)
     private var routeField by state(model.routeServer)
 
+    // The question before the last places are forgotten.
+    private var asking by state<Confirmation?>(null)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav, back = ::back) { screen ->
@@ -515,6 +518,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 MapsScreen.Settings -> settings()
             }
         }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -629,7 +633,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                         text("Last places") { size(12.px); color(palette.textMuted) }
                         button("Clear", ButtonVariant.Ghost) {
                             if (open) {
-                                id("recents-clear"); onClick { model.clearRecents() }
+                                id("recents-clear")
+                                onClick { asking = Confirmation("Clear the last places?", "The places you looked at last are no longer offered here.", "Clear") { model.clearRecents() } }
                             }
                         }
                     }
