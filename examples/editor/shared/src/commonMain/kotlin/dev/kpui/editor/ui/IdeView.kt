@@ -1506,10 +1506,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         // The look chosen in the settings, or the one around the view (the system's).
         if (look == Appearance.System) return shell()
         val chosen = if (look == Appearance.Dark) Theme.dark() else Theme.light()
-        val box = themed(chosen)
-        box.apply { col(); sizeFull() }
-        box.add(shell())
-        return box
+        // The shell is made inside: what it reads from the theme while it is made has to be the chosen one.
+        return themed(chosen) {
+            col(); sizeFull()
+            add(shell())
+        }
     }
 
     private fun shell(): Div {
