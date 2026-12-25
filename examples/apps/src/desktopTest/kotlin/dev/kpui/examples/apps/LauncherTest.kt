@@ -1083,6 +1083,34 @@ class LauncherTest {
     }
 
     @Test
+    fun theClockRestsWhileTheLauncherIsOutOfSightAndEndsWithIt() {
+        var reads = 0
+        var time = "09:41"
+        model = LauncherModel(catalog, LauncherClock { reads++; time to "Wednesday, 2 December" })
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        model.startClock()
+        host.advance(60_000)
+        assertTrue(reads > 5, "it is read again and again: $reads")
+
+        model.leave()
+        val before = reads
+        time = "10:30"
+        host.advance(600_000)
+        assertEquals(before, reads, "nobody sees it")
+        model.arrive()
+        assertEquals("10:30", model.time, "right from the first picture")
+        time = "10:31"
+        host.advance(60_000)
+        assertEquals("10:31", model.time)
+
+        model.release()
+        val last = reads
+        host.advance(60_000)
+        assertEquals(last, reads, "nothing goes on after the launcher")
+    }
+
+    @Test
     fun aFingerAlreadyDownWhenTheLauncherComesBackStartsNoEditMode() {
         val free = centerOf("cell-0-${LauncherModel.PAGE_SIZE - 1}")
         // Unlocking on the sensor under the screen: the finger rests there as the home screen

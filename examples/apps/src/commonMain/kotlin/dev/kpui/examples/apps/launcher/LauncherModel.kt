@@ -1535,9 +1535,21 @@ class LauncherModel(
         kids.openSetup()
     }
 
-    /** Keeps [time] and [date] current, checking every few seconds. Call it once the window exists. */
+    /**
+     * Keeps [time] and [date] current, checking every few seconds while the launcher is in sight
+     * ([leave], [arrive]). Call it once the window exists.
+     */
     fun startClock() {
-        if (ticker != null) return
+        clockStarted = true
+        keepTime()
+    }
+
+    private var clockStarted = false
+
+    // Not out of sight: the home app's process is never put to sleep, and would be woken all day
+    // for a clock that nobody sees.
+    private fun keepTime() {
+        if (!clockStarted || away || ticker != null) return
         ticker = launch {
             while (true) {
                 tick()
@@ -1675,8 +1687,11 @@ class LauncherModel(
      * window: for [ARRIVE_MILLIS] a press is taken as one still on its way ([arriving]).
      */
     fun arrive() {
-        away = false
-        turnClocks()
+        if (away) {
+            away = false
+            tick()
+        }
+        keepTime()
         arrivals++
         arriving = true
         choices.cameBack()
@@ -1699,6 +1714,8 @@ class LauncherModel(
      */
     fun leave() {
         away = true
+        ticker?.cancel()
+        ticker = null
         drawerJob?.cancel()
         drawerJob = null
         // An app started from the drawer leaves it open: that is where its user comes back to.
@@ -1719,6 +1736,25 @@ class LauncherModel(
         editing = false
         kids.leave()
         visits++
+    }
+
+    /**
+     * The launcher's window is gone for good: everything that still runs ends with it, or it would
+     * keep the window and its pictures in memory.
+     */
+    override fun release() {
+        super.release()
+        clockStarted = false
+        ticker = null
+        contactsWatch?.cancel()
+        contactsWatch = null
+        contactsAccess?.release()
+        commands?.close()
+        commands?.release()
+        appLook?.release()
+        guide.release()
+        kids.release()
+        choices.release()
     }
 
     private var launchJob: Job? = null

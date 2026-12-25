@@ -121,6 +121,10 @@ class LauncherActivity : Activity() {
         }
     }
 
+    // Not the activity's own: the system holds on to who asked for a while after the callback is
+    // gone, and with it the activity and every icon.
+    private val installed by lazy { applicationContext.getSystemService(LauncherApps::class.java) }
+
     private fun readAgain() = if (hasWindowFocus()) model.refresh() else packagesChanged = true
 
     // A work profile made, taken away, paused or turned on.
@@ -167,7 +171,7 @@ class LauncherActivity : Activity() {
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         val main = Handler(Looper.getMainLooper())
-        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        installed.registerCallback(packages, main)
         // Not in the way of the first frame.
         main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
         val filter = IntentFilter().apply {
@@ -276,8 +280,11 @@ class LauncherActivity : Activity() {
         if (BadgeListener.onChange == ::showBadges) BadgeListener.onChange = null
         signs.forEach { it.cancel() }
         wallpaper?.stop()
-        getSystemService(LauncherApps::class.java).unregisterCallback(packages)
+        installed.unregisterCallback(packages)
         unregisterReceiver(profiles)
+        // A new language or wallpaper makes the launcher anew: the clock and the contacts of this
+        // one would go on, and keep it and every app's icon in memory.
+        model.release()
         super.onDestroy()
     }
 
@@ -336,13 +343,13 @@ class LauncherActivity : Activity() {
         }.toMap()
     }
 
-    @Deprecated("Activity results")
-    @Suppress("DEPRECATION")
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         widgets.save(outState, model.page)
     }
 
+    @Deprecated("Activity results")
+    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }
