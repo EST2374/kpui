@@ -313,4 +313,13 @@ class ImportsTest {
             apply(source, Imports.add(source, ImportLanguage.Cpp, listOf("<string>"), "/p/src/main.cpp")),
         )
     }
+
+    @Test
+    fun blanksAndTabsInAHeadersLineAreReadAsOne() {
+        fun read(text: String, language: ImportLanguage) = Imports.read(Rope.of(text), language).map { listOfNotNull(it.target, it.alias).joinToString(" as ") }
+        assertEquals(listOf("a.b.C", "a.b.D as E", "a.*"), read("package  a . b\nimport   a .\tb . C\nimport a.b.D   as\t E ;\nimport\ta.*\nclass X\n", ImportLanguage.Kotlin))
+        assertEquals("a.b", Imports.ownerOf(Rope.of("package \t a .  b ;\n"), ImportLanguage.Kotlin))
+        assertEquals(listOf("static a.B.*", "a.b.C"), read("package a;\nimport   static\ta . B . * ;\nimport  a.b .C\t;\nclass X {}\n", ImportLanguage.Java))
+        assertEquals(listOf("System.Linq", "static System.Math", "System.Text as T"), read("using   System . Linq ;\nusing\tstatic   System.Math;\nusing T  =  System.Text ;\nnamespace A;\n", ImportLanguage.CSharp))
+    }
 }

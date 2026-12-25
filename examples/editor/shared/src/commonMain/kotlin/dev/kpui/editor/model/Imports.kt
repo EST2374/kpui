@@ -478,6 +478,28 @@ object Imports {
         }
     }
 
+    // [text] with one blank for each run of blanks and tabs. The patterns of a package, an import
+    // and a using take blanks before a name, in it and behind it, and tried every way to share a
+    // long run between the three: "import", three thousand blanks and a bracket held the editor
+    // up for a quarter of a minute, thirty thousand for hours.
+    private fun singleBlanks(text: String): String {
+        var at = 0
+        while (at < text.length && !(isSpace(text[at]) && (text[at] != ' ' || at + 1 < text.length && isSpace(text[at + 1])))) at++
+        if (at == text.length) return text
+        val out = StringBuilder(text.length)
+        out.append(text, 0, at)
+        var blank = false
+        for (i in at until text.length) {
+            val c = text[i]
+            if (!isSpace(c)) out.append(c) else if (!blank) out.append(' ')
+            blank = isSpace(c)
+        }
+        return out.toString()
+    }
+
+    // As a pattern's `\s` has it.
+    private fun isSpace(c: Char): Boolean = c == ' ' || c in '\t'..'\r'
+
     private fun lineEndWithBreak(rope: Rope, line: Int): Int = if (line + 1 < rope.lineCount) rope.lineStart(line + 1) else rope.length
 
     // Kotlin and Java: comments, `@file:` annotations, the package and the imports, up to the
@@ -491,7 +513,7 @@ object Imports {
         var firstCode = -1
         for (line in 0 until rope.lineCount) {
             val start = rope.lineStart(line)
-            val text = code.line(line).trim().removePrefix("\uFEFF")
+            val text = singleBlanks(code.line(line).trim().removePrefix("\uFEFF"))
             if (text.isEmpty() || text.startsWith("@file:") || line == 0 && text.startsWith("#!")) continue
             val pkg = KOTLIN_PACKAGE.matchEntire(text)
             val imp = if (java) JAVA_IMPORT.matchEntire(text) else KOTLIN_IMPORT.matchEntire(text)
@@ -527,7 +549,7 @@ object Imports {
         var firstCode = -1
         for (line in 0 until rope.lineCount) {
             val start = rope.lineStart(line)
-            val text = code.line(line).trim().removePrefix("\uFEFF")
+            val text = singleBlanks(code.line(line).trim().removePrefix("\uFEFF"))
             if (text.isEmpty() || text.startsWith("#") || text == "{") continue
             val ns = CSHARP_NAMESPACE.matchEntire(text)
             val using = CSHARP_USING.matchEntire(text)
