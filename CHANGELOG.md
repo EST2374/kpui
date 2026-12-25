@@ -10,6 +10,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   than the file's data can hold had the page ask for more memory than a browser gives, which ends
   it for good, and a chunk with a length that cannot be was read without end. Both are no picture
   now: `decodeImage` throws `IllegalArgumentException`, as it does for other damaged files.
+- `kpui-web`: a font file with a damaged `CFF ` or `CBLC` table no longer holds the page up, for
+  seconds to minutes a font, while it looked for hints and bitmaps where the table has none.
+  Such a face is drawn without its own hints.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

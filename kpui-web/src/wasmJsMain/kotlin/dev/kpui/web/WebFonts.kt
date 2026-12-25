@@ -70,6 +70,9 @@ class WebFonts : FontSystem {
             val arrayOffset = cblc.u32(strike)
             for (i in 0 until cblc.u32(strike + 8)) {
                 val entry = arrayOffset + 8 * i
+                // The count is the file's word: a damaged one had this look at two thousand
+                // million records that the table does not have.
+                if (entry < 0 || entry + 8 > cblc.size) break
                 val first = cblc.u16(entry)
                 val last = cblc.u16(entry + 2)
                 if (glyph !in first..last) continue
