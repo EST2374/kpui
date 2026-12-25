@@ -6,11 +6,14 @@ import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.debug.DebugCommands
 import dev.kpui.editor.model.debug.DebugState
 import dev.kpui.editor.model.debug.SocketLinks
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import java.io.File
+import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +33,7 @@ class DebugUiTest {
     @AfterTest
     fun reset() {
         host?.dispose()
-        shells.started.forEach { it.process.destroyForcibly().waitFor() }
+        shells.close()
     }
 
     private class Themed(val look: Theme, val view: View) : View() {
@@ -45,10 +48,28 @@ class DebugUiTest {
         val started = ArrayList<PlainShell>()
         override val name = "sh"
 
+        // Never the machine's own: a phone may be attached to it.
+        private val tools = createTempDirectory("tools").toFile()
+        val calls = File(tools, "calls")
+
+        /** What `adb` does, by its arguments in `$*`. */
+        fun adb(script: String) {
+            File(tools, "adb").apply { writeText("#!/bin/sh\necho \"$*\" >> $calls\n$script\n"); setExecutable(true) }
+        }
+
+        init {
+            adb("")
+        }
+
+        fun close() {
+            started.forEach { it.process.destroyForcibly().waitFor() }
+            tools.deleteRecursively()
+        }
+
         override suspend fun start(folder: String, columns: Int, rows: Int, command: String?): Shell {
-            val builder = ProcessBuilder("sh", "-c", "exec " + checkNotNull(command)).redirectErrorStream(true)
+            val builder = ProcessBuilder("sh", "-c", (if (checkNotNull(command).startsWith("java")) "exec " else "") + command).redirectErrorStream(true)
             builder.environment()["CLASSPATH"] = System.getProperty("java.class.path")
-            builder.environment()["PATH"] = System.getProperty("java.home") + "/bin:" + System.getenv("PATH")
+            builder.environment()["PATH"] = "$tools:" + System.getProperty("java.home") + "/bin:" + System.getenv("PATH")
             return PlainShell(command, builder.start()).also { started += it }
         }
     }
@@ -323,6 +344,115 @@ class DebugUiTest {
         window.key("f9")
         window.until { code.held?.values?.get(line("in loop")) == "total = 40   i = 1" && window.shows("401") }
         assertFalse(window.shows("Division by zero"))
+    }
+
+    // A program that lets a debugger in at the port at any time.
+    private fun runForever(): Pair<Int, Process> {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        return port to ProcessBuilder(java, DebugCommands.optionFor(port), "-cp", System.getProperty("java.class.path"), "dev.kpui.editor.model.debug.Debuggee", "forever")
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+    }
+
+    @Test
+    fun attachesToAnAppOnAPhone() {
+        val (port, process) = runForever()
+        try {
+            while (runCatching { java.net.Socket("127.0.0.1", port).close() }.isFailure) Thread.sleep(50)
+            // Only looked at, so the JVM waits for the next one, which takes it a moment.
+            Thread.sleep(500)
+            shells.adb(
+                """
+                case "$*" in
+                  devices) printf 'List of devices attached\nR5C\tdevice\n' ;;
+                  "-s R5C jdwp") printf '120\n121\n'; exec sleep 20 ;;
+                  "-s R5C shell ps"*) printf 'PID NAME\n120 com.example.tea\n121 com.example.gone\n' ;;
+                  "-s R5C forward tcp:0 jdwp:120") echo $port ;;
+                  *) exit 1 ;;
+                esac
+                """.trimIndent(),
+            )
+            val (ide, window) = open(Theme.dark())
+            ide.activeEditor!!.code.toggleBreakpoint(line("forever"))
+            ide.attachDebugger()
+            window.until { window.shows("com.example.tea") }
+            save(window, "debug-attach-dark")
+            window.clickText("com.example.gone")
+            window.until { window.shows("com.example.gone does not run any more, or another debugger is attached to it") }
+            window.clickText("com.example.tea")
+            window.until { ide.isHeldAt("forever") }
+            assertEquals(setOf(line("forever")), ide.activeEditor!!.code.boundBreakpoints)
+            ide.debug!!.leave()
+            window.until { "-s R5C forward --remove tcp:$port" in shells.calls.readLines() }
+            assertTrue(process.isAlive)
+        } finally {
+            process.destroyForcibly().waitFor()
+        }
+    }
+
+    @Test
+    fun attachingToTheNextLetsTheFirstGo() {
+        val (port, process) = runForever()
+        val (nextPort, next) = runForever()
+        try {
+            val (ide, window) = open()
+            ide.activeEditor!!.code.toggleBreakpoint(line("forever"))
+            for (each in listOf(port, nextPort)) {
+                ide.attachDebugger()
+                window.until { window.shows("Attach to a program") }
+                window.click("attachPort")
+                window.key("a", "ctrl")
+                window.window.textInput("$each")
+                window.pass()
+                window.until {
+                    if (window.shows("Attach to a program") && (ide.debug?.name != "the program at port $each" || window.shows("No program"))) window.key(Keys.Enter)
+                    ide.debug?.name == "the program at port $each" && ide.isHeldAt("forever")
+                }
+                assertEquals(setOf(line("forever")), ide.activeEditor!!.code.boundBreakpoints)
+            }
+            // The first lets a debugger in again, so it is not held by the old one.
+            window.until { runBlocking { SocketLinks.connect(port)?.also { it.close() } } != null }
+            assertTrue(ide.isHeldAt("forever"))
+            assertTrue(process.isAlive && next.isAlive)
+        } finally {
+            process.destroyForcibly().waitFor()
+            next.destroyForcibly().waitFor()
+        }
+    }
+
+    @Test
+    fun attachesToAProgramThatRunsAndLetsItGo() {
+        val (port, process) = runForever()
+        try {
+            val (ide, window) = open()
+            ide.activeEditor!!.code.toggleBreakpoint(line("forever"))
+            window.key("f5", "ctrl", "alt")
+            window.until { window.shows("No app to debug") }
+            window.key("a", "ctrl")
+            window.window.textInput("1")
+            window.pass()
+            window.key(Keys.Enter)
+            // Nobody has that port.
+            window.until { window.shows("No program lets a debugger in at port 1") }
+            save(window, "debug-attach-light")
+            window.key("a", "ctrl")
+            window.window.textInput("$port")
+            window.pass()
+            window.key(Keys.Enter)
+            // The JVM may only be starting.
+            window.until {
+                if (ide.debug?.state == null && window.shows("Attach to a program")) window.key(Keys.Enter)
+                ide.isHeldAt("forever")
+            }
+            assertFalse(window.shows("Attach to a program"))
+            window.click("Let the program go")
+            window.until { ide.debug!!.state == null }
+            assertNull(ide.activeEditor!!.code.held)
+            assertTrue(process.isAlive)
+            assertTrue(shells.started.none { "Debuggee" in it.command })
+        } finally {
+            process.destroyForcibly().waitFor()
+        }
     }
 
     @Test

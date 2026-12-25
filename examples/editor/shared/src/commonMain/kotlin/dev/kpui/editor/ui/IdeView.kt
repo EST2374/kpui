@@ -7,6 +7,8 @@ import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FileBookmark
 import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.ImportLine
+import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
@@ -30,6 +32,8 @@ import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
+import dev.kpui.editor.model.debug.AndroidApp
+import dev.kpui.editor.model.debug.AndroidApps
 import dev.kpui.editor.model.debug.Breakpoint
 import dev.kpui.editor.model.debug.ExpressionProblem
 import dev.kpui.editor.model.debug.Expressions
@@ -2061,6 +2065,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             deleteDialog(this)
             if (shells != null) runDialog(this)
             if (links != null) breakpointDialog(this)
+            if (links != null) attachDialog(this)
             settingsDialog(this)
             serverDialog(this)
         }
@@ -2147,6 +2152,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     if (links != null) handleDebugging(this)
                     // Without it the key is the terminal's, and the menu's entry is grey.
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
+                    else debug?.takeIf { it.isAttached && it.state != null }?.let { tool -> onAction<StopRun> { tool.leave() } }
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
@@ -2636,6 +2642,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     separator()
                     action(DebugAgain, label = if (last == null) "Debug" else "Debug ${last.name}", mnemonic = 'd')
                     action(DebugAtCaret, mnemonic = 'b')
+                    action(AttachDebugger, mnemonic = 'g')
                     action(ResumeProgram, mnemonic = 'p')
                     action(PauseProgram, mnemonic = 'a')
                     action(StepOver, mnemonic = 'o')
@@ -2679,7 +2686,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 val what = last?.name ?: "what is at the caret"
                 barAction(this, "Run $what", keysOf(RunAgain), RUN_ICON, CodeColors.forTheme(theme).addedName) { runAgain() }
                 if (debugs) barAction(this, "Debug $what", keysOf(DebugAgain), DEBUG_ICON, CodeColors.forTheme(theme).addedName) { debugAgain() }
-                barAction(this, if (stoppable == null) "Stop" else "Stop ${stoppable.name}", keysOf(StopRun), STOP_ICON, if (stoppable == null) null else palette.danger) { terminals?.stop() }
+                val attached = debug?.takeIf { stoppable == null && it.isAttached && it.state != null }
+                val stops = if (attached != null) "Let the program go" else if (stoppable == null) "Stop" else "Stop ${stoppable.name}"
+                barAction(this, stops, keysOf(StopRun), STOP_ICON, if (stoppable == null && attached == null) null else palette.danger) { if (attached != null) attached.leave() else terminals?.stop() }
             }
             div {
                 id("searchEverywhere")
@@ -3150,14 +3159,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             activeEditor?.code?.say("Only programs and tests on the JVM can be debugged")
             return
         }
-        val debugger = debug ?: DebugTool(links).also {
-            it.onShow = { frame, values -> launch { showFrame(frame, values) } }
-            it.onGone = { hold(null, null) }
-            it.onHeld = { bottomTool = BottomTool.Debug }
-            it.onBound = { for ((path, editor) in editors) showBound(path, editor) }
-            it.onStop = { terminals?.stop() }
-            debug = it
-        }
+        val debugger = debugTool(links)
         runs = (listOf(target) + runs.filterNot { it.isSame(target) }).take(RUNS_KEPT)
         saveAllUnasked()
         launch {
@@ -3171,6 +3173,135 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             tool.run(started)
             val tab = tool.tabs.firstOrNull { it.target === started }
             debugger.attach(target.name, { tab != null && tool.isRunning(tab) }) { linesToStopAt() }
+        }
+    }
+
+    private fun debugTool(links: ByteLinks): DebugTool =
+        debug ?: DebugTool(links).also {
+            it.onShow = { frame, values -> launch { showFrame(frame, values) } }
+            it.onGone = { hold(null, null) }
+            it.onHeld = { bottomTool = BottomTool.Debug }
+            it.onBound = { for ((path, editor) in editors) showBound(path, editor) }
+            it.onStop = { terminals?.stop() }
+            it.importsOf = { file -> importsOf(file) }
+            debug = it
+        }
+
+    private suspend fun importsOf(file: DebugFile): List<ImportLine> {
+        val language = ImportLanguage.of(file.name) ?: return emptyList()
+        return pathOf(file)?.let { textOf(it) }?.let { Imports.read(it, language) }.orEmpty()
+    }
+
+    // The dialog that asks what to attach to, the apps of attached phones, `null` until they are found, and why nothing came of it.
+    private var attaching by state(false)
+    private var attachPort by state(DebugCommands.PORT.toString())
+    private var attachApps: List<AndroidApp>? by state(null)
+    private var attachProblem: String? by state(null)
+    private var attachBusy by state(false)
+    private var attachSearch: Job? = null
+
+    /** Asks which program that runs already is to be debugged. */
+    fun attachDebugger() {
+        val shells = shells ?: return
+        if (links == null) return
+        attaching = true
+        attachProblem = null
+        attachApps = null
+        attachSearch?.cancel()
+        attachSearch = launch {
+            attachApps = try {
+                AndroidApps(shells, root).running()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    private fun attachToPort() {
+        val port = attachPort.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return
+        attachTo("the program at port $port", port, "No program lets a debugger in at port $port")
+    }
+
+    private fun attachTo(app: AndroidApp) {
+        val apps = AndroidApps(shells ?: return, root)
+        if (attachBusy) return
+        attachBusy = true
+        launch {
+            val port = try {
+                apps.open(app)
+            } catch (failure: Exception) {
+                null
+            }
+            attachBusy = false
+            val gone = "${app.name} does not run any more, or another debugger is attached to it"
+            // The view's own launch: this coroutine has ended long before the program does.
+            if (port == null) attachProblem = gone else attachTo(app.name, port, gone) { this@IdeView.launch { apps.close(app, port) } }
+        }
+    }
+
+    private fun attachTo(name: String, port: Int, problem: String, onLeft: () -> Unit = {}) {
+        if (attachBusy) return
+        val links = links ?: return
+        attachBusy = true
+        attachProblem = null
+        // What the terminal runs goes on without a debugger.
+        debugged = null
+        stopOnce = null
+        debugTool(links).attachTo(name, port, { linesToStopAt() }, { isThere ->
+            attachBusy = false
+            if (isThere) {
+                attaching = false
+                bottomTool = BottomTool.Debug
+            } else {
+                attachProblem = problem
+            }
+        }, onLeft)
+    }
+
+    private fun attachDialog(box: Div) {
+        box.dialog(attaching, onClose = { attaching = false }, title = "Attach to a program") {
+            if (!attaching) return@dialog
+            val palette = theme.palette
+            val port = attachPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+            id("attachDialog"); w(600.px); maxW(90.percent)
+            text("A program on this computer that was started with") { textColor(palette.textMuted); textSize(12.px) }
+            div {
+                row(); itemsCenter(); gap(8.px)
+                text(DebugCommands.optionFor(port ?: DebugCommands.PORT)) { flex1(); minW(0.px); fontFamily("monospace"); textSize(12.px) }
+                button("Copy", ButtonVariant.Ghost) { id("attachCopy"); shrink0(); onClick { it.window.clipboardText = DebugCommands.optionFor(port ?: DebugCommands.PORT) } }
+            }
+            div {
+                row(); itemsCenter(); gap(8.px)
+                text("Port")
+                textField(attachPort, "${DebugCommands.PORT}", style = { id("attachPort"); autoFocus(); w(100.px); minW(0.px); label("Port"); onSubmit { attachToPort() } }) { attachPort = it }
+                button("Attach", ButtonVariant.Primary) { id("attachToPort"); enabled(port != null && !attachBusy); onClick { attachToPort() } }
+            }
+            attachProblem?.let { text(it) { textColor(palette.danger); textSize(12.px) } }
+            div { h(1.px); wFull(); bg(palette.border) }
+            val apps = attachApps
+            text(
+                when {
+                    apps == null -> "Looking for apps on a phone…"
+                    apps.isEmpty() -> "No app to debug on a phone or an emulator. It has to be a debug build, and USB debugging has to be on."
+                    else -> "Or an app that runs on a phone"
+                },
+            ) { textColor(palette.textMuted); textSize(12.px) }
+            if (!apps.isNullOrEmpty()) div {
+                id("attachApps"); col(); wFull(); maxH(220.px); overflowYScroll()
+                val several = apps.distinctBy { it.device }.size > 1
+                for (app in apps) div {
+                    id("${app.device} ${app.process}")
+                    row(); itemsCenter(); gap(8.px); h(32.px); px(8.px); rounded(6.px); shrink0(); cursorPointer(); focusable()
+                    role(Role.Button); label("Attach to ${app.name}")
+                    hover { bg(palette.surfaceHover) }
+                    active { bg(palette.surfacePressed) }
+                    text(app.name) { maxLines(1); ellipsis(); minW(0.px) }
+                    if (several) text(app.device) { textColor(palette.textMuted); maxLines(1); textSize(12.px); shrink0() }
+                    onClick { attachTo(app) }
+                }
+            }
         }
     }
 
@@ -3280,6 +3411,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<DebugAgain> { debugAgain() }
             onAction<DebugAtCaret> { debugAtCaret() }
             onAction<ClearBreakpoints> { clearBreakpoints() }
+            onAction<AttachDebugger> { attachDebugger() }
             if (tool == null) return@apply
             // Without a program that is held the keys are the editor's, and the menu's entries are grey.
             if (state == DebugState.Running) onAction<PauseProgram> { tool.pause() }

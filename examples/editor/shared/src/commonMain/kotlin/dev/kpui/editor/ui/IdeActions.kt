@@ -187,6 +187,11 @@ object DebugAtCaret : Action {
     override val label: String get() = "Debug what is at the caret"
 }
 
+/** Debugs a program that runs already: one that lets a debugger in at a port, or an app on a phone (IntelliJ's Ctrl+Alt+F5). */
+object AttachDebugger : Action {
+    override val label: String get() = "Attach to a program…"
+}
+
 /** Lets the program that is held go on until the next breakpoint (IntelliJ's F9). */
 object ResumeProgram : Action {
     override val label: String get() = "Resume program"
@@ -434,6 +439,7 @@ object IdeKeys {
             bind("shift-f8", StepOut)
             bind("alt-f9", RunToCursor)
             bind("alt-f8", EvaluateExpression)
+            bind("primary-alt-f5", AttachDebugger)
             bind("alt-f10", ShowHeldLine)
             bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)

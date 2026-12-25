@@ -1,10 +1,15 @@
 package dev.kpui.editor.model.debug
 
+import dev.kpui.editor.model.ImportLanguage
+import dev.kpui.editor.model.Imports
+import dev.kpui.editor.model.Rope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -45,10 +50,10 @@ class JvmDebuggerTest {
         }
     }
 
-    private fun debug(vararg stops: String, arguments: List<String> = emptyList(), test: suspend Session.() -> Unit) = runBlocking {
+    private fun debug(vararg stops: String, arguments: List<String> = emptyList(), attach: suspend (StringBuilder) -> Unit = {}, isRunning: Boolean = false, test: suspend Session.() -> Unit) = runBlocking {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
-            listOf(java, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:0", "-cp", System.getProperty("java.class.path"), Debuggee::class.java.name) + arguments,
+            listOf(java, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=${if (isRunning) "n" else "y"},address=127.0.0.1:0", "-cp", System.getProperty("java.class.path"), Debuggee::class.java.name) + arguments,
         ).redirectErrorStream(true).start()
         try {
             val lines = process.inputStream.bufferedReader()
@@ -56,8 +61,10 @@ class JvmDebuggerTest {
             val port = generateSequence { lines.readLine() }.first { it.startsWith("Listening for transport") }.substringAfterLast(' ').toInt()
             val output = StringBuilder()
             Thread { runCatching { lines.forEachLine { synchronized(output) { output.appendLine(it) } } } }.apply { isDaemon = true }.start()
+            attach(output)
             val link = assertNotNull(SocketLinks.connect(port))
             val debugger = JvmDebugger(link)
+            debugger.importsOf = { Imports.read(Rope.of(source.joinToString("\n")), ImportLanguage.Kotlin) }
             val session = Session(debugger, output, this)
             val run = launch { assertTrue(debugger.run(mapOf(file to stops.map { line(it) }.toSet()))) }
             session.test()
@@ -243,6 +250,9 @@ class JvmDebuggerTest {
             "counted.toDouble() / 2" to "3.5",
             "7.hashCode()" to "7",
             "Optional.of(cup).isPresent" to "true",
+            "Year.of(2024).isLeap" to "true",
+            "8.doubled" to "16",
+            "8.isBig" to "false",
             "listOf(1, 2, counted).last()" to "7",
             "String.format(\"%s of %d\", cup.content, 3)" to "\"Tea of 3\"",
             "Color.Red.name" to "\"Red\"",
@@ -323,6 +333,45 @@ class JvmDebuggerTest {
         until(DebugState.Ended)
         assertEquals(null, debugger.note)
         assertTrue("done" in output.toString(), output.toString())
+    }
+
+    @Test
+    fun theProgramIsToldThatTheDebuggerGoes() = runBlocking {
+        java.net.ServerSocket(0).use { server ->
+            val link = assertNotNull(SocketLinks.connect(server.localPort))
+            server.accept().use { other ->
+                other.soTimeout = 10_000
+                val input = java.io.DataInputStream(other.getInputStream())
+                val debugger = JvmDebugger(link)
+                val run = launch { debugger.run(emptyMap()) }
+                val hello = ByteArray(14)
+                withContext(Dispatchers.IO) { input.readFully(hello) }
+                other.getOutputStream().write(hello)
+                fun next() = ByteArray(input.readInt() - 4).also { input.readFully(it) }.takeLast(2)
+                // It asks for the widths of the ids and hears nothing.
+                assertEquals(listOf<Byte>(1, 7), withContext(Dispatchers.IO) { next() })
+                debugger.leave()
+                run.join()
+                // No breakpoints, on, goodbye.
+                assertEquals(listOf(listOf<Byte>(15, 3), listOf<Byte>(1, 9), listOf<Byte>(1, 6)), withContext(Dispatchers.IO) { List(3) { next() } })
+                assertEquals(-1, withContext(Dispatchers.IO) { input.read() })
+            }
+        }
+    }
+
+    @Test
+    fun aProgramThatRunsAlreadyStopsAndGoesOnAlone() {
+        lateinit var said: StringBuilder
+        debug("forever", arguments = listOf("forever"), isRunning = true, attach = {
+            said = it
+            while ("and on" !in it) delay(20)
+            delay(300)
+        }) {
+            until(DebugState.Paused)
+            assertEquals(line("forever"), debugger.frames.first().line)
+            assertEquals("1", worth("args.size"))
+            assertTrue("Listening" !in said)
+        }
     }
 
     @Test

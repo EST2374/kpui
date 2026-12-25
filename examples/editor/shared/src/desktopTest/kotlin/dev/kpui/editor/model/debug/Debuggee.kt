@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.debug
 
+import java.time.Year
 import kotlin.concurrent.thread
 
 /**
@@ -87,6 +88,9 @@ object Debuggee {
     @Suppress("unused")
     private enum class Color { Red }
 
+    @Suppress("unused")
+    private fun isLeap(year: Int) = Year.of(year).isLeap
+
     private const val MOST = 9
     private var washed = 0
 
@@ -157,3 +161,7 @@ object Debuggee {
         println("done")
     }
 }
+
+private val Int.doubled: Int get() = this * 2
+
+private val Int.isBig: Boolean get() = this > 100

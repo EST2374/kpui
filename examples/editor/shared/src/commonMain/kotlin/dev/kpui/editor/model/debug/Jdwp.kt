@@ -151,6 +151,7 @@ internal class JdwpConnection(private val link: ByteLink) {
     private val sending = Mutex()
     private var lastId = 0
     private var isOpen = true
+    private var isJvm = false
 
     // What came and is not a whole packet yet.
     private var pending = ByteArray(0)
@@ -164,6 +165,7 @@ internal class JdwpConnection(private val link: ByteLink) {
         while (pending.size < HELLO.size) pending += link.receive() ?: return false
         if (!pending.copyOf(HELLO.size).contentEquals(HELLO)) return false
         pending = pending.copyOfRange(HELLO.size, pending.size)
+        isJvm = true
         return true
     }
 
@@ -236,14 +238,8 @@ internal class JdwpConnection(private val link: ByteLink) {
     /** As [command], but does not wait: a program that calls a method for the debugger takes its time. */
     suspend fun start(set: Int, number: Int, write: JdwpWriter.() -> Unit = {}): CompletableDeferred<JdwpReader> {
         if (!isOpen) throw JdwpClosed()
-        val data = JdwpWriter(sizes).apply(write).toByteArray()
-        val id = ++lastId
-        val packet = ByteArray(HEADER + data.size)
-        putInt(packet, 0, packet.size)
-        putInt(packet, 4, id)
-        packet[9] = set.toByte()
-        packet[10] = number.toByte()
-        data.copyInto(packet, HEADER)
+        val packet = packet(set, number, JdwpWriter(sizes).apply(write).toByteArray())
+        val id = lastId
         val answer = CompletableDeferred<JdwpReader>()
         waiting[id] = answer
         try {
@@ -257,11 +253,28 @@ internal class JdwpConnection(private val link: ByteLink) {
         return answer
     }
 
-    /** Ends the connection, which lets the program go on by itself. */
-    fun close() {
+    private fun packet(set: Int, number: Int, data: ByteArray): ByteArray {
+        val packet = ByteArray(HEADER + data.size)
+        putInt(packet, 0, packet.size)
+        putInt(packet, 4, ++lastId)
+        packet[9] = set.toByte()
+        packet[10] = number.toByte()
+        data.copyInto(packet, HEADER)
+        return packet
+    }
+
+    /**
+     * Ends the connection, which lets the program go on by itself, also when it is held for
+     * [stops] events. A JVM would do so for the end alone. Android has to be told: it leaves the
+     * thread where it is, and as long as an event was not answered by going on it tells the next
+     * debugger of none.
+     */
+    fun close(stops: Int = 0) {
         if (!isOpen) return
         isOpen = false
-        link.close()
+        val nothing = ByteArray(0)
+        // No breakpoint any more, on for each stop, and goodbye.
+        if (isJvm) link.close(packet(15, 3, nothing) + (0 until stops).map { packet(1, 9, nothing) }.fold(nothing) { all, each -> all + each } + packet(1, 6, nothing)) else link.close()
         for (answer in waiting.values) answer.completeExceptionally(JdwpClosed())
         waiting.clear()
         events.close()

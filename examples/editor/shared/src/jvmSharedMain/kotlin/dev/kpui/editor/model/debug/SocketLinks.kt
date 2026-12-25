@@ -54,7 +54,22 @@ object SocketLinks : ByteLinks {
             came.close()
             runCatching { socket.close() }
         }
+
+        override fun close(last: ByteArray) {
+            came.close()
+            // Not here: Android lets no network be used from the thread of its views.
+            Thread({
+                runCatching {
+                    socket.getOutputStream().write(last)
+                    // Closed as a whole at once, what is still on its way here would have the system forget what was sent.
+                    socket.shutdownOutput()
+                    Thread.sleep(LAST_MILLIS)
+                }
+                runCatching { socket.close() }
+            }, "debugger's end").apply { isDaemon = true }.start()
+        }
     }
 
     private const val TIMEOUT = 2_000
+    private const val LAST_MILLIS = 1_000L
 }

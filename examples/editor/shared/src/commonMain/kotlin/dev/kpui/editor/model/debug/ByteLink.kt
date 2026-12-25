@@ -10,6 +10,9 @@ interface ByteLink : AutoCloseable {
 
     /** Ends the connection; [receive] gives `null` from then on. */
     override fun close()
+
+    /** As [close], but the other side still gets [last]; nobody waits for that. */
+    fun close(last: ByteArray)
 }
 
 /** Opens a [ByteLink] to a port of this machine. */

@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.debug
 
+import dev.kpui.editor.model.ImportLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -41,6 +42,10 @@ class JvmDebugger(link: ByteLink) {
     /** For lines (from 0) of a file with a breakpoint what has to be true there for the program to stop. */
     var conditions: Map<DebugFile, Map<Int, String>> = emptyMap()
 
+    /** What [file] imports, for the names in an expression: its lines by [dev.kpui.editor.model.Imports.read]. */
+    var importsOf: suspend (file: DebugFile) -> List<ImportLine> = { emptyList() }
+    private val imports = HashMap<DebugFile, List<ImportLine>>()
+
     /** The lines (from 0) of each file at which the program really stops: their code has been loaded. */
     val bound: Map<DebugFile, Set<Int>>
         get() = watched.values.associate { file -> file.file to file.lines.filterValues { it.isNotEmpty() }.keys.toSet() }
@@ -74,6 +79,7 @@ class JvmDebugger(link: ByteLink) {
         // The code's index and the line of each run, in the order of the code.
         var indexes = LongArray(0)
         var lines = IntArray(0)
+        var hasLines = false
         var slots: List<JvmSlot>? = null
 
         fun lineAt(index: Long): Int {
@@ -94,7 +100,7 @@ class JvmDebugger(link: ByteLink) {
         var source: String? = null
         var map: SourceMap? = null
         var methods: List<JvmMethod> = emptyList()
-        var hasLines = false
+        var hasSource = false
         var fields: List<JvmField>? = null
         var superclass: Long? = null
         var interfaces: List<Long>? = null
@@ -160,7 +166,7 @@ class JvmDebugger(link: ByteLink) {
         } catch (ended: JdwpClosed) {
             // As good as any other end.
         } finally {
-            jvm.close()
+            leave()
             held = null
             frames = emptyList()
             threads = emptyList()
@@ -171,7 +177,8 @@ class JvmDebugger(link: ByteLink) {
     }
 
     /** Lets the program run on without a debugger. */
-    fun leave() = jvm.close()
+    // One more than is known: it may be stopping just now, and to go on without a stop does nothing.
+    fun leave() = jvm.close((if (held == null) 0 else 1) + nextHeld.size + 1)
 
     // -----------------------------------------------------------------------------------------
     // Lines to stop at
@@ -180,6 +187,7 @@ class JvmDebugger(link: ByteLink) {
     /** Stops at [lines] (from 0) of each file, and at no others, from now on. */
     suspend fun stopAt(lines: Map<DebugFile, Set<Int>>) {
         wanted = lines
+        imports.clear()
         try {
             placing.withLock {
                 for (file in watched.keys.toList()) if (wanted[file].isNullOrEmpty()) {
@@ -194,7 +202,9 @@ class JvmDebugger(link: ByteLink) {
                         val now = Watched(file, watchClasses(file))
                         watched[file] = now
                         for (line in want) now.lines[line] = ArrayList()
-                        for (loaded in loadedClasses(file)) place(now, loaded, want)
+                        val all = loadedClasses(setOf(file.inPackage))
+                        readSources(all)
+                        for (loaded in all) place(now, loaded, want)
                     } else {
                         for (line in before.lines.keys.toList()) if (line !in want) before.lines.remove(line)?.forEach { clear(BREAKPOINT, it) }
                         val added = want.filter { it !in before.lines }.toSet()
@@ -215,24 +225,28 @@ class JvmDebugger(link: ByteLink) {
         if (hasNameFilter) byte(12).string(file.name) else byte(5).string(if (file.inPackage.isEmpty()) "*" else file.inPackage + ".*")
     }.int()
 
-    private suspend fun loadedClasses(file: DebugFile): List<JvmClass> {
+    // Those of [packages], `a.b`. All of the program's come for it, tens of thousands: one question for many packages.
+    private suspend fun loadedClasses(packages: Set<String>): List<JvmClass> {
         val answer = jvm.command(1, 3)
         val found = ArrayList<JvmClass>()
-        val start = "L" + if (file.inPackage.isEmpty()) "" else file.inPackage.replace('.', '/') + "/"
+        val folders = packages.mapTo(HashSet()) { it.replace('.', '/') }
         repeat(answer.int()) {
             val tag = answer.byte()
             val id = answer.typeId()
             val signature = answer.string()
             // Prepared: before that a class has no methods to ask for.
             if (answer.int() and PREPARED == 0) return@repeat
-            if (signature.startsWith(start) && '/' !in signature.substring(start.length)) found += classes.getOrPut(id) { JvmClass(id, tag, signature) }
+            if (signature.startsWith("L") && signature.substring(1).substringBeforeLast('/', "") in folders) found += classes.getOrPut(id) { JvmClass(id, tag, signature) }
         }
         return found
     }
 
     private suspend fun place(watched: Watched, loaded: JvmClass, lines: Set<Int>) {
-        readLines(loaded)
+        readSources(listOf(loaded))
+        // Its lines are asked for only when they can be the file's: a package can have hundreds of classes.
         if (loaded.map == null && loaded.source != watched.file.name) return
+        readMethods(loaded)
+        readLines(loaded, loaded.methods)
         val folder = watched.file.inPackage.replace('.', '/')
         for (method in loaded.methods) for (i in method.lines.indices) {
             val at = loaded.placeOf(method.lines[i]) ?: continue
@@ -636,19 +650,28 @@ class JvmDebugger(link: ByteLink) {
 
     private suspend fun methodAt(at: JdwpLocation): JvmMethod? {
         val on = classOf(at.type)
-        readLines(on)
-        return on.methods.firstOrNull { it.id == at.method }
+        readSources(listOf(on))
+        readMethods(on)
+        // Only its own: a class can have hundreds, and there is one of these for each call.
+        return on.methods.firstOrNull { it.id == at.method }?.also { readLines(on, listOf(it)) }
     }
 
-    private suspend fun readLines(on: JvmClass) {
-        if (on.hasLines) return
-        on.source = orNull { jvm.command(2, 7) { typeId(on.id) }.string() }
-        on.map = orNull { jvm.command(2, 12) { typeId(on.id) }.string() }?.let { SourceMap.parse(it) }
-        readMethods(on)
-        // All at once: a class can have hundreds, and each answer is a way there and back.
-        val tables = on.methods.map { method -> method to jvm.start(6, 1) { typeId(on.id); methodId(method.id) } }
+    // All at once, as below: each answer is a way there and back, to a phone a long one.
+    private suspend fun readSources(of: List<JvmClass>) {
+        val asked = of.filterNot { it.hasSource }.map { Triple(it, jvm.start(2, 7) { typeId(it.id) }, jvm.start(2, 12) { typeId(it.id) }) }
+        for ((on, source, map) in asked) {
+            on.source = orNull { source.await().string() }
+            on.map = orNull { map.await().string() }?.let { SourceMap.parse(it) }
+            on.hasSource = true
+        }
+    }
+
+    private suspend fun readLines(on: JvmClass, of: List<JvmMethod>) {
+        val tables = of.filterNot { it.hasLines }.map { method -> method to jvm.start(6, 1) { typeId(on.id); methodId(method.id) } }
         for ((method, answer) in tables) {
-            val table = orNull { answer.await() } ?: continue
+            val table = orNull { answer.await() }
+            method.hasLines = true
+            if (table == null) continue
             table.long()
             table.long()
             val count = table.int()
@@ -661,7 +684,6 @@ class JvmDebugger(link: ByteLink) {
             method.indexes = indexes
             method.lines = lines
         }
-        on.hasLines = true
     }
 
     private suspend fun readMethods(on: JvmClass) {
@@ -1065,7 +1087,11 @@ class JvmDebugger(link: ByteLink) {
         }
 
         // The class of the code, those around it, and Kotlin's files of the same package.
-        private suspend fun classesAround(): List<JvmClass> {
+        private suspend fun classesAround(): List<JvmClass> = surroundings ?: findAround().also { surroundings = it }
+
+        private var surroundings: List<JvmClass>? = null
+
+        private suspend fun findAround(): List<JvmClass> {
             val here = currentClass()
             val out = arrayListOf(here)
             var name = here.signature.removeSuffix(";")
@@ -1073,7 +1099,16 @@ class JvmDebugger(link: ByteLink) {
                 name = name.substringBeforeLast('$')
                 classWith("$name;")?.let { out += it }
             }
-            for (each in loadedClasses(DebugFile("", here.inPackage))) if (each.signature.endsWith("Kt;") && out.none { it.id == each.id }) out += each
+            // What stands in the same file beside the class; its code may not have needed it yet.
+            here.source?.takeIf { it.endsWith(".kt") && !here.isLibrary }?.let { file ->
+                val path = (if (here.inPackage.isEmpty()) "" else here.inPackage.replace('.', '/') + "/") + file.removeSuffix(".kt").replaceFirstChar { it.uppercaseChar() } + "Kt"
+                (classWith("L$path;") ?: load(path))?.let { type -> if (out.none { it.id == type.id }) out += type }
+            }
+            // A function or a property can be imported by its name, too.
+            val packages = imported().map { it.target.substringBeforeLast('.', "") }.filter { it.isNotEmpty() && it.substringAfterLast('.')[0].isLowerCase() }
+            val files = loadedClasses(packages.toSet() + here.inPackage).filter { it.signature.endsWith("Kt;") }
+            val (near, far) = files.partition { it.inPackage == here.inPackage }
+            for (each in near + far.filterNot { it.isLibrary }) if (out.none { it.id == each.id }) out += each
             return out
         }
 
@@ -1097,7 +1132,14 @@ class JvmDebugger(link: ByteLink) {
             val places = listOf(around.substringBeforeLast('/', "").removePrefix("L"), "java/lang", "java/util", "kotlin")
             JAVA_NAMES[name]?.let { java -> classWith("Ljava/$java;")?.let { return it.id } }
             for (place in places) classWith(if (place.isEmpty()) "L$inside;" else "L$place/$inside;")?.let { return it.id }
-            // It is imported from somewhere: one of the program's own is meant before a library's.
+            val named = imported()
+            val outer = name.substringBefore('.')
+            for (each in named) {
+                if (each.alias == null && each.target.substringAfterLast('.') != outer || each.alias != null && each.alias != outer) continue
+                val path = each.target.replace('.', '/') + inside.substring(outer.length)
+                (classWith("L$path;") ?: load(path))?.let { return it.id }
+            }
+            // One of the program's own is meant before a library's.
             val answer = jvm.command(1, 3)
             val found = ArrayList<JvmClass>()
             repeat(answer.int()) {
@@ -1114,8 +1156,14 @@ class JvmDebugger(link: ByteLink) {
                 if ('$' !in around.substringAfterLast('/')) break
                 around = around.substringBeforeLast('$')
             }
-            for (place in places) load(if (place.isEmpty()) inside else "$place/$inside")?.let { return it.id }
+            val all = named.filter { it.target.endsWith(".*") }.map { it.target.removeSuffix(".*").replace('.', '/') }
+            for (place in places + all) load(if (place.isEmpty()) inside else "$place/$inside")?.let { return it.id }
             return null
+        }
+
+        private suspend fun imported(): List<ImportLine> {
+            val file = frameAt(frame, frame().second).file ?: return emptyList()
+            return imports.getOrPut(file) { importsOf(file) }
         }
 
         // Has the program load a class that its code has not needed yet, `a/b/C`.
@@ -1174,6 +1222,10 @@ class JvmDebugger(link: ByteLink) {
                 methodOf(on, getter, emptyList(), false)?.let { if (held?.byEvent == true) return invoked(of, it) }
             }
             fieldCalled(on, false) { readableName(it.name) == name }?.let { return unwrapped(fieldOf(of, it.second)) }
+            // `8.px`: a property that a file adds to the type.
+            for (type in classesAround()) for (getter in listOf("get$given", name).take(if (IS.containsMatchIn(name)) 2 else 1)) {
+                methodOf(type, getter, listOf(of), true)?.let { return invoked(null, it) }
+            }
             return extension("get$given", listOf(of))
         }
 
@@ -1566,7 +1618,7 @@ class JvmDebugger(link: ByteLink) {
 
         private val BOXES = mapOf('Z' to "Boolean", 'B' to "Byte", 'C' to "Character", 'S' to "Short", 'I' to "Integer", 'J' to "Long", 'F' to "Float", 'D' to "Double")
 
-        private val LIBRARIES = listOf("Ljava/", "Ljavax/", "Ljdk/", "Lsun/", "Lcom/sun/", "Lkotlin/", "Lkotlinx/", "Lscala/", "Lorg/junit/", "Lorg/gradle/", "Lworker/org/gradle/")
+        private val LIBRARIES = listOf("Ljava/", "Ljavax/", "Ljdk/", "Lsun/", "Lcom/sun/", "Landroid/", "Landroidx/", "Ldalvik/", "Llibcore/", "Lcom/android/", "Lkotlin/", "Lkotlinx/", "Lscala/", "Lorg/junit/", "Lorg/gradle/", "Lworker/org/gradle/")
 
         private val BOXED = listOf("Integer", "Long", "Short", "Byte", "Character", "Boolean", "Float", "Double").associate { "Ljava/lang/$it;" to "value" }
 

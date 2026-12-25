@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.posix.AF_INET
@@ -24,6 +25,7 @@ import platform.posix.F_SETFD
 import platform.posix.IPPROTO_TCP
 import platform.posix.MSG_NOSIGNAL
 import platform.posix.SHUT_RDWR
+import platform.posix.SHUT_WR
 import platform.posix.SOCK_STREAM
 import platform.posix.errno
 import platform.posix.fcntl
@@ -66,6 +68,7 @@ object PosixLinks : ByteLinks {
         private val came = Channel<ByteArray>(Channel.UNLIMITED)
 
         @Volatile private var closed = false
+        private var isEnding = false
 
         init {
             CoroutineScope(Dispatchers.IO).launch {
@@ -103,8 +106,22 @@ object PosixLinks : ByteLinks {
             // Wakes the reader, which closes the socket.
             shutdown(fd, SHUT_RDWR)
         }
+
+        override fun close(last: ByteArray) {
+            if (closed || isEnding) return
+            isEnding = true
+            came.close()
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { send(last) }
+                // Closed as a whole at once, what is still on its way here would have the system forget what was sent.
+                if (!closed) shutdown(fd, SHUT_WR)
+                delay(LAST_MILLIS)
+                close()
+            }
+        }
     }
 
     // <netinet/tcp.h>, which the platform library leaves out.
     private const val TCP_NODELAY = 1
+    private const val LAST_MILLIS = 1_000L
 }

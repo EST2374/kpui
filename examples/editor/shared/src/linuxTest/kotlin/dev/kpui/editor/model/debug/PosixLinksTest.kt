@@ -68,6 +68,26 @@ class PosixLinksTest {
     }
 
     @Test
+    fun theLastWordsArrive() = runBlocking {
+        val (listening, port) = listener()
+        val link = assertNotNull(PosixLinks.connect(port))
+        val other = accept(listening, null, null)
+        link.close("bye".encodeToByteArray())
+        assertNull(link.receive())
+        val buffer = ByteArray(64)
+        var count = 0
+        while (true) {
+            val more = buffer.usePinned { recv(other, it.addressOf(count), (buffer.size - count).convert(), 0) }.toInt()
+            if (more <= 0) break
+            count += more
+        }
+        assertEquals("bye", buffer.decodeToString(0, count))
+        close(other)
+        close(listening)
+        Unit
+    }
+
+    @Test
     fun whereNobodyListensThereIsNoLink() = runBlocking {
         val (listening, port) = listener()
         close(listening)

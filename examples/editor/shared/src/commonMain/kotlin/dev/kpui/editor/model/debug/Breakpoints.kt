@@ -54,6 +54,9 @@ object DebugCommands {
     /** Where it waits: what Gradle's `--debug-jvm` and Maven's tests take. */
     const val PORT = 5005
 
+    /** What one gives `java` so that the program runs at once and lets a debugger in at [port] at any time. */
+    fun optionFor(port: Int): String = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:$port"
+
     private const val AGENT = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:$PORT"
 
     /**

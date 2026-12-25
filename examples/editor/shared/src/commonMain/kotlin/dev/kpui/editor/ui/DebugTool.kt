@@ -1,6 +1,8 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.ImportLine
+import dev.kpui.editor.model.debug.ByteLink
 import dev.kpui.editor.model.debug.ByteLinks
 import dev.kpui.editor.model.debug.DebugCommands
 import dev.kpui.editor.model.debug.DebugFile
@@ -102,8 +104,16 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     /** Called to end the program. */
     var onStop: () -> Unit = {}
 
+    /** What a file imports, for the names in an expression. */
+    var importsOf: suspend (file: DebugFile) -> List<ImportLine> = { emptyList() }
+
+    /** Whether the program ran already when it was attached to: it is let go of then, and not ended. */
+    var isAttached: Boolean by state(false)
+        private set
+
     private var debugger: JvmDebugger? = null
     private var job: Job? = null
+    private var starts = 0
     private var looking: Job? = null
     private var wasHeld = false
 
@@ -113,43 +123,91 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
      * is followed from each to the next.
      */
     fun attach(name: String, isAlive: () -> Boolean, lines: suspend () -> Map<DebugFile, Map<Int, String>>) {
+        start(name, false) {
+            while (isAlive()) {
+                val link = links.connect(DebugCommands.PORT)
+                if (link != null) {
+                    debug(link, lines)
+                    state = DebugState.Connecting
+                }
+                delay(RETRY_MILLIS)
+            }
+        }
+    }
+
+    /**
+     * Debugs a program that runs already and lets a debugger in at [port], with [lines] as in
+     * [attach]. [onTold] hears whether there is one; [onLeft] comes once it has ended or was let go of.
+     */
+    fun attachTo(name: String, port: Int, lines: suspend () -> Map<DebugFile, Map<Int, String>>, onTold: (isThere: Boolean) -> Unit, onLeft: () -> Unit = {}) {
         leave()
+        var isTold = false
+        start(name, true) {
+            try {
+                links.connect(port)?.let { link ->
+                    debug(link, lines) {
+                        isTold = true
+                        onTold(true)
+                    }
+                }
+            } finally {
+                if (!isTold) onTold(false)
+                onLeft()
+            }
+        }
+    }
+
+    // Until the program ends. [onReady] comes when it answers as a JVM does.
+    private suspend fun debug(link: ByteLink, lines: suspend () -> Map<DebugFile, Map<Int, String>>, onReady: () -> Unit = {}) {
+        val now = JvmDebugger(link)
+        debugger = now
+        var isReady = false
+        now.importsOf = { importsOf(it) }
+        now.onChange = {
+            if (!isReady && now.state == DebugState.Running) {
+                isReady = true
+                onReady()
+            }
+            changed(now)
+        }
+        try {
+            now.stopAtExceptions(stopsAtExceptions)
+            now.run(linesFor(now, lines()))
+        } catch (cancelled: CancellationException) {
+            now.leave()
+            throw cancelled
+        } catch (failure: Exception) {
+            // Whoever listens there speaks something else, or went away in the middle of it.
+            now.leave()
+        } finally {
+            if (debugger === now) {
+                debugger = null
+                gone()
+            }
+        }
+    }
+
+    private fun start(name: String, isAttached: Boolean, work: suspend () -> Unit) {
         this.name = name
+        this.isAttached = isAttached
+        // Of the program before, which was let go of just now.
+        gone()
         state = DebugState.Connecting
         bound = emptyMap()
         onBound()
+        val mine = ++starts
         job = launch {
             try {
-                while (isAlive()) {
-                    val link = links.connect(DebugCommands.PORT)
-                    if (link == null) {
-                        delay(RETRY_MILLIS)
-                        continue
-                    }
-                    val now = JvmDebugger(link)
-                    debugger = now
-                    now.onChange = { changed(now) }
-                    try {
-                        now.stopAtExceptions(stopsAtExceptions)
-                        now.run(linesFor(now, lines()))
-                    } catch (cancelled: CancellationException) {
-                        now.leave()
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        // Whoever listens there speaks something else, or went away in the middle of it.
-                        now.leave()
-                    }
+                work()
+            } finally {
+                // One that was let go of for the next one ends only after that has begun.
+                if (mine == starts) {
                     debugger = null
                     gone()
-                    state = DebugState.Connecting
-                    delay(RETRY_MILLIS)
+                    state = null
+                    bound = null
+                    onBound()
                 }
-            } finally {
-                debugger = null
-                gone()
-                state = null
-                bound = null
-                onBound()
             }
         }
     }
@@ -243,7 +301,10 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
 
     private fun changed(now: JvmDebugger) {
         if (debugger !== now) return
-        if (bound != now.bound) {
+        // A program that ran already has its lines before it counts as running.
+        val isThere = state == DebugState.Connecting && now.state != DebugState.Connecting
+        if (isThere) state = DebugState.Running
+        if (isThere || bound != now.bound) {
             bound = now.bound
             onBound()
         }
@@ -323,22 +384,22 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         lastQuestion = wanted
         isAsking = true
         launch {
-            try {
-                val result = ask(now, call, wanted, asked.any { it.isKept && it.text == wanted })
-                if (frame !== call) return@launch
-                asked = if (asked.any { it.text == wanted }) asked.map { if (it.text == wanted) result else it } else listOf(result) + asked
-                if (result.problem != null) return@launch
-                if (question.trim() == wanted) question = ""
-                // It may have changed what shows.
-                val values = now.variables(call)
-                if (frame !== call || values.isEmpty()) return@launch
-                nodes = values.map { Node(it.name, 0, it) }
-                variables = values
-                onShow(call, values)
-                for (node in nodes) unfoldAgain(now, node)
+            val result = try {
+                ask(now, call, wanted, asked.any { it.isKept && it.text == wanted })
             } finally {
                 isAsking = false
             }
+            if (frame !== call) return@launch
+            asked = if (asked.any { it.text == wanted }) asked.map { if (it.text == wanted) result else it } else listOf(result) + asked
+            if (result.problem != null) return@launch
+            if (question.trim() == wanted) question = ""
+            // It may have changed what shows. The next question need not wait for that.
+            val values = now.variables(call)
+            if (frame !== call || values.isEmpty()) return@launch
+            nodes = values.map { Node(it.name, 0, it) }
+            variables = values
+            onShow(call, values)
+            for (node in nodes) unfoldAgain(now, node)
         }
     }
 
@@ -418,7 +479,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 val held = now == DebugState.Paused
                 if (now == DebugState.Running) command(this, "Pause program", PauseProgram, PAUSE_ICON, true) { pause() }
                 else command(this, "Resume program", ResumeProgram, RESUME_ICON, held) { resume() }
-                command(this, "Stop", StopRun, STOP, now != null) { onStop() }
+                command(this, if (isAttached && now != null) "Let the program go" else "Stop", StopRun, STOP, now != null) { if (isAttached) leave() else onStop() }
                 div { w(1.px); h(14.px); mx(6.px); shrink0(); bg(palette.border) }
                 command(this, "Step over", StepOver, OVER_ICON, held) { step(DebugStep.Over) }
                 command(this, "Step into", StepInto, INTO_ICON, held) { step(DebugStep.Into) }
@@ -430,7 +491,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 if (thread == null) text(
                     when (now) {
                         null -> "No program is debugged"
-                        DebugState.Connecting -> "Waiting for $name to start…"
+                        DebugState.Connecting -> if (isAttached) "Looking for $name…" else "Waiting for $name to start…"
                         else -> "$name runs"
                     },
                 ) { textColor(palette.textMuted); maxLines(1); ellipsis(); minW(0.px) }
