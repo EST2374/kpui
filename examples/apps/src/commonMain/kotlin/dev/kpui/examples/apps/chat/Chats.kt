@@ -63,6 +63,8 @@ data class Message(
     val deleted: Boolean = false,
     /** Passed on from another chat. */
     val forwarded: Boolean = false,
+    /** It is here, but only its place and its time: this device can't open it. */
+    val unreadable: Boolean = false,
 ) {
     val read: Boolean get() = state == MessageState.Read
 
@@ -72,6 +74,7 @@ data class Message(
     /** What the message says in one line: in the list, in a quote, when it is passed on. */
     val summary: String
         get() = when {
+            unreadable -> "This message can't be read here"
             deleted -> if (mine) "You deleted this message" else "This message was deleted"
             poll != null -> "Poll: ${poll.question}"
             voice != null -> "Voice message, ${clock(voice)}"
@@ -97,6 +100,12 @@ data class Chat(
     val group: Boolean = false,
     /** Who is in it besides the user. */
     val people: List<Person> = emptyList(),
+    /** Whether the server has older messages than the first of [messages]; see [ChatBackend.loadOlder]. */
+    val older: Boolean = false,
+    /** Whether only its people can read it, and not the server either. */
+    val private: Boolean = true,
+    /** Why the user can't write here, in words, or `null` where they can. */
+    val closed: String? = null,
 ) {
     val last: Message? get() = messages.lastOrNull()
 
@@ -105,12 +114,22 @@ data class Chat(
 
     /** Who can read what is written here, which is what end-to-end encryption means to a reader. */
     val readers: String
-        get() = if (group) "Only the ${people.size + 1} people here can read this chat" else "Only you and $firstName can read this chat"
+        get() = if (!private) "Whoever runs the server could read this chat"
+        else if (group) "Only the ${people.size + 1} people here can read this chat" else "Only you and $firstName can read this chat"
 
     /** Everyone in a group in one line: "Maya, Priya, Tom and you". */
     val names: String
         get() = if (people.isEmpty()) "Only you" else people.joinToString(", ") { it.firstName } + " and you"
 }
+
+/** Somebody asks the user into a chat that does not exist for them before they say yes. */
+data class Invite(
+    /** The chat's id. */
+    val id: String,
+    val from: Person,
+    /** What the group is called, or `null` when [from] just wants to write to the user. */
+    val group: String? = null,
+)
 
 /** Which chats the list shows. */
 enum class ChatFilter(val label: String) { All("All"), Unread("Unread"), Groups("Groups") }

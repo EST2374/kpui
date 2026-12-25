@@ -5337,6 +5337,35 @@ class WindowTest {
     }
 
     @Test
+    fun aKeyedListScrolledWhileItemsComeOrGoAboveStaysAmongItsItems() {
+        val items = ArrayList((100 until 200).map { "Item $it" })
+        val handle = ListHandle()
+        val (window, view, _) = window {
+            div {
+                count
+                val source = items.toList()
+                list(count = source.size, key = { source[it] }, handle = handle, block = { h(100.px) }) { index ->
+                    h(20.px)
+                    text(source[index])
+                }
+            }
+        }
+        handle.scrollToItem(50)
+        assertEquals(0f, window.redraw().textTops()["Item 150"])
+        // Both before the next frame, as while a finger moves and older items are read.
+        window.scroll(50f, 50f, 0f, -40f)
+        items.addAll(0, (0 until 100).map { "Item $it" })
+        view.count++
+        assertEquals(0f, window.redraw().textTops()["Item 148"])
+        assertEquals(148, handle.firstVisibleIndex)
+        window.scroll(50f, 50f, 0f, 30f)
+        repeat(100) { items.removeAt(0) }
+        view.count++
+        assertEquals(-10f, window.redraw().textTops()["Item 149"])
+        assertEquals(49, handle.firstVisibleIndex)
+    }
+
+    @Test
     fun aKeyedListAtItsTopShowsItemsInsertedAbove() {
         // An inbox: a conversation that gets a message moves to the top.
         val items = ArrayList((0 until 100).map { "Item $it" })

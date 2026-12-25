@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.chat.ChatServer
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
@@ -29,6 +30,8 @@ import io.ktor.http.Url
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 
 /** Whether [e] says that nobody answered, rather than what somebody answered. */
@@ -36,14 +39,6 @@ internal fun isNoAnswer(e: Throwable): Boolean = e is IOException
 
 /** What the app asks of Matrix homeservers around a sign-in. It sends nothing anywhere else. */
 internal class MatrixServer(private val engine: HttpClientEngine) {
-    // Trixnity's client has no time limit of its own.
-    private val limits: HttpClientConfig<*>.() -> Unit = {
-        install(HttpTimeout) {
-            connectTimeoutMillis = 15_000
-            requestTimeoutMillis = 30_000
-        }
-    }
-
     /**
      * Finds the server that people call [name]: `example.org`, an address on it (`@anna:example.org`),
      * or where its API is. The name's `/.well-known/matrix/client` may point somewhere else.
@@ -134,12 +129,16 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
 
     suspend fun leave(session: MatrixSession) = open(session) { it.authentication.logout().getOrThrow() }
 
-    private suspend fun <T> open(address: String, block: suspend (MatrixClientServerApiClient) -> T): T =
-        MatrixClientServerApiClientImpl(Url(address), httpClientEngine = engine, httpClientConfig = limits).use { block(it) }
+    // Not on the UI's thread: making a client reads what all of Matrix's events look like, which
+    // on a phone the user would feel.
+    private suspend fun <T> open(address: String, block: suspend (MatrixClientServerApiClient) -> T): T = withContext(Dispatchers.Default) {
+        MatrixClientServerApiClientImpl(Url(address), httpClientEngine = engine, httpClientConfig = { limits(); askOnce() }).use { block(it) }
+    }
 
-    private suspend fun <T> open(session: MatrixSession, block: suspend (MatrixClientServerApiClient) -> T): T =
+    private suspend fun <T> open(session: MatrixSession, block: suspend (MatrixClientServerApiClient) -> T): T = withContext(Dispatchers.Default) {
         ClassicMatrixClientAuthProviderData(Url(session.address), session.token, accessTokenExpiresInMs = null, refreshToken = null)
             .useApi(httpClientEngine = engine, httpClientConfig = limits) { block(it) }
+    }
 
     private fun signInPage(address: String, provider: String?, returnTo: String): String = URLBuilder(address).apply {
         encodedPath = "/_matrix/client/v3/login/sso/redirect" + (provider?.let { "/" + it.encodeURLPathPart() } ?: "")
@@ -151,6 +150,18 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         ?: throw ChatProblem(if (status.isSuccess()) NO_WAY_ON else "$NO_WAY_ON (${status.value})")
 
     companion object {
+        /** For every client: Trixnity's has no time limit of its own, except where it waits for news. */
+        val limits: HttpClientConfig<*>.() -> Unit = {
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                requestTimeoutMillis = 30_000
+            }
+        }
+
+        // Trixnity asks again and again for minutes when a server has had enough. Whoever typed a
+        // wrong password a few times should hear that at once.
+        private val askOnce: HttpClientConfig<*>.() -> Unit = { install(HttpRequestRetry) { noRetry() } }
+
         private const val NOT_IN = "The server did not let you in. Try again."
         private const val NO_WAY_ON = "The chat server did not take your kpui account."
 

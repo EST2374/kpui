@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
     private val held = MutableStateFlow(
         ChatState(
-            signedIn = signedIn, me = SamplePeople.me, chats = sampleChats(), invites = listOf(SamplePeople.nora), people = SamplePeople.here, contacts = SamplePeople.contacts,
+            signedIn = signedIn, me = SamplePeople.me, chats = sampleChats(), invites = listOf(Invite("nora", SamplePeople.nora)), people = SamplePeople.here, contacts = SamplePeople.contacts,
             checked = setOf(SamplePeople.maya.address, SamplePeople.priya.address),
             devices = listOf(ChatDevice("computer", "Computer", "Last used yesterday")),
             recoveryKey = listOf("EsTb", "7cQd", "4mWx", "Kp2R", "9vHn", "uT6y", "Jf3L", "aZ8s", "Dq5G", "wN1e", "Xr7B", "tM4k"),
@@ -183,13 +183,14 @@ class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
 
     override suspend fun leave(chatId: String) = held.update { state -> state.copy(chats = state.chats.filter { it.id != chatId }) }
 
-    override suspend fun accept(person: Person) {
-        held.update { it.copy(invites = it.invites - person) }
+    override suspend fun accept(invite: Invite): String {
+        val person = invite.from
+        held.update { it.copy(invites = it.invites - invite) }
         val hello = Message(newId(), "Hi, it's ${person.firstName} from the climbing gym. Same time next week?", mine = false, at = dates.now())
-        add(Chat(newId(), person.name, person.hue, listOf(hello), unread = 1, people = listOf(person)))
+        return add(Chat(newId(), person.name, person.hue, listOf(hello), unread = 1, people = listOf(person)))
     }
 
-    override suspend fun decline(person: Person) = held.update { it.copy(invites = it.invites - person) }
+    override suspend fun decline(invite: Invite) = held.update { it.copy(invites = it.invites - invite) }
 
     override suspend fun invite(person: Person) = Unit
 

@@ -13,12 +13,15 @@ import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.FakeChatBackend
+import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NoAccount
+import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.dayLabel
 import dev.kpui.examples.apps.chat.listTime
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -63,6 +66,8 @@ class ChatTest {
     private fun chat(id: String): Chat = model.chats.first { it.id == id }
 
     private fun message(chatId: String, id: String): Message = chat(chatId).messages.first { it.id == id }
+
+    private fun HeadlessWindow.has(id: String): Boolean = find { it.key == id && it.isVisible }.isNotEmpty()
 
     /** Right-clicks the bubble of message [id], which opens its menu as a long press does. */
     private fun HeadlessWindow.menuOn(id: String) {
@@ -464,6 +469,22 @@ class ChatTest {
     }
 
     @Test
+    fun whoStopsInTheMiddleOfASentenceIsNotWriting() {
+        val server = FakeChatBackend()
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.showsTyping = true
+        model.select("1")
+        model.setDraft("1", "Hel")
+        window.advance(4_000)
+        model.setDraft("1", "Hell")
+        window.advance(4_000)
+        assertEquals("1", server.userTypesIn, "the last key is not long ago")
+        window.advance(3_000)
+        assertNull(server.userTypesIn)
+    }
+
+    @Test
     fun whatTheServerRefusesIsSaid() {
         val refusing = object : ChatBackend by FakeChatBackend() {
             override suspend fun leave(chatId: String) = throw ChatProblem("The server can't be reached")
@@ -497,6 +518,178 @@ class ChatTest {
         model.select("2")
         window.renderPng()
         assertFalse(window.shows("new messages"), "read once, nothing is new")
+    }
+
+    /** A server with one long chat, of which only the end is here at first. */
+    private class Server(chat: (Chat) -> Chat = { it }, private val known: FakeChatBackend = FakeChatBackend()) : ChatBackend by known {
+        private val all = (1..200).map { Message("m$it", "Message $it", mine = it % 7 == 0, at = known.dates.now() - (200 - it) * 60_000L) }
+        override val state = MutableStateFlow(
+            known.state.value.let { it.copy(chats = listOf(chat(it.chats.first().copy(messages = all.takeLast(60), older = true, unread = 0)))) },
+        )
+        var asked = 0
+        var reachable = true
+
+        override suspend fun loadOlder(chatId: String) {
+            asked++
+            if (!reachable) throw ChatProblem("The server can't be reached")
+            state.update { now ->
+                val here = now.chats.single()
+                val messages = all.takeLast(here.messages.size + 60)
+                now.copy(chats = listOf(here.copy(messages = messages, older = messages.size < all.size)))
+            }
+        }
+    }
+
+    @Test
+    fun olderMessagesComeBeforeAnybodyWaitsForThem() {
+        val server = Server()
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        window.renderPng()
+        assertTrue(window.shows("Message 200"))
+        assertEquals(0, server.asked, "nobody looks for them")
+        fun top() = window.find { (it.key as? String)?.matches(Regex("m\\d+")) == true && it.isVisible }.minBy { it.bounds.y }
+        // Up in small steps: what is read stays in its place while others come in above it.
+        var before = top()
+        repeat(400) {
+            window.window.scroll(195f, 400f, 0f, -60f)
+            window.renderPng()
+            window.find { it.key == before.key }.firstOrNull()?.let { assertTrue(it.bounds.y - before.bounds.y in -1f..61f, "${it.key} jumped from ${before.bounds.y} to ${it.bounds.y}") }
+            before = top()
+        }
+        assertEquals("m1", before.key)
+        assertEquals(3, server.asked)
+        assertTrue(window.shows("Only you and ${model.chats.single().firstName} can read this chat"))
+    }
+
+    @Test
+    fun olderMessagesAreAskedForAgainWithoutBeingTapped() {
+        val server = Server()
+        server.reachable = false
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        model.loadOlder("1")
+        window.advance(100)
+        assertEquals(1, server.asked)
+        model.loadOlder("1")
+        window.advance(100)
+        assertEquals(1, server.asked, "one at a time")
+        server.reachable = true
+        window.advance(2_500)
+        assertEquals(120, model.chats.single().messages.size)
+        // Nobody looks at a chat that was closed.
+        server.reachable = false
+        model.loadOlder("1")
+        window.advance(100)
+        model.closeChat()
+        val asked = server.asked
+        window.advance(60_000)
+        assertEquals(asked, server.asked)
+    }
+
+    @Test
+    fun theFirstOfManyNewMessagesIsMarkedOnceItIsHere() {
+        val model = ChatModel(Server({ it.copy(unread = 100) }))
+        open { ChatView(model) }
+        model.select("1")
+        host!!.renderPng()
+        assertNull(model.newSince, "it is not here yet")
+        model.loadOlder("1")
+        host!!.advance(100)
+        assertEquals("m101" to 100, model.newSince)
+    }
+
+    @Test
+    fun aChatThatIsNotPrivateSaysSo() {
+        val server = Server({ it.copy(private = false) })
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        window.renderPng()
+        assertTrue(window.shows("Not private"))
+        assertFalse(window.shows("Private"))
+        assertTrue(window.has("composer-1"))
+        server.state.update { now -> now.copy(chats = now.chats.map { it.copy(private = true, closed = "This chat can't be read here yet.") }) }
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("This chat can't be read here yet."))
+        assertFalse(window.has("composer-1"), "nothing can be written")
+    }
+
+    @Test
+    fun aServerThatTakesOnlyWordsOffersNothingElse() {
+        val server = Server()
+        server.state.update { it.copy(sendsMore = false) }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        window.renderPng()
+        assertFalse(window.has("attach"))
+        assertFalse(window.has("record"))
+        server.state.update { it.copy(sendsMore = true) }
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.has("attach"))
+    }
+
+    @Test
+    fun theListSaysWhetherItsChatsAreStillToCome() {
+        val server = Server()
+        server.state.update { it.copy(chats = emptyList(), invites = emptyList(), chatsKnown = false) }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        assertTrue(window.shows("Getting your chats…"))
+        server.state.update { it.copy(offline = true) }
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("Your chats come once your server can be reached."))
+        assertFalse(window.shows("What you write is sent"), "said once")
+        server.state.update { it.copy(chats = listOf(FakeChatBackend().state.value.chats.first().copy(messages = emptyList(), older = true))) }
+        window.advance(100)
+        assertTrue(window.shows("Getting messages…"))
+        assertFalse(window.shows("Nothing written yet"), "nobody knows that yet")
+        server.state.update { it.copy(chats = FakeChatBackend().state.value.chats, chatsKnown = true) }
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("What you write is sent"))
+        server.state.update { it.copy(offline = false) }
+        window.advance(100)
+        window.renderPng()
+        assertFalse(window.shows("What you write is sent"))
+    }
+
+    @Test
+    fun aGroupsInviteNamesTheGroupAndWhoAsks() {
+        val server = Server()
+        val nora = server.state.value.invites.single().from
+        server.state.update { it.copy(invites = listOf(Invite("hikers", nora, "Hikers"))) }
+        val window = open { ChatView(ChatModel(server)) }
+        assertTrue(window.shows("Hikers"))
+        assertTrue(window.shows("Nora asks you to join"))
+    }
+
+    @Test
+    fun peopleOnTheServerAreFoundWhileTyping() {
+        val asked = ArrayList<String>()
+        val server = object : ChatBackend by FakeChatBackend() {
+            override suspend fun findPeople(query: String): List<Person> {
+                asked += query
+                return listOf(Person("Zoe Park", 10f, "@zoe:chat.example"), state.value.me, state.value.people.first())
+            }
+        }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.lookFor("z")
+        window.advance(500)
+        assertEquals(emptyList<String>(), asked, "one letter fits everybody")
+        model.lookFor("zo")
+        window.advance(100)
+        model.lookFor("zoe ")
+        window.advance(500)
+        assertEquals(listOf("zoe"), asked)
+        assertEquals(listOf("Zoe Park"), model.found.map { it.name }, "neither the user nor who is known already")
     }
 
     @Test
@@ -640,6 +833,18 @@ class ChatTest {
 
         override suspend fun signIn(server: ChatServer, username: String, password: String) =
             if (password == "right") inside.signIn(server, username, password) else throw ChatProblem("The name or the password is wrong.")
+    }
+
+    @Test
+    fun theStartPromisesOnlyWhatTheServerKeeps() {
+        assertTrue(open { ChatView(ChatModel(Door())) }.shows("can't read them"))
+        host!!.dispose()
+        val plain = object : ChatBackend by Door() {
+            override val encrypts: Boolean get() = false
+        }
+        val window = open { ChatView(ChatModel(plain)) }
+        assertFalse(window.shows("can't read them"))
+        assertTrue(window.shows("could read them"))
     }
 
     private class AccountPage : View() {

@@ -33,15 +33,15 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
     bg(if (mine) colors.mine else palette.surface)
     if (actions != null) {
         if (actions.found == message.id) shadow(palette.accent, blur = 0.px, spread = 2.px)
-        if (!message.deleted) {
+        if (!message.deleted && !message.unreadable) {
             onLongPress { actions.menu(message, it.bounds) }
             onContextMenu { actions.menu(message, it.bounds) }
         }
     }
-    if (message.deleted) {
+    if (message.deleted || message.unreadable) {
         div {
             row(); itemsCenter(); gap(8.px); py(8.px); px(PAD.px)
-            icon(AppIcons.Declined) { size(16.px); stroke(1.8f); flexNone(); color(meta) }
+            icon(if (message.deleted) AppIcons.Declined else AppIcons.Lock) { size(16.px); stroke(1.8f); flexNone(); color(meta) }
             text(message.summary) { size(15.px); color(meta); italic() }
             text(model.dates.time(message.at)) { size(11.px); color(meta); flexNone() }
         }

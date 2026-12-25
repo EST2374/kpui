@@ -275,7 +275,9 @@ class VirtualList internal constructor(
         made.clear()
         if (keyOf != null && mem.heights.size > 2 * n + PRUNE_SLACK) mem.prune(n, ::keyAt)
 
+        val indexBefore = mem.anchorIndex
         follow(mem, n)
+        val shift = mem.anchorIndex - indexBefore
         var bottomAt = -1
         val request = handle?.take() ?: ListHandle.NONE
         when {
@@ -286,7 +288,13 @@ class VirtualList internal constructor(
             }
             request == ListHandle.REVEAL -> bottomAt = reveal(mem, handle!!.index, n)
             !mem.started -> if (startsAtEnd || sticksToBottom) bottomAt = n - 1
-            state.scrollY != mem.lastScrollY -> anchorAt(mem, state.scrollY, n)
+            state.scrollY != mem.lastScrollY -> {
+                // The offset points into the rows of the last paint, which are counted as they
+                // were then: items may have come or gone above them since.
+                anchorAt(mem, state.scrollY, n - shift)
+                if (mem.anchorIndex + shift < 0) mem.anchorOffset = 0f
+                mem.anchorIndex = max(0, mem.anchorIndex + shift)
+            }
             sticksToBottom && mem.atEnd -> bottomAt = n - 1
         }
         mem.started = true

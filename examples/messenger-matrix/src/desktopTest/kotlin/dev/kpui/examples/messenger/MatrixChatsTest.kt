@@ -7,6 +7,7 @@ import dev.kpui.backend.HttpRequest
 import dev.kpui.backend.HttpResponse
 import dev.kpui.backend.HttpTransport
 import dev.kpui.backend.MemoryVault
+import dev.kpui.backend.TokenVault
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import dev.kpui.examples.apps.chat.FakeChatBackend
@@ -105,7 +106,7 @@ class MatrixChatsTest {
 
     private suspend fun Backend.signedIn() = also { assertTrue(it.signIn(KPUI, "anna", "a long password"), it.signInError) }
 
-    private fun chats(engine: MockEngine, kpui: Backend = kpui(), vault: MemoryVault = MemoryVault(), browser: SignInBrowser? = null) =
+    private fun chats(engine: MockEngine, kpui: Backend = kpui(), vault: TokenVault = MemoryVault(), browser: SignInBrowser? = null) =
         MatrixChats(FakeChatBackend().dates, kpui, browser, vault, engine)
 
     private fun session(token: String = TOKEN) =
@@ -159,6 +160,22 @@ class MatrixChatsTest {
         assertEquals("There is no chat server at this address, or it has a problem at the moment.", problemOf { chats.findServer("news.example") })
         offline = true
         assertEquals("The server can't be reached. Check its name and your connection.", problemOf { chats.findServer("chat.example") })
+    }
+
+    @Test
+    fun aServerThatHasHadEnoughTriesSaysSoAtOnce() = runBlocking {
+        var wait = 320_000
+        val chats = chats(engine {
+            if (it.method.value != "POST") homeserver(it)
+            else json("""{"errcode":"M_LIMIT_EXCEEDED","retry_after_ms":$wait,"error":"no"}""", HttpStatusCode.TooManyRequests)
+        })
+        val server = chats.findServer("chat.example")
+        withTimeout(5_000) {
+            assertEquals("Too many tries. Wait 6 minutes and try again.", problemOf { chats.signIn(server, "anna", "right") })
+            wait = 6_000
+            assertEquals("Too many tries. Wait a minute and try again.", problemOf { chats.signIn(server, "anna", "right") })
+        }
+        assertEquals(2, asked.count { it.line.startsWith("POST") })
     }
 
     @Test
@@ -227,8 +244,13 @@ class MatrixChatsTest {
     fun theSessionOutlivesTheAppAlsoWithoutANetwork() = runBlocking {
         offline = true
         val vault = MemoryVault(mapOf(MatrixChats.SESSION to session().write()))
-        val chats = chats(engine { null }, vault = vault)
+        val opened = CompletableDeferred<Unit>()
+        val slow = object : TokenVault by vault {
+            override suspend fun read(key: String): String? = opened.await().let { vault.read(key) }
+        }
+        val chats = chats(engine { null }, vault = slow)
         assertFalse(chats.state.value.ready)
+        opened.complete(Unit)
         val state = withTimeout(5_000) { chats.state.first { it.ready } }
         assertTrue(state.signedIn)
         assertEquals("Anna", state.me.name)

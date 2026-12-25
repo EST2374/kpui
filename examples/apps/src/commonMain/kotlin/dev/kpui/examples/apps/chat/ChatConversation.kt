@@ -12,7 +12,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
     /** The open conversation's messages, so that sending can scroll to the new message. */
-    private val messages = ScrollHandle()
+    private val messages = ListHandle()
     private val composer = FocusHandle()
 
     private var moreOpen by state(false)
@@ -70,10 +70,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
                         chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); flex1() }
                         // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
-                        else -> {
+                        chat.private -> {
                             icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                             text("Private") { size(13.px); color(palette.textMuted) }
                         }
+                        else -> text("Not private") { size(13.px); color(palette.textMuted) }
                     }
                 }
             }
@@ -130,8 +131,10 @@ internal class ConversationView(private val model: ChatModel) : View() {
     /** Scrolls to a message and rings it for a moment. */
     private fun jump(id: String, window: Window) {
         val list = window.find { (it.key as? String)?.startsWith("messages-") == true }.firstOrNull() ?: return
-        val bubble = window.find { it.key == id }.firstOrNull() ?: return
-        messages.scrollToY(messages.scrollY + bubble.bounds.y - list.bounds.y - list.bounds.height / 3f)
+        val index = laidOut.indexOfFirst { it is Row.One && it.message.id == id }
+        // It may be an older one that is not here yet.
+        if (index < 0) return
+        messages.scrollToItem(index, -list.bounds.height / 3f)
         found = id
         finding?.cancel()
         finding = launch {
@@ -144,6 +147,35 @@ internal class ConversationView(private val model: ChatModel) : View() {
     // The messages
     // -----------------------------------------------------------------------------------------
 
+    /** What the list of messages is made of; [key] names a row while others come and go around it. */
+    private sealed class Row(val key: String) {
+        /** What stands above the first message: who can read the chat, or that there is more to come. */
+        object Top : Row("top")
+        class Day(val at: Long, message: Message) : Row("day-${message.id}")
+        class New(val count: Int) : Row("new")
+        class One(val message: Message, val first: Boolean, val last: Boolean) : Row("row-${message.id}")
+    }
+
+    private fun rows(chat: Chat): List<Row> = buildList {
+        val new = model.newSince
+        add(Row.Top)
+        for ((index, message) in chat.messages.withIndex()) {
+            val before = chat.messages.getOrNull(index - 1)
+            val after = chat.messages.getOrNull(index + 1)
+            val newDay = before == null || !before.sameDayAs(message)
+            val marked = new?.first == message.id
+            // Not over the first one while others are before it, of the same day perhaps.
+            if (newDay && (before != null || !chat.older)) add(Row.Day(message.at, message))
+            if (marked) add(Row.New(new.second))
+            val first = newDay || marked || !before.sameSideAs(message)
+            val last = after == null || !after.sameDayAs(message) || after.id == new?.first || !message.sameSideAs(after)
+            add(Row.One(message, first, last))
+        }
+    }
+
+    // The rows as last laid out, for the way to a message.
+    private var laidOut: List<Row> = emptyList()
+
     private fun Div.timeline(chat: Chat) = div {
         flex1(); relative(); minH(0.px); minW(0.px)
         val actions = BubbleActions(
@@ -154,33 +186,40 @@ internal class ConversationView(private val model: ChatModel) : View() {
             jump = ::jump, view = { viewing = it },
             marks = if (searching == chat.id) words.trim() else "", found = found,
         )
-        div {
-            // Its own scroll position per chat; a new one starts at the newest message, and
-            // the list stays there as messages arrive or the soft keyboard opens.
-            id("messages-${chat.id}")
-            absolute(); inset(0.px); overflowYScroll(); stickToBottom(); trackScroll(messages)
+        val rows = rows(chat)
+        laidOut = rows
+        val side = if (compact) 12.px else 24.px
+        // Its own scroll position per chat; a new one starts at the newest message, and the list
+        // stays there as messages arrive or the soft keyboard opens. A short conversation sits
+        // above the composer.
+        list(count = rows.size, key = { rows[it].key }, estimatedHeight = 52.px, handle = messages, block = {
+            id("messages-${chat.id}"); absolute(); inset(0.px); pt(12.px); pb(6.px); fillFromBottom(); stickToBottom()
+        }) { index ->
+            // Before the first one is in sight, so that nobody waits for older ones.
+            if (index < OLDER_AHEAD) model.loadOlder(chat.id)
+            row(); justifyCenter()
             div {
-                // As tall as the room at least, so that a short conversation sits above the composer.
-                col(); justifyEnd(); minH(Fraction(1f)); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 12.px else 24.px); pt(12.px); pb(6.px)
-                div {
-                    row(); center(); gap(6.px); py(8.px); flexNone()
-                    icon(AppIcons.Lock) { size(14.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
-                    text(chat.readers) { size(13.px); color(theme.palette.textMuted); textCenter() }
-                }
-                val new = model.newSince
-                for ((index, message) in chat.messages.withIndex()) {
-                    val before = chat.messages.getOrNull(index - 1)
-                    val after = chat.messages.getOrNull(index + 1)
-                    val newDay = before == null || !before.sameDayAs(message)
-                    val marked = new?.first == message.id
-                    if (newDay) dayLabel(model.dates.dayLabel(message.at))
-                    if (marked) newMessages(new.second)
-                    val first = newDay || marked || !before.sameSideAs(message)
-                    val last = after == null || !after.sameDayAs(message) || after.id == new?.first || !message.sameSideAs(after)
-                    messageRow(chat, message, first, last, actions)
+                col(); flex1(); minW(0.px); maxW(COLUMN.px); px(side)
+                when (val row = rows[index]) {
+                    Row.Top -> top(chat)
+                    is Row.Day -> dayLabel(model.dates.dayLabel(row.at))
+                    is Row.New -> newMessages(row.count)
+                    is Row.One -> messageRow(chat, row.message, row.first, row.last, actions)
                 }
             }
         }
+    }
+
+    private fun ParentElement.top(chat: Chat) = div {
+        row(); center(); gap(6.px); py(8.px); flexNone()
+        if (chat.older) {
+            text(if (model.offline) "Older messages come once your server can be reached." else "Getting older messages…") {
+                size(13.px); color(theme.palette.textMuted); textCenter()
+            }
+            return@div
+        }
+        icon(if (chat.private) AppIcons.Lock else ChatIcons.Server) { size(14.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
+        text(chat.readers) { size(13.px); color(theme.palette.textMuted); textCenter() }
     }
 
     /** Whether this message and [other] come from the same person. */
@@ -238,6 +277,14 @@ internal class ConversationView(private val model: ChatModel) : View() {
             recordingBar(chat)
             return@div
         }
+        val closed = chat.closed
+        if (closed != null) {
+            div {
+                id("closed"); row(); center(); minH(CONTROL_HEIGHT.px); px(16.px); py(8.px)
+                text(closed) { size(14.px); color(palette.textMuted); textCenter() }
+            }
+            return@div
+        }
         val editing = model.editing?.let { model.message(chat.id, it) }
         val answered = model.replyingTo?.let { model.message(chat.id, it) }
         if (editing != null) aboutBar("Edit message", editing.text, "Stop editing") { model.cancelEditing() }
@@ -250,14 +297,15 @@ internal class ConversationView(private val model: ChatModel) : View() {
             div {
                 id("composer-field")
                 row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
-                if (editing == null) {
+                val attaches = editing == null && model.sendsMore
+                if (attaches) {
                     val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
                 }
                 textArea(draft, placeholder = "Message", minLines = 1, style = {
                     id("composer-${chat.id}")
                     trackFocus(composer); includeComposition()
-                    flex1(); minW(0.px); maxH(140.px); px(if (editing == null) 6.px else 14.px); py(15.px); textSize(15.px)
+                    flex1(); minW(0.px); maxH(140.px); px(if (attaches) 6.px else 14.px); py(15.px); textSize(15.px)
                     // The field around it is the look: the text area itself shows nothing.
                     bg(Color.Transparent); border(0.px, Color.Transparent)
                     hover { borderColor(Color.Transparent) }
@@ -275,7 +323,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
                 }
             }
-            val records = empty && editing == null
+            val records = empty && editing == null && model.sendsMore
             div {
                 id(if (records) "record" else "send")
                 role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
@@ -321,7 +369,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             active { bg(palette.accent.mix(palette.text, 0.18f)) }
             onClick {
                 model.sendRecording(chat.id)
-                messages.scrollToBottom()
+                messages.scrollToEnd()
             }
             icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
         }
@@ -341,7 +389,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     onClick {
                         attachOpen = false
                         model.sendPicture(chat.id, picture)
-                        messages.scrollToBottom()
+                        messages.scrollToEnd()
                     }
                     canvas({ absolute(); inset(0.px) }) { paint(picture) }
                 }
@@ -386,7 +434,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 onClick {
                     if (model.sendPoll(chat.id, question, answers)) {
                         pollFor = null
-                        messages.scrollToBottom()
+                        messages.scrollToEnd()
                     }
                 }
             }
@@ -397,7 +445,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun send(chatId: String) {
         val changes = model.editing != null
         model.send(chatId)
-        if (!changes) messages.scrollToBottom()
+        if (!changes) messages.scrollToEnd()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -538,6 +586,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
         /** How long the message a jump led to stays ringed. */
         const val FOUND_MILLIS = 1_600L
         const val MOST_ANSWERS = 6
+
+        /** How many rows before the first one its older messages are asked for: more than a screen. */
+        const val OLDER_AHEAD = 30
 
         /** How far a popover stays from the window's edges. */
         const val EDGE = 8f

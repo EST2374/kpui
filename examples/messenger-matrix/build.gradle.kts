@@ -8,7 +8,7 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 
-// The chat's `ChatBackend` for a Matrix homeserver (MESSENGER-ROADMAP C2). Desktop and Android,
+// The chat's `ChatBackend` for a Matrix homeserver (MESSENGER-ROADMAP C2 and C3). Desktop and Android,
 // as the apps it belongs to; the page in the browser (C14) will need a target more.
 kotlin {
     jvm("desktop") {
@@ -26,7 +26,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":examples:apps"))
-            implementation(libs.trixnity.api)
+            // The client keeps rooms and timelines up to date from the server's sync, which is most
+            // of what a messenger does, and brings encryption (C4) and a store (C5). It asks for a
+            // crypto library even where nothing is encrypted; vodozemac is Matrix's own.
+            implementation(libs.trixnity.client)
+            implementation(libs.trixnity.vodozemac)
             // One engine for both: it is the only one of Ktor's that Android and the desktop share
             // and that speaks HTTP/2.
             implementation(libs.ktor.okhttp)
@@ -40,20 +44,20 @@ kotlin {
     }
 }
 
-// What the tests against real servers read (ServerSignInTest); see the class for how to start them.
-val servers = listOf("KPUI_BACKEND_URL", "KPUI_BACKEND_USER", "KPUI_BACKEND_PASSWORD", "KPUI_MATRIX_URL", "KPUI_MATRIX_USER", "KPUI_MATRIX_PASSWORD")
+// What the tests against real servers read (ServerSignInTest, ServerChatsTest); ServerSignInTest says how to start them.
+val servers = listOf("KPUI_BACKEND_URL", "KPUI_BACKEND_USER", "KPUI_BACKEND_PASSWORD", "KPUI_MATRIX_URL")
 
 // The everyday tests need no server, and `verify` runs only them.
 val desktopTest = tasks.named<Test>("desktopTest") {
-    filter { excludeTestsMatching("*.ServerSignInTest") }
+    filter { excludeTestsMatching("*.Server*Test") }
 }
 
 tasks.register<Test>("serverTest") {
     group = "verification"
-    description = "Signs in to a real kpui-backend and a real Matrix server, named by ${servers.joinToString(", ")}."
+    description = "Signs in to a real kpui-backend and a real Matrix server and writes messages there; they are named by ${servers.joinToString(", ")}."
     testClassesDirs = desktopTest.get().testClassesDirs
     classpath = desktopTest.get().classpath
-    filter { includeTestsMatching("*.ServerSignInTest") }
+    filter { includeTestsMatching("*.Server*Test") }
     // A server's answer is not an input Gradle could see.
     outputs.upToDateWhen { false }
 }

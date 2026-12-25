@@ -143,31 +143,40 @@ class ChatView(
         }
         div {
             id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
+            if (model.offline && model.chatsKnown) {
+                div {
+                    id("offline"); row(); justifyCenter(); px(20.px); pb(8.px); flexNone()
+                    text("Your server can't be reached. What you write is sent once it can.") { size(13.px); color(theme.palette.textMuted); textCenter() }
+                }
+            }
             // Somebody who wants to write stands first, and only where the user looks for chats.
-            if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (person in model.invites) invite(person)
+            if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
             val chats = model.visibleChats
             if (chats.isEmpty()) {
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
                     val query = model.search.trim()
-                    text(if (query.isNotEmpty()) "No chats match “$query”." else "No chats here.") { size(14.px); color(theme.palette.textMuted); textCenter() }
+                    val none = if (model.chatsKnown) "No chats here." else if (model.offline) "Your chats come once your server can be reached." else "Getting your chats…"
+                    text(if (query.isNotEmpty()) "No chats match “$query”." else none) { size(14.px); color(theme.palette.textMuted); textCenter() }
                 }
             }
             for (chat in chats) chatRow(chat, chat.id == selected)
         }
     }
 
-    private fun ParentElement.invite(person: Person) = div {
-        id("invite-${person.address}")
+    private fun ParentElement.invite(invite: Invite) = div {
+        val person = invite.from
+        val title = invite.group ?: person.name
+        id("invite-${invite.id}")
         row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
-        avatar(person.name, person.hue, 40.px)
+        avatar(title, person.hue, 40.px)
         div {
             col(); flex1(); minW(0.px); gap(1.px)
-            text(person.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
-            text("wants to write to you") { size(13.px); color(theme.palette.textMuted); ellipsis() }
+            text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text(if (invite.group == null) "wants to write to you" else "${person.firstName} asks you to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, "Decline ${person.name}", "decline") { model.decline(person) }
-        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(person) } }
+        tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
+        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
     }
 
     private fun ParentElement.chatRow(chat: Chat, selected: Boolean) = div {
@@ -225,7 +234,7 @@ class ChatView(
                 val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
                 text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
             }
-            else -> text("Nothing written yet") { flex1(); size(14.px); color(palette.textMuted) }
+            else -> text(if (chat.older) "Getting messages…" else "Nothing written yet") { flex1(); size(14.px); color(palette.textMuted) }
         }
     }
 
