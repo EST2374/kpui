@@ -486,7 +486,7 @@ class TerminalToolTest {
         ide.mainMenu = true
         ide.shells = shells
         ide.bottomHeight = 300f
-        val window = HeadlessWindow(1000, 780, clock = clock) { ide }
+        val window = HeadlessWindow(1300, 780, clock = clock) { ide }
         host = window
         pass(window)
         ide.open(path)
