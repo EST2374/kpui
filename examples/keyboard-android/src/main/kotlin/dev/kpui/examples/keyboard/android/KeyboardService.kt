@@ -92,6 +92,8 @@ class KeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // The settings, an activity of this process, may have been in front since.
+        view?.takeSafeArea()
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         selected = info.initialSelStart != info.initialSelEnd
         if (model.keysWithoutField != reportedWithoutField) {

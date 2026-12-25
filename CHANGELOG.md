@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: `KpuiView.takeSafeArea()`, for an input method whose settings are an activity
+  of the same process. That activity's edges stayed in the shared safe area, and an empty strip as tall as
+  the navigation bar stood under the keys afterwards. Call it from `onStartInputView`.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
