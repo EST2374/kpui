@@ -1394,7 +1394,10 @@ canvases have moved for a second, the window's `preferredRefreshRate` becomes th
 from 30 Hz up that shows each of their pictures equally long and that the screen reaches without
 going dark: 30 Hz for 30 pictures a second, 48 Hz for 24. The system takes that literally, so the
 wish goes as soon as a finger comes down, a second frame in a row is drawn for something else, or
-the window loses the focus. An app that sets a rate for its window itself keeps it.
+the window loses the focus. An app that sets a rate for its window itself keeps it. While the
+screen really is that slow, a canvas is woken half a refresh before its time, not the usual 4 ms:
+with those a phone on its battery drew one picture in nine too few, since a timer that comes too
+late for a refresh waits 33 ms for the next.
 
 ### 3D in a canvas (roadmap K16)
 

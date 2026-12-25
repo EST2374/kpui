@@ -57,6 +57,7 @@ import dev.kpui.calmRefreshRate
 import dev.kpui.steadyFrameRate
 import dev.kpui.steadyPixels
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
@@ -444,6 +445,7 @@ class KpuiView @JvmOverloads constructor(
         val current = window ?: return
         // The safe area is the activity's; an overlay is a window elsewhere on the screen.
         current.hasSystemBars = !isOverlay
+        current.calmRefreshNanos = calmRefreshNanos()
         val scene = current.draw(width / density, height / density, density)
         askForFrameRate(steadyFrameRate(current.paceNanos))
         // Not in the frame being drawn: the window's attributes lead to a layout.
@@ -454,7 +456,7 @@ class KpuiView @JvmOverloads constructor(
         applySystemBars(current)
         // A keyboard whose content changed height (another layout, a taller row) is measured
         // again; its first frame at the new height is the next one.
-        if (isInputMethod && kotlin.math.abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
+        if (isInputMethod && abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
     }
@@ -512,6 +514,13 @@ class KpuiView @JvmOverloads constructor(
         calmRate = rate
         attributes.preferredRefreshRate = rate
         window.attributes = attributes
+    }
+
+    /** How long the screen shows a picture while it does as [tellScreen] asked, 0 otherwise: a wish is not always heard. */
+    private fun calmRefreshNanos(): Long {
+        if (calmRate == 0f) return 0L
+        val rate = display?.refreshRate ?: return 0L
+        return if (abs(rate - calmRate) < 1f) (1_000_000_000L / rate).toLong() else 0L
     }
 
     private fun activity(): Activity? {

@@ -4016,6 +4016,45 @@ class WindowTest {
     }
 
     @Test
+    fun onACalmScreenTheTimerLeavesRoomForTheRefreshItAimsAt() {
+        var paints = 0
+        var every = 33L
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(every)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long) {
+            window.testNanos = millis * 1_000_000L
+            window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        // 30 pictures a second at 30 Hz: 4 ms before a refresh, a busy phone's timer missed it.
+        window.calmRefreshNanos = 33_333_333L
+        frame(1_000)
+        frame(1_033)
+        assertEquals(listOf(17L, 17L), host.laterFrames)
+        assertEquals(2, paints)
+        // 24 at 48 Hz: between the refresh meant and the one before it, which paints nothing.
+        window.calmRefreshNanos = 20_833_333L
+        every = 41L
+        frame(1_066)
+        assertEquals(31L, host.laterFrames.last())
+        frame(1_087)
+        assertEquals(3, paints)
+        frame(1_108)
+        assertEquals(4, paints)
+        // A screen that is fast again has its next refresh soon.
+        window.calmRefreshNanos = 0L
+        frame(1_150)
+        assertEquals(37L, host.laterFrames.last())
+        window.dispose()
+    }
+
+    @Test
     fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
         var paints = 0
         var seen = false
