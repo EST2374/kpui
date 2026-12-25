@@ -95,4 +95,17 @@ class BookmarksTest {
         assertEquals("a b", bookmarkAt(Rope.of("\ta\tb"), 0).text)
         assertEquals(listOf(0), linesOf(listOf(Bookmark(3, "x")), Rope.of("")))
     }
+
+    @Test
+    fun aMarkWhoseLineSaysSomethingElseGoesToTheNearestThatSaysTheSame() {
+        val rope = Rope.of("a\nb\na\nc\nd\na\nc")
+        assertEquals(listOf(5), linesOf(listOf(Bookmark(4, "a")), rope))
+        assertEquals(listOf(3), linesOf(listOf(Bookmark(4, "c")), rope))
+        // As near above as below: the one above.
+        assertEquals(listOf(0), linesOf(listOf(Bookmark(1, "a")), rope))
+        assertEquals(listOf(1), linesOf(listOf(Bookmark(40, "b")), rope))
+        assertEquals(listOf(3), linesOf(listOf(Bookmark(3, "gone")), rope))
+        // Several at once, two of them for the same line.
+        assertEquals(listOf(0, 1, 3, 4, 5), linesOf(listOf(Bookmark(1, "a"), Bookmark(4, "a"), Bookmark(6, "b"), Bookmark(2, "c"), Bookmark(4, "c"), Bookmark(4, "d")), rope))
+    }
 }
