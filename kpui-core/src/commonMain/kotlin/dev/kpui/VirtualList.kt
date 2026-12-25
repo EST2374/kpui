@@ -310,19 +310,21 @@ class VirtualList internal constructor(
         var y = -mem.anchorOffset
         var i = mem.anchorIndex
         while (i < n && y < viewport) y += heightOf(i++)
+        var start = mem.anchorIndex
         if (i == n && y < viewport && !alignEnd && !mem.viewport.isNaN()) {
-            // The items run out above the bottom edge: show the end, as any scroll container does.
-            // Not while the viewport is only the window's height: the list's own box can be
-            // shorter, and pinning to the end there would hide its first rows.
-            alignBottom(mem, n - 1)
-            alignEnd = true
+            // The items run out above the bottom edge: the end shows, as in any scroll container,
+            // so the rows above the anchor that fill the rest are needed too. The anchor stays,
+            // and scrolling to it stops at the end by itself: the viewport is the one painted
+            // last, and in a box that has got lower since (a phone turned on its side) the items
+            // no longer run out.
+            while (start > 0 && y < viewport) y += heightOf(--start)
         }
         mem.anchorKey = keyAt(mem.anchorIndex)
         // Rows show behind the system's buttons too where the list ends at them.
         var end = i
         var below = y - viewport
         while (end < n && below < cx.roomUnderBar) below += heightOf(end++)
-        build(max(0, mem.anchorIndex - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
+        build(max(0, start - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
     }
 
     // Puts the anchor where restored says: by its item's key where it has one that was saved,
