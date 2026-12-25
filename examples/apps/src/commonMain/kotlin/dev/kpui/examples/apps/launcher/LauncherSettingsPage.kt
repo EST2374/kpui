@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.moving
@@ -30,6 +31,9 @@ enum class LauncherSettingsPage {
 
     /** The shape and the colour of all kpui apps. */
     Look,
+
+    /** The icon packs that are installed. */
+    IconPacks,
 }
 
 /**
@@ -59,6 +63,7 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                     topBar("Shape and colour", onBack = { model.closeLook() })
                     div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
                 }
+                LauncherSettingsPage.IconPacks -> iconPacks()
             }
         }
     }
@@ -87,6 +92,46 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
         card { screenRows() }
         heading("More")
         card { moreRows() }
+    }
+
+    /** The installed icon packs, one of them or none to pick. */
+    private fun Div.iconPacks() {
+        id("icon-packs")
+        topBar("Icon pack", onBack = { model.settingsNav.pop() })
+        div {
+            id("icon-packs-rows"); col(); flex1(); minH(0.px); overflowYScroll()
+            div {
+                col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pt(8.px); pb(24.px)
+                val packs = model.iconPacks.orEmpty()
+                // A pack that was removed gives no icons: the apps' own are what shows.
+                val chosen = packs.find { it.id == model.settings.iconPack }
+                card {
+                    packRow("none", "The apps' own icons", null, chosen == null) { model.changeSettings { it.copy(iconPack = null) } }
+                    for (pack in packs) packRow(pack.id, pack.label, pack, chosen == pack) { model.changeSettings { it.copy(iconPack = pack.id) } }
+                }
+                val palette = theme.palette
+                text(
+                    if (packs.isEmpty()) "No icon pack is installed. They are apps: look for “icon pack” where you get yours. Packs for Nova, ADW and most other launchers work here."
+                    else "Apps the pack has no icon for keep their own, in the pack's frame if it brings one.",
+                ) { size(13.px); color(palette.textMuted); mx(24.px); mt(12.px) }
+            }
+        }
+    }
+
+    private fun ParentElement.packRow(key: String, label: String, pack: IconPack?, chosen: Boolean, pick: () -> Unit) = div {
+        val palette = theme.palette
+        id("icon-pack-$key"); selected(chosen); label(label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(60.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { if (!chosen) pick() }
+        val icon = pack?.icon
+        if (icon != null) img(icon) { size(40.px); flexNone() }
+        else div {
+            size(40.px); flexNone(); row(); center(); rounded(12.px); bg(palette.track)
+            icon(PhoneIcon) { size(20.px); stroke(1.8f); color(palette.textMuted) }
+        }
+        text(label) { size(15.px); flex1(); minW(0.px) }
+        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
     }
 
     private fun ParentElement.clockRows() {
@@ -124,6 +169,10 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
             }
         }
         shapeRow()
+        model.iconPacks?.let { packs ->
+            val chosen = packs.find { it.id == settings.iconPack }
+            linkRow("icon-packs-open", "Icon pack", chosen?.label ?: "None: every app has its own icon") { model.openIconPacks() }
+        }
         settingRow("Apps in the dock") {
             for (size in LauncherSettings.DOCK_SIZES) {
                 choice("dock-size-$size", if (size == 0) "Off" else "$size", settings.dockSize == size, if (size == 0) "No dock" else "Up to $size") {

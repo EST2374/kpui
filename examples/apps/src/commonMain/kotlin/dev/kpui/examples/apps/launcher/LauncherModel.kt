@@ -43,6 +43,15 @@ interface AppCatalog {
      */
     fun shapeIcons(shape: IconShape) {}
 
+    /** The icon packs that are installed, by name; `null` where there is no such thing. */
+    fun iconPacks(): List<IconPack>? = null
+
+    /**
+     * From now on the icons of [apps] come from the icon pack [id], as far as it has them; `null`
+     * for the apps' own, which also stand in for a pack that is no longer there.
+     */
+    fun useIconPack(id: String?) {}
+
     /**
      * Starts [app]. [from] is where its icon is in the window, for an animation that opens the
      * app out of it; `null` where there is none.
@@ -458,6 +467,8 @@ data class LauncherSettings(
     val iconShape: IconShape = IconShape.System,
     /** How many apps the dock takes, one of [DOCK_SIZES]; 0 hides it. */
     val dockSize: Int = LauncherModel.DOCK_SIZE,
+    /** The [IconPack.id] of the pack the icons come from, `null` for the apps' own. */
+    val iconPack: String? = null,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -474,7 +485,7 @@ data class LauncherSettings(
         GRID to grid.key,
         "icon-shape" to iconShape.name.lowercase(),
         "dock-size" to dockSize.toString(),
-    )
+    ).also { if (iconPack != null) it["icon-pack"] = iconPack }
 
     companion object {
         /** The key of [grid], which the layout's text needs to be read ([LauncherLayout.grid]). */
@@ -500,6 +511,7 @@ data class LauncherSettings(
                 grid = HomeGrid.of(map[GRID]),
                 iconShape = IconShape.entries.firstOrNull { it.name.lowercase() == map["icon-shape"] } ?: default.iconShape,
                 dockSize = map["dock-size"]?.toIntOrNull()?.takeIf { it in DOCK_SIZES } ?: default.dockSize,
+                iconPack = map["icon-pack"]?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -651,6 +663,7 @@ class LauncherModel(
 
     init {
         if (settings.iconShape != IconShape.System) catalog.shapeIcons(settings.iconShape)
+        if (settings.iconPack != null) catalog.useIconPack(settings.iconPack)
     }
 
     /** Every app, by label. */
@@ -1157,6 +1170,8 @@ class LauncherModel(
     fun refresh() {
         checkNotificationAccess()
         apps = sorted(catalog.apps())
+        // A pack that was just installed joins the list the user came back to.
+        if (settingsOpen) iconPacks = catalog.iconPacks()
         val installed = dockIds.filter { app(it) != null }
         val installedPages = pages.map { page -> page.map { id -> id?.takeIf { app(it) != null || it in folders } } }
         val installedFolders = folders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { app(it) != null }) }
@@ -1559,6 +1574,7 @@ class LauncherModel(
         if (settingsOpen) return
         // Not when they close: the page would change while it still slides out.
         settingsNav.reset(listOf(LauncherSettingsPage.List))
+        iconPacks = catalog.iconPacks()
         settingsOpen = true
     }
 
@@ -1573,6 +1589,18 @@ class LauncherModel(
         if (!lookOpen) settingsNav.push(LauncherSettingsPage.Look)
     }
 
+    /** The installed icon packs, as the settings found them when they opened; `null` where there are none to have. */
+    var iconPacks by state<List<IconPack>?>(null)
+        private set
+
+    /** Opens the settings' page of the icon packs. */
+    fun openIconPacks() {
+        if (kids.active) return
+        openSettings()
+        if (iconPacks == null) return
+        if (settingsNav.top != LauncherSettingsPage.IconPacks) settingsNav.push(LauncherSettingsPage.IconPacks)
+    }
+
     /** Closes that page, back to the list of settings. */
     fun closeLook() {
         settingsNav.pop()
@@ -1582,8 +1610,9 @@ class LauncherModel(
     fun changeSettings(change: (LauncherSettings) -> LauncherSettings) {
         val before = settings
         settings = change(settings)
-        if (settings.iconShape != before.iconShape) {
+        if (settings.iconShape != before.iconShape || settings.iconPack != before.iconPack) {
             catalog.shapeIcons(settings.iconShape)
+            catalog.useIconPack(settings.iconPack)
             apps = sorted(catalog.apps())
         }
         val inDock = if (dockShown) dockIds.take(settings.dockSize) else dockIds

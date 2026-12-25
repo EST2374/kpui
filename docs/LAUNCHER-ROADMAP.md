@@ -24,7 +24,7 @@ workaround in the example that hides the gap.
 - [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
-- [ ] H11 Settings and icon packs · Depends on: H1, H5
+- [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps and folders in the drawer still open
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
@@ -450,6 +450,12 @@ What the maintainer noticed with the launcher as their home app, and what change
   **Dock:** "Apps in the dock" is up to 5, 6 or 7, or off; saved as `set dock-size`. Its icons
   shrink where so many would touch. What a smaller dock has no room for goes to the pages; a
   hidden one keeps its apps for the day it comes back.
+  **Icon packs:** the packs made for ADW, Nova and most other launchers work: "Icon pack" lists
+  the installed ones, and `set icon-pack` keeps the choice. `IconPackFilter` reads a pack's
+  `appfilter.xml` and keeps only what is about installed apps; apps the pack does not know get
+  its frame (back, mask, cover, scale) or stay as they are, and a calendar shows the day. A pack
+  that is removed leaves the apps their own icons. Not read: icons that a pack draws anew every
+  minute (clocks), and picking another icon for one app.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a

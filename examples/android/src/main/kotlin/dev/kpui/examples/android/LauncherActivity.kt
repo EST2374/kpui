@@ -54,6 +54,7 @@ import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.IconPack
 import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
@@ -66,6 +67,7 @@ import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -75,6 +77,7 @@ import kotlin.concurrent.thread
  * it shows the installed apps over the user's wallpaper.
  */
 class LauncherActivity : Activity() {
+    private lateinit var catalog: AndroidAppCatalog
     private lateinit var model: LauncherModel
     private lateinit var widgets: AndroidWidgets
     private var wallpaper: WallpaperWatcher? = null
@@ -84,11 +87,11 @@ class LauncherActivity : Activity() {
     // it comes back, once; reading the list on every return would delay the home screen's first
     // frame (the wallpaper alone showed for a moment).
     private val packages = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
 
         // Any app's shortcuts, often its dynamic ones: the pins are read again only when they
         // may show, since most such changes are not about them.
@@ -96,7 +99,8 @@ class LauncherActivity : Activity() {
             if (hasWindowFocus()) model.refreshPins() else pinsChanged = true
         }
 
-        private fun changed() {
+        private fun changed(vararg names: String) {
+            names.forEach(catalog::forget)
             if (hasWindowFocus()) model.refresh() else packagesChanged = true
         }
     }
@@ -108,7 +112,7 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val catalog = AndroidAppCatalog(this)
+        catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this)
         lateinit var view: KpuiView
         model = LauncherModel(
@@ -244,7 +248,7 @@ class LauncherActivity : Activity() {
         super.onResume()
         inFront = true
         placeStatusBar()
-        if (packagesChanged) {
+        if (packagesChanged || catalog.isDated()) {
             packagesChanged = false
             pinsChanged = false
             model.refresh()
@@ -367,14 +371,58 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private fun activities(): List<LauncherActivityInfo> =
         launcherApps.getActivityList(null, user).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
 
-    override fun apps(): List<LauncherApp> = activities().map { info ->
-        val id = info.componentName.flattenToString()
-        LauncherApp(
-            id = id,
-            label = info.label.toString(),
-            hue = (id.hashCode() and 0xFFFF) % 360f,
-            icon = icons.getOrPut(id) { info.picture() },
-        )
+    override fun apps(): List<LauncherApp> {
+        val activities = activities()
+        val today = dayOfMonth()
+        if (today != day) {
+            day = today
+            pack?.let { icons.keys.removeAll(it.dated) }
+        }
+        openPack(activities)
+        return activities.map { info ->
+            val id = info.componentName.flattenToString()
+            LauncherApp(
+                id = id,
+                label = info.label.toString(),
+                hue = (id.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.picture(id) },
+            )
+        }
+    }
+
+    // The icon pack the settings name, and what was read of it: only what it has for the apps
+    // that are installed, so a new app has it read again.
+    private var packId: String? = null
+    private var pack: AndroidIconPack? = null
+    private var day = dayOfMonth()
+
+    private fun dayOfMonth() = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+
+    /** Whether some icon shows another day than today's. */
+    fun isDated(): Boolean = pack?.dated.orEmpty().isNotEmpty() && dayOfMonth() != day
+
+    private fun openPack(activities: List<LauncherActivityInfo>) {
+        val id = packId ?: return
+        val ids = activities.mapTo(HashSet()) { it.componentName.flattenToString() }
+        if (pack?.wanted?.containsAll(ids) != true) pack = AndroidIconPack.open(context, id, ids)
+    }
+
+    override fun iconPacks(): List<IconPack> = installedIconPacks(context, iconSide)
+
+    override fun useIconPack(id: String?) {
+        if (id == packId) return
+        packId = id
+        pack = null
+        icons.clear()
+    }
+
+    /** Has the icons of the package [name] drawn again: it was installed, updated or removed. */
+    fun forget(name: String) {
+        if (name == packId) {
+            pack = null
+            icons.clear()
+        }
+        icons.keys.removeAll { ComponentName.unflattenFromString(it)?.packageName == name }
     }
 
     private var shape = IconShape.System
@@ -385,10 +433,15 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         icons.clear()
     }
 
-    private fun LauncherActivityInfo.picture(): Image {
-        val icon = getBadgedIcon(0)
-        if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return icon.toImage(iconSide)
-        return (icon as? AdaptiveIconDrawable)?.cutTo(shape, iconSide) ?: icon.toImage(iconSide)
+    private fun LauncherActivityInfo.picture(id: String): Image {
+        val pack = pack ?: return getBadgedIcon(0).shaped()
+        return pack.iconOf(id, day)?.shaped()
+            ?: getBadgedIcon(0).let { pack.framed(id, it, iconSide) ?: it.shaped() }
+    }
+
+    private fun Drawable.shaped(): Image {
+        if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return toImage(iconSide)
+        return (this as? AdaptiveIconDrawable)?.cutTo(shape, iconSide) ?: toImage(iconSide)
     }
 
     /**
