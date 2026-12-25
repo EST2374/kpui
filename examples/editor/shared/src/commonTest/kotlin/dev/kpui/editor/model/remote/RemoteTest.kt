@@ -19,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -473,7 +474,13 @@ class RemoteTest {
         return {
             val pipe = Pipe()
             opened?.add(pipe)
-            launch { serving.serve(pipe.host) }
+            launch {
+                try {
+                    serving.serve(pipe.host)
+                } catch (gone: ClosedSendChannelException) {
+                    // The client hung up while it was being told something, as `EditorServer` takes it.
+                }
+            }
             pipe.client
         }
     }
