@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: on a phone, closing the keyboard or pressing its Done leaves the text field, and a
+  tap elsewhere no longer opens the keyboard again.
+- `kpui-core`: a text field left with `Window.blur()` or a `FocusHandle` stays left when its handle
+  for a finger or its toolbar closes.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

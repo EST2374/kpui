@@ -1951,6 +1951,11 @@ the difference between the text the textarea held and the text it holds, which i
 the field through the calls Android's keyboards use (`textInput`, `setComposition`,
 `setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
 
+A browser opens the keyboard for every tap while a text field has the page's focus, and does
+not say when the user closes it. So the page watches its visible height (`SoftKeyboard`): a
+keyboard that closed, or its Done in a field of one line, leaves the field, and a finger gives
+the textarea the focus only by tapping the field.
+
 A page has only the fonts it brings, so a character none of them has (an emoji a person
 types, another script) falls back to the browser's own fonts (`BrowserFonts`): a face that
 the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by

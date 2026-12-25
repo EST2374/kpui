@@ -160,6 +160,84 @@ class BrowserWindowTest {
      * while it has somewhere to go back to, and takes it out when the app closes that itself.
      */
     @Test
+    fun aPhonesKeyboardStaysClosedUntilAFieldIsTappedAgain() = runTest(timeout = 5.minutes) {
+        // Reported from a phone: after a text field was used once, every tap on the page opened
+        // the keyboard. The textarea kept the page's focus, and a browser opens the keyboard
+        // for each tap while a text field has it.
+        ThemeManager.mode = ThemeMode.Light
+        makeCanvas("kpui-keyboard", 400, 760)
+        val host = BrowserWindow.open("kpui-keyboard", machineFonts(), renderer = BrowserRenderer.Cpu) {
+            object : View() {
+                var name by state("")
+                var sent by state(0)
+                var taps by state(0)
+                override fun render(): Element = surface {
+                    col(); gap(20.px); p(20.px)
+                    textField(name, style = { id("name"); onSubmit { sent++ } }) { name = it }
+                    div { id("free"); h(200.px); onClick { taps++ }; text("$sent sent, $taps taps") }
+                }
+            }
+        }
+        try {
+            nextFrame()
+            val canvas = element("kpui-keyboard")
+            val window = host.window
+            suspend fun tap(id: String) {
+                val at = window.boundsOf(id).center
+                pointer(canvas, "pointerdown", at.x, at.y, "touch")
+                pointer(canvas, "pointerup", at.x, at.y, "touch")
+                nextFrame()
+            }
+            host.viewport(400.0, 760.0)
+            tap("name")
+            val area = activeElement()
+            assertEquals("TEXTAREA", tagName(area))
+            host.viewport(400.0, 460.0)
+            type(area, "Mila")
+
+            // Done: the field has what was typed and is left.
+            key(area, "keydown", "Enter", "Enter")
+            nextFrame()
+            assertTrue(window.shows("1 sent, 0 taps"))
+            assertNull(window.focused, "Done leaves the field")
+            assertEquals("CANVAS", tagName(activeElement()))
+            host.viewport(400.0, 760.0)
+            tap("free")
+            assertTrue(window.shows("1 sent, 1 taps"))
+            assertEquals("CANVAS", tagName(activeElement()), "a tap elsewhere opens nothing")
+
+            // The back button closes the keyboard, which only the page's height says.
+            tap("name")
+            assertEquals("TEXTAREA", tagName(activeElement()))
+            host.viewport(400.0, 460.0)
+            host.viewport(400.0, 760.0)
+            nextFrame()
+            assertNull(window.focused, "so does closing the keyboard")
+            assertEquals("CANVAS", tagName(activeElement()))
+
+            // A computer's Enter leaves the field as it is, for the next line of a list.
+            tap("name")
+            key(area, "keydown", "Enter", "Enter")
+            nextFrame()
+            assertTrue(window.shows("2 sent, 1 taps"))
+            assertEquals("TEXTAREA", tagName(activeElement()))
+
+            // A finger beside a focused field whose keyboard never opened takes the page's focus
+            // away before the browser sees the tap; a key brings it back.
+            sleep(1100).await<JsAny?>()
+            val at = window.boundsOf("free").center
+            pointer(canvas, "pointerdown", at.x, at.y, "touch")
+            assertEquals("CANVAS", tagName(activeElement()))
+            pointer(canvas, "pointercancel", at.x, at.y, "touch")
+            assertTrue(window.focused != null)
+            key(canvas, "keydown", "KeyX", "x")
+            assertEquals("TEXTAREA", tagName(activeElement()))
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun theBrowsersBackButtonIsTheWindowsBack() = runTest(timeout = 5.minutes) {
         makeCanvas("kpui-back", 300, 200)
         val view = Pages()
