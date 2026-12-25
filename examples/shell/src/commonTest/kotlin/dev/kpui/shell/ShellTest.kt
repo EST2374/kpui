@@ -841,6 +841,34 @@ class ShellTest {
         assertTrue(began.elapsedNow().inWholeSeconds < 5, "took ${began.elapsedNow()}")
     }
 
+    @Test
+    fun whatOthersSayIsCutToWhatALineShows() {
+        assertEquals("abc", "abc".shortened(3))
+        assertEquals("ab…", "abc".shortened(2))
+        // Not between the halves of one sign.
+        assertEquals("a…", "a😀b".shortened(2))
+        assertEquals("a😀…", "a😀b".shortened(3))
+        assertEquals(301, "x".repeat(1_000_000).shortened().length)
+    }
+
+    @Test
+    fun jsonOfBracketsWithoutEndIsNoJson() {
+        // A native program does not survive running out of stack, which this did at some ten thousand.
+        assertNull(parseJson("[".repeat(200_000)))
+        assertNull(parseJson("{\"a\":".repeat(200_000)))
+        assertNull(parseJson("[".repeat(65) + "]".repeat(65)))
+        assertEquals(1.0, parseJson("[".repeat(64) + "1" + "]".repeat(64)).at(*Array<Any>(64) { 0 }))
+        // Side by side is not inside.
+        assertEquals(5_000, (parseJson("[" + "[[1]],".repeat(4_999) + "[[1]]]") as List<*>).size)
+    }
+
+    @Test
+    fun aSavedPlaceThatIsNoneIsNoPlace() {
+        assertEquals(Triple("Vienna, Austria", 48.2f, 16.4f), savedPlace("Vienna, Austria\t48.2\t16.4"))
+        // What an answer without a longitude once left in the settings: the shell ended at every start.
+        for (none in listOf(null, "", "Vienna\t48.2", "Vienna\t48.2\tnull", "Vienna\tnorth\t16.4", "Vienna\tNaN\t16.4", "a\tb\t1\t2")) assertNull(savedPlace(none), none)
+    }
+
     private companion object {
         const val MONITORS = """-- Monitors
 

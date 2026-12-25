@@ -45,6 +45,17 @@ fun ParentElement.noticeRow(model: ShellModel, notice: Notice, onClose: () -> Un
     if (notice.actions.any { it.first == DEFAULT }) { cursorPointer(); onClick { model.invoke(notice, DEFAULT) } }
 }
 
+/**
+ * [this] as far as a line of the shell can show it, with "…" where it was cut. What other programs say (a
+ * notification, a window's title, what plays) may be megabytes, and every letter of it is laid out.
+ */
+fun String.shortened(most: Int = 300): String {
+    if (length <= most) return this
+    // Not between the two halves of one sign.
+    val end = if (this[most - 1].isHighSurrogate()) most - 1 else most
+    return substring(0, end) + "…"
+}
+
 /** The action that is a click on the notification itself. */
 internal const val DEFAULT = "default"
 
