@@ -32,6 +32,7 @@ import dev.kpui.examples.apps.settings.SettingsView
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Charging
 import dev.kpui.examples.apps.settings.describe
 import dev.kpui.examples.apps.settings.facts
 import dev.kpui.examples.apps.settings.value
@@ -122,11 +123,6 @@ class PhoneSettingsTest {
         return window to model
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     // Whether a line starting with [start] shows: for texts that wrap.
     private fun HeadlessWindow.showsStart(start: String): Boolean = find { it.text?.startsWith(start) == true }.isNotEmpty()
 
@@ -161,7 +157,18 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Off"))
         assertNull(PhoneState().describe(PhoneSetting.Storage))
         assertNull(PhoneState(storageFree = 5).describe(PhoneSetting.Storage), "half a state is none")
-        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = false, powerSaving = true).describe(PhoneSetting.Battery))
+        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
+    }
+
+    @Test
+    fun aPhoneOnItsChargerIsNotAlwaysCharging() {
+        val held = PhoneState(battery = 80, charging = Charging.Paused)
+        assertEquals("80 % · plugged in, not charging", held.describe(PhoneSetting.Battery))
+        assertEquals("Paused, though plugged in", held.facts(PhoneSetting.Battery).toMap()["Charging"])
+        assertEquals("100 % · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
+        val unknown = PhoneState(battery = 80)
+        assertEquals("80 %", unknown.describe(PhoneSetting.Battery))
+        assertEquals(listOf("Charge"), unknown.facts(PhoneSetting.Battery).map { it.first }, "no guess")
     }
 
     @Test
@@ -208,7 +215,7 @@ class PhoneSettingsTest {
         val (window, model) = open(phone)
         assertTrue(window.shows("82 % · charging"))
         // The user turned things over in the system's page and came back.
-        phone.now = phone.now.copy(charging = false, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
+        phone.now = phone.now.copy(charging = Charging.No, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
         model.resume()
         window.settle()
         assertTrue(window.shows("81 %"))
@@ -539,6 +546,73 @@ class PhoneSettingsTest {
         window.click("row-toggle-Location")
         window.settle()
         assertEquals(true, phone.now.location)
+    }
+
+    @Test
+    fun withoutShizukuTheShellsSettingsStayAndroids() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        for (setting in listOf(PhoneSetting.AirplaneMode, PhoneSetting.Nfc, PhoneSetting.DarkMode)) {
+            assertFalse(model.hasPage(setting), setting.title)
+        }
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertFalse(window.shows("Needs Shizuku, running"), "nothing advertises an app that is not there")
+        assertTrue(window.find { it.id?.key == "toggle-WifiOn" }.isEmpty())
+    }
+
+    @Test
+    fun withShizukuTheShellsSettingsAreSwitchedHere() {
+        val phone = SamplePhoneSettings(shizuku = true)
+        val (window, model) = open(phone)
+        // Installed but not running or not allowed: a page that says what it waits for.
+        assertTrue(window.find { it.id?.key == "row-toggle-AirplaneMode" }.isEmpty())
+        window.click("setting-AirplaneMode")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "no jump to Android any more")
+        window.click("needs-Shell")
+        window.slideDone()
+        window.click("unlock-open")
+        assertEquals(listOf(Grant.Shell), phone.unlocked)
+        // Shizuku answers while kpui shows, without a way to the back and forth again.
+        phone.granted.add(Grant.Shell)
+        phone.changeElsewhere(phone.now)
+        window.advance(1000)
+        window.settle()
+        assertTrue(Grant.Shell in model.grants)
+        model.nav.pop()
+        window.slideDone()
+        window.click("toggle-AirplaneModeOn")
+        window.settle()
+        assertEquals(true, phone.now.airplaneMode)
+        model.nav.pop()
+        window.slideDone()
+        window.click("row-toggle-Wifi")
+        window.click("row-toggle-MobileData")
+        window.click("row-toggle-Nfc")
+        window.settle()
+        assertEquals(listOf(false, false, false), listOf(phone.now.wifi, phone.now.mobileData, phone.now.nfc))
+        // Bluetooth goes off here too.
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        assertEquals(false, phone.now.bluetooth)
+        assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun shizukuUnlocksWhatElseOnlyAComputerDoes() {
+        val phone = SamplePhoneSettings(shizuku = true, granted = mutableSetOf(Grant.Shell))
+        val (window, model) = open(phone)
+        window.click("setting-Location")
+        window.slideDone()
+        window.click("needs-SecureSettings")
+        window.slideDone()
+        window.click("unlock-shell")
+        window.settle()
+        assertTrue(Grant.SecureSettings in model.grants)
+        assertTrue(window.showsStart("Granted."))
     }
 
     @Test

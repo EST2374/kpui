@@ -1251,23 +1251,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             div {
                 col(); flex1(); minW(0.px); gap(6.px)
-                fun seekTo(event: MouseEvent) {
-                    if (duration <= 0) return
-                    val at = (event.localPosition.x / event.bounds.width).coerceIn(0f, 1f)
-                    model.voice.seek(part, (at * duration).toLong())
-                }
-                div {
-                    id("seek-${part.key}")
-                    h(20.px); flex(); itemsCenter(); cursorPointer()
-                    role(Role.Slider); label("Position"); valueText(clipTime(position))
-                    onMouseDown { seekTo(it) }
-                    onMouseMove { if (it.isDragging) seekTo(it) else it.propagate() }
-                    div {
-                        grow(); h(4.px); roundedFull(); overflowHidden()
-                        bg(ink.withAlpha(0.25f))
-                        div { hFull(); w(Fraction(fraction)); bg(if (outgoing) palette.onAccent else palette.accent) }
-                    }
-                }
+                slider(
+                    fraction, showThumb = false, track = ink.withAlpha(0.25f), fill = if (outgoing) palette.onAccent else palette.accent,
+                    style = { id("seek-${part.key}"); label("Position"); valueText(clipTime(position)) },
+                ) { at -> if (duration > 0) model.voice.seek(part, (at * duration).toLong()) }
                 val time = when {
                     failed -> "Can't play this sound"
                     loaded && (playing || position > 0) -> "${clipTime(position)} / ${clipTime(duration)}"

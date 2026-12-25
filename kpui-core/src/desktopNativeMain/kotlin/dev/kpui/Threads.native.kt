@@ -4,6 +4,8 @@ import kotlin.native.concurrent.ThreadLocal
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /** One instance per thread, which is all [currentThread] needs: something to compare by identity. */
@@ -25,3 +27,11 @@ internal actual class ThreadLock actual constructor() {
     actual fun lock() = lock.lock()
     actual fun unlock() = lock.unlock()
 }
+
+internal actual fun restThread(millis: Long): Boolean {
+    runBlocking { delay(millis) }
+    return true
+}
+
+// Kotlin/Native does not tell what another thread does.
+internal actual fun othersAtWork(): Boolean = false

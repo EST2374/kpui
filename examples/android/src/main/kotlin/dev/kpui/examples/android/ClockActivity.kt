@@ -19,6 +19,7 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockTab
 import dev.kpui.examples.apps.clock.ClockView
+import dev.kpui.examples.apps.clock.ClockRequests
 import dev.kpui.examples.apps.clock.RingingView
 import dev.kpui.examples.apps.clock.clockThemes
 
@@ -26,7 +27,8 @@ import dev.kpui.examples.apps.clock.clockThemes
  * The clock of APPS-ROADMAP.md (W1): alarms, world clock, stopwatch and timer. It answers what
  * other apps ask of a clock (`AlarmClock.ACTION_SET_ALARM`, `ACTION_SET_TIMER`,
  * `ACTION_SHOW_ALARMS`, `ACTION_SHOW_TIMERS`), the launcher's tap on its time among them, and
- * the taps on its notifications. The model is the process's ([Clocks]), so it is not released
+ * the taps on its notifications. Those requests come through the manifest's `ClockRequests`,
+ * which asks the other app for the permission to set alarms ([ClockRequests]). The model is the process's ([Clocks]), so it is not released
  * here.
  */
 class ClockActivity : Activity() {
@@ -56,6 +58,9 @@ class ClockActivity : Activity() {
     private fun follow(intent: Intent?) {
         val model = model
         if (AndroidNotifications.handleIntent(intent)) return
+        // An app that names this activity itself, around the door that asks for the permission
+        // to set alarms, gets the clock and nothing set in it.
+        if (!ClockRequests.taken(intent?.action, intent?.component?.className)) return
         when (intent?.action) {
             AlarmClock.ACTION_SET_ALARM -> {
                 if (!intent.hasExtra(AlarmClock.EXTRA_HOUR)) {

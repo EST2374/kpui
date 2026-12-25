@@ -28,6 +28,15 @@ kotlin {
     linuxX64()
     linuxArm64()
 
+    // The editor as a web page (examples/editor/web).
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            // As in kpui-core: a headless Chrome without its sandbox.
+            testTask { useKarma { useChromeHeadlessNoSandbox() } }
+        }
+    }
+
     // What the desktop and Android share on the JVM: sockets for remote projects (EM4).
     applyDefaultHierarchyTemplate {
         common {

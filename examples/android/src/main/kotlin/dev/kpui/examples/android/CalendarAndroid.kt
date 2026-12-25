@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.calendar.CalendarPlatform
 import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
+import dev.kpui.examples.apps.launcher.AppJob
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,10 +131,11 @@ class AndroidCalendarPlatform(private val context: Context) : CalendarPlatform {
     override val canNotify: Boolean get() = true
     override val otherReminder: String? by lazy { otherCalendar(context) }
 
-    // kpui's own maps, which look the words up.
+    // The maps chosen in the launcher ("Your apps"), else kpui's own, which look the words up.
     override val openPlace: (String) -> Unit = { place ->
-        val maps = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))).setClass(context, MapsActivity::class.java)
-        startOrTell(context, "No map app on this device can show the place", maps)
+        val maps = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))
+        val chosen = ChosenApps.made(maps, AppJob.Maps, context) ?: maps.setClass(context, MapsActivity::class.java)
+        startOrTell(context, "No map app on this device can show the place", chosen)
     }
 
     // The phone's contacts app, as the launcher's search opens somebody.

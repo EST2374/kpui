@@ -56,6 +56,25 @@ class Workbench(
     /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
     var shells: Shells? = null
 
+    /** Opens a web address in the browser; `null` where there is none. Set before a project opens. */
+    var onOpenUrl: ((url: String) -> Unit)? = null
+
+    /**
+     * Asks for the folder to open in the system's own dialog and opens it ([openFolder]), in
+     * place of the prompt: a web page sees no other folders than those the user gave it. Set
+     * before a project opens.
+     */
+    var askForFolder: (() -> Unit)? = null
+
+    /**
+     * Whether files open that are in no project, by the prompt or dropped on the window; `false`
+     * leaves the commands for it out. Set before a project opens.
+     */
+    var opensFiles: Boolean = true
+
+    /** What the program adds to the start screen, between its buttons and the recent projects. */
+    var startExtra: (Div.() -> Unit)? by state(null)
+
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
         if (picker == null && asking == null) ide?.openSearchEverywhere()
@@ -169,7 +188,12 @@ class Workbench(
                 true -> openFolder(file)
                 false -> {
                     val current = ide
-                    if (current != null) current.open(file) else show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                    if (current != null) {
+                        current.open(file)
+                        current.focusCode()
+                    } else {
+                        show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                    }
                 }
             }
         }
@@ -189,7 +213,10 @@ class Workbench(
             val current = ide
             when {
                 files.isEmpty() -> all.firstOrNull()?.let { notice = "${display(it)} is not there any more" }
-                current != null -> for (file in files) current.open(file)
+                current != null -> {
+                    for (file in files) current.open(file)
+                    current.focusCode()
+                }
                 // One project for all of them: the first file's.
                 else -> show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files)
             }
@@ -200,7 +227,10 @@ class Workbench(
     fun openPath(path: String) = openFolder(path)
 
     /** Asks for a folder to open as the project, as Ctrl+Shift+O does. */
-    fun pickFolder() = pick(PathPicker.Mode.Folder)
+    fun pickFolder() {
+        val ask = askForFolder
+        if (ask != null) ask() else pick(PathPicker.Mode.Folder)
+    }
 
     /** Asks for a file to open in a tab, as Ctrl+O does. */
     fun pickFile() = pick(PathPicker.Mode.File)
@@ -343,14 +373,15 @@ class Workbench(
         before?.release()
         val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
-        view.onOpenFile = ::pickFile
+        if (opensFiles) view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
-        view.onDropFiles = ::openDropped
+        if (opensFiles) view.onDropFiles = ::openDropped
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
         view.shells = shells
+        view.onOpenUrl = onOpenUrl
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->
@@ -374,6 +405,8 @@ class Workbench(
                 view.restore(session.copy(files = there, front = session.front?.takeIf { it in there }))
             }
             for (file in files) view.open(file)
+            // The first key is written where the caret shows, without a click before it.
+            view.focusCode()
         }
     }
 
@@ -473,8 +506,10 @@ class Workbench(
             // The keys of Open Folder and Open File are the IDE's, bound in its context.
             keyContext(IdeKeys.CONTEXT)
             onAction<OpenFolder> { pickFolder() }
-            onAction<OpenFile> { pickFile() }
-            onFileDrop { openDropped(it.paths) }
+            if (opensFiles) {
+                onAction<OpenFile> { pickFile() }
+                onFileDrop { openDropped(it.paths) }
+            }
             onKeyDown { event ->
                 when (event.key) {
                     Keys.Down -> event.window.focusNext()
@@ -487,19 +522,22 @@ class Workbench(
                 div {
                     col(); gap(4.px); shrink0()
                     text("kpui Editor") { semibold(); textSize(24.px) }
-                    text("Open a folder as a project, or a single file.") { textColor(palette.textMuted) }
+                    text(if (opensFiles) "Open a folder as a project, or a single file." else "Open a folder as a project.") { textColor(palette.textMuted) }
                 }
                 div {
                     row(); gap(8.px); wrap(); shrink0()
                     button("Open Folder…", ButtonVariant.Primary) { id("openFolder"); autoFocus(); onClick { pickFolder() } }
-                    button("Open File…") { id("openFile"); onClick { pickFile() } }
+                    if (opensFiles) button("Open File…") { id("openFile"); onClick { pickFile() } }
                 }
-                text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
-                    textColor(palette.textMuted); textSize(12.px); shrink0()
+                if (opensFiles) {
+                    text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
+                        textColor(palette.textMuted); textSize(12.px); shrink0()
+                    }
+                    text("A folder or a file dragged here from the file manager opens too.") {
+                        textColor(palette.textMuted); textSize(12.px); shrink0()
+                    }
                 }
-                text("A folder or a file dragged here from the file manager opens too.") {
-                    textColor(palette.textMuted); textSize(12.px); shrink0()
-                }
+                startExtra?.invoke(this)
                 text("Recent projects") { medium(); textSize(12.px); textColor(palette.textMuted); pt(8.px); shrink0() }
                 if (paths.isEmpty()) {
                     text("No project was opened yet.") { textColor(palette.textMuted); shrink0() }

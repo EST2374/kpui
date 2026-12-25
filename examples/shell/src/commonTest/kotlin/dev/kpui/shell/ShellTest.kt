@@ -29,6 +29,7 @@ class ShellTest {
         val panels = ArrayList<String>()
         override fun opened(panel: Panel, page: Page) { panels.add("opened $panel $page") }
         override fun closedPanel() { panels.add("closed") }
+        override fun readCalendar() { panels.add("calendar") }
     }
 
     private class Desktop(val bar: BarView, model: ShellModel, look: Themes) : View() {
@@ -229,6 +230,72 @@ class ShellTest {
         window.click(100f, 550f)
         assertNull(model.panel)
         window.dispose()
+    }
+
+    private fun minute(day: Int, hour: Int, minute: Int = 0) = (epochDay(2026, 12, 1) + day - 1) * 1440L + hour * 60 + minute
+
+    private val entries = listOf(
+        CalendarEntry("Stand-up", minute(21, 9), minute(21, 9, 15), link = "standup@1"),
+        CalendarEntry("Night train to Vienna", minute(21, 23, 10), minute(22, 7, 40), place = "Platform 4", color = 0x2E8B57, link = "it's@2"),
+        CalendarEntry("Pack", minute(21, 0), minute(22, 0), allDay = true, color = 0xD9822B, task = true, done = true),
+        CalendarEntry("Wrap the presents", minute(22, 18), minute(22, 18), color = 0xD9822B, task = true),
+        CalendarEntry("Dinner with Anna and the whole family", minute(24, 19), minute(24, 22), place = "At home", color = 0x2E8B57),
+        CalendarEntry("Holidays", minute(24, 0), minute(38, 0), allDay = true, color = 0xB3475E),
+    )
+
+    @Test
+    fun theCalendarListsWhatIsOnADay() {
+        model.apps += App("kpui Calendar", "", "desktop --app=calendar", file = "kpui-calendar")
+        val window = window()
+        model.toggle(Page.Calendar, "clock")
+        window.render()
+        // As it was, where nobody uses the calendar app.
+        assertFalse(window.shows("Today"))
+        model.entries = entries
+        window.render()
+        for (shown in listOf("Today", "Stand-up", "from 23:10", "Task", "Tomorrow", "Task, 18:00", "Th 24 December", "Holidays", "All day")) assertTrue(window.shows(shown), shown)
+        // Of what goes on, only its end is on the next day, and today's is gone.
+        window.click("day-22")
+        window.render()
+        assertTrue(window.shows("until 07:40") && window.shows("Night train to Vienna"))
+        assertFalse(window.shows("Stand-up"))
+        window.click("day-23")
+        window.render()
+        assertTrue(window.shows("We 23 December") && window.shows("Nothing planned") && window.shows("Holidays"))
+        window.click("next")
+        window.render()
+        assertEquals("calendar", system.panels.last())
+        assertEquals(epochDay(2027, 1, 1).toLong(), model.monthDays.first)
+        assertTrue(window.shows("Fr 1 January") && window.shows("Holidays"))
+        window.click("today")
+        window.render()
+        // The day chosen is in the shell's command line: an id is a file's name, whatever somebody called it.
+        window.click("entry-${epochDay(2026, 12, 21)}-2")
+        assertEquals("launch desktop --app=calendar '--event=it'\\''s@2'", system.calls.last())
+        assertNull(model.panel)
+        model.toggle(Page.Calendar, "clock")
+        window.render()
+        window.click("open calendar")
+        assertEquals("launch desktop --app=calendar", system.calls.last())
+        window.dispose()
+    }
+
+    @Test
+    fun picturesOfTheCalendar() {
+        model.entries = entries
+        model.apps += App("kpui Calendar", "", "desktop --app=calendar", file = "kpui-calendar")
+        model.toggle(Page.Calendar, "clock")
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            val look = shellThemes(mode)
+            look.dark = look.dark.copy(motion = Motion.None)
+            look.light = look.light.copy(motion = Motion.None)
+            val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+            window.render()
+            window.picture("calendar-events-${mode.name.lowercase()}")
+            window.click("day-24")
+            window.picture("calendar-events-chosen-${mode.name.lowercase()}")
+            window.dispose()
+        }
     }
 
     @Test

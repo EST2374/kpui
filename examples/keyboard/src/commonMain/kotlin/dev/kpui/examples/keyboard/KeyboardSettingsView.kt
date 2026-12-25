@@ -74,6 +74,9 @@ class KeyboardSettingsView(
                 toggle("point", "Point after two spaces", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
                     model.pointAfterSpaces = it
                 }
+                toggle("copied", "Offer what you copied", "Above the keys for three minutes, to paste with a tap. It is not kept.", model.offersCopied) {
+                    model.offersCopied = it
+                }
                 toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
                     model.numberRow = it
                 }
@@ -116,15 +119,15 @@ class KeyboardSettingsView(
                 val glyph = when (key.kind) {
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
+                    KeyKind.Action -> KeyboardView.signOf(ActionKey.Enter)
                     KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }
-                if (glyph != null) icon(glyph) { size(18.px); color(ink); stroke(1.7f) }
+                if (glyph != null) icon(glyph) { size(if (key.kind == KeyKind.Action) 22.px else 18.px); color(ink); stroke(if (key.kind == KeyKind.Action) 2.6f else 1.7f) }
                 else {
                     val shown = when (key.kind) {
                         KeyKind.Char -> key.text
                         KeyKind.Space -> model.language.label
-                        KeyKind.Action -> "⏎"
                         else -> key.label
                     }
                     text(shown) { size(if (shown.length == 1) 18.px else 13.px); color(ink) }
@@ -194,10 +197,11 @@ class KeyboardSettingsView(
         val pairs = model.learnedPairs
         val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, which word you typed after which, and the emoji " +
+            "Words the keyboard did not know and you typed, how often you write the others, which word you typed after which, and the emoji " +
                 "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
-        if (words.isEmpty() && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
+        val often = model.ownFrequencies
+        if (words.isEmpty() && often == 0 && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
             text("Nothing learned yet.") { mx(24.px); size(15.px) }
             return
         }
@@ -218,7 +222,7 @@ class KeyboardSettingsView(
         div {
             row(); itemsCenter(); gap(12.px); mx(24.px); mt(12.px)
             val kept = listOfNotNull(
-                counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
+                counted(words.size, "word"), counted(often, "word you use often", "words you use often").takeIf { often > 0 }, counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
                 counted(model.ownSlips.size, "slip").takeIf { model.ownSlips.isNotEmpty() },
             )
             text(kept.joinToString(" · ")) {

@@ -47,6 +47,8 @@ class VectorTiles(
     private val onTrouble: (String?) -> Unit = {},
     /** Told, on the UI thread, when [names] has more to give than before. */
     private val onNames: () -> Unit = {},
+    /** The names of the tiles read, to be shared by those whose pictures are ([TileNames.of]). */
+    private val known: TileNames = TileNames(),
 ) : MapTiles {
     // Vector tiles are drawn at any size: the map's deepest level is the camera's.
     override val maxLevel: Int get() = MapCamera.MAX_ZOOM.toInt()
@@ -55,9 +57,7 @@ class VectorTiles(
 
     override fun palette(dark: Boolean): MapPalette = if (dark) MapPalette.Dark else MapPalette.Light
 
-    @Volatile
-    override var credit: String? = null
-        private set
+    override val credit: String? get() = known.credit
 
     /** What went wrong last, in words for the map's edge; `null` while all is well. */
     @Volatile
@@ -66,7 +66,7 @@ class VectorTiles(
 
     // What [onTrouble] heard last, and how many tiles' names [onNames] was told of; UI thread only.
     private var told: String? = null
-    private var toldNames = 0
+    private var toldNames = known.placesCount
 
     /** How many requests went to the server, the TileJSON's included, for the tests. */
     val requests: Int get() = described + (source?.tiles?.requests ?: 0) + spent
@@ -105,24 +105,13 @@ class VectorTiles(
 
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // The names of the vector tiles seen, the ones looked at last kept.
-    private val named = LinkedHashMap<TileId, List<MapLabel>>(64, 0.75f, true)
-
-    @Volatile
-    private var namesCount = 0
-
     // The names [onNames] has told of; UI thread only. A frame reads these, never the ones a
     // tile brought since: what a frame shows may only change together with a word that it did.
-    private var announced: Map<TileId, List<MapLabel>> = emptyMap()
+    private var announced: Map<TileId, List<MapLabel>> = known.places()
 
-    // The streets' names of the tiles drawn without them, for a turned map: kept as the
-    // places' names are, and told of in the same way.
-    private val streets = LinkedHashMap<TileId, List<MapStreetName>>(64, 0.75f, true)
-
-    @Volatile
-    private var streetsCount = 0
-    private var toldStreets = 0
-    private var announcedStreets: Map<TileId, List<MapStreetName>> = emptyMap()
+    // The streets' names of the tiles drawn without them, for a turned map, told of in the same way.
+    private var toldStreets = known.streetsCount
+    private var announcedStreets: Map<TileId, List<MapStreetName>> = known.streets()
 
     // What [names] last gave, and for which level and tiles.
     private var arrangedFor: Any? = null
@@ -153,16 +142,12 @@ class VectorTiles(
                     if (vector == null) {
                         null
                     } else {
-                        val over = synchronized(lock) { named[sourceId] }
+                        val over = known.places(sourceId)
                         withContext(Dispatchers.Default) {
                             val picture = MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over)
                             if (turned) {
                                 val names = picture.streetNames(tile)
-                                synchronized(lock) {
-                                    streets[tile] = names
-                                    while (streets.size > KEPT_STREETS) streets.remove(streets.keys.first())
-                                    streetsCount++
-                                }
+                                known.putStreets(tile, names)
                                 draw(picture.withoutNames())
                             } else {
                                 draw(picture)
@@ -182,13 +167,13 @@ class VectorTiles(
                 told = now
                 onTrouble(now)
             }
-            val count = namesCount
-            val streetsNow = streetsCount
+            val count = known.placesCount
+            val streetsNow = known.streetsCount
             if (count != toldNames || streetsNow != toldStreets) {
                 // What [names] and [streetNames] give changes here and nowhere else: with the
                 // word that it did.
-                if (count != toldNames) announced = synchronized(lock) { HashMap(named) }
-                if (streetsNow != toldStreets) announcedStreets = synchronized(lock) { HashMap(streets) }
+                if (count != toldNames) announced = known.places()
+                if (streetsNow != toldStreets) announcedStreets = known.streets()
                 toldNames = count
                 toldStreets = streetsNow
                 onNames()
@@ -256,7 +241,7 @@ class VectorTiles(
             return null
         }
         val maxZoom = ((json["maxzoom"] as? Double)?.toInt() ?: DEFAULT_MAX_ZOOM).coerceIn(0, 22)
-        (json["attribution"] as? String)?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { credit = it }
+        (json["attribution"] as? String)?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { known.credit = it }
         // The same tiles as before: their fetcher stays, with what it knows of the server's mood.
         if (current != null && current.template == template && current.maxZoom == maxZoom) {
             return Source(current.tiles, maxZoom, template, clock())
@@ -304,9 +289,8 @@ class VectorTiles(
         val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) } ?: return null
         val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
         val names = MapStyle.labels(decoded, id, language)
+        known.putPlaces(id, names)
         synchronized(lock) {
-            if (named.put(id, names) == null) namesCount++
-            while (named.size > KEPT_NAMES) named.remove(named.keys.first())
             read[id] = decoded
             while (read.size > KEPT_TILES) read.remove(read.keys.first())
         }
@@ -386,9 +370,6 @@ class VectorTiles(
     }
 
     companion object {
-        /** Of how many tiles the streets' names are kept for a turned map: more than pictures are. */
-        const val KEPT_STREETS = 512
-
         /** The step, in degrees, in which a turned map's names find their room anew. */
         const val TURN_STEP = 15f
 
@@ -412,7 +393,6 @@ class VectorTiles(
 
         // A town's vector tile is some megabytes once read; the ones around the map's middle stay.
         private const val KEPT_TILES = 6
-        private const val KEPT_NAMES = 64
         private const val MOST_NAMES = 240
 
         /** A TileJSON's `attribution`, which is HTML, as plain words. */

@@ -252,7 +252,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         col(); flex1(); minW(0.px)
                         text("Change this here") { size(15.px) }
-                        text("Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
+                        // Shizuku keeps its name and is gone after a restart, so no "once" there.
+                        text(if (grant == Grant.Shell) "Needs Shizuku, running" else "Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
                     }
                     icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
                 }
@@ -585,8 +586,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
                         // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // which focus scrolls into view, as the system's own list does.
-                        if (set?.id == tone.id) autoFocus()
+                        // as the system's own list does.
+                        revealOnShow(set?.id == tone.id)
                         cursorPointer(); bg(palette.surface)
                         active { bg(palette.surfacePressed) }
                         onClick { model.pickTone(kind, tone) }
@@ -1045,6 +1046,13 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 text("Then come back here; kpui Settings looks again each time it comes to the front.") {
                     size(13.px); color(palette.textMuted)
                 }
+                if (Grant.Shell in model.grants) {
+                    text("Shizuku runs, so it goes without a computer too:") { size(15.px); lineHeight(1.4f) }
+                    button("Unlock with Shizuku") { id("unlock-shell"); onClick { model.unlockSecureSettings() } }
+                    if (model.unlockFailed) text("Shizuku did not take it.") { size(13.px); color(palette.danger) }
+                }
+            } else if (grant == Grant.Shell) {
+                button("Continue with Shizuku") { id("unlock-open"); onClick { model.unlock(grant) } }
             } else {
                 button("Open Android's page") { id("unlock-open"); onClick { model.unlock(grant) } }
             }

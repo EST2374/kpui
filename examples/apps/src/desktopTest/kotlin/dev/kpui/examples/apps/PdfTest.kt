@@ -64,11 +64,6 @@ class PdfTest {
         return Opened(window, model, view)
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     private fun HeadlessWindow.slide() {
         advance(Nav.SLIDE_MILLIS.toLong())
         renderFrame()
@@ -370,10 +365,9 @@ class PdfTest {
 
     // Lets the pictures asked for load: the loader works off the UI thread.
     private fun HeadlessWindow.loaded() {
-        for (attempt in 0 until 200) {
+        awaitUntil {
             renderFrame()
-            if (Kpui.images.pendingCount == 0) break
-            Thread.sleep(5)
+            Kpui.images.pendingCount == 0
         }
         renderFrame()
     }

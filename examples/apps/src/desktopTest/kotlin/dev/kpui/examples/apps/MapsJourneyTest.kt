@@ -171,15 +171,6 @@ class MapsJourneyTest {
         return Opened(window, model, server)
     }
 
-    private fun HeadlessWindow.settle() {
-        repeat(3) {
-            advance(0)
-            renderFrame()
-        }
-        advance(MOTION)
-        renderFrame()
-    }
-
     private fun HeadlessWindow.answered() {
         advance(Transitous.GAP_MILLIS + 300)
         renderFrame()
@@ -285,6 +276,25 @@ class MapsJourneyTest {
         assertFalse(journey.active)
         assertFalse(window.screenKeptOn)
         assertTrue(window.find { it.key == "route-start" }.isNotEmpty())
+    }
+
+    @Test
+    fun aLongLineNameLeavesTheHeadlineItsRoom() {
+        val server = SampleMapServer { pixel }
+        server.lineNames = mapOf("1" to "IC 17106/7 Lubuszanin")
+        val opened = open(null, width = 360, server = server)
+        val window = opened.window
+        opened.travel()
+        window.click("journey-next")
+        window.settle()
+        val card = window.boundsOf("journey-card")
+        val name = window.find { it.isVisible && it.text.orEmpty().startsWith("IC 17106/7") }.first { it.bounds.y < card.bottom }
+        // It may take a second line, but it stays whole.
+        assertEquals("towards Lighthouse", opened.model.journey.headline)
+        val headline = window.find { it.isVisible && it.text.orEmpty().startsWith("towards") }.first { it.bounds.y < card.bottom }
+        assertTrue(name.bounds.right < headline.bounds.x, "${name.bounds} covers ${headline.bounds}")
+        assertTrue(card.right - headline.bounds.x > 130f, "only ${card.right - headline.bounds.x} are left for it")
+        assertTrue(headline.bounds.right <= card.right, "${headline.bounds} leaves $card")
     }
 
     @Test
@@ -463,6 +473,28 @@ class MapsJourneyTest {
         window.window.mouseUp(60f, 260f)
         window.settle()
         assertFalse(journey.sheetOpen)
+    }
+
+    @Test
+    fun theJourneysSheetGoesOnAsFastAsTheFinger() {
+        val opened = open(null)
+        val window = opened.window
+        opened.travel()
+        fun top() = window.boundsOf("journey-sheet-top").y
+        // 160 px in 120 ms: some 10 px in 8 ms.
+        window.swipe("journey-sheet-top", 0f, 160f)
+        window.renderFrame()
+        val steps = ArrayList<Float>()
+        var last = top()
+        repeat(50) {
+            window.advance(8)
+            window.renderFrame()
+            steps.add(top() - last)
+            last = top()
+        }
+        assertTrue(steps[0] in 6f..20f, "it neither stands still nor jumps: $steps")
+        assertTrue(steps.all { it >= 0f }, "and never swings back: $steps")
+        assertEquals(800f - JourneyPanels.BAR, last, 0.5f)
     }
 
     @Test
@@ -1403,9 +1435,5 @@ class MapsJourneyTest {
             assertTrue(box.y + box.height <= sheetTop, "$key at $box, over the sheet from $sheetTop")
         }
         assertTrue(window.find { it.key == "locate" }.isNotEmpty(), "the crosshair stays")
-    }
-
-    private companion object {
-        const val MOTION = 260L
     }
 }

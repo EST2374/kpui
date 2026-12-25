@@ -4,7 +4,6 @@ import dev.kpui.Entity
 import dev.kpui.Image
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 /** The editor's two panels, as Samsung's has them: turn and crop, and the colour sliders. */
@@ -83,11 +82,12 @@ class PhotoEditor(
     var canRedo: Boolean by state(false)
         private set
 
-    // The slider being dragged: its steps make one undo step.
-    private var dragging: Adjustment? = null
+    // The slider being dragged, an [Adjustment] or [TILT]: its steps make one undo step.
+    private var dragging: Any? = null
 
     private var base: Pixels? = null
-    private var rendering: Job? = null
+    private var rendering = false
+    private var renderAgain = false
 
     init {
         launch {
@@ -158,15 +158,19 @@ class PhotoEditor(
     }
 
     /** Sets [adjustment] to [value]; the steps of one drag of a slider undo together. */
-    fun adjust(adjustment: Adjustment, value: Float) {
-        val next = edit.with(adjustment, value)
+    fun adjust(adjustment: Adjustment, value: Float) = slideTo(edit.with(adjustment, value), adjustment)
+
+    /** Straightens the picture by [degrees] clockwise; the steps of one drag of the slider undo together. */
+    fun straighten(degrees: Float) = slideTo(edit.tilted(degrees), TILT)
+
+    private fun slideTo(next: PhotoEdit, slider: Any) {
         if (next == edit) return
-        if (dragging == adjustment) {
+        if (dragging == slider) {
             edit = next
             render()
         } else {
             change(next)
-            dragging = adjustment
+            dragging = slider
         }
     }
 
@@ -278,17 +282,34 @@ class PhotoEditor(
         render()
     }
 
-    /** Makes the preview again, when the edit or the panel changed. */
+    /**
+     * Makes the preview again, when the edit or the panel changed. One at a time, and once more
+     * with the newest edit after it: a slider sends its steps faster than a phone makes pictures,
+     * and dropping each for the next would show none until the finger stops.
+     */
     fun render() {
         val b = base ?: return
-        val wanted = edit
-        val cropped = tool != EditTool.Crop
-        rendering?.cancel()
-        rendering = launch {
-            val out = withContext(work) { wanted.apply(b, cropped) }
-            preview = source.image(out)
-            previewWidth = out.width
-            previewHeight = out.height
+        renderAgain = true
+        if (rendering) return
+        rendering = true
+        launch {
+            try {
+                while (renderAgain) {
+                    renderAgain = false
+                    val wanted = edit
+                    val cropped = tool != EditTool.Crop
+                    val out = withContext(work) { wanted.apply(b, cropped) }
+                    preview = source.image(out)
+                    previewWidth = out.width
+                    previewHeight = out.height
+                }
+            } finally {
+                rendering = false
+            }
         }
+    }
+
+    private companion object {
+        const val TILT = "tilt"
     }
 }

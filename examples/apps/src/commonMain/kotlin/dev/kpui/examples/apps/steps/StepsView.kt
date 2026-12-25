@@ -158,7 +158,7 @@ class StepsView(
                 text("Most from ${hourName(busiest, model.time)} to ${hourName((busiest + 1) % 24, model.time)}") { size(13.px); color(palette.textMuted) }
             }
             div { h(16.px); flexNone() }
-            hourBars(hours, 72f, model.time)
+            hourBars(hours, 72f, model.time) { "${model.number(it)} steps" }
         }
     }
 
