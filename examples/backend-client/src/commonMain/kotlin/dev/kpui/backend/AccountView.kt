@@ -117,7 +117,7 @@ class AccountView(
                     invite = pasted.token
                     pasted.server?.let { named -> server = named }
                 }
-                field("Your name", displayName, "As others read it, such as Anna Berg", "account-display-name") { displayName = it }
+                field("Your name", displayName, "As others read it, such as Anna Berg", "account-display-name", literal = false) { displayName = it }
             }
             val example = if (creating) "Small letters and digits, such as anna" else "The one of your account, such as anna"
             field("Username", username, example, "account-name") { username = it; otherAccount() }
@@ -166,9 +166,9 @@ class AccountView(
         backend.forgetCode()
     }
 
-    private fun Div.field(name: String, value: String, hint: String, key: String, onChange: (String) -> Unit) {
+    private fun Div.field(name: String, value: String, hint: String, key: String, literal: Boolean = true, onChange: (String) -> Unit) {
         text(name) { size(13.px); color(theme.palette.textMuted) }
-        textField(value, placeholder = hint, enabled = !backend.signingIn, style = { id(key); minW(0.px) }, onChange = onChange)
+        textField(value, placeholder = hint, enabled = !backend.signingIn, style = { id(key); minW(0.px); literal(literal) }, onChange = onChange)
     }
 
     /** Searches the network for the user's own server, which has no name to remember. */
