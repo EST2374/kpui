@@ -40,6 +40,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
         return when (method) {
             "gitStatus" -> ask(git, params["all"].asBoolean() == true)?.let { GitMessages.write(it) }
             "gitCommitted" -> (last ?: ask(git))?.let { git.committed(below(path), it) }
+            "gitBeforeConflict" -> git.beforeConflict(below(path))
             "gitCommit" -> {
                 val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
@@ -152,6 +153,13 @@ internal class RemoteGit(
     override suspend fun files(root: String): GitStatus? = GitMessages.status(request("gitStatus", mapOf("path" to root, "all" to true)))
 
     override suspend fun committed(path: String, status: GitStatus): String? = request("gitCommitted", mapOf("path" to path)).asString()
+
+    override suspend fun beforeConflict(path: String): String? = try {
+        request("gitBeforeConflict", mapOf("path" to path)).asString()
+    } catch (unknown: LspException) {
+        // A computer with an older editor does not know the question.
+        if (unknown.code == LspException.METHOD_NOT_FOUND) null else throw unknown
+    }
 
     override suspend fun commit(
         root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,

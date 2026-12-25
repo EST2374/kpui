@@ -71,6 +71,7 @@ class GitCommandsTest {
         )
         val made = ArrayList<Commit>()
         val rolledBack = ArrayList<String>()
+        var baseText: String? = "package shop\n\nclass Cart {\n    val items = ArrayList<Item>()\n\n    fun isEmpty() = items.isEmpty()\n\n    fun total() = items.sumOf { it.price }\n}\n"
         var against: String? = null
 
         override suspend fun status(root: String): GitStatus = status
@@ -144,6 +145,8 @@ class GitCommandsTest {
         }
 
         private var beforeMerge = ""
+
+        override suspend fun beforeConflict(path: String): String? = baseText
 
         override suspend fun abortMerge(root: String): String? {
             asked += "abort"
@@ -906,6 +909,52 @@ class GitCommandsTest {
     }
 
     @Test
+    fun showsWhatStoodThereBeforeBothChangedIt() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") && window.shows("Before") }
+        val code = ide.editorOf(cart)!!.code
+        fun lines() = window.find { it.key == "beforeLines" }.size
+        assertEquals(0, lines())
+        window.click("beforeConflict")
+        assertTrue(window.shows("Go to a conflict to see what stood there before"))
+        code.goToConflict()
+        window.renderFrame()
+        assertEquals("    val items = ArrayList<Item>()\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        assertEquals(1, lines())
+        code.goToConflict()
+        assertEquals("    fun total() = items.sumOf { it.price }\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        // Solved, the other one is shown, where it was before.
+        window.click("keepMine")
+        assertEquals("    val items = ArrayList<Item>()\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        code.edit(EditCommand.ShowActions)
+        until(window, "the actions") { window.shows("Hide what stood here before") }
+        window.clickText("Hide what stood here before")
+        assertEquals(0, lines())
+        window.click("beforeConflict")
+        assertEquals(1, lines())
+        window.click("keepTheirs")
+        assertEquals(0, lines(), "no conflict is left")
+    }
+
+    // Both sides made the file, or the computer's editor is older: nobody can say it.
+    @Test
+    fun offersNoTextBeforeWhereThereIsNone() {
+        git.baseText = null
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") }
+        ide.editorOf(cart)!!.code.goToConflict()
+        pass(window, 300)
+        assertTrue(window.find { it.key == "beforeConflict" }.isEmpty())
+    }
+
+    @Test
     fun showsTheCommitsAndWhatTheyChanged() {
         val (ide, window) = open(commit = false)
         window.window.keyDown("9", Modifiers(alt = true))
@@ -1429,6 +1478,9 @@ class GitCommandsTest {
             window.click("nextConflict")
             settle(window)
             window.screenshot(File(out, "git-phone-solve-$name.png"))
+            window.click("beforeConflict")
+            settle(window)
+            window.screenshot(File(out, "git-phone-before-$name.png"))
             runBlocking { git.abortMerge(root) }
         }
     }
@@ -1498,6 +1550,12 @@ class GitCommandsTest {
             window.window.mouseMove(600f, 700f)
             pass(window, 300)
             window.screenshot(File(out, "conflicts-$name.png"))
+            window.click("beforeConflict")
+            window.click("nextConflict")
+            window.window.mouseMove(600f, 700f)
+            pass(window, 300)
+            window.screenshot(File(out, "conflicts-before-$name.png"))
+            window.click("beforeConflict")
             runBlocking { git.abortMerge(root) }
             ide.closeCommit()
             ide.branches!!.rebase(GitBranch("fix/cart-total"))

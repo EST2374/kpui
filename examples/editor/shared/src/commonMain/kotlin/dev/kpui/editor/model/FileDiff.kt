@@ -189,7 +189,4 @@ class FileDiff(old: String, new: String) {
     private fun String.brokenLines(): List<String> = split('\n').let { lines ->
         lines.mapIndexedNotNull { at, line -> if (at < lines.size - 1) line + '\n' else line.ifEmpty { null } }
     }
-
-    // The lines of a text; what follows its last line break is one only when there is something.
-    private fun String.lineTotal(): Int = count { it == '\n' } + if (isEmpty() || endsWith('\n')) 0 else 1
 }

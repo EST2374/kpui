@@ -693,6 +693,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.inConflict = status?.of(path) == GitChange.Conflicted
         editor.code.inRebase = status?.rebasing != null
         editor.onSolved = if (git.commits) { { openCommit() } } else null
+        // What a merge or a step of a rebase began with stays the same until the next one.
+        val merge = if (editor.code.inConflict) "${status?.commit} ${status?.rebasing?.step}" else null
+        if (merge != editor.beforeMergeOf) {
+            val before = if (merge == null) null else git.beforeConflict(path)
+            if (editors[path] !== editor) return
+            editor.beforeMergeOf = merge
+            editor.code.beforeMerge = before?.let { Rope.of(it.replace("\r\n", "\n")) }
+        }
         // Read again only for another commit, or another name in it.
         val version = if (status?.commit == null || !PathText.isInside(path, root)) null
         else status.commit + " " + (status.renamedFrom[path] ?: path)

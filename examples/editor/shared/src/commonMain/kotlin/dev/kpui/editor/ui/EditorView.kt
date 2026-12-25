@@ -1,16 +1,19 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.BeforeConflict
 import dev.kpui.editor.model.Bookmark
 import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
+import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.bookmarkAt
 import dev.kpui.editor.model.lineEdits
 import dev.kpui.editor.model.linesOf
@@ -130,6 +133,13 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     /** Makes the commit that a merge waits for, once no conflict is left in the text; `null` offers nothing. */
     internal var onSolved: (() -> Unit)? by state(null)
+
+    // Colours the file as it was before a merge.
+    private var beforeCode: Highlighter? = null
+    private val beforeTokens = Tokens()
+
+    /** The commit or the step of a rebase that [CodeView.beforeMerge] was read for; `null` for none. */
+    internal var beforeMergeOf: String? = null
 
     /** Which commit the project last asked Git about for [CodeView.committed], and by what name; `null` for none. */
     internal var comparedWith: String? = null
@@ -659,7 +669,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     button("Open a file", ButtonVariant.Primary) { onClick { pick() } }
                 }
             } else {
-                if (code.inConflict) conflictBar(this)
+                if (code.inConflict) {
+                    conflictBar(this)
+                    if (code.showsBefore) beforeConflict(this)
+                }
                 child(code)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
@@ -680,9 +693,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             id("conflicts")
             row(); itemsCenter(); gap(if (phone) 2.px else 6.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0()
             bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
-            fun act(key: String, name: String, says: String, enabled: Boolean = true, press: () -> Unit) = button(name, ButtonVariant.Ghost) {
+            fun act(key: String, name: String, says: String, enabled: Boolean = true, on: Boolean = false, press: () -> Unit) = button(name, ButtonVariant.Ghost) {
                 id(key); h(high); shrink0(); enabled(enabled); label(says); tooltip(says); keepFocus()
                 if (phone) px(8.px)
+                if (on) bg(palette.selection)
                 onClick { press() }
             }
             val done = onSolved
@@ -697,6 +711,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 if (done != null) act("commitMerge", if (code.inRebase) "Continue rebase…" else "Commit merge…", if (code.inRebase) "Show what the commit has now" else "Show what the merge commits") { done() }
                 return@div
             }
+            if (all.any { code.beforeConflict(it) != null }) act("beforeConflict", "Before", if (code.showsBefore) "Hide what stood here before" else "Show what stood here before both changed it", on = code.showsBefore) { code.showsBefore = !code.showsBefore }
             act("previousConflict", "↑", "Previous conflict") { code.goToConflict(forward = false) }
             act("nextConflict", "↓", "Next conflict") { code.goToConflict() }
             // The colour of each side's lines in the text.
@@ -707,6 +722,43 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             side("keepMine", "Mine", (if (code.inRebase) "Keep the lines of your commit" else "Keep the lines of this branch") + here?.mine?.takeIf { it != "HEAD" && it != "Updated upstream" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
             side("keepTheirs", "Theirs", (if (code.inRebase) "Keep the lines of what is below your commit" else "Keep the lines that come in") + here?.theirs?.takeIf { it.isNotEmpty() && it != "HEAD" }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
             side("keepBoth", "Both", if (code.inRebase) "Keep both, theirs first" else "Keep both, mine first", null, ConflictSide.Both)
+        }
+    }
+
+    // What stood in the place of the conflict at the caret, before both sides changed it.
+    private fun beforeConflict(box: Div) {
+        val palette = theme.palette
+        val all = code.conflicts()
+        if (all.none { code.beforeConflict(it) != null }) return
+        val before = code.conflictAtCaret()?.let { code.beforeConflict(it) }
+        box.div {
+            id("before"); label("Before both changed it")
+            col(); shrink0(); py(4.px); bg(palette.surface); borderB(1.px); borderColor(palette.border)
+            val said = when {
+                code.conflictAtCaret() == null -> "Go to a conflict to see what stood there before"
+                before == null -> "Nobody knows what stood here before"
+                before.isEmpty -> "Nothing stood here before"
+                else -> null
+            }
+            if (said != null) text(said) { px(12.px); textSize(12.px); textColor(palette.textMuted) }
+            else beforeLines(this, before!!)
+        }
+    }
+
+    private fun beforeLines(box: Div, before: BeforeConflict) {
+        val colors = CodeColors.forTheme(theme)
+        val size = code.fontSize
+        val tab = code.tabSize
+        val lineHeight = size * 1.5f
+        val count = before.to - before.from
+        val lines = beforeCode?.takeIf { it.rope === before.text } ?: Highlighter(before.text, Tokenizer.forFile(fileName.orEmpty())).also { beforeCode = it }
+        val scratch = StringBuilder()
+        box.uniformList(count, lineHeight.px, block = {
+            id("beforeLines"); keepFocus(); overflowXScroll(); h((lineHeight * minOf(count, BEFORE_LINES)).px)
+            fontFamily("monospace"); textSize(size.px); textColor(colors.text)
+        }) { index ->
+            row(); itemsCenter(); h(lineHeight.px); minW(100.percent); px(12.px)
+            addPieces(this, lines.tokens(before.from + index, beforeTokens), beforeTokens, colors, tab, scratch)
         }
     }
 
@@ -767,3 +819,6 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         button(label, if (on) ButtonVariant.Primary else ButtonVariant.Ghost) { h(26.px); minW(28.px); onClick { flip() } }
     }
 }
+
+// How many lines of what stood in a conflict's place are to be seen at once.
+private const val BEFORE_LINES = 6

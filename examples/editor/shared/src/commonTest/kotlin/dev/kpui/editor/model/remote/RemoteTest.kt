@@ -336,6 +336,8 @@ class RemoteTest {
                 asked = status
                 return if (path == app) "one\n" else null
             }
+
+            override suspend fun beforeConflict(path: String): String? = "zero\n".takeIf { path == app }
         }
         val files = object : ProjectFs by disk {
             override val git: Git get() = git
@@ -350,6 +352,8 @@ class RemoteTest {
         assertNull(far.committed("/work/app/new/A.kt", said))
         assertFailsWith<LspException> { far.committed("/work/secret.txt", said) }
         assertFailsWith<LspException> { far.status("/work") }
+        assertEquals("zero\n" to null, far.beforeConflict(app) to far.beforeConflict("/work/app/new/A.kt"))
+        assertFailsWith<LspException> { far.beforeConflict("/work/secret.txt") }
 
         // Git's folder may be watched, the others outside the project not; also after the
         // connection was lost.

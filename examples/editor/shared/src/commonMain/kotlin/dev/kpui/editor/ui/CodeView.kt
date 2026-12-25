@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.BeforeConflict
 import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Conflict
 import dev.kpui.editor.model.ConflictSide
@@ -327,6 +328,27 @@ class CodeView : View() {
             conflictsOfRebase = inRebase
         }
         return conflicts
+    }
+
+    /** The text of the file before the two sides of the merge went apart, with plain line breaks, or `null` where it is not known: see [beforeConflict]. */
+    var beforeMerge: Rope? by state(null)
+
+    /** Whether what stood in the place of the conflict at the caret is to be seen over the text. */
+    var showsBefore: Boolean by state(false)
+
+    // What stood where the conflicts are, once per text.
+    private var before: List<BeforeConflict?> = emptyList()
+    private var beforeFor: Pair<List<Conflict>, Rope?>? = null
+
+    /** What stood in the place of [conflict], one of [conflicts], before both sides changed it, or `null` where nobody knows. */
+    fun beforeConflict(conflict: Conflict): BeforeConflict? {
+        val all = conflicts()
+        val base = beforeMerge?.takeIf { it.length <= MAX_COMPARED }
+        if (beforeFor?.first !== all || beforeFor?.second !== base) {
+            before = Conflict.before(document.rope.toString(), all, base)
+            beforeFor = all to base
+        }
+        return before.getOrNull(all.indexOf(conflict))
     }
 
     /** The conflict that the caret is in, or `null`. */
@@ -1871,10 +1893,14 @@ class CodeView : View() {
     // Alt+Enter's imports for the name at [offset]: one for each thing that brings it.
     // As the bar over the text has them, for the keys.
     private fun conflictActions(): List<Pair<CodeAction, () -> Unit>> {
-        if (conflictAtCaret() == null) return emptyList()
+        val conflict = conflictAtCaret() ?: return emptyList()
+        val before = if (beforeConflict(conflict) == null) emptyList() else {
+            val title = if (showsBefore) "Hide what stood here before" else "Show what stood here before both changed it"
+            listOf<Pair<CodeAction, () -> Unit>>(CodeAction(title, "quickfix.conflict", false, null, null, null) to { showsBefore = !showsBefore })
+        }
         return listOf("Keep my lines" to ConflictSide.Mine, "Keep their lines" to ConflictSide.Theirs, "Keep both" to ConflictSide.Both).map { (title, side) ->
             CodeAction(title, "quickfix.conflict", false, null, null, null) to { resolveConflict(side) }
-        }
+        } + before
     }
 
     private suspend fun importActions(offset: Int): List<Pair<CodeAction, () -> Unit>> {

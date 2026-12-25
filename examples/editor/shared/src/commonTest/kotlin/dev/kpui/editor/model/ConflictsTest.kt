@@ -43,6 +43,51 @@ class ConflictsTest {
         assertEquals(listOf(null, ConflictSide.Mine, null, null, null, ConflictSide.Theirs, null), (0..6).map { one.sideOf(it) })
     }
 
+    private fun before(text: String, base: String?, isRebased: Boolean = false): List<String?> =
+        Conflict.before(text, Conflict.allIn(text, isRebased), base?.let { Rope.of(it) }).map { it?.toString() }
+
+    @Test
+    fun findsWhatStoodThereBefore() {
+        // The first was changed on both sides, in the second nothing stood.
+        assertEquals(listOf<String?>("old 1\nold 2\n", ""), before(two, "a\nold 1\nold 2\nb\n"))
+        assertEquals(listOf<String?>("old 1\nold 2\n", ""), before(two, "a\nold 1\nold 2\nb\n", isRebased = true))
+        // Lines above that only one of them has move it; what mine left out counts too.
+        assertEquals(listOf<String?>("old\n", "gone\n"), before("new\nnew\n$two", "a\nold\nb\ngone\n"))
+        assertEquals(listOf<String?>(null, null), before(two, null))
+        assertEquals(emptyList(), before("a\n", "b\n"))
+        assertEquals(listOf<String?>("", ""), before(two, ""), "the file was empty")
+    }
+
+    // Git leaves out of a conflict what both made the same of a line.
+    @Test
+    fun findsWhatOnlyAPartOfTheChangeStandsFor() {
+        val text = "a\nsame\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> x\nend\n"
+        assertEquals(listOf<String?>("old\n"), before(text, "a\nold\nend\n"))
+        // Mine changed two lines where theirs changed one of them.
+        val wide = "a\n<<<<<<< HEAD\nB\nC\n=======\nB2\nc\n>>>>>>> x\nd\n"
+        assertEquals(listOf<String?>("b\nc\n"), before(wide, "a\nb\nc\nd\n"))
+        // The other way round, and at the end of a file without a last line break.
+        assertEquals(listOf<String?>("b\nc"), before("a\n<<<<<<< HEAD\nb\nC\n=======\nB\nc\n>>>>>>> x", "a\nb\nc"))
+    }
+
+    // A conflict that is solved in the middle does not move the others.
+    @Test
+    fun findsItWhileOthersAreSolved() {
+        val base = "1\n2\n3\n4\n5\n"
+        fun conflict(line: Int) = "<<<<<<< HEAD\nmine $line\n=======\ntheirs $line\nand more\n>>>>>>> x\n"
+        assertEquals(listOf<String?>("1\n", "3\n", "5\n"), before(conflict(1) + "2\n" + conflict(3) + "4\n" + conflict(5), base))
+        assertEquals(listOf<String?>("1\n", "5\n"), before(conflict(1) + "2\nmine 3\ntheirs 3\nand more\n4\n" + conflict(5), base))
+        assertEquals(listOf<String?>("1\n", "5\n"), before((conflict(1) + "2\n4\n" + conflict(5)).replace("\n", "\r\n"), base))
+    }
+
+    @Test
+    fun takesWhatTheMarksSay() {
+        val text = "<<<<<<< ours\r\nx\r\n||||||| 1a2b3c4\r\nold\r\n=======\r\ny\r\n>>>>>>> theirs\r\n"
+        assertEquals(listOf<String?>("old\n"), before(text, null))
+        assertEquals(listOf<String?>("old\n"), before(text, "something else\n"))
+        assertEquals(listOf<String?>("old\n", null), before(text + two.substringBefore("b\n"), null))
+    }
+
     @Test
     fun marksThatDoNotBelongTogetherAreText() {
         assertEquals(0, Conflict.allIn("Title\n=======\ntext <<<<<<< HEAD\n<<<<<<<< x\n").size)

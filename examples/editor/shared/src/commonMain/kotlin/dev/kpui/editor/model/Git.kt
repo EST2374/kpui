@@ -19,6 +19,12 @@ interface Git {
      */
     suspend fun committed(path: String, status: GitStatus): String?
 
+    /**
+     * The text that the file at [path], which is in conflict, had before the two sides went
+     * apart; `null` where it is in none, where both sides made the file, and where Git is not asked.
+     */
+    suspend fun beforeConflict(path: String): String? = null
+
     /** Whether [commit], [rollback], [switch], [merge] and the others that change something work here; `false` by default. */
     val commits: Boolean get() = false
 
@@ -444,6 +450,10 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         // The blob as it was committed: `git show` would run a filter that the repository names.
         return git(PathText.parent(path) ?: return null, "cat-file", "blob", "HEAD:$name")
     }
+
+    // While a file is in conflict Git has three texts of it: this one, ours and theirs.
+    override suspend fun beforeConflict(path: String): String? =
+        git(PathText.parent(path) ?: return null, "cat-file", "blob", ":1:./" + PathText.name(path))
 
     override val commits: Boolean get() = true
 

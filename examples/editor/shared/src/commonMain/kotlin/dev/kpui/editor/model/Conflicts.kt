@@ -12,6 +12,14 @@ enum class ConflictSide {
     Both,
 }
 
+/** What stood in the place of a [Conflict] before: the lines [from] up to [to] of [text], none where both sides put something new there. */
+class BeforeConflict(val text: Rope, val from: Int, val to: Int) {
+    /** Whether nothing stood there. */
+    val isEmpty: Boolean get() = from >= to
+
+    override fun toString(): String = if (isEmpty) "" else text.substring(text.lineStart(from), if (to < text.lineCount) text.lineStart(to) else text.length)
+}
+
 /**
  * A place where a merge found other lines on both sides, as Git marks it in the file: the lines
  * [fromLine] up to [toLine] with the marks, the characters [start] up to [end]. The lines after
@@ -26,6 +34,7 @@ class Conflict internal constructor(
     val fromLine: Int, val toLine: Int, val baseLine: Int, val middleLine: Int,
     val start: Int, val end: Int, firstName: String, secondName: String,
     private val firstText: String, private val secondText: String, val isRebased: Boolean = false,
+    internal val baseText: String? = null,
 ) {
     val mine: String = if (isRebased) secondName else firstName
     val theirs: String = if (isRebased) firstName else secondName
@@ -45,6 +54,76 @@ class Conflict internal constructor(
     }
 
     companion object {
+        /**
+         * What stood in the place of each of [conflicts], which are all of those in [text], before
+         * both sides changed it, in their order. The marks say it where Git wrote it between them;
+         * else it is found in [base], the file as it was before the two sides went apart (with plain
+         * line breaks), by what became of its lines on each side. `null` where neither is known.
+         */
+        fun before(text: String, conflicts: List<Conflict>, base: Rope?): List<BeforeConflict?> {
+            if (conflicts.isEmpty()) return emptyList()
+            if (base == null || conflicts.all { it.baseText != null }) return conflicts.map { it.marked() }
+            val old = base.toString()
+            val mine = placesIn(old, text, conflicts, ConflictSide.Mine)
+            val theirs = placesIn(old, text, conflicts, ConflictSide.Theirs)
+            return List(conflicts.size) {
+                conflicts[it].marked() ?: BeforeConflict(base, minOf(mine[it].first, theirs[it].first), maxOf(mine[it].second, theirs[it].second))
+            }
+        }
+
+        private fun Conflict.marked(): BeforeConflict? = baseText?.replace("\r\n", "\n")?.let { BeforeConflict(Rope.of(it), 0, it.lineTotal()) }
+
+        // From which line of old up to which one each conflict's lines of one side come from.
+        private fun placesIn(old: String, text: String, conflicts: List<Conflict>, side: ConflictSide): List<Pair<Int, Int>> {
+            // The file as if that side had been kept everywhere, and where its lines are in that.
+            val kept = StringBuilder(text.length)
+            val froms = IntArray(conflicts.size)
+            val tos = IntArray(conflicts.size)
+            var taken = 0
+            var line = 0
+            for ((index, conflict) in conflicts.withIndex()) {
+                line += text.countBreaks(taken, conflict.start)
+                kept.append(text, taken, conflict.start)
+                val lines = conflict.keep(side)
+                kept.append(lines)
+                froms[index] = line
+                tos[index] = line + lines.lineTotal()
+                line += lines.countBreaks(0, lines.length)
+                taken = conflict.end
+            }
+            kept.append(text, taken, text.length)
+            val changes = lineChanges(old, kept.toString().replace("\r\n", "\n"))
+            return List(conflicts.size) { index ->
+                val from = froms[index]
+                val to = tos[index]
+                // How much longer the changes so far made the text, and what those at the conflict had there before.
+                var longer = 0
+                var first = 0
+                var last = -1
+                var reached = -1
+                for (change in changes) {
+                    if (change.fromLine > to) break
+                    val start = change.fromLine - longer
+                    val end = start + change.old.lineTotal()
+                    if (change.toLine >= from) {
+                        // The conflict may begin above the first change or in the middle of it.
+                        if (last < 0) first = minOf(start, from - longer)
+                        last = end
+                        reached = change.toLine
+                    }
+                    longer = change.toLine - end
+                }
+                if (last < 0) from - longer to to - longer
+                else first to if (reached >= to) last else to - longer
+            }
+        }
+
+        private fun String.countBreaks(from: Int, to: Int): Int {
+            var count = 0
+            for (at in from until to) if (this[at] == '\n') count++
+            return count
+        }
+
         /** The conflicts in [text], from the top, of a merge or a rebase ([isRebased]); marks that do not belong together are text. */
         fun allIn(text: String, isRebased: Boolean = false): List<Conflict> {
             var at = markAt(text, "<<<<<<<", 0)
@@ -86,6 +165,7 @@ class Conflict internal constructor(
                         return Conflict(
                             fromLine, line + 1, baseLine, middleLine, start, next, nameAt(text, start), nameAt(text, at),
                             text.substring(after(text, start), if (base < 0) middle else base), text.substring(after(text, middle), at), isRebased,
+                            if (base < 0) null else text.substring(after(text, base), middle),
                         )
                     }
                 }
