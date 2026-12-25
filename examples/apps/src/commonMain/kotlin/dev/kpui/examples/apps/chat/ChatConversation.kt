@@ -2,7 +2,6 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.PhotoZoom
@@ -63,7 +62,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         div {
             id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
-            avatar(chat.name, chat.hue, 40.px)
+            face(model, chat, 40f)
             div {
                 col(); flex1(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
@@ -154,7 +153,8 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private sealed class Row(val key: String) {
         /** What stands above the first message: who can read the chat, or that there is more to come. */
         object Top : Row("top")
-        class Day(val at: Long, message: Message) : Row("day-${message.id}")
+        class Day(val at: Long, before: String) : Row("day-$before")
+        class Happened(val note: Note) : Row("note-${note.id}")
         class New(val count: Int) : Row("new")
         class One(val message: Message, val first: Boolean, val last: Boolean) : Row("row-${message.id}")
     }
@@ -162,17 +162,33 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun rows(chat: Chat): List<Row> = buildList {
         val new = model.newSince
         add(Row.Top)
+        val notes = chat.notes.groupBy { it.after }
+        var day: Long? = null
+        fun begin(at: Long, id: String): Boolean {
+            val on = model.dates.day(at)
+            if (on == day) return false
+            // Not over the first one while others are before it, of the same day perhaps.
+            if (day != null || !chat.older) add(Row.Day(at, id))
+            day = on
+            return true
+        }
+        fun happened(after: String?) {
+            for (note in notes[after].orEmpty()) {
+                begin(note.at, note.id)
+                add(Row.Happened(note))
+            }
+        }
+        happened(null)
         for ((index, message) in chat.messages.withIndex()) {
             val before = chat.messages.getOrNull(index - 1)
             val after = chat.messages.getOrNull(index + 1)
-            val newDay = before == null || !before.sameDayAs(message)
+            val newDay = begin(message.at, message.id)
             val marked = new?.first == message.id
-            // Not over the first one while others are before it, of the same day perhaps.
-            if (newDay && (before != null || !chat.older)) add(Row.Day(message.at, message))
             if (marked) add(Row.New(new.second))
-            val first = newDay || marked || !before.sameSideAs(message)
-            val last = after == null || !after.sameDayAs(message) || after.id == new?.first || !message.sameSideAs(after)
+            val first = newDay || marked || before == null || before.id in notes || !before.sameSideAs(message)
+            val last = after == null || !after.sameDayAs(message) || after.id == new?.first || message.id in notes || !message.sameSideAs(after)
             add(Row.One(message, first, last))
+            happened(message.id)
         }
     }
 
@@ -207,6 +223,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     Row.Top -> top(chat)
                     is Row.Day -> dayLabel(model.dates.dayLabel(row.at))
                     is Row.New -> newMessages(row.count)
+                    is Row.Happened -> happened(row.note)
                     is Row.One -> messageRow(chat, row.message, row.first, row.last, actions)
                 }
             }
@@ -235,6 +252,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
         text(day) { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
     }
 
+    private fun ParentElement.happened(note: Note) = div {
+        row(); center(); py(6.px); px(20.px); flexNone()
+        text(note.text) { size(13.px); lineHeight(1.35f); color(theme.palette.textMuted); textCenter() }
+    }
+
     private fun ParentElement.newMessages(count: Int) = div {
         row(); center(); pt(10.px); pb(4.px); flexNone()
         div {
@@ -250,7 +272,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         if (chat.group && !message.mine) {
             // Beside the last of a run stands whose it is; the others keep the room.
             val sender = message.sender
-            div { w(28.px); h(28.px); flexNone(); if (last && sender != null) avatar(sender.name, sender.hue, 28.px) }
+            div { w(28.px); h(28.px); flexNone(); if (last && sender != null) face(model, sender, 28f) }
         }
         div {
             col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()

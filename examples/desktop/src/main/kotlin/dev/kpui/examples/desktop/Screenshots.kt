@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.chat.ChatPage
 import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.FacePicture
 import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.AppJob
@@ -702,6 +703,40 @@ private fun appShots(shot: Shot) {
     phone("chat-phone-info") { _, model ->
         model.select("2")
         model.open(ChatPage.Info)
+    }
+    // A group that changes: another picture and name, somebody new, and the lines in the chat that say so.
+    fun changed(name: String, mode: ThemeMode, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("change-group")
+        window.renderPng()
+        window.click("pick-picture")
+        fun picture() = model.chats.first { it.id == "2" }.picture?.let { Kpui.images.cached(FacePicture.Key(it)) }
+        while (picture() == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        act(window, model)
+        window.advance(1_000)
+    }
+    changed("chat-phone-group-edit-dark", ThemeMode.Dark) { _, _ -> }
+    changed("chat-phone-group-changed", ThemeMode.Light) { window, model ->
+        window.click("profile-cancel")
+        model.closePage()
+        model.renameGroup("2", "Lake Crew")
+        model.addPeople("2", listOf(model.chats.first { it.id == "6" }.people.first { it.firstName == "Jonas" }))
+        model.setDraft("2", "Welcome! We meet at nine.")
+        model.send("2")
+    }
+    phone("chat-phone-group-add") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("add-people")
+        window.renderPng()
+        window.click("pick-@jonas")
     }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
     phone("chat-phone-server", signedIn = false) { window, _ ->

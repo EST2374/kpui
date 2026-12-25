@@ -11,16 +11,20 @@ import de.connect2x.trixnity.client.store.unsigned
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.ClientEvent.RoomEvent.MessageEvent
+import de.connect2x.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import de.connect2x.trixnity.core.model.events.MessageEventContent
 import de.connect2x.trixnity.core.model.events.RedactedMessageEventContent
 import de.connect2x.trixnity.core.model.events.m.ReactionEventContent
 import de.connect2x.trixnity.core.model.events.m.RelatesTo
+import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
+import de.connect2x.trixnity.core.model.events.m.room.Membership
 import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import de.connect2x.trixnity.core.model.events.m.room.bodyWithoutFallback
 import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
+import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.Reaction
 
@@ -70,6 +74,8 @@ internal class ChatLog {
         val unreadKnown: Boolean,
         /** When the last thing happened, in milliseconds since 1970. */
         val at: Long,
+        /** What happened in a group between the messages. */
+        val notes: List<Note> = emptyList(),
     )
 
     /**
@@ -109,11 +115,17 @@ internal class ChatLog {
         val messages = ArrayList<Message>()
         var unread = 0
         val sent = HashSet<String>()
+        val notes = if (group) GroupNotes(me, person) else null
+        val came = cameAt(me)
         for ((index, id) in order.withIndex()) {
             val event = events.getValue(id)
+            notes?.add(event)
             event.unsigned?.transactionId?.let(sent::add)
             val mine = event.sender == me
             val message = message(event, mine, id in deleted, edits[id], person) ?: continue
+            // Nobody gives somebody new the keys to what was written before they came.
+            if (message.unreadable && index < came) continue
+            notes?.message(message.id)
             if (!mine && index > readByMe && !message.deleted) unread++
             messages += message.copy(
                 state = if (mine && index <= readByOthers) MessageState.Read else MessageState.Sent,
@@ -132,8 +144,17 @@ internal class ChatLog {
                 replyTo = content.relatesTo?.replyTo?.eventId?.full,
             )
         }
-        return Reading(messages, unread, unreadKnown = readByMe >= 0 || fromTheStart, at = messages.lastOrNull()?.at ?: last?.let(events::get)?.originTimestamp ?: 0L)
+        return Reading(messages, unread, unreadKnown = readByMe >= 0 || fromTheStart, at = messages.lastOrNull()?.at ?: last?.let(events::get)?.originTimestamp ?: 0L, notes = notes?.read().orEmpty())
     }
+
+    /** Where [user] was asked into the chat or came by themselves, or 0 where that is not in here. */
+    private fun cameAt(user: UserId): Int = order.indexOfLast { id ->
+        val event = events.getValue(id).event as? StateEvent<*>
+        event != null && event.stateKey == user.full && event.content.isHere() && !event.before.isHere()
+    }.coerceAtLeast(0)
+
+    // Whoever is asked gets the keys too.
+    private fun Any?.isHere() = this is MemberEventContent && (membership == Membership.JOIN || membership == Membership.INVITE)
 
     /** The event of the reaction [emoji] that [user] put under [message], or with any emoji. */
     fun reaction(message: EventId, user: UserId, emoji: String? = null): Pair<EventId, String>? {

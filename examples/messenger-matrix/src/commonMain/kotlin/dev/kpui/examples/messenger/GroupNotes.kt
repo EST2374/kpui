@@ -1,0 +1,150 @@
+package dev.kpui.examples.messenger
+
+import de.connect2x.trixnity.client.store.TimelineEvent
+import de.connect2x.trixnity.client.store.eventId
+import de.connect2x.trixnity.client.store.originTimestamp
+import de.connect2x.trixnity.client.store.sender
+import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
+import de.connect2x.trixnity.core.model.events.StateEventContent
+import de.connect2x.trixnity.core.model.events.m.room.AvatarEventContent
+import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
+import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
+import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.events.m.room.NameEventContent
+import de.connect2x.trixnity.core.model.events.m.room.PowerLevelsEventContent
+import dev.kpui.examples.apps.chat.Note
+import dev.kpui.examples.apps.chat.Person
+
+/** What was there before this, where the server says so. */
+internal val StateEvent<*>.before: StateEventContent? get() = unsigned?.previousContent
+
+/** From this level on somebody is an admin, as every Matrix app counts it. */
+internal const val ADMIN = 100L
+
+/**
+ * Puts into words what happens in a group besides its messages, for the user [me]: who comes and
+ * goes, and what it is called. Give it everything that happened, oldest first. What several people
+ * do one after the other becomes one line, and so does what somebody does to several.
+ */
+internal class GroupNotes(private val me: UserId, private val person: (UserId) -> Person) {
+    private class Line(val first: TimelineEvent, val after: String?, val kind: Kind, val by: UserId, val whom: ArrayList<UserId>, val what: String = "")
+
+    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin }
+
+    private val lines = ArrayList<Line>()
+    private val members = HashMap<UserId, Membership>()
+
+    // Who makes the group, until something is done in it that was not part of making it.
+    private var maker: UserId? = null
+
+    /** Something was written, or can't be read: the message [id], after which the next line stands. */
+    fun message(id: String) {
+        maker = null
+        after = id
+    }
+
+    private var after: String? = null
+
+    fun add(event: TimelineEvent) {
+        val state = event.event as? StateEvent<*> ?: return
+        val before = state.before
+        val by = event.sender
+        if (by != maker) maker = null
+        when (val content = state.content) {
+            is CreateEventContent -> {
+                maker = by
+                line(event, Kind.Made, by)
+            }
+            is MemberEventContent -> member(event, UserId(state.stateKey), content.membership, before)
+            is NameEventContent -> if (maker == null && content.name.isNotBlank() && (before as? NameEventContent)?.name != content.name) line(event, Kind.Renamed, by, what = content.name)
+            is AvatarEventContent -> if (maker == null && (before as? AvatarEventContent)?.url != content.url) line(event, if (content.url.isNullOrEmpty()) Kind.NoPicture else Kind.Picture, by)
+            is PowerLevelsEventContent -> if (maker == null && before is PowerLevelsEventContent) {
+                for (user in content.users.keys + before.users.keys) {
+                    val was = before.level(user) >= ADMIN
+                    if (content.level(user) >= ADMIN != was) line(event, if (was) Kind.NoAdmin else Kind.Admin, by, user)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun PowerLevelsEventContent.level(user: UserId) = users[user] ?: usersDefault
+
+    private fun member(event: TimelineEvent, user: UserId, now: Membership, before: StateEventContent?) {
+        val by = event.sender
+        // Not every server says what was before; then what was seen here has to do.
+        val was = (before as? MemberEventContent)?.membership ?: members[user]
+        members[user] = now
+        // Another name or picture is no coming or going.
+        if (now == was) return
+        when (now) {
+            Membership.INVITE -> {
+                maker = null
+                line(event, Kind.Asked, by, user)
+            }
+            // Whoever makes a group is in it.
+            Membership.JOIN -> if (user != maker) line(event, Kind.Came, by, user)
+            Membership.LEAVE -> when {
+                was == Membership.BAN -> Unit
+                user == by -> line(event, if (was == Membership.INVITE) Kind.Declined else Kind.Left, by, user)
+                else -> line(event, if (was == Membership.INVITE) Kind.TookBack else Kind.Removed, by, user)
+            }
+            Membership.BAN -> if (was == Membership.JOIN) line(event, Kind.Removed, by, user)
+            else -> Unit
+        }
+    }
+
+    private fun line(event: TimelineEvent, kind: Kind, by: UserId, whom: UserId? = null, what: String = "") {
+        val last = lines.lastOrNull()
+        // Of their own accord they come and go one by one, so [by] is another one each time.
+        if (whom != null && last != null && last.kind == kind && last.after == after && (last.by == by || kind.alone)) {
+            if (whom !in last.whom) last.whom += whom
+        } else {
+            lines += Line(event, after, kind, by, arrayListOf<UserId>().apply { whom?.let(::add) }, what)
+        }
+    }
+
+    private val Kind.alone get() = this == Kind.Came || this == Kind.Left || this == Kind.Declined
+
+    fun read(): List<Note> = lines.map { Note(it.first.eventId.full, words(it), it.first.originTimestamp, it.after) }
+
+    private fun words(line: Line): String {
+        val by = atStart(name(line.by), line.by)
+        val whom = names(line.whom)
+        val they = atStart(whom, line.whom.firstOrNull())
+        return when (line.kind) {
+            Kind.Made -> "$by made this group"
+            Kind.Asked -> "$by asked $whom to join"
+            Kind.Came -> "$they joined"
+            Kind.Declined -> "$they said no"
+            Kind.Left -> "$they left"
+            Kind.TookBack -> "$by took back the invite for $whom"
+            Kind.Removed -> "$by removed $whom"
+            Kind.Renamed -> "$by called the group “${line.what}”"
+            Kind.Picture -> "$by changed the group's picture"
+            Kind.NoPicture -> "$by took the group's picture away"
+            Kind.Admin -> if (line.whom.size == 1) "$by made $whom an admin" else "$by made $whom admins"
+            Kind.NoAdmin -> if (line.whom.size == 1 && line.whom[0] != me) "$they is no longer an admin" else if (line.whom.size == 1) "You are no longer an admin" else "$they are no longer admins"
+        }
+    }
+
+    // A name is written as its owner writes it, at the start of a line too.
+    private fun atStart(words: String, first: UserId?) = if (first == me) words.replaceFirstChar { it.uppercase() } else words
+
+    private fun name(user: UserId) = if (user == me) "you" else person(user).firstName
+
+    private fun names(users: List<UserId>): String {
+        val names = users.map(::name)
+        return when {
+            names.size <= 1 -> names.firstOrNull().orEmpty()
+            names.size <= MOST_NAMES -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(MOST_NAMES - 1).joinToString(", ") + " and ${names.size - MOST_NAMES + 1} others"
+        }
+    }
+
+    private companion object {
+        /** So many people a line names; one more and it counts the rest. */
+        const val MOST_NAMES = 4
+    }
+}

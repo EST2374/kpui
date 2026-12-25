@@ -145,6 +145,14 @@ class ChatModel(
     /** Opens [page] above the tabs. */
     fun open(page: ChatPage) {
         this.page = page
+        // Without an answer the page shows whom it knows.
+        val about = shown?.takeIf { page == ChatPage.Info && it.group }
+        if (about != null) commandScope().launch {
+            try {
+                backend.loadPeople(about.id)
+            } catch (_: ChatProblem) {
+            }
+        }
     }
 
     /** One page back. */
@@ -453,6 +461,12 @@ class ChatModel(
     // The pictures that could not be had. The loader of the pictures asks for each only once.
     private val missing = HashSet<Any>()
 
+    /** The [picture] of a person or a group, or `null` when it could not be had. */
+    internal fun face(picture: String): ImageRequest? = if (FacePicture.Key(picture) in missing) null else FacePicture(backend, picture) {
+        missing += it
+        notify()
+    }
+
     /** Tries the pictures again that could not be had. */
     internal fun picturesAgain() {
         if (missing.isEmpty()) return
@@ -706,6 +720,40 @@ class ChatModel(
         if (people.isEmpty()) return
         ask { showChat(backend.newGroup(name.trim().ifEmpty { people.joinToString(", ") { it.firstName } }, people)) }
     }
+
+    fun renameGroup(chatId: String, name: String) {
+        if (name.isNotBlank() && name.trim() != chats.firstOrNull { it.id == chatId }?.name) ask { backend.renameGroup(chatId, name.trim()) }
+    }
+
+    fun addPeople(chatId: String, people: List<Person>) {
+        if (people.isNotEmpty()) ask { backend.addPeople(chatId, people) }
+    }
+
+    fun removePerson(chatId: String, person: Person) = ask { backend.removePerson(chatId, person) }
+
+    fun setAdmin(chatId: String, person: Person, admin: Boolean) = ask { backend.setAdmin(chatId, person, admin) }
+
+    /** Whether a new picture of the user or of a group is on its way to the server. */
+    var changingPicture by state(false)
+        private set
+
+    /** Has the user pick a picture over [window], for the group [chatId] or with `null` for themselves. */
+    fun pickFace(chatId: String?, window: Window) = ask {
+        window.pickFiles(listOf("image/*"), multiple = false).firstOrNull()?.let { setFace(chatId, it) }
+    }
+
+    /** Takes the picture in [file] for the group [chatId] or for the user, or none. */
+    suspend fun setFace(chatId: String?, file: PickedFile?) {
+        if (changingPicture) return
+        changingPicture = true
+        try {
+            if (chatId == null) backend.setPicture(file) else backend.setGroupPicture(chatId, file)
+        } finally {
+            changingPicture = false
+        }
+    }
+
+    fun dropFace(chatId: String?) = ask { setFace(chatId, null) }
 
     /** Opens a chat the backend has just made or found. */
     private fun showChat(chatId: String) {

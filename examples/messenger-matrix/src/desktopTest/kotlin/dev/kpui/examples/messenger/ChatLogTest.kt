@@ -9,17 +9,26 @@ import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.ClientEvent.RoomEvent
 import de.connect2x.trixnity.core.model.events.MessageEventContent
 import de.connect2x.trixnity.core.model.events.RedactedMessageEventContentImpl
+import de.connect2x.trixnity.core.model.events.StateEventContent
 import de.connect2x.trixnity.core.model.events.UnsignedRoomEventData.UnsignedMessageEventData
+import de.connect2x.trixnity.core.model.events.UnsignedRoomEventData.UnsignedStateEventData
 import de.connect2x.trixnity.core.model.events.m.ReactionEventContent
 import de.connect2x.trixnity.core.model.events.m.RelatesTo
+import de.connect2x.trixnity.core.model.events.m.room.AvatarEventContent
+import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
+import de.connect2x.trixnity.core.model.events.m.room.EncryptedMessageEventContent
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.events.m.room.NameEventContent
+import de.connect2x.trixnity.core.model.events.m.room.PowerLevelsEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent.TextBased.Emote
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent.TextBased.Text
+import de.connect2x.trixnity.core.model.keys.EncryptionAlgorithm
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.Reaction
+import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -146,5 +155,94 @@ class ChatLogTest {
         assertEquals("1", group[1].replyTo)
         assertEquals("* Ben waves", group[2].text)
         assertTrue(read().messages.all { it.sender == null })
+    }
+
+    private val cleo = UserId("@cleo:example.org")
+
+    /** What the server tells besides messages: [content] from [from], and what was there before. */
+    private fun state(from: UserId, content: StateEventContent, before: StateEventContent? = null, of: UserId? = null) {
+        val id = "s${++time}"
+        log.addLast(TimelineEvent(RoomEvent.StateEvent(content, EventId(id), from, room, time, UnsignedStateEventData(previousContent = before), of?.full.orEmpty()), previousEventId = EventId("before-$id")))
+    }
+
+    private fun member(from: UserId, of: UserId, now: Membership, before: Membership? = null) =
+        state(from, MemberEventContent(membership = now), before?.let { MemberEventContent(membership = it) }, of)
+
+    private fun notes() = read(group = true).notes.map { it.text }
+
+    @Test
+    fun aGroupSaysWhoComesAndGoes() {
+        state(ben, CreateEventContent())
+        member(ben, ben, Membership.JOIN)
+        state(ben, PowerLevelsEventContent(users = mapOf(ben to 100)))
+        state(ben, NameEventContent("Hikers"))
+        assertEquals(listOf("Ben made this group"), notes(), "all of it is one thing to a person")
+        member(ben, anna, Membership.INVITE)
+        member(ben, cleo, Membership.INVITE)
+        member(anna, anna, Membership.JOIN, Membership.INVITE)
+        member(cleo, cleo, Membership.JOIN, Membership.INVITE)
+        say("1", ben, "Hello")
+        // Another name is no news, in the words of a server that says what was before and of one that doesn't.
+        state(cleo, MemberEventContent(displayName = "Cleo M.", membership = Membership.JOIN), MemberEventContent(membership = Membership.JOIN), cleo)
+        member(cleo, cleo, Membership.JOIN)
+        member(cleo, cleo, Membership.LEAVE, Membership.JOIN)
+        member(ben, cleo, Membership.INVITE, Membership.LEAVE)
+        member(cleo, cleo, Membership.LEAVE, Membership.INVITE)
+        member(anna, cleo, Membership.INVITE, Membership.LEAVE)
+        member(anna, cleo, Membership.LEAVE, Membership.INVITE)
+        member(ben, anna, Membership.LEAVE, Membership.JOIN)
+        assertEquals(
+            listOf(
+                "Ben made this group", "Ben asked you and Cleo to join", "You and Cleo joined",
+                "Cleo left", "Ben asked Cleo to join", "Cleo said no", "You asked Cleo to join", "You took back the invite for Cleo", "Ben removed you",
+            ),
+            notes(),
+        )
+        assertEquals(listOf(null, null, null) + List(6) { "1" }, read(group = true).notes.map { it.after })
+        assertEquals(emptyList(), read().notes, "a chat of two needs none of it")
+        assertEquals(1, read(group = true).messages.size)
+    }
+
+    @Test
+    fun aGroupSaysWhatItIsCalledAndWhoRunsIt() {
+        say("1", ben, "Hello")
+        state(ben, NameEventContent("Hikers"), NameEventContent("Hiking"))
+        state(ben, AvatarEventContent("mxc://example.org/1"))
+        state(anna, AvatarEventContent(null), AvatarEventContent("mxc://example.org/1"))
+        val before = PowerLevelsEventContent(users = mapOf(ben to 100))
+        val both = PowerLevelsEventContent(users = mapOf(ben to 100, anna to 100, cleo to 100))
+        state(ben, both, before)
+        state(ben, both.copy(invite = 50), both)
+        state(ben, PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 100)), both)
+        state(ben, before, PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 50)))
+        assertEquals(
+            listOf("Ben called the group “Hikers”", "Ben changed the group's picture", "You took the group's picture away", "Ben made you and Cleo admins", "You are no longer an admin"),
+            notes(),
+        )
+    }
+
+    @Test
+    fun manyAreCounted() {
+        member(UserId("@eli:example.org"), UserId("@eli:example.org"), Membership.JOIN)
+        val many = (1..6).map { UserId("@p$it:example.org") }
+        say("1", ben, "Hello")
+        for (one in many) member(ben, one, Membership.INVITE)
+        for (one in many.take(4)) member(one, one, Membership.JOIN, Membership.INVITE)
+        // As their owners write their names, at the start of a line too.
+        val notes = log.read(anna, group = true, emptyMap(), emptyList()) { Person(it.localpart, 0f, it.full) }.notes
+        assertEquals(listOf("eli joined", "ben asked p1, p2, p3 and 3 others to join", "p1, p2, p3 and p4 joined"), notes.map { it.text })
+    }
+
+    @Test
+    fun whatWasWrittenBeforeOneCameIsNotSaidToBeUnreadable() {
+        fun locked(id: String) = log.addLast(event(id, ben, EncryptedMessageEventContent.Unknown(EncryptionAlgorithm.Megolm, buildJsonObject { })).copy(content = Result.failure(Exception("no key"))))
+        locked("1")
+        member(ben, anna, Membership.INVITE)
+        locked("2")
+        member(anna, anna, Membership.JOIN, Membership.INVITE)
+        locked("3")
+        // Another name, and what was written before it still can't be read.
+        member(anna, anna, Membership.JOIN, Membership.JOIN)
+        assertEquals(listOf("2", "3"), read(group = true).messages.map { it.id })
     }
 }

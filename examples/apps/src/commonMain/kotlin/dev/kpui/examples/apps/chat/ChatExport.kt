@@ -70,11 +70,22 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
         append(chat.name).append('\n')
         if (chat.group) append(chat.names).append('\n')
         val byId = chat.messages.associateBy { it.id }
+        val notes = chat.notes.groupBy { it.after }
         var day: Long? = null
-        for (message in chat.messages) {
-            val on = dates.day(message.at)
+        fun begin(at: Long) {
+            val on = dates.day(at)
             if (on != day) append("\n").append(dates.dayName(on)).append(' ').append(date(on).take(4)).append("\n\n")
             day = on
+        }
+        fun happened(after: String?) {
+            for (note in notes[after].orEmpty()) {
+                begin(note.at)
+                append(dates.time(note.at).padStart(5)).append("  ").append(note.text).append('\n')
+            }
+        }
+        happened(null)
+        for (message in chat.messages) {
+            begin(message.at)
             val time = dates.time(message.at).padStart(5)
             append(time).append("  ").append(writer(chat, message)).append(": ")
             message.replyTo?.let { append("(to “").append(byId[it]?.summary?.shortened() ?: "a message that is gone").append("”) ") }
@@ -83,6 +94,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
             if (message.edited) append(" (changed)")
             for (reaction in message.reactions) append("  ").append(reaction.emoji).append(if (reaction.count > 1) " ${reaction.count}" else "")
             append('\n')
+            happened(message.id)
         }
     }
 
@@ -108,6 +120,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
                     "reactions" to message.reactions.takeIf { it.isNotEmpty() }?.map { mapOf("emoji" to it.emoji, "count" to it.count) },
                 ).filterValues { it != null }
             },
+            "events" to chat.notes.map { mapOf("at" to Iso.format(it.at), "text" to it.text) },
         ),
     )
 

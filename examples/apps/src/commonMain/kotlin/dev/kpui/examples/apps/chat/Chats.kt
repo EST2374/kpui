@@ -2,8 +2,11 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.examples.apps.Dates
 
-/** Someone who writes here: the colour of their picture is made from [hue], [address] finds them on the server. */
-data class Person(val name: String, val hue: Float, val address: String = "") {
+/**
+ * Someone who writes here: [address] finds them on the server. Without a [picture], which
+ * [ChatBackend.face] knows, their initials stand on a colour made from [hue].
+ */
+data class Person(val name: String, val hue: Float, val address: String = "", val picture: String? = null) {
     /** What they are called in a sentence. */
     val firstName: String get() = name.substringBefore(' ')
 }
@@ -89,6 +92,31 @@ data class Message(
         (text.contains(query, ignoreCase = true) || file?.name?.contains(query, ignoreCase = true) == true || poll?.question?.contains(query, ignoreCase = true) == true)
 }
 
+/** Something that happened in a group besides what was written, as a line between the messages. */
+data class Note(
+    val id: String,
+    val text: String,
+    val at: Long,
+    /** The message it comes after, or `null` where it comes before all that are here. */
+    val after: String? = null,
+)
+
+/** What the user may do in a group, and who else may. */
+data class GroupRights(
+    /** Whether they may give it another name and picture. */
+    val change: Boolean = false,
+    /** Whether they may ask others in. */
+    val add: Boolean = false,
+    /** Whether they may make somebody an admin. */
+    val appoint: Boolean = false,
+    /** Whether they stand above the admins. Everybody else can't end what they make somebody. */
+    val above: Boolean = false,
+    /** The addresses of the admins, the user's too. */
+    val admins: Set<String> = emptySet(),
+    /** The addresses of those the user may send away. An admin among them can be made one no more. */
+    val below: Set<String> = emptySet(),
+)
+
 /** A conversation with one person or a group. */
 data class Chat(
     val id: String,
@@ -108,6 +136,14 @@ data class Chat(
     val private: Boolean = true,
     /** Why the user can't write here, in words, or `null` where they can. */
     val closed: String? = null,
+    /** What the group chose as its picture, or the other person; see [Person.picture]. */
+    val picture: String? = null,
+    /** What happened in a group between its [messages], oldest first. */
+    val notes: List<Note> = emptyList(),
+    /** Who was asked into a group and has not said yes. */
+    val asked: List<Person> = emptyList(),
+    /** `null` in a chat of two. */
+    val rights: GroupRights? = null,
 ) {
     val last: Message? get() = messages.lastOrNull()
 
@@ -131,6 +167,8 @@ data class Invite(
     val from: Person,
     /** What the group is called, or `null` when [from] just wants to write to the user. */
     val group: String? = null,
+    /** The picture of the group, or of [from]; see [Person.picture]. */
+    val picture: String? = from.picture,
 )
 
 /** Which chats the list shows. */

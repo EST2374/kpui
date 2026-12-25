@@ -209,7 +209,51 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
 
     // The colour is the group's own, from its name: the same group looks the same wherever it is made.
     override suspend fun newGroup(name: String, people: List<Person>): String =
-        add(Chat(newId(), name, (name.fold(0) { sum, char -> (sum * 31 + char.code) and 0xFFFF } % 360).toFloat(), emptyList(), group = true, people = people))
+        add(
+            Chat(
+                newId(), name, (name.fold(0) { sum, char -> (sum * 31 + char.code) and 0xFFFF } % 360).toFloat(), emptyList(), group = true, people = people,
+                notes = listOf(Note(newId(), "You made this group", dates.now())), rights = ownRights(people),
+            ),
+        )
+
+    // In the samples nobody has to be asked twice: whoever is added is there.
+    override suspend fun addPeople(chatId: String, people: List<Person>) = note(chatId, "You added ${people.joinToString(" and ") { it.firstName }}") {
+        it.copy(people = it.people + people, rights = it.rights?.run { copy(below = below + people.map { one -> one.address }) })
+    }
+
+    override suspend fun removePerson(chatId: String, person: Person) = note(chatId, "You removed ${person.firstName}") { it.copy(people = it.people - person) }
+
+    override suspend fun renameGroup(chatId: String, name: String) = note(chatId, "You called the group “$name”") { it.copy(name = name) }
+
+    override suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) =
+        note(chatId, if (admin) "You made ${person.firstName} an admin" else "${person.firstName} is no longer an admin") {
+            it.copy(rights = it.rights?.run { copy(admins = if (admin) admins + person.address else admins - person.address) })
+        }
+
+    override suspend fun setGroupPicture(chatId: String, file: PickedFile?) {
+        val picture = file?.let { keepFace(it) }
+        note(chatId, if (file == null) "You took the group's picture away" else "You changed the group's picture") { it.copy(picture = picture) }
+    }
+
+    override suspend fun setPicture(file: PickedFile?) {
+        val picture = file?.let { keepFace(it) }
+        held.update { it.copy(me = it.me.copy(picture = picture)) }
+    }
+
+    private val faces = HashMap<String, Image>()
+
+    private suspend fun keepFace(file: PickedFile): String {
+        val bytes = file.read()
+        val image = withContext(Dispatchers.Default) { runCatching { decodeImage(bytes) }.getOrNull() } ?: throw ChatProblem("${file.name} can't be shown here.")
+        return newId().also { faces[it] = image }
+    }
+
+    override suspend fun face(picture: String, side: Int): Image? = faces[picture]
+
+    private inline fun note(chatId: String, text: String, crossinline change: (Chat) -> Chat) {
+        val note = Note(newId(), text, dates.now(), after = held.value.chats.firstOrNull { it.id == chatId }?.last?.id)
+        update(chatId) { chat -> change(chat).let { it.copy(notes = it.notes + note) } }
+    }
 
     override suspend fun leave(chatId: String) = held.update { state -> state.copy(chats = state.chats.filter { it.id != chatId }) }
 
@@ -331,6 +375,10 @@ internal object SamplePeople {
     )
 }
 
+/** What the user may do in a group they made. */
+private fun ownRights(people: List<Person>) =
+    GroupRights(change = true, add = true, appoint = true, above = true, admins = setOf(SamplePeople.me.address), below = people.mapTo(HashSet()) { it.address })
+
 /** The chats a new installation shows, with one message of every kind the app knows. */
 internal fun sampleChats(): List<Chat> {
     var id = 1
@@ -377,7 +425,7 @@ internal fun sampleChats(): List<Chat> {
                     msg("I have the projector", false, "8:44", sender = tom),
                     msg("Perfect, then Friday at mine", false, "8:44", sender = priya),
                 ),
-                unread = 3, group = true, people = listOf(maya, priya, tom),
+                unread = 3, group = true, people = listOf(maya, priya, tom), rights = ownRights(listOf(maya, priya, tom)).run { copy(admins = admins + maya.address) },
             ),
             Chat(
                 "3", jonas.name, jonas.hue,
@@ -404,7 +452,7 @@ internal fun sampleChats(): List<Chat> {
             Chat(
                 "6", "Book Club", 160f,
                 listOf(msg("Next pick: something short please 😅", false, "11:05", 4, sender = aiko)),
-                unread = 12, muted = true, group = true, people = listOf(aiko, jonas),
+                unread = 12, muted = true, group = true, people = listOf(aiko, jonas), rights = GroupRights(add = true, admins = setOf(aiko.address)),
             ),
             Chat(
                 "7", leo.name, leo.hue,

@@ -126,9 +126,9 @@ class MatrixChats(
     private suspend fun refresh(of: MatrixSession) {
         try {
             devices(of)
-            val name = matrix.name(of)
-            // Not over one the user chose meanwhile.
-            if (session?.token == of.token) keepName(of, name)
+            val profile = matrix.profile(of)
+            // Not over what the user chose meanwhile.
+            keep(of) { it.copy(name = if (it.name == of.name) profile.name else it.name, picture = if (it.picture == of.picture) profile.picture else it.picture) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -149,11 +149,13 @@ class MatrixChats(
         account.takeIf { it.signedIn }?.let { Contacted(Url(it.server).host, "Your kpui account. It tells the chat server who you are when you sign in.") },
     ).distinctBy { it.server }
 
-    private suspend fun keepName(of: MatrixSession, name: String) {
-        val now = session?.takeIf { it.token == of.token && it.name != name } ?: return
-        val renamed = now.copy(name = name)
-        session = renamed
-        held.update { it.copy(me = it.me.copy(name = name)) }
+    // How others see the user changed.
+    private suspend fun keep(of: MatrixSession, change: (MatrixSession) -> MatrixSession) {
+        val now = session?.takeIf { it.token == of.token } ?: return
+        val changed = change(now)
+        if (changed == now) return
+        session = changed
+        held.update { it.copy(me = it.me.copy(name = changed.name, picture = changed.picture)) }
         write()
     }
 
@@ -169,10 +171,10 @@ class MatrixChats(
         held.value = ChatState(
             signedIn = true,
             // The same colour on every device: it comes from what stays the same about a person.
-            me = Person(session.name, hueOf(session.userId), session.userId),
+            me = Person(session.name, hueOf(session.userId), session.userId, session.picture),
             server = session.server,
             chatsKnown = false,
-            // They come with C7 and C13.
+            // They come with C13.
             sendsMore = false,
             contacted = contacted(session),
         )
@@ -588,8 +590,17 @@ class MatrixChats(
     override suspend fun rename(name: String) = asking {
         val of = session ?: return@asking
         matrix.rename(of, name)
-        keepName(of, name)
+        keep(of) { it.copy(name = name) }
     }
+
+    override suspend fun setPicture(file: PickedFile?) = inRooms {
+        val of = session ?: return@inRooms
+        val picture = file?.let { files.uploadFace(it) }
+        matrix.setPicture(of, picture)
+        keep(of) { it.copy(picture = picture) }
+    }
+
+    override suspend fun face(picture: String, side: Int): Image? = inRooms { files.face(picture, side) }
 
     // -----------------------------------------------------------------------------------------
     // The chats
@@ -643,10 +654,16 @@ class MatrixChats(
     override suspend fun chatWith(person: Person): String = inRooms { chatWith(person) }
     override suspend fun newGroup(name: String, people: List<Person>): String = inRooms { newGroup(name, people) }
     override suspend fun leave(chatId: String) = inRooms { leave(chatId) }
+    override suspend fun loadPeople(chatId: String) = inRooms { loadPeople(chatId) }
+    override suspend fun renameGroup(chatId: String, name: String) = inRooms { renameGroup(chatId, name) }
+    override suspend fun setGroupPicture(chatId: String, file: PickedFile?) = inRooms { setGroupPicture(chatId, file) }
+    override suspend fun addPeople(chatId: String, people: List<Person>) = inRooms { addPeople(chatId, people) }
+    override suspend fun removePerson(chatId: String, person: Person) = inRooms { removePerson(chatId, person) }
+    override suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) = inRooms { setAdmin(chatId, person, admin) }
     override suspend fun accept(invite: Invite): String = inRooms { accept(invite) }
     override suspend fun decline(invite: Invite) = inRooms { leave(invite.id) }
 
-    // Nothing on the screen leads to these: there are no polls (C13) and no contacts to ask along (C9).
+    // Nothing on the screen leads to these: there are no polls (C13), and nobody can be asked to come to the server.
     override suspend fun vote(chatId: String, messageId: String, option: Int) = notYet()
     override suspend fun invite(person: Person) = notYet()
 

@@ -118,6 +118,25 @@ interface ChatBackend {
     /** Makes a group of [people] and the user, and returns its id. */
     suspend fun newGroup(name: String, people: List<Person>): String
 
+    // What follows is for whom [Chat.rights] allows it.
+
+    suspend fun renameGroup(chatId: String, name: String)
+
+    /** Gives a group the picture in [file], or none. Like [setPicture] it is not only for those in the group. */
+    suspend fun setGroupPicture(chatId: String, file: PickedFile?)
+
+    /** Asks [people] into a group. */
+    suspend fun addPeople(chatId: String, people: List<Person>)
+
+    /** Sends [person] out of a group, or takes back that they were asked in. */
+    suspend fun removePerson(chatId: String, person: Person)
+
+    /** Makes [person] an [admin] of a group, or no longer one. */
+    suspend fun setAdmin(chatId: String, person: Person, admin: Boolean)
+
+    /** Asks who is in a group and has not written lately. */
+    suspend fun loadPeople(chatId: String) = Unit
+
     /** Leaves a group or a chat of two; it is no longer in [ChatState.chats]. */
     suspend fun leave(chatId: String)
 
@@ -162,6 +181,12 @@ interface ChatBackend {
 
     /** Changes the name others see. */
     suspend fun rename(name: String)
+
+    /** Changes the picture others see to the one in [file], or to none. The server sees it too: it is no message. */
+    suspend fun setPicture(file: PickedFile?)
+
+    /** What [Person.picture] or [Chat.picture] stands for, so that it covers a square of [side] pixels. */
+    suspend fun face(picture: String, side: Int): Image?
 
     /** Asks again on which devices the user is signed in; one can have come since the start. */
     suspend fun loadDevices() = Unit

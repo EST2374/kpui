@@ -27,6 +27,7 @@ import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NeedsPassword
 import dev.kpui.examples.apps.chat.NoAccount
+import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.Reaction
 import dev.kpui.examples.apps.chat.dayLabel
@@ -34,6 +35,7 @@ import dev.kpui.examples.apps.chat.listTime
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import org.jetbrains.skia.Bitmap
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -774,14 +776,209 @@ class ChatTest {
         window.renderPng()
         window.click("new-group")
         window.renderPng()
-        window.click("member-@maya")
-        window.click("member-@jonas")
+        window.click("pick-@maya")
+        window.click("pick-@jonas")
         window.click("group-make")
         window.renderPng()
         val group = model.selected!!
         assertTrue(group.group)
         assertEquals("Maya, Jonas", group.name, "without a name it is called after its people")
         assertTrue(window.shows("Only the 3 people here can read this chat"))
+    }
+
+    /** A phone, tall enough to show all of it, with the page about the group [id] open. */
+    private fun openGroup(id: String): HeadlessWindow {
+        val window = open(height = 1_400)
+        model.select(id)
+        model.open(ChatPage.Info)
+        window.renderPng()
+        return window
+    }
+
+    @Test
+    fun aGroupGetsAnotherNameAndPicture() {
+        val window = openGroup("2")
+        window.click("change-group")
+        window.renderPng()
+        assertTrue(window.shows("Everybody in the group sees both"), "it is said who sees the picture")
+        window.write("profile-name", "Weekend Crew!")
+        window.pick(listOf(PickedFile("peak.png", null) { picture() }))
+        window.click("pick-picture")
+        window.until("the picture") { chat("2").picture != null }
+        assertEquals("Weekend Crew", chat("2").name, "only the picture so far")
+        window.click("profile-save")
+        window.renderPng()
+        assertEquals("Weekend Crew!", chat("2").name)
+        assertFalse(window.has("profile-form"))
+        window.click("change-group")
+        window.renderPng()
+        window.click("drop-picture")
+        window.renderPng()
+        assertNull(chat("2").picture)
+        window.click("profile-cancel")
+        model.closePage()
+        window.renderPng()
+        assertTrue(window.shows("You called the group “Weekend Crew!”"))
+    }
+
+    @Test
+    fun peopleComeIntoAGroupAndGoAgain() {
+        val window = openGroup("2")
+        window.click("add-people")
+        window.renderPng()
+        assertFalse(window.has("pick-@maya"), "she is there")
+        window.click("add-yes")
+        assertEquals(3, chat("2").people.size, "nobody was picked")
+        window.click("pick-@jonas")
+        window.click("add-yes")
+        window.renderPng()
+        assertEquals("Jonas Weber", chat("2").people.last().name)
+        assertFalse(window.has("add-form"))
+        assertEquals("You added Jonas", chat("2").notes.last().text)
+        assertEquals(chat("2").last!!.id, chat("2").notes.last().after)
+
+        window.manage("@jonas", "Make admin")
+        assertTrue("@jonas" in chat("2").rights!!.admins)
+        window.manage("@jonas", "No longer an admin")
+        assertFalse("@jonas" in chat("2").rights!!.admins)
+        window.manage("@jonas", "Remove from the group")
+        window.click("confirm-no")
+        window.renderPng()
+        assertEquals(4, chat("2").people.size)
+        window.manage("@jonas", "Remove from the group")
+        window.click("confirm-yes")
+        window.renderPng()
+        assertEquals(3, chat("2").people.size)
+        assertEquals("You removed Jonas", chat("2").notes.last().text)
+    }
+
+    /** Puts [text] into the field [id], in place of what is there. */
+    private fun HeadlessWindow.write(id: String, text: String) {
+        click(id)
+        window.keyDown("a", Modifiers(control = true))
+        window.textInput(text)
+        renderPng()
+    }
+
+    private fun HeadlessWindow.manage(address: String, what: String) {
+        click("manage-$address")
+        renderPng()
+        clickText(what)
+        renderPng()
+    }
+
+    @Test
+    fun anAdminForGoodIsMadeOnlyAfterAQuestion() {
+        val inside = FakeChatBackend()
+        val state = MutableStateFlow(inside.state.value)
+        state.value = state.value.copy(chats = state.value.chats.map { if (it.id == "2") it.copy(rights = it.rights!!.copy(above = false)) else it })
+        val made = ArrayList<String>()
+        val model = ChatModel(object : ChatBackend by inside {
+            override val state = state
+
+            override suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) {
+                made += person.address
+            }
+        })
+        val window = open(height = 1_400) { ChatView(model) }
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.manage("@tom", "Make admin")
+        assertTrue(window.shows("Make Tom Keller an admin?"))
+        window.click("confirm-no")
+        window.renderPng()
+        assertEquals(emptyList<String>(), made)
+        window.manage("@tom", "Make admin")
+        window.click("confirm-yes")
+        window.renderPng()
+        assertEquals(listOf("@tom"), made)
+    }
+
+    @Test
+    fun whoeverMayNotChangeAGroupIsNotOfferedIt() {
+        val window = openGroup("6")
+        val group = chat("6")
+        assertTrue(group.group && group.rights?.change == false)
+        assertFalse(window.has("change-group"))
+        assertTrue(group.people.none { window.has("manage-${it.address}") })
+        assertTrue(window.shows("Admin"), "whom to ask")
+    }
+
+    @Test
+    fun whoeverWasAskedIsShownUntilTheyCome() {
+        val inside = FakeChatBackend()
+        val state = MutableStateFlow(inside.state.value)
+        val asked = Person("Eli Stone", 20f, "@eli")
+        val chats = state.value.chats.map { if (it.id == "2") it.copy(asked = listOf(asked), rights = it.rights!!.copy(below = setOf("@eli"))) else it }
+        state.value = state.value.copy(chats = chats)
+        var tookBack: Person? = null
+        val server = object : ChatBackend by inside {
+            override val state = state
+
+            override suspend fun removePerson(chatId: String, person: Person) {
+                tookBack = person
+            }
+        }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.window.scroll(195f, 600f, 0f, 2_000f)
+        window.renderPng()
+        assertTrue(window.shows("Asked, and not here yet"))
+        window.click("take-back")
+        window.renderPng()
+        assertEquals(asked, tookBack)
+        window.window.scroll(195f, 600f, 0f, -2_000f)
+        window.renderPng()
+        window.click("add-people")
+        window.renderPng()
+        assertTrue(window.has("pick-@jonas"))
+        assertFalse(window.has("pick-@eli"), "nobody is asked twice")
+    }
+
+    @Test
+    fun ownNameAndPictureChange() {
+        val window = open()
+        model.show(ChatTab.You)
+        window.renderPng()
+        window.click("rename")
+        window.renderPng()
+        window.pick(listOf(PickedFile("notes.txt", null) { "no picture".encodeToByteArray() }))
+        window.click("pick-picture")
+        window.until("why not") { model.said != null }
+        assertEquals("notes.txt can't be shown here.", model.said)
+        window.pick(listOf(PickedFile("me.png", null) { picture() }))
+        window.click("pick-picture")
+        window.until("the picture") { model.me.picture != null }
+        window.write("profile-name", "Kim")
+        window.click("profile-save")
+        window.renderPng()
+        assertEquals("Kim", model.me.name)
+        val row = window.find { it.key == "rename" }.first().center
+        window.until("it on the screen") { Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(window.renderPng())).getColor(52, row.y.toInt()) == 0xFF2060C0.toInt() }
+    }
+
+    @Test
+    fun whatHappenedInAGroupStandsWhereItHappened() {
+        val inside = FakeChatBackend()
+        val state = MutableStateFlow(inside.state.value)
+        val group = state.value.chats.first { it.id == "2" }
+        val first = group.messages.first()
+        val notes = listOf(Note("n1", "Maya made this group", first.at - 1, null), Note("n2", "Priya joined", first.at + 1, first.id))
+        state.value = state.value.copy(chats = state.value.chats.map { if (it.id == "2") it.copy(notes = notes) else it })
+        val model = ChatModel(object : ChatBackend by inside { override val state = state })
+        val window = open(height = 3_000) { ChatView(model) }
+        model.select("2")
+        window.renderPng()
+        fun top(id: String) = window.find { it.key == id && it.isVisible }.first().bounds.y
+        val made = window.find { it.text == "Maya made this group" }.first().bounds.y
+        val came = window.find { it.text == "Priya joined" }.first().bounds.y
+        assertTrue(made < top(first.id) && top(first.id) < came && came < top(group.messages[1].id))
+        val text = ChatExport(model.me, inside.dates).text(model.chats.first { it.id == "2" })
+        assertTrue("Maya made this group\n" in text && text.indexOf("Priya joined") > text.indexOf(first.text), text)
     }
 
     @Test

@@ -8,6 +8,7 @@ import de.connect2x.trixnity.client.room.message.file
 import de.connect2x.trixnity.client.room.message.image
 import de.connect2x.trixnity.client.room.message.video
 import de.connect2x.trixnity.client.store.ServerDataStore
+import de.connect2x.trixnity.clientserverapi.model.media.Media
 import de.connect2x.trixnity.core.model.events.m.room.EncryptedFile
 import de.connect2x.trixnity.core.model.events.m.room.FileInfo
 import de.connect2x.trixnity.core.model.events.m.room.ImageInfo
@@ -22,7 +23,9 @@ import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ReadyFile
 import dev.kpui.examples.apps.files.formatSize
+import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,13 +35,7 @@ internal class MatrixFiles(private val client: MatrixClient) {
     /** See [dev.kpui.examples.apps.chat.ChatBackend.prepare]. */
     suspend fun prepare(file: PickedFile, original: Boolean): ReadyFile = withContext(Dispatchers.Default) {
         file.size?.let { fits(file.name, it, original) }
-        val bytes = try {
-            file.read()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            throw ChatProblem("${file.name} can't be read.")
-        }
+        val bytes = read(file)
         val type = pictureType(bytes) ?: file.type ?: ChatFile.typeOf(file.name)
         // What goes as it is comes out as a file too, with its name and with nothing decided about it.
         val kind = if (original) ChatFile.Kind.Other else ChatFile.kindOf(type)
@@ -57,6 +54,34 @@ internal class MatrixFiles(private val client: MatrixClient) {
     private fun small(picture: Image): ReadyFile.Small {
         val small = writePicture(picture, SMALL_SIDE, exact = false)
         return ReadyFile.Small(small.type, small.bytes, readPicture(small.bytes, SMALL_SIDE, SMALL_SIDE) ?: picture)
+    }
+
+    /**
+     * Puts the picture in [file] on the server, to stand beside a name, and returns its address.
+     * Such pictures are not encrypted: the server gives them to everybody who asks for them.
+     */
+    suspend fun uploadFace(file: PickedFile): String = withContext(Dispatchers.Default) {
+        file.size?.let { fits(file.name, it, original = false) }
+        val picture = readPicture(read(file), FACE_SIDE, FACE_SIDE) ?: throw ChatProblem("${file.name} can't be shown here. Choose another picture.")
+        val face = writePicture(picture, FACE_SIDE, exact = false)
+        val media = Media(ByteReadChannel(face.bytes), face.bytes.size.toLong(), ContentType.parse(face.type), ContentDisposition.Attachment)
+        client.api.media.upload(media).getOrThrow().contentUri
+    }
+
+    /** The picture at [address], made [side] pixels wide and high by the server that has it. */
+    suspend fun face(address: String, side: Int): Image? = withContext(Dispatchers.Default) {
+        val asked = if (side <= FACE_SMALL) FACE_SMALL else FACE_SIDE
+        // Not every server makes small ones, and not of every picture.
+        val media = client.media.getThumbnail(address, asked.toLong(), asked.toLong(), MOST_SMALL).getOrNull() ?: client.media.getMedia(address, MOST_SMALL).getOrThrow()
+        media.toByteArray(MOST_SMALL)?.let { readPicture(it, side, side) }
+    }
+
+    private suspend fun read(file: PickedFile): ByteArray = try {
+        file.read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        throw ChatProblem("${file.name} can't be read.")
     }
 
     // A photo is judged once it is smaller.
@@ -132,6 +157,10 @@ internal class MatrixFiles(private val client: MatrixClient) {
         /** The longest side of a picture that is sent, and of the small one beside it. */
         const val SIDE = 2048
         const val SMALL_SIDE = 800
+
+        /** The side of a picture that stands beside a name, and of the one a list needs. */
+        const val FACE_SIDE = 640
+        private const val FACE_SMALL = 192
 
         /** At least this large a picture is opened for a look at it. */
         private const val WHOLE_SIDE = 2500

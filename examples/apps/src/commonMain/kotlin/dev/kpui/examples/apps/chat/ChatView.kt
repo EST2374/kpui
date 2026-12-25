@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.chat
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
 
 /**
@@ -196,7 +195,7 @@ class ChatView(
         val title = invite.group ?: person.name
         id("invite-${invite.id}")
         row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
-        avatar(title, person.hue, 40.px)
+        face(model, title, person.hue, invite.picture, 40f)
         div {
             col(); flex1(); minW(0.px); gap(1.px)
             text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
@@ -215,7 +214,7 @@ class ChatView(
         active { bg(palette.text.withAlpha(0.07f)) }
         onClick { if (model.asksForChat) model.forwardTo(chat.id) else model.select(chat.id) }
         val unread = chat.unread > 0
-        avatar(chat.name, chat.hue, 48.px)
+        face(model, chat, 48f)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
             div {
@@ -223,8 +222,8 @@ class ChatView(
                 text(chat.name) { size(16.px); weight(FontWeight.Medium); ellipsis() }
                 if (chat.muted) icon(ChatIcons.BellOff) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 spacer()
-                chat.last?.let { last ->
-                    text(model.dates.listTime(last.at)) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
+                (chat.last?.at ?: chat.notes.lastOrNull()?.at)?.let { at ->
+                    text(model.dates.listTime(at)) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
                 }
             }
             div {
@@ -262,7 +261,7 @@ class ChatView(
                 val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
                 text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
             }
-            else -> text(if (chat.older) "Getting messages…" else "Nothing written yet") { flex1(); size(14.px); color(palette.textMuted) }
+            else -> text(chat.notes.lastOrNull()?.text ?: if (chat.older) "Getting messages…" else "Nothing written yet") { flex1(); size(14.px); color(palette.textMuted); ellipsis() }
         }
     }
 
