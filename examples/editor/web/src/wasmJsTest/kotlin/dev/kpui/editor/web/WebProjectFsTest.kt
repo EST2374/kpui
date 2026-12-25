@@ -156,6 +156,42 @@ class WebProjectFsTest {
     }
 
     @Test
+    fun whatThePageIsOpenedWithIsTheDisks() = runTest {
+        val (own, _) = project()
+        own.create("disk", mapOf("a.kt" to "a", "b.kt" to "b"))
+        val place = valueIn(browserFiles().storage().await<JsAny>())
+        val a = handleAt(place, "disk/a.kt").await<JsAny>()
+        val b = handleAt(place, "disk/b.kt").await<JsAny>()
+        val disk = handleAt(place, "disk").await<JsAny>()
+        val fs = droppedOn(disk = true)
+        drop(disk)
+        val folder = fs.takeDropped {}.single()
+
+        var arrived = 0
+        val before = withLaunches()
+        try {
+            launch(a)
+            fs.followLaunches { arrived++ }
+            assertEquals(1, arrived, "with what it was started with")
+            assertEquals(listOf("$folder/a.kt"), fs.takeDropped {})
+            launch()
+            assertEquals(1, arrived, "a start without files")
+            launch(a, b)
+            assertEquals(listOf("$folder/a.kt", "$folder/b.kt"), fs.takeDropped {})
+
+            // Its folder is known but not free to use, and nobody clicked, so the browser does not ask.
+            withoutPermission(disk)
+            launch(b)
+            assertEquals(listOf("/Dropped files/b.kt"), fs.takeDropped {})
+            assertEquals("b", fs.read("/Dropped files/b.kt"))
+            assertEquals(3, arrived)
+        } finally {
+            putBack(before)
+        }
+        fs.drop(folder)
+    }
+
+    @Test
     fun theSampleIsWhole() = runTest {
         val (fs, _) = project()
         val root = fs.create(SampleProject.NAME, SampleProject.files)
@@ -188,6 +224,38 @@ private fun withPicker(there: Boolean): JsAny = js(
 
 private fun putBack(before: JsAny) {
     js("{ for (const [of, name, was] of before) { delete of[name]; if (was) Object.defineProperty(of, name, was); } }")
+}
+
+/** Stands in for the queue of an installed page, which holds back what comes before somebody listens. */
+private fun withLaunches(): JsAny = js(
+    """(() => {
+        const before = [[window, 'launchQueue', Object.getOwnPropertyDescriptor(window, 'launchQueue')]];
+        const waiting = [];
+        let consumer = params => waiting.push(params);
+        Object.defineProperty(window, 'launchQueue', { configurable: true, value: {
+            launch: params => consumer(params),
+            setConsumer: given => { consumer = given; waiting.splice(0).forEach(given); },
+        } });
+        return before;
+    })()""",
+)
+
+/** Opens the installed page with [handles], as the system does. */
+private fun launch(vararg handles: JsAny) {
+    val list = noItems()
+    for (handle in handles) add(list, handle)
+    openWith(list)
+}
+
+private fun openWith(files: JsAny) { js("window.launchQueue.launch({ files })") }
+
+private fun withoutPermission(handle: JsAny) {
+    js(
+        """{
+            handle.queryPermission = async () => 'prompt';
+            handle.requestPermission = async () => { throw new DOMException('User activation is required', 'SecurityError'); };
+        }""",
+    )
 }
 
 /** Lets go of [items], entries of a drop or handles, over the page. */

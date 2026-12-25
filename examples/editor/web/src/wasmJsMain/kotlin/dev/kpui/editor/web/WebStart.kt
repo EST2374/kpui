@@ -33,6 +33,12 @@ internal class WebStart(private val fs: WebProjectFs, private val bench: Workben
         if (root != null) bench.openFolder(root)
     }
 
+    /**
+     * Opens the files that the installed page is opened with in the system ("Open with"). To be
+     * called once the project of last time is open, whose tabs they join.
+     */
+    fun followLaunches() = fs.followLaunches(::openDropped)
+
     /** Opens what was let go over the page, or its copy. */
     private fun openDropped() = work {
         val paths = fs.takeDropped { bench.notice = "Copying into the browser…" }

@@ -68,6 +68,13 @@ internal external interface BrowserFiles : JsAny {
     fun followDrops()
 
     /**
+     * Notes the files of the disk that the installed page is opened with from now on, for [dropped]
+     * as well, and calls [arrived]: those it was started with too, which the browser holds back until
+     * now. Only Chromium's browsers have it opened with files.
+     */
+    fun followLaunches(arrived: () -> Unit)
+
+    /**
      * What was let go last, folders first, as `{ name, folder, handle, files }`, and nothing when
      * asked again. The handle is the file's or the folder's on the user's disk, where the page can
      * have one ([canPick]). Else it is null and `files` are what is in it, as [pickCopy] has them.
@@ -287,6 +294,15 @@ internal fun browserFiles(): BrowserFiles = js(
                 }));
                 for (const { handle } of lastDrop) if (handle) handle.catch(() => {});
             }, true),
+            followLaunches: arrived => {
+                if (!window.launchQueue) return;
+                window.launchQueue.setConsumer(({ files }) => {
+                    // An ordinary start of the page is told as well.
+                    if (!files || files.length === 0) return;
+                    lastDrop.push(...files.map(handle => ({ handle })));
+                    arrived();
+                });
+            },
             dropped: () => kept((async () => {
                 const all = lastDrop, found = [];
                 lastDrop = [];
