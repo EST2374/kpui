@@ -2232,6 +2232,10 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   same planned minute and the same number of the railway are one now (`SameTrain.kt`); the one
   that knows whether the train is late stays, with the name people look for. Found on an
   Android 11 emulator with the real server. A case in `DeparturesTest`.
+- **A saved route knows its map again.** Opened later, a route saved with its map offered to
+  save it once more: its kept way has fewer points, so that a tile or two at the edge were
+  counted as missing. The tiles are reckoned from the thinned way both times. A case in
+  `VectorMapTest`.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name
