@@ -57,7 +57,9 @@ internal fun Div.stopsOnMap(model: MapsModel, camera: MapCamera, width: Float, h
     val stops = ArrayList<Triple<MapLabel, Float, Float>>()
     val shown = model.place
     // What lies under the card is not there for a finger either.
-    val bottom = height / 2f - if (shown != null) MapsModel.stopCard(height) else 0f
+    val beside = DirectionsPanels.beside(width, height)
+    val bottom = height / 2f - if (shown != null && !beside) MapsModel.stopCard(height) else 0f
+    val left = -width / 2f + if (shown != null && beside) DirectionsPanels.column(width) + 12f else 0f
     val world = Mercator.worldSize(camera.zoom)
     for (name in names) {
         if (name.transit == null) continue
@@ -65,7 +67,7 @@ internal fun Div.stopsOnMap(model: MapsModel, camera: MapCamera, width: Float, h
         val south = ((name.y - camera.y) * world).toFloat()
         val x = camera.screenX(east, south)
         val y = camera.screenY(east, south)
-        if (x < -width / 2f || x > width / 2f || y < -height / 2f || y > bottom) continue
+        if (x < left || x > width / 2f || y < -height / 2f || y > bottom) continue
         if (name.text == shown?.name) continue
         stops.add(Triple(name, x, y))
     }
