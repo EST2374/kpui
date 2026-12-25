@@ -59,17 +59,18 @@ class LogLine(
  * else is a message; one that looks like a stack trace continues the line before it.
  */
 object LogParser {
-    private val logcat = Regex("""^(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+\d+\s+\d+\s+([VDIWEFA])\s+(.*?)\s*: (.*)$""")
+    // The head of a logcat line, up to its level. The tag and the message after it are taken
+    // apart by hand ([logcatLine]): as one pattern, `\s+(.*?)\s*: (.*)`, a line with this head, a
+    // long run of blanks and no ": " was tried in every way there is, which for 4,000 blanks took
+    // half a minute on the UI thread and for a line of 250,000 did not end.
+    private val logcatHead = Regex("""^(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+\d+\s+\d+\s+([VDIWEFA])(?=\s)""")
     private val stamped = Regex("""^\[?(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?)\]?\s+(.*)$""")
     private val clock = Regex("""^\[?(\d\d:\d\d:\d\d(?:[.,]\d+)?)\]?\s+(.*)$""")
 
     fun parse(text: String, number: Int, previous: LogLine?): LogLine {
         // Tabs (a stack trace's indent) as the spaces a terminal shows; a font has no glyph for them.
         val raw = if ('\t' in text) text.replace("\t", "    ") else text
-        logcat.matchEntire(raw)?.let { m ->
-            val (time, letter, tag, message) = m.destructured
-            return LogLine(number, time, LogLevel.of(letter) ?: LogLevel.Info, tag, message, raw)
-        }
+        logcatLine(raw, number)?.let { return it }
         val head = stamped.matchEntire(raw) ?: clock.matchEntire(raw)
         if (head != null) {
             val (time, rest) = head.destructured
@@ -90,6 +91,35 @@ object LogParser {
         }
         return LogLine(number, "", guessed, "", raw, raw)
     }
+
+    // A line of `logcat -v threadtime`, or null: after the head come blanks, the tag, perhaps
+    // blanks, ": " and the message, the tag ending at the first ": " there is. In one pass, and
+    // to the letter what the pattern it was gave, which let neither the tag nor the message hold
+    // a line break of any kind.
+    private fun logcatLine(raw: String, number: Int): LogLine? {
+        val head = logcatHead.find(raw) ?: return null
+        var from = head.range.last + 1
+        while (from < raw.length && isBlank(raw[from])) from++
+        val lastBreak = raw.indexOfLast(::isBreak)
+        var colon = raw.indexOf(": ", from)
+        var checked = from
+        while (colon >= 0) {
+            var end = colon
+            while (end > from && isBlank(raw[end - 1])) end--
+            while (checked < end) if (isBreak(raw[checked++])) return null
+            if (lastBreak < colon + 2) {
+                val (time, letter) = head.destructured
+                return LogLine(number, time, LogLevel.of(letter) ?: LogLevel.Info, raw.substring(from, end), raw.substring(colon + 2), raw)
+            }
+            colon = raw.indexOf(": ", colon + 1)
+        }
+        return null
+    }
+
+    // What `\s` and what a line break is to a pattern.
+    private fun isBlank(c: Char): Boolean = c == ' ' || c in '\t'..'\r'
+
+    private fun isBreak(c: Char): Boolean = c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029'
 
     // What follows a time: a level within the first words (perhaps in brackets, after a thread),
     // then the source up to " - " or ": ", then the message.
