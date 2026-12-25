@@ -6,12 +6,15 @@ import dev.kpui.examples.apps.files.DiskFiles
 import dev.kpui.examples.apps.files.FileItem
 import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSort
+import dev.kpui.examples.apps.files.FileSource
 import dev.kpui.examples.apps.files.FilesModel
+import dev.kpui.examples.apps.files.FilesPlace
 import dev.kpui.examples.apps.files.FilesPlatform
 import dev.kpui.examples.apps.files.startsWhenOpened
 import dev.kpui.examples.apps.files.FilesScreen
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.examples.apps.files.formatSize
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,74 @@ class FilesTest {
         window.advance(0)
         window.renderFrame()
         return window to model
+    }
+
+    /** What a browser gives a page: files to look at, and no word on the disk's room or a folder's time. */
+    @Test
+    fun filesToLookAtOnlyOfferNoChange() {
+        SampleFiles.create(root, now)
+        var opened = 0
+        val disk = DiskFiles(root, "Papers", io = Dispatchers.Unconfined)
+        val source = object : FileSource by disk {
+            override val readOnly get() = true
+            override val downloads: String? get() = null
+            override suspend fun space(): Space? = null
+            override suspend fun list(path: String) = disk.list(path).map { if (it.folder) it.copy(modified = 0) else it }
+        }
+        val model = FilesModel(source, SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {
+            override val places = listOf(FilesPlace("Another folder", "On this device") { opened++ }, FilesPlace("Locked", "On this device") { throw SaidException("It is locked") })
+        })
+        val window = HeadlessWindow(390, 1400, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.shows("14 files · 240 MB · read only"))
+        assertFalse(window.shows("Trash"))
+        assertFalse(window.shows("Downloads"))
+        window.click("place-Another folder")
+        window.advance(0)
+        assertEquals(1, opened)
+        window.click("place-Locked")
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.shows("It is locked."))
+
+        model.goTo("Download")
+        window.go()
+        window.click("more")
+        window.go()
+        assertTrue(window.shows("Select all"))
+        assertFalse(window.shows("New folder"))
+        window.clickText("Select all")
+        window.go()
+        assertTrue(window.shows("4 selected"))
+        assertTrue(window.find { it.key == "delete" }.isEmpty())
+        assertTrue(window.find { it.key == "selection-more" }.isEmpty(), "nothing is left for several")
+        model.clearSelection()
+        model.toggle("Download/holiday-photos.zip")
+        window.go()
+        window.click("selection-more")
+        window.go()
+        assertTrue(window.shows("Details"))
+        for (change in listOf("Copy", "Move", "Compress", "Extract", "Rename")) assertFalse(window.shows(change), change)
+
+        model.goTo("")
+        window.go()
+        assertTrue(window.shows("2 items"), "without a time in front")
+        assertFalse(window.shows("1 Jan"))
+    }
+
+    @Test
+    fun theRightMouseButtonPicksAsALongPressDoes() {
+        val (window, model) = open()
+        model.goTo("Download")
+        window.go()
+        val row = window.find { it.key == "row-Download/train-tickets.pdf" }.single()
+        window.window.mouseDown(row.center.x, row.center.y, MouseButton.Right)
+        window.window.mouseUp(row.center.x, row.center.y, MouseButton.Right)
+        window.renderFrame()
+        assertEquals(setOf("Download/train-tickets.pdf"), model.selected)
     }
 
     private fun HeadlessWindow.go() {

@@ -46,7 +46,7 @@ enum class FileKind(val label: String) {
 /**
  * A file or folder as the app shows it: [path] is its place from the storage's root, with `/`
  * between folders (`Download/report.pdf`); the root itself is `""`. [size] is in bytes, for a
- * folder the number of entries in it; [modified] in milliseconds.
+ * folder the number of entries in it; [modified] in milliseconds, 0 where the system does not say.
  */
 data class FileItem(
     val path: String,
@@ -98,6 +98,12 @@ interface FileSource {
      */
     val madeUp: Boolean get() = false
 
+    /** Whether the files can only be looked at: the app then offers nothing that would change them. */
+    val readOnly: Boolean get() = false
+
+    /** The folder that downloads go to, or `null` where the storage has none. */
+    val downloads: String? get() = "Download"
+
     /** The entries of the folder [path]; hidden ones too, the app filters them. */
     suspend fun list(path: String): List<FileItem>
 
@@ -108,8 +114,8 @@ interface FileSource {
      */
     suspend fun all(): List<FileItem>
 
-    /** How much room there is. */
-    suspend fun space(): Space
+    /** How much room there is, or `null` where the system does not say. */
+    suspend fun space(): Space?
 
     /**
      * What the folder [path] holds with everything in its folders, for its details. A big
