@@ -51,6 +51,10 @@ class Model3D internal constructor(
     /** How many triangles the model has; all are moved and lit in every frame it is drawn. */
     val triangleCount: Int = nodes.sumOf { node -> if (node.drawn) node.parts.sumOf { it.mesh.triangleCount } else 0 }
 
+    // What each node and each bone moves, as a ball where it is before that moves it; worked out
+    // when a pose is first drawn a second time.
+    internal val grips: ModelGrips by lazy(LazyThreadSafetyMode.PUBLICATION) { ModelGrips(this) }
+
     // The model as it stands in the file, for drawing it without a pose and for its size.
     internal val still = ModelPose(this)
 
@@ -182,6 +186,9 @@ class ModelAnimation internal constructor(
  * meshes its skeletons bend. It starts at [rest]; [animate] moves it to a time of an animation,
  * and [Scene3DScope.model] draws it. A pose is kept and changed in place: moving it writes
  * into arrays it has, and what did not change since the last frame is not worked out again.
+ * Neither is a pose of which nothing moved by a quarter of a pixel of the screen since it was
+ * last worked out, as in most frames of somebody who breathes in their sleep: it is drawn as it
+ * was until what it moved adds up to that.
  *
  * Two animations at once are a mix: `pose.rest().animate(walk, t).animate(wave, t, weight =
  * 0.5f)` walks and half waves; a weight that goes from 0 to 1 over a few frames fades from one
@@ -197,11 +204,14 @@ class ModelPose internal constructor(
     private val local = FloatArray(nodes.size * TRS)
     private val applied = FloatArray(nodes.size * TRS)
     // Per node: its place in the model, a 4x4 matrix in columns.
-    private val world = FloatArray(nodes.size * 16)
+    private var world = FloatArray(nodes.size * 16)
     private val morph = Array(nodes.size) { nodes[it].weights.copyOf() }
     private val appliedMorph = Array(nodes.size) { FloatArray(nodes[it].weights.size) }
     // Per skin: each joint's place times its inverse bind matrix.
-    private val palettes = Array(model.skins.size) { FloatArray(16 * model.skins[it].joints.size) }
+    private var palettes = Array(model.skins.size) { FloatArray(16 * model.skins[it].joints.size) }
+    // The same two for how it is to stand next, while it is found out whether that shows.
+    private var nextWorld = FloatArray(0)
+    private var nextPalettes = palettes
     // Per node and part: a mesh of this pose's own where bones or morph targets shape it.
     private val shaped: Array<Array<Mesh?>> = Array(nodes.size) { n ->
         val node = nodes[n]
@@ -296,8 +306,12 @@ class ModelPose internal constructor(
     /** Works out the nodes' places and the shaped meshes, if anything moved since the last time. */
     internal fun update() {
         if (worked && unchanged()) return
-        local.copyInto(applied)
-        for (i in nodes.indices) morph[i].copyInto(appliedMorph[i])
+        place(world, palettes)
+        shape()
+    }
+
+    // Works out where the nodes are and what the bones do, into [world] and [palettes].
+    private fun place(world: FloatArray, palettes: Array<FloatArray>) {
         val m = matrix
         for (i in nodes.indices) {
             compose(local, i * TRS, m)
@@ -309,11 +323,82 @@ class ModelPose internal constructor(
             val palette = palettes[s]
             for (j in skin.joints.indices) multiply(world, skin.joints[j] * 16, skin.inverseBind, j * 16, palette, j * 16)
         }
+    }
+
+    // Shapes the meshes as [world] and [palettes] say.
+    private fun shape() {
+        local.copyInto(applied)
+        for (i in nodes.indices) morph[i].copyInto(appliedMorph[i])
         for (n in nodes.indices) {
             val meshes = shaped[n]
             for (p in meshes.indices) shape(n, nodes[n].parts[p], meshes[p] ?: continue)
         }
         worked = true
+    }
+
+    /**
+     * [update] for drawing the pose into [scope] at [transform], which may leave it as it was
+     * last worked out where nobody can see the difference.
+     */
+    private fun updateFor(scope: Scene3DScope, transform: Transform3D?) {
+        if (!worked || model.grips.morphed) return update()
+        if (unchanged()) return
+        if (nextWorld.isEmpty()) {
+            nextWorld = FloatArray(world.size)
+            nextPalettes = Array(palettes.size) { FloatArray(palettes[it].size) }
+        }
+        place(nextWorld, nextPalettes)
+        if (!showsMove(scope, transform)) return
+        val world = world; val palettes = palettes
+        this.world = nextWorld; this.palettes = nextPalettes
+        nextWorld = world; nextPalettes = palettes
+        shape()
+    }
+
+    // Whether anything is seen to move in [scope] when the pose goes on to what comes next.
+    private fun showsMove(scope: Scene3DScope, transform: Transform3D?): Boolean {
+        val size = if (transform == null) 1f else stretch(transform.m, 0)
+        val grips = model.grips
+        for (n in nodes.indices) {
+            if (grips.nodes[n * 4 + 3] >= 0f && showsMove(scope, transform, size, world, nextWorld, n * 16, grips.nodes, n * 4)) return true
+        }
+        for (s in palettes.indices) {
+            val now = palettes[s]
+            val next = nextPalettes[s]
+            val balls = grips.bones[s]
+            for (j in 0 until balls.size / 4) {
+                if (balls[j * 4 + 3] >= 0f && showsMove(scope, transform, size, now, next, j * 16, balls, j * 4)) return true
+            }
+        }
+        return false
+    }
+
+    // Whether that is so for the ball at [b] in [balls], which the matrix at [at] in [now] moves
+    // now and the one in [next] is to. Its middle goes a way, and what is around that at most as
+    // much further as the ball is large times what the difference of the two makes of a length.
+    // A vertex between several bones goes no further than the one that would take it furthest.
+    private fun showsMove(
+        scope: Scene3DScope, transform: Transform3D?, size: Float, now: FloatArray, next: FloatArray, at: Int, balls: FloatArray, b: Int,
+    ): Boolean {
+        val d = matrix
+        var same = true
+        for (i in 0 until 16) {
+            d[i] = next[at + i] - now[at + i]
+            if (d[i] != 0f) same = false
+        }
+        if (same) return false
+        val x = balls[b]; val y = balls[b + 1]; val z = balls[b + 2]; val radius = balls[b + 3]
+        val dx = d[0] * x + d[4] * y + d[8] * z + d[12]
+        val dy = d[1] * x + d[5] * y + d[9] * z + d[13]
+        val dz = d[2] * x + d[6] * y + d[10] * z + d[14]
+        val way = sqrt(dx * dx + dy * dy + dz * dz) + radius * stretch(d, 0)
+        return scope.shows(
+            way * size, transform,
+            now[at] * x + now[at + 4] * y + now[at + 8] * z + now[at + 12],
+            now[at + 1] * x + now[at + 5] * y + now[at + 9] * z + now[at + 13],
+            now[at + 2] * x + now[at + 6] * y + now[at + 10] * z + now[at + 14],
+            radius * stretch(now, at) * size,
+        )
     }
 
     private fun unchanged(): Boolean {
@@ -401,7 +486,7 @@ class ModelPose internal constructor(
 
     /** Draws the pose into [scope]; see [Scene3DScope.model]. */
     internal fun draw(scope: Scene3DScope, transform: Transform3D?, lit: Boolean, layer: Int, castsShadow: Boolean) {
-        update()
+        updateFor(scope, transform)
         for (n in nodes.indices) {
             val node = nodes[n]
             if (!node.drawn || node.parts.isEmpty()) continue
@@ -517,6 +602,70 @@ internal class ModelPart(
     val targetNormals: Array<FloatArray?>?,
 ) {
     fun with(mesh: Mesh) = ModelPart(mesh, lit, joints, weights, targets, targetNormals)
+}
+
+/**
+ * What each node of [model] and each bone of its skins moves, as the balls around those
+ * vertices before anything moves them: four numbers each, the middle and the radius, which is
+ * negative where there are none.
+ */
+internal class ModelGrips(model: Model3D) {
+    val nodes = FloatArray(model.nodes.size * 4)
+    val bones = Array(model.skins.size) { FloatArray(model.skins[it].joints.size * 4) }
+
+    /** Whether morph targets move vertices too, of which the balls know nothing. */
+    val morphed = model.nodes.any { node -> node.parts.any { it.targets != null } }
+
+    init {
+        // The boxes first, for the middles, then how far the vertices are from those.
+        val nodeBoxes = FloatArray(model.nodes.size * 6)
+        val boneBoxes = Array(model.skins.size) { FloatArray(model.skins[it].joints.size * 6) }
+        for (boxes in listOf(nodeBoxes, *boneBoxes)) for (i in boxes.indices) boxes[i] = if (i % 6 < 3) Float.MAX_VALUE else -Float.MAX_VALUE
+        each(model) { skin, at, x, y, z ->
+            val box = if (skin < 0) nodeBoxes else boneBoxes[skin]
+            val b = at * 6
+            box[b] = min(box[b], x); box[b + 1] = min(box[b + 1], y); box[b + 2] = min(box[b + 2], z)
+            box[b + 3] = max(box[b + 3], x); box[b + 4] = max(box[b + 4], y); box[b + 5] = max(box[b + 5], z)
+        }
+        fun middles(boxes: FloatArray, balls: FloatArray) {
+            for (i in 0 until balls.size / 4) {
+                balls[i * 4 + 3] = if (boxes[i * 6] <= boxes[i * 6 + 3]) 0f else -1f
+                if (balls[i * 4 + 3] == 0f) for (k in 0 until 3) balls[i * 4 + k] = (boxes[i * 6 + k] + boxes[i * 6 + 3 + k]) / 2f
+            }
+        }
+        middles(nodeBoxes, nodes)
+        for (s in bones.indices) middles(boneBoxes[s], bones[s])
+        each(model) { skin, at, x, y, z ->
+            val balls = if (skin < 0) nodes else bones[skin]
+            val dx = x - balls[at * 4]; val dy = y - balls[at * 4 + 1]; val dz = z - balls[at * 4 + 2]
+            balls[at * 4 + 3] = max(balls[at * 4 + 3], sqrt(dx * dx + dy * dy + dz * dz))
+        }
+    }
+
+    // Every vertex of the model with each of what moves it: a bone of a skin, or with -1 for the
+    // skin its node.
+    private inline fun each(model: Model3D, take: (skin: Int, at: Int, x: Float, y: Float, z: Float) -> Unit) {
+        for (n in model.nodes.indices) {
+            val node = model.nodes[n]
+            if (!node.drawn) continue
+            for (part in node.parts) {
+                val places = part.mesh.positions
+                val joints = part.joints
+                val weights = part.weights
+                val bent = joints != null && weights != null && node.skin >= 0
+                for (v in 0 until part.mesh.vertexCount) {
+                    val x = places[v * 3]; val y = places[v * 3 + 1]; val z = places[v * 3 + 2]
+                    var held = false
+                    if (bent) for (k in v * 4 until v * 4 + 4) {
+                        if (weights!![k] == 0f) continue
+                        held = true
+                        take(node.skin, joints!![k], x, y, z)
+                    }
+                    if (!held) take(-1, n, x, y, z)
+                }
+            }
+        }
+    }
 }
 
 internal class ModelSkin(

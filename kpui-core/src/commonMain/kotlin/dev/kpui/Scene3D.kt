@@ -126,7 +126,9 @@ class Lighting(
  * they were and the same call comes again in the same place, with the same mesh, unchanged
  * since, and the same transform, it is copied instead. So in a scene where a person moves
  * through a room, only the person costs a frame its light; and once the same calls were copied
- * for a few frames, only the person's triangles are sorted, too. Of the lamps
+ * for a few frames, only the person's triangles are sorted, too. What moved counts to those
+ * again once it rested for a second or two, so that somebody who only stirs now and then does
+ * not have the whole room sorted each time. Of the lamps
  * ([Lighting.points]) only those count that reach the mesh, so a fire that flickers costs the
  * things about it their light again and leaves the rest as it was. Make meshes once, outside
  * the block: one made anew in every frame is a new mesh and is always worked out again.
@@ -642,6 +644,7 @@ class Scene3DScope internal constructor() {
         if (same && entry.turn == turn && entry.filled) {
             // What it added is put among the frame's triangles by [finish], if that needs it.
             entry.copied = true
+            entry.repeats = true
             entry.first = 0
             entry.end = 0
             copiedCalls++
@@ -655,12 +658,15 @@ class Scene3DScope internal constructor() {
         entry.finish = finish
         entry.band = if (smoothEdges) pixel else 0f
         // Filled when the call comes again as it was, so that one that changes every frame
-        // (a moving arm) costs no copying.
+        // (a moving arm) costs no copying; and at once when it did so after its last change,
+        // as somebody does who moves too little to be seen to in most frames.
         val repeated = same && entry.turn == turn
+        val fill = repeated || entry.repeats
+        entry.repeats = repeated
         if (!same) entry.set(mesh, model, lit, level, tint)
         entry.turn = turn
         entry.filled = false
-        keeping = if (repeated) entry else null
+        keeping = if (fill) entry else null
         keepVertices = vertices
         keepTriangles = triangles
         return false
@@ -680,7 +686,7 @@ class Scene3DScope internal constructor() {
             ballX = model[0] * x + model[4] * y + model[8] * z + model[12]
             ballY = model[1] * x + model[5] * y + model[9] * z + model[13]
             ballZ = model[2] * x + model[6] * y + model[10] * z + model[14]
-            ballRadius = mesh.ballRadius * stretch(model)
+            ballRadius = mesh.ballRadius * stretch(model, 0)
         }
         // A little more, for what rounding takes.
         ballRadius *= 1.0001f
@@ -701,17 +707,22 @@ class Scene3DScope internal constructor() {
     }
 
     /**
-     * How many times longer [m] makes a vector at most: exactly that for turns, moves and
-     * scales, and never less when they are mixed so that a shape comes out slanted.
+     * Whether something that is moved by [way] in the world is seen to move: by a quarter of a
+     * pixel of the screen or more. It is within [radius] about ([x], [y], [z]), which [transform]
+     * places in the world.
      */
-    private fun stretch(m: FloatArray): Float {
-        val xx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2]
-        val yy = m[4] * m[4] + m[5] * m[5] + m[6] * m[6]
-        val zz = m[8] * m[8] + m[9] * m[9] + m[10] * m[10]
-        val xy = abs(m[0] * m[4] + m[1] * m[5] + m[2] * m[6])
-        val xz = abs(m[0] * m[8] + m[1] * m[9] + m[2] * m[10])
-        val yz = abs(m[4] * m[8] + m[5] * m[9] + m[6] * m[10])
-        return sqrt(max(xx + xy + xz, max(yy + xy + yz, zz + xz + yz)))
+    internal fun shows(way: Float, transform: Transform3D?, x: Float, y: Float, z: Float, radius: Float): Boolean {
+        var wx = x; var wy = y; var wz = z
+        if (transform != null) {
+            val m = transform.m
+            wx = m[0] * x + m[4] * y + m[8] * z + m[12]
+            wy = m[1] * x + m[5] * y + m[9] * z + m[13]
+            wz = m[2] * x + m[6] * y + m[10] * z + m[14]
+        }
+        val v = view
+        val distance = -(v[6] * wx + v[7] * wy + v[8] * wz + v[11]) - radius
+        // Written so that what is not a number counts as seen.
+        return !(distance > near && way < SEEN_MOVE * pixel * distance)
     }
 
     /** Whether something of a ball about ([x], [y], [z]) in the world can be on the canvas. */
@@ -798,12 +809,20 @@ class Scene3DScope internal constructor() {
         var turn = -1
         var filled = false
 
-        // In this frame: whether the call is copied, and which of the frame's triangles are
-        // its; and whether it was copied in the frame before.
+        // Whether it came again as it was after it last changed.
+        var repeats = false
+
+        // In this frame: whether the call is copied, and which of the frame's triangles are its.
         var copied = false
         var first = 0
         var end = 0
-        var copiedBefore = false
+
+        // In how many frames in a row it was copied, and in how many it has to be until it
+        // counts to what stands still: more once it moved, as it then may again. And whether it
+        // is among that now.
+        var rested = 0
+        var patience = STILL_FRAMES
+        var still = false
 
         // The lamps that reached the mesh.
         var lamps = EMPTY_FLOATS
@@ -839,6 +858,7 @@ class Scene3DScope internal constructor() {
         }
 
         fun set(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int) {
+            patience = if (this.mesh === mesh) STILL_FRAMES_AGAIN else STILL_FRAMES
             this.mesh = mesh
             edition = mesh.edition
             hasModel = model != null
@@ -1565,8 +1585,9 @@ class Scene3DScope internal constructor() {
     // What stood still in the last frames, sorted and as it is written to the scene, so that a
     // frame in which a figure moves through a scene sorts the figure's triangles alone and
     // puts them in between: per triangle that shows its sort key and its call, and its
-    // numbers in a row. It holds for frames that copy the same calls
-    // and span the same distances, which the keys and the depths are relative to.
+    // numbers in a row. It holds for frames that copy at least the same calls (the others they
+    // copy are put in with what moves) and span the same distances, which the keys and the
+    // depths are relative to.
     private var stillReady = false
     private var stillCount = 0
     // Another number whenever these were written.
@@ -1602,16 +1623,28 @@ class Scene3DScope internal constructor() {
         var total = triangles
         workedOutTriangles = triangles
         sortedTriangles = 0
-        var sameCalls = call == lastCalls
+        if (call != lastCalls) stillReady = false
         lastCalls = call
+        // The triangles that would stand still from now on, and those of them that do not yet.
+        var resting = 0
+        var joining = 0
         pictured = false
         finished = false
         for (i in 0 until call) {
             val entry = kept[i]
             if (entry.picture != null) pictured = true
             if (entry.finish != null) { pictured = true; finished = true }
-            if (entry.copied != entry.copiedBefore) { sameCalls = false; entry.copiedBefore = entry.copied }
-            if (!entry.copied || entry.triangleCount == 0) continue
+            if (!entry.copied) {
+                entry.rested = 0
+                if (entry.still) { entry.still = false; stillReady = false }
+                continue
+            }
+            if (entry.triangleCount == 0) continue
+            if (entry.rested < STILL_FRAMES_AGAIN) entry.rested++
+            if (entry.rested >= entry.patience) {
+                resting += entry.triangleCount
+                if (!entry.still) joining += entry.triangleCount
+            }
             if (entry.nearest < nearest) nearest = entry.nearest
             if (entry.furthest > furthest) furthest = entry.furthest
             total += entry.triangleCount
@@ -1621,7 +1654,7 @@ class Scene3DScope internal constructor() {
         val sameRange = nearest == lastNearest && furthest == lastFurthest
         lastNearest = nearest
         lastFurthest = furthest
-        if (!sameCalls || !sameRange) stillReady = false
+        if (!sameRange) stillReady = false
         if (total == 0) return
         val sameCanvas = width == writtenWidth && height == writtenHeight && focalX == writtenFocalX && focalY == writtenFocalY
         // Nothing moved: every call copied what it added to the frame before (so the camera and
@@ -1641,8 +1674,11 @@ class Scene3DScope internal constructor() {
         writtenFocalY = focalY
         writtenMended = mending
         // What was mended may lie elsewhere once something in front of it moved.
-        if (mending) stillReady = false
-        if (stillReady && sameCanvas && merge(hasDepthBuffer)) {
+        if (mending || joining > STILL_LEAST) stillReady = false
+        val ready = stillReady && sameCanvas
+        if (!ready) for (i in 0 until call) { val entry = kept[i]; entry.still = entry.copied && entry.rested >= entry.patience }
+        for (i in 0 until call) if (kept[i].copied && !kept[i].still) paste(kept[i])
+        if (ready && merge(hasDepthBuffer)) {
             mergedFrames++
             sortedTriangles = triangles
             emit(scene, x, y)
@@ -1650,9 +1686,8 @@ class Scene3DScope internal constructor() {
         }
         mergedFrames = 0
         stillReady = false
-        val moved = triangles
         val movedVertices = vertices
-        for (i in 0 until call) if (kept[i].copied) paste(kept[i])
+        for (i in 0 until call) if (kept[i].still) paste(kept[i])
         project()
         val sameSpan = wNear == lastNear && wFar == lastFar
         lastNear = wNear
@@ -1678,9 +1713,8 @@ class Scene3DScope internal constructor() {
         writeAll(groundRow, 0, if (cast > 0) under else 0)
         writeAll(shadowRow, under, under + cast)
         writeAll(restRow, if (cast > 0) under + cast else 0, triangles)
-        // The second frame with the same calls copied, and most of the scene is theirs: likely
-        // not the last one.
-        if (!mending && sameCalls && sameRange && sameSpan && sameCanvas && triangles - moved > max(moved, STILL_LEAST)) keepStill(movedVertices)
+        // Most of the scene stood still for a while: likely not for the last time.
+        if (!mending && sameRange && sameSpan && sameCanvas && resting > max(triangles - resting, STILL_LEAST)) keepStill(movedVertices)
         emit(scene, x, y)
     }
 
@@ -1734,7 +1768,7 @@ class Scene3DScope internal constructor() {
     }
 
     /**
-     * Keeps what the copied calls gave this frame, which is sorted, for [merge]. Their vertices
+     * Keeps what the calls that stand still gave this frame, which is sorted, for [merge]. Their vertices
      * are those from [movedVertices] on.
      */
     private fun keepStill(movedVertices: Int) {
@@ -1746,7 +1780,7 @@ class Scene3DScope internal constructor() {
         for (k in 0 until triangles) {
             val t = order[k]
             val call = callOf[t]
-            if (!kept[call].copied) continue
+            if (!kept[call].still) continue
             val level = levels[t]
             if (!stillLevels[level]) { stillLevels[level] = true; stillLevelCount++ }
             if (stillKeys.size == n) {
@@ -2096,6 +2130,15 @@ class Scene3DScope internal constructor() {
         // How many triangles must stand still for it to be worth keeping them sorted.
         private const val STILL_LEAST = 256
 
+        // For how many frames a mesh must be copied to count to that, and for how many one
+        // that moved: a second or two, as each change to what counts sorts the scene anew.
+        private const val STILL_FRAMES = 2
+        private const val STILL_FRAMES_AGAIN = 40
+
+        // How far something must move to be seen to, in pixels of the screen. An edge's soft
+        // band is one wide, and changes by a quarter of its strength on that way.
+        private const val SEEN_MOVE = 0.25f
+
         // What of a mesh's triangle shows, in [shown].
         private const val HIDDEN: Byte = 0
         private const val SHOWN: Byte = 1
@@ -2105,6 +2148,23 @@ class Scene3DScope internal constructor() {
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)
     }
+}
+
+/**
+ * How many times longer the 4x4 matrix at [at] in [m] makes a vector at most: exactly that for
+ * turns, moves and scales, and never less when they are mixed so that a shape comes out slanted.
+ */
+internal fun stretch(m: FloatArray, at: Int): Float {
+    val a = m[at]; val b = m[at + 1]; val c = m[at + 2]
+    val d = m[at + 4]; val e = m[at + 5]; val f = m[at + 6]
+    val g = m[at + 8]; val h = m[at + 9]; val i = m[at + 10]
+    val xx = a * a + b * b + c * c
+    val yy = d * d + e * e + f * f
+    val zz = g * g + h * h + i * i
+    val xy = abs(a * d + b * e + c * f)
+    val xz = abs(a * g + b * h + c * i)
+    val yz = abs(d * g + e * h + f * i)
+    return sqrt(max(xx + xy + xz, max(yy + xy + yz, zz + xz + yz)))
 }
 
 // A layer's level in the sort; see CAST_LEVEL.

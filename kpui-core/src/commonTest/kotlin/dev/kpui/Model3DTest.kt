@@ -981,6 +981,53 @@ class Model3DTest {
         assertEquals(4, drawn.count)
     }
 
+    /**
+     * What moves by less than a quarter of a pixel stays as it was drawn until it adds up to
+     * that, so a slow movement is never seen further from its place, and costs nothing between.
+     */
+    @Test
+    fun aPoseThatMovesTooLittleToBeSeenIsDrawnAsItWas() {
+        val bent = bending()
+        val bend = bent.animation("bend")!!
+        val file = File()
+        val attributes = file.triangle()
+        val times = file.floats("SCALAR", 0f, 1f)
+        val places = file.floats("VEC3", 0f, 0f, 0f, 3f, 0f, 5f)
+        val stiff = Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes}}]}],"animations":[""" +
+                    """{"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],"samplers":[{"input":$times,"output":$places}]}]""",
+            ),
+        )
+        for ((model, animation) in listOf(bent to bend, stiff to stiff.animations[0])) for (size in listOf(1f, 0.1f)) {
+            val pose = model.pose()
+            val place = Transform3D().scale(size)
+            var seconds = 0.1f
+            val stage = Stage { model(pose.rest().animate(animation, seconds), place) }
+            val window = Window(FakeHost(), stage)
+            var stood = 0
+            var furthest = 0f
+            for (frame in 0 until 200) {
+                seconds += 0.002f
+                stage.frame++
+                window.draw(100f, 100f)
+                if (stage.scope!!.copiedCalls > 0) stood++
+                val now = Stage { model(model.pose().animate(animation, seconds), place) }
+                val fresh = Window(FakeHost(), now)
+                fresh.draw(100f, 100f)
+                val a = window.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+                val b = fresh.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+                assertEquals(b.count, a.count)
+                for (i in 0 until b.count * 6) furthest = maxOf(furthest, abs(a.xy[i] - b.xy[i]))
+                fresh.dispose()
+            }
+            val what = "${model.animations[0].name} at $size: $stood of 200 frames stood, $furthest pixels off"
+            assertTrue(furthest in 0.02f..0.25f, what)
+            // The smaller it is on the screen, the longer nobody sees it move.
+            assertTrue(if (size == 1f) stood in 100..195 else stood in 180..199, what)
+        }
+    }
+
     /** Another colour is asked for with the place and the direction a vertex has in the model. */
     @Test
     fun aModelInOtherColoursIsAModelOfItsOwn() {

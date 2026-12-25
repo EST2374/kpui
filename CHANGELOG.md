@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `ModelPose` of which nothing moved by a quarter of a pixel since it was last
+  worked out is drawn as it was, so somebody who breathes or reads in a `scene3d` costs next to
+  nothing in most frames; and what rests between its movements no longer has the scene around it
+  sorted anew. The 3D of the weather's bedroom takes 0.03 ms a frame instead of 0.19 on a desktop
+  JVM, on average, that of its living room half.
 - `kpui-core`: what stands still before and behind the moving part of a `scene3d` is no longer
   written again in every frame, and Android records it once instead of taking it in anew. The
   picture is the same; the 3D of the weather's rooms takes half the time on a desktop JVM. A
