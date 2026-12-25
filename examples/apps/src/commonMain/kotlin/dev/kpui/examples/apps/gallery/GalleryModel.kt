@@ -1254,8 +1254,9 @@ class GalleryModel(
         editor = null
     }
 
-    // A copy was saved: leave the editor and show the copy once the media have it.
+    // A copy was saved, or the photo itself: leave the editor and show it once the media have it.
     private fun saved(id: Long) {
+        if (id == editor?.item?.id && editor?.edit?.isNone == false) tell("Saved. \"Edit\" can bring the original back.")
         closeEditor()
         val found = media.firstOrNull { it.id == id }
         if (found != null) viewing = found else showWhenRead = id
