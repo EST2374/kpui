@@ -179,6 +179,34 @@ class OwnSlipsTest {
     }
 
     @Test
+    fun thumbsPlacesThatAreNoneAreNotReadAndTypingGoesOn() {
+        // A count below nought, one of nought, places far outside any key, a count that cannot grow.
+        val kept = listOf("-1\t-1\t120\t-80", "97\t-1\t5\t34", "101\t0\t20\t20", "104\t50\t2000000000\t-2000000000", "115\t2147483647\t100\t100", "x\t\t\t", "97\t3")
+        settings.setLines("keyboard.thumbs", kept)
+        val thumbs = ThumbPlaces(settings)
+        assertEquals(0, thumbs.letters, "what was counted below nought letters is not kept")
+        assertEquals(0f, thumbs.right)
+        assertTrue(thumbs.rightOn('h') <= 0.35f && thumbs.belowOn('h') >= -0.35f, "${thumbs.rightOn('h')}, ${thumbs.belowOn('h')}")
+        val keys = KeyNeighbours.of(KeyboardLanguage.German, thumbs)
+        repeat(60) { keys.learn("haes", "haes", List(4) { Landing(8f, 0f, 35f, 56f) }) }
+        thumbs.save()
+        val written = settings.lines("keyboard.thumbs")
+        assertTrue(written.size == 5 && written.all { line -> line.split('\t').size == 4 && line.split('\t').all { it.toIntOrNull() != null } }, "$written")
+        val again = ThumbPlaces(settings)
+        assertEquals(240, again.letters)
+        assertEquals(8f / 35f, again.rightOn('a'), 0.03f)
+        assertTrue(again.rightOn('s') in 0.1f..0.35f, "the s is counted on from the most that is kept: ${again.rightOn('s')}")
+    }
+
+    @Test
+    fun aPlaceOfAllThumbsFarOutsideAKeyIsNotBelieved() {
+        settings.setLines("keyboard.thumbs", listOf("-1\t500\t2000000000\t-2000000000"))
+        val thumbs = ThumbPlaces(settings)
+        assertTrue(thumbs.right in 0f..2f && thumbs.below in -2f..0f, "${thumbs.right}, ${thumbs.below}")
+        assertEquals(0.35f, thumbs.rightOn('a'))
+    }
+
+    @Test
     fun swappedAndOtherLettersSayNothingOfTheThumbs() {
         val thumbs = ThumbPlaces()
         val keys = KeyNeighbours.of(KeyboardLanguage.German, thumbs)
