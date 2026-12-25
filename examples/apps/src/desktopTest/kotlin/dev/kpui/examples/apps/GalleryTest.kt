@@ -973,8 +973,10 @@ class GalleryTest {
     }
 
     @Test
-    fun aVideoIsShownButNotEdited() {
-        val (window, model) = open(editable())
+    fun aVideoIsOnlyShownWhereItsLibraryCannotSaveOne() {
+        val (window, model) = open(object : MediaSource by editable() {
+            override val canEditVideos get() = false
+        })
         model.open(model.media.first { it.video })
         window.advance(0)
         assertFalse(model.canEdit)

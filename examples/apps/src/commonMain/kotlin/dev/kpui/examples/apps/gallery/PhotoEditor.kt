@@ -17,8 +17,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.withContext
 
-/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, taking things out, drawing, words and stickers. */
-enum class EditTool { Crop, Filters, Adjust, Remove, Draw, Text }
+/**
+ * The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, taking
+ * things out, drawing, words and stickers; for a video, which part of it and how fast ([Film]).
+ */
+enum class EditTool { Trim, Crop, Filters, Adjust, Remove, Draw, Text }
 
 /** The smallest side a drag leaves the crop box, as a fraction of the picture's. */
 private const val MIN_CROP = 0.08f
@@ -27,8 +30,9 @@ private const val MIN_CROP = 0.08f
 enum class Corner { TopLeft, TopRight, BottomRight, BottomLeft }
 
 /**
- * The editor of one photo (APPS-ROADMAP.md, G9): the [edit] so far with undo, a preview of it,
- * and saving it as a copy. The preview is the picture at about the screen's size, edited on
+ * The editor of one photo or video (APPS-ROADMAP.md, G9): the [edit] so far with undo, a preview
+ * of it, and saving it as a copy. A video's pictures are edited as a photo is, by the one it
+ * stands at; its [film] plays it. The preview is the picture at about the screen's size, edited on
  * [work] (a background thread in the app, the test's own thread in tests).
  */
 class PhotoEditor(
@@ -46,13 +50,23 @@ class PhotoEditor(
         private set
 
     /** The panel shown. */
-    var tool: EditTool by state(EditTool.Crop)
+    var tool: EditTool by state(if (item.video) EditTool.Trim else EditTool.Crop)
         private set
+
+    /** The panels there are for [item]. */
+    val tools: List<EditTool> = when {
+        item.video -> listOf(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust)
+        source.canWrite -> EditTool.entries - EditTool.Trim
+        else -> EditTool.entries - EditTool.Trim - EditTool.Text
+    }
 
     /** Shows [tool]'s panel; the preview is cropped everywhere but on the crop panel. */
     fun show(tool: EditTool) {
         if (tool == this.tool) return
         this.tool = tool
+        film?.let { film ->
+            if (tool == EditTool.Trim) film.follow() else if (film.rest()) read(film.still)
+        }
         mixing = false
         if (!removing) marked = emptyList()
         removeFailed = false
@@ -96,6 +110,10 @@ class PhotoEditor(
     var saving: Boolean by state(false)
         private set
 
+    /** How much of a video is saved, 0 to 1. */
+    var saved: Float by state(0f)
+        private set
+
     /** Whether the last save failed. */
     var saveFailed: Boolean by state(false)
         private set
@@ -137,13 +155,33 @@ class PhotoEditor(
 
     init {
         if (canReplace) launch { hasOriginal = source.hasOriginal(item) }
+        read(0)
+    }
+
+    /** The player and the strip of a video; `null` for a photo. */
+    val film: Film? = if (item.video) Film(source, this) else null
+
+    override fun release() {
+        film?.release()
+        super.release()
+    }
+
+    // Reads the picture to edit: the photo, or the video's at [at].
+    private fun read(at: Long) {
         launch {
-            val read = source.pixels(item, previewSide)
-            if (read == null) {
-                failed = true
+            var read: Pixels? = null
+            if (item.video) source.frames(item, listOf(at), previewSide) { _, pixels -> read = pixels } else read = source.pixels(item, previewSide)
+            val picture = read
+            if (picture == null) {
+                // Without a new one, a video's last picture still shows what an edit does.
+                failed = base == null
             } else {
-                base = read
-                small = withContext(work) { shrunk(read, SMALL) }
+                base = picture
+                small = withContext(work) { shrunk(picture, SMALL) }
+                // What was made of the picture before this one.
+                coloured = null
+                colouredOf = null
+                smallOf = null
                 render()
                 makeSmall()
             }
@@ -330,6 +368,18 @@ class PhotoEditor(
     fun lengthInPreview(length: Float): Float {
         val (w, h) = turned()
         return length * max(w, h) * Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale / (shown.width * w)
+    }
+
+    /** Changes what is kept of a video; the steps of one drag, up to the [last], undo together. */
+    internal fun cut(clip: Clip, last: Boolean) {
+        if (dragStart == null) dragStart = edit
+        edit = edit.copy(clip = clip)
+        if (last) {
+            val start = dragStart!!
+            dragStart = null
+            if (start != edit) record(start)
+        }
+        film?.follow()
     }
 
     // Taking things out.
@@ -726,7 +776,16 @@ class PhotoEditor(
      * Saves the edited picture as a new photo next to the original, from the full picture (up
      * to [saveSide]), and calls back with the copy's id.
      */
-    fun save() = saving { source.saveCopy(item, edited() ?: return@saving null) }
+    fun save() = saving {
+        if (item.video) source.saveVideo(item, edit) { saved = it } else source.saveCopy(item, edited() ?: return@saving null)
+    }
+
+    private var savingJob: Job? = null
+
+    /** Stops saving a video, which can take as long as it plays; nothing of it is left. */
+    fun stopSaving() {
+        if (item.video) savingJob?.cancel()
+    }
 
     /**
      * Saves the edited picture over the photo itself, which keeps its place and its id; what it
@@ -752,8 +811,10 @@ class PhotoEditor(
     private fun saving(asks: Boolean = false, write: suspend () -> Long?) {
         if (saving || removing) return
         saving = true
+        saved = 0f
         saveFailed = false
-        launch {
+        film?.video?.pause()
+        savingJob = launch {
             var refused = false
             val id = try {
                 refused = asks && !source.mayReplace(item)
@@ -833,6 +894,7 @@ class PhotoEditor(
         writeLabels()
         hasSteps = undone.isNotEmpty()
         canRedo = redone.isNotEmpty()
+        film?.follow()
         render()
         makeSmall()
     }
@@ -853,7 +915,7 @@ class PhotoEditor(
                     renderAgain = false
                     val wanted = if (comparing) edit.shapeOnly() else edit
                     val cropped = tool != EditTool.Crop
-                    val plain = wanted.withoutMarks()
+                    val plain = wanted.withoutMarks().copy(clip = Clip())
                     val kept = coloured.takeIf { plain == colouredOf && cropped == colouredCropped }
                     val out = withContext(work) {
                         // Kept without the strokes: a new one is no reason to colour it all again.
@@ -882,7 +944,7 @@ class PhotoEditor(
 
     private fun makeSmall() {
         val from = small ?: return
-        val wanted = edit.withoutMarks().copy(filter = null, filterStrength = 1f)
+        val wanted = edit.withoutMarks().copy(filter = null, filterStrength = 1f, clip = Clip())
         if (tool != EditTool.Filters || wanted == smallOf) return
         smallOf = wanted
         launch {

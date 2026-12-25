@@ -14,6 +14,7 @@ import android.app.WallpaperManager
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
@@ -50,12 +51,17 @@ import dev.kpui.examples.apps.gallery.LabelLook
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
+import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.VideoListener
 import dev.kpui.examples.apps.gallery.VideoPlayer
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.android.KpuiView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -306,11 +312,125 @@ class AndroidMedia(
         } catch (e: Exception) {
             return@withContext null
         }
+        pixelsOf(bitmap)
+    }
+
+    private fun pixelsOf(bitmap: Bitmap): Pixels {
         val argb = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val pixels = Pixels(bitmap.width, bitmap.height, argb)
         bitmap.recycle()
-        pixels
+        return pixels
+    }
+
+    // As for photos: below Android 10 an app writes no copy into the library without asking for all of the storage.
+    override val canEditVideos: Boolean get() = Build.VERSION.SDK_INT >= 29
+
+    override suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {
+        if (Build.VERSION.SDK_INT < 29) return
+        val video = MediaMetadataRetriever()
+        try {
+            val largest = withContext(Dispatchers.IO) {
+                try {
+                    video.setDataSource(context, uri(item))
+                    fun side(key: Int) = video.extractMetadata(key)?.toIntOrNull() ?: 0
+                    maxOf(side(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), side(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
+                } catch (e: RuntimeException) {
+                    0
+                }
+            }
+            if (largest <= 0) return
+            val side = minOf(maxSide, largest)
+            // One picture is the one that is seen; for a strip of them the key frames near will do, which come at once.
+            val which = if (times.size == 1) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+            times.forEachIndexed { i, at ->
+                val pixels = withContext(Dispatchers.IO) {
+                    try {
+                        // Not every bitmap it gives can be read pixel by pixel: an HDR video's is copied first.
+                        video.getScaledFrameAtTime(at * 1000, which, side, side)?.let { it.copy(Bitmap.Config.ARGB_8888, false) ?: it }?.let(::pixelsOf)
+                    } catch (e: RuntimeException) {
+                        null
+                    }
+                }
+                if (pixels != null) onFrame(i, pixels)
+            }
+        } finally {
+            video.release()
+        }
+    }
+
+    override suspend fun saveVideo(item: MediaItem, edit: PhotoEdit, progress: (Float) -> Unit): Long? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        // The place is left out of what an app reads until the user allows it.
+        val located = mayReadLocation()
+        return coroutineScope {
+            val done = MutableStateFlow(0f)
+            val shown = launch { done.collect { progress(it) } }
+            val id = withContext(Dispatchers.IO) {
+                val target = newCopy(item, video = true) ?: return@withContext null
+                var written = false
+                try {
+                    written = resolver.openFileDescriptor(target, "rw")?.use { file ->
+                        val place = if (located) placeOf(item) else null
+                        VideoExport(context, uri(item), edit, file.fileDescriptor, place, stopped = { !isActive }) { done.value = it }.run()
+                        // Only its place in the library hangs on it; the copy itself is written.
+                        runCatching { dateMp4(file.fileDescriptor, item.taken) }
+                        true
+                    } == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("kpui-video", "The video could not be saved", e)
+                } finally {
+                    if (!written) resolver.delete(target, null, null)
+                }
+                if (!written) return@withContext null
+                publish(target)
+            }
+            shown.cancel()
+            id
+        }
+    }
+
+    // Where a video says it was taken: "+48.2082+016.3738/", with a height after it or without.
+    private fun placeOf(item: MediaItem): Pair<Float, Float>? {
+        val video = MediaMetadataRetriever()
+        return try {
+            video.setDataSource(context, MediaStore.setRequireOriginal(uri(item)))
+            val said = video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) ?: return null
+            val (latitude, longitude) = Regex("([+-][0-9.]+)([+-][0-9.]+)").find(said)?.destructured ?: return null
+            latitude.toFloat() to longitude.toFloat()
+        } catch (e: RuntimeException) {
+            null
+        } finally {
+            video.release()
+        }
+    }
+
+    // A new file beside [item], which nobody sees until [publish].
+    private fun newCopy(item: MediaItem, video: Boolean): Uri? {
+        var folder = "${if (video) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_PICTURES}/"
+        var name = "${if (video) "VID" else "IMG"}_${item.id}"
+        resolver.query(uri(item), arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) {
+                it.getString(0)?.let { path -> folder = path }
+                it.getString(1)?.let { display -> name = display.substringBeforeLast('.') }
+            }
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${name}_edited_${System.currentTimeMillis() / 1000}.${if (video) "mp4" else "jpg"}")
+            put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            put(MediaStore.MediaColumns.DATE_TAKEN, item.taken)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        return resolver.insert(if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume), values)
+    }
+
+    private fun publish(copy: Uri): Long {
+        resolver.update(copy, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        return ContentUris.parseId(copy)
     }
 
     override fun image(pixels: Pixels): Image {
@@ -354,23 +474,7 @@ class AndroidMedia(
      */
     override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < 29) return@withContext null
-        var folder = "${android.os.Environment.DIRECTORY_PICTURES}/"
-        var name = "IMG_${item.id}"
-        resolver.query(uri(item), arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) {
-                it.getString(0)?.let { path -> folder = path }
-                it.getString(1)?.let { display -> name = display.substringBeforeLast('.') }
-            }
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "${name}_edited_${System.currentTimeMillis() / 1000}.jpg")
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
-            put(MediaStore.Images.Media.DATE_TAKEN, item.taken)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val target = resolver.insert(collection, values) ?: return@withContext null
+        val target = newCopy(item, video = false) ?: return@withContext null
         val bitmap = Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
         val written = try {
             resolver.openOutputStream(target)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } == true
@@ -391,8 +495,7 @@ class AndroidMedia(
         } catch (e: Exception) {
             // Only the date and the place are lost; the copy itself is written.
         }
-        resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        ContentUris.parseId(target)
+        publish(target)
     }
 
     // Gives an edited picture what its [original] said about itself, and when it was taken: as the

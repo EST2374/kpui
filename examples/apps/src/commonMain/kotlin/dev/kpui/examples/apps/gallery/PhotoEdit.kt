@@ -99,10 +99,12 @@ data class PhotoEdit(
     val colours: Map<PhotoColour, ColourShift> = emptyMap(),
     /** What was taken out, each found in the photo without the ones before it. */
     val removed: List<Removal> = emptyList(),
+    /** Of a video, which part is kept, how fast it plays, and whether it has its sound. */
+    val clip: Clip = Clip(),
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
-        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks && removed.isEmpty()
+        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks && removed.isEmpty() && clip.isNone
 
     /** Whether the light or the colours change. */
     val hasColour: Boolean get() = light.isNotEmpty() || colours.isNotEmpty() || (filter != null && filterStrength > 0f)
@@ -225,7 +227,7 @@ data class PhotoEdit(
      * then saturation around the pixel's luminance, brightness as an offset, contrast around the
      * middle grey, and the filter over all of it.
      */
-    internal fun colourMatrix(): FloatArray {
+    fun colourMatrix(): FloatArray {
         var m = NO_COLOUR_CHANGE
         val warmth = value(Adjustment.Warmth)
         val tint = value(Adjustment.Tint)

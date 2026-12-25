@@ -2355,6 +2355,29 @@ private fun appShots(shot: Shot) {
         for (i in 1..40) editor.drawTo(0.72f + 0.13f * kotlin.math.cos(i * 0.157f), 0.3f + 0.17f * kotlin.math.sin(i * 0.157f))
         editor.endDrawing()
     }
+    // A video cut at both ends and made faster, and how far its copy is.
+    fun videoEditor(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        window.renderFrame()
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        val film = editor.film!!
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.From, film.length / 5, last = true)
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.To, film.length * 3 / 4, last = true)
+        film.speed(1.5f)
+        film.seek(film.length / 2, last = true)
+        return editor
+    }
+    photo("photos-edit-video") { model, window -> videoEditor(model, window) }
+    photo("photos-edit-video-filter") { model, window ->
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        window.advance(0)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Film)
+    }
     photo("photos-edit-draw") { model, window ->
         window.click("viewer-edit")
         window.advance(0)
