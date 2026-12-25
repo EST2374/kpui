@@ -19,10 +19,6 @@ import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.db.DbModel
 import dev.kpui.examples.apps.db.DbView
 import dev.kpui.examples.apps.db.SampleDatabase
-import dev.kpui.examples.apps.files.DiskFiles
-import dev.kpui.examples.apps.files.FilesModel
-import dev.kpui.examples.apps.files.FilesView
-import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
@@ -66,7 +62,6 @@ import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.gallery.GalleryView
-import java.io.File
 import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 
 /** What an app is started with in the page. */
@@ -115,9 +110,10 @@ internal class WebApp(
  * The example apps that run in a browser. What a phone or a computer does for an app is made up
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
  * and gone when the page is loaded again. The notes, the calendar and the contacts begin with
- * samples too, and keep what is written into them in the browser ([KeptFiles]). The calculator
- * counts, the clock and the calendar go by the browser's time, and the weather and the map are the
- * real ones unless the page is opened with `?sample`.
+ * samples too, and keep what is written into them in the browser ([KeptFiles]). The files app opens
+ * a folder of the user's own beside its samples ([FilesPage]). The calculator counts, the clock and
+ * the calendar go by the browser's time, and the weather and the map are the real ones unless the
+ * page is opened with `?sample`.
  *
  * Not here: the code editor, which is a page of its own ([editorEntry]), and what needs a phone (the
  * status bar, the keyboard).
@@ -193,11 +189,9 @@ internal val webApps: List<WebApp> = listOf(
         val model = CameraModel(camera, Kpui.settings("camera"))
         RunningApp(CameraView(model), resume = model::resume, pause = model::pause)
     },
-    WebApp(entry("files", "Files", "A file manager on a made-up storage", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
-        val root = File("/storage")
-        if (root.mkdir()) SampleFiles.create(root, now())
-        val model = FilesModel(DiskFiles(root, "Internal storage", madeUp = true), Kpui.settings("files"), BrowserDates)
-        RunningApp(FilesView(model), resume = model::start)
+    WebApp(entry("files", "Files", "A file manager, on a made-up storage or a folder of yours", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
+        val page = FilesPage()
+        RunningApp(page, resume = page::start)
     },
     WebApp(entry("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxIcons.Pdf, "document", "reader"), "Tools", 0f) {
         val sample = SamplePdf(pictures = ::pdfPicture)

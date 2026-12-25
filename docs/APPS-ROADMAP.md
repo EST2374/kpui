@@ -1770,6 +1770,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
   (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
   `FileImage`. The kind's icon stays under a preview until it has loaded.
+  **In the browser** (2026-12-25): the page of the example apps (`/try/?app=files`) opens a
+  folder of the user's own beside the made-up storage. Chromium's browsers let a page change
+  what is in it (the File System API), so everything works there as on a phone, the trash and
+  zip files too; Firefox and Safari hand over the files to be looked at, and the app offers
+  nothing that would change them (`FileSource.readOnly`). A browser tells neither the room on
+  the disk nor when a folder was changed, and a copy has the time it was made. A file opens in
+  a tab, web pages and SVGs as their text, since the tab belongs to the site. The right mouse
+  button picks a file, as a long press does. `FolderSourceTest` on the browser's own storage,
+  in Chrome and Firefox.
 
 ### W5 · Weather
 

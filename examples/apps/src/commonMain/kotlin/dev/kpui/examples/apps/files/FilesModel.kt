@@ -47,7 +47,13 @@ interface FilesPlatform {
 
     /** Offers [items] to other apps. */
     fun share(items: List<FileItem>) {}
+
+    /** Where else there are files to show, listed under the storage; what it reads must be `state`. */
+    val places: List<FilesPlace> get() = emptyList()
 }
+
+/** Other files than the storage's, which the host shows in its place: [open] does it, and throws where it fails. */
+class FilesPlace(val name: String, val about: String, val open: suspend () -> Unit)
 
 /**
  * The files app of APPS-ROADMAP.md (W4): the storage's folders, the categories and recent files
@@ -76,6 +82,10 @@ class FilesModel(
 
     /** How much room there is; `null` while it is read. */
     var space: Space? by state(null)
+        private set
+
+    /** Whether the system says how much room there is; the start counts the files where it does not. */
+    var knowsSpace: Boolean by state(true)
         private set
 
     /** The folders read so far, by path; a folder not in it is being read. */
@@ -181,7 +191,9 @@ class FilesModel(
         indexJob = launch {
             index = runCatching { source.all() }.getOrDefault(emptyList())
         }
-        launch { space = runCatching { source.space() }.getOrNull() }
+        launch {
+            runCatching { source.space() }.onSuccess { knowsSpace = it != null }.getOrNull().let { space = it }
+        }
         launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
     }
 
@@ -305,6 +317,19 @@ class FilesModel(
         // Not even asked: a made-up file has a name and a size and nothing in it.
         else if (source.madeUp) show("A made-up file, with nothing in it to open")
         else if (!platform.open(item)) show("No app on this device can open \"${item.name}\"")
+    }
+
+    /** Goes to other files than these. */
+    fun open(place: FilesPlace) {
+        launch {
+            try {
+                place.open()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(reasonOf(e))
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -505,7 +530,7 @@ class FilesModel(
     }
 
     /** Whether [item] is a zip file the app unpacks itself. */
-    fun canExtract(item: FileItem): Boolean = !item.folder && item.name.endsWith(".zip", ignoreCase = true)
+    fun canExtract(item: FileItem): Boolean = !readOnly && !item.folder && item.name.endsWith(".zip", ignoreCase = true)
 
     /** Unpacks the zip file [item] into a folder beside it. */
     fun extract(item: FileItem) {
@@ -595,6 +620,15 @@ class FilesModel(
 
     /** The storage's name, for the path bar and the start. */
     val storageName: String get() = source.name
+
+    /** Whether nothing here can be changed. */
+    val readOnly: Boolean get() = source.readOnly
+
+    /** The folder that downloads go to, or `null`. */
+    val downloads: String? get() = source.downloads
+
+    /** Where else there are files to show. */
+    val places: List<FilesPlace> get() = platform.places
 
     override fun release() {
         nav.release()
