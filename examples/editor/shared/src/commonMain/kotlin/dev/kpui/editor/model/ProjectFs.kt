@@ -88,12 +88,21 @@ interface ProjectFs {
      */
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
 
+    /**
+     * Whether every folder of a project can be watched: not where each one is a message to
+     * another machine, or where nothing can be watched at all.
+     */
+    val watchesProjects: Boolean get() = false
+
     /** What Git knows about the files here; `null`, as by default, where nobody can ask it. */
     val git: Git? get() = null
 }
 
-/** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */
-data class FsEntry(val name: String, val path: String, val isDirectory: Boolean)
+/**
+ * An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is
+ * a folder; [isLink] where that is known and it is a link to one somewhere else.
+ */
+data class FsEntry(val name: String, val path: String, val isDirectory: Boolean, val isLink: Boolean = false)
 
 /** Why a file is not read by [ProjectFs.readBytes] that may have [atMost] bytes and has more. */
 fun largerThan(atMost: Int): String = "it is larger than ${fileSize(atMost.toLong())}"

@@ -31,6 +31,7 @@ internal class MemoryFs(vararg files: Pair<String, String>) : ProjectFs {
         changed(path)
     }
 
+    override var watchesProjects = false
     val watchers = HashMap<String, MutableList<(String) -> Unit>>()
 
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {

@@ -1,6 +1,7 @@
 package dev.kpui.editor.model.lsp
 
 import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.NioProjectFs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -31,6 +32,26 @@ class InstalledServersTest {
             repeat(4) { lsp.document.backspace() }
             lsp.document.type("1")
             withTimeout(20_000) { while (lsp.diagnostics.any { "not assignable" in it.message }) delay(50) }
+        }
+    }
+
+    @Test
+    fun aFileAnotherProgramWritesChangesTheProblems() {
+        // The library is not open here, and what it exports comes and goes, as with another branch.
+        val source = "import { twice } from \"./lib\";\n\ntwice(3);\n"
+        withServer("TypeScript 7", "main.ts", mapOf("main.ts" to source, "tsconfig.json" to "{}")) { lsp ->
+            lsp.waitForError("./lib")
+            val lib = File(File(lsp.path).parentFile, "lib.ts")
+            lib.writeText(LIB)
+            withTimeout(20_000) { while (lsp.diagnostics.isNotEmpty()) delay(50) }
+            lib.writeText(LIB.replace("twice", "thrice"))
+            lsp.waitForError("twice")
+        }
+        val main = "package main\n\nfunc main() {\n\ttwice(3)\n}\n"
+        withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to main)) { lsp ->
+            lsp.waitForError("twice")
+            File(File(lsp.path).parentFile, "lib.go").writeText("package main\n\nfunc twice(x int) int { return 2 * x }\n")
+            withTimeout(20_000) { while (lsp.diagnostics.isNotEmpty()) delay(50) }
         }
     }
 
@@ -94,7 +115,7 @@ class InstalledServersTest {
             for ((path, text) in files) File(folder, path).apply { parentFile.mkdirs() }.writeText(text)
             runBlocking {
                 val scope = CoroutineScope(coroutineContext + SupervisorJob())
-                val service = LanguageService(folder.path, ProcessLspTransport.defaults { }) { scope }
+                val service = LanguageService(folder.path, ProcessLspTransport.defaults { }, files = NioProjectFs) { scope }
                 try {
                     val path = File(folder, open).path
                     val lsp = service.attach(path, Document(files.getValue(open)))!!

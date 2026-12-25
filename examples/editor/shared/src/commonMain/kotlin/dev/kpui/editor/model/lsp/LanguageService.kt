@@ -1,6 +1,7 @@
 package dev.kpui.editor.model.lsp
 
 import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Rope
 import kotlinx.coroutines.CancellationException
@@ -63,11 +64,15 @@ sealed class ServerState {
  * Paths are the [dev.kpui.editor.model.ProjectFs]'s; [uris] turns them into the protocol's
  * URIs and back. [scope] gives the scope the connections run in, asked for when the first
  * server starts (in the editor, the UI dispatcher's, which exists only once a window does).
+ *
+ * Where the project's files can all be watched ([files], [ProjectFs.watchesProjects]), a server
+ * that wants to hears of each that changes on the disk, whoever wrote it.
  */
 class LanguageService(
     private val rootPath: String,
     private val specs: List<LanguageServerSpec>,
     private val uris: FileUris = FileUris,
+    private val files: ProjectFs? = null,
     private val scope: () -> CoroutineScope,
 ) {
     /** Called when the state of a server changes, on the scope's dispatcher. */
@@ -103,6 +108,19 @@ class LanguageService(
 
     private val servers = HashMap<LanguageServerSpec, Server>()
     private var started: CoroutineScope? = null
+    private var watch: ProjectWatch? = null
+
+    /** How long changes on the disk are gathered before the servers hear of them. Tests set it to 0. */
+    var watchPauseMillis: Long = 200
+
+    // Begins when the first server asks: going through a large project is not for nothing.
+    private fun watchFiles() {
+        val fs = files ?: return
+        if (watch != null) return
+        watch = ProjectWatch(fs, rootPath, started ?: return, watchPauseMillis) { changes ->
+            for (server in servers.values) server.client?.filesChanged(changes)
+        }.also { it.start() }
+    }
 
     /** The state of the server for files like [path], or `null` when there is none for them or it has not been asked for. */
     fun stateFor(path: String): ServerState? = specs.firstOrNull { it.handles(path) }?.let { servers[it]?.state }
@@ -143,6 +161,8 @@ class LanguageService(
 
     /** Stops every server. */
     suspend fun stop() {
+        watch?.close()
+        watch = null
         for (server in servers.values.toList()) server.client?.stop()
         servers.clear()
     }
@@ -250,7 +270,7 @@ class LanguageService(
                 state = ServerState.Failed("${spec.name} is not installed", spec.help, isMissing = true)
                 return
             }
-            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), spec.settings(rootPath))
+            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), spec.settings(rootPath), files?.watchesProjects == true)
             lsp.onDiagnostics = { uri, found ->
                 published[uri] = found
                 compare(uri)
@@ -258,6 +278,7 @@ class LanguageService(
             }
             lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
             lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
+            lsp.onWatchFiles = ::watchFiles
             lsp.onDiagnosticsRefresh = { for (document in documents) document.checkSoon() }
             lsp.onClose = {
                 if (start == starts) {

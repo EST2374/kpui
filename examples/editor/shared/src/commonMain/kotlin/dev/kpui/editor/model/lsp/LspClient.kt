@@ -25,6 +25,8 @@ class LspClient(
     private val rootName: String = rootUri.substringAfterLast('/'),
     /** What to tell the server when it asks for settings, by section, as maps in maps. */
     private val settings: Map<String, Any?> = emptyMap(),
+    /** Whether [filesChanged] will be called, so that a server need not watch the disk itself. */
+    private val tellsFiles: Boolean = false,
 ) {
     private val rpc = JsonRpc(transport)
 
@@ -58,6 +60,12 @@ class LspClient(
     /** Called when the server asks for the problems of its files to be asked for again (`workspace/diagnostic/refresh`). */
     var onDiagnosticsRefresh: () -> Unit = {}
 
+    /** Called when the server begins to want to hear of files that change on the disk. */
+    var onWatchFiles: () -> Unit = {}
+
+    // What the server wants to hear of, by the name it gave to its wish.
+    private val wishes = HashMap<String, List<FileWish>>()
+
     /** Called once when the connection ends, whether the server stopped or [stop] was called. */
     var onClose: () -> Unit
         get() = rpc.onClose
@@ -88,7 +96,20 @@ class LspClient(
                     val section = item["section"].asString()
                     if (section.isNullOrEmpty()) settings.takeIf { it.isNotEmpty() } else section.split('.').fold<String, Any?>(settings) { found, name -> found[name] }
                 } ?: emptyList<Any?>()
-                "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create" -> null
+                "window/workDoneProgress/create" -> null
+                "client/registerCapability" -> {
+                    for (one in params["registrations"].asList() ?: emptyList()) {
+                        if (one["method"].asString() != WATCHED_FILES) continue
+                        wishes[one["id"].asString() ?: continue] = one["registerOptions"]["watchers"].asList()?.mapNotNull { FileWish.from(it, FileUris::pathOf) } ?: emptyList()
+                        onWatchFiles()
+                    }
+                    null
+                }
+                "client/unregisterCapability" -> {
+                    // The protocol itself has the word spelled wrong.
+                    for (one in params["unregisterations"].asList() ?: emptyList()) wishes.remove(one["id"].asString())
+                    null
+                }
                 "workspace/workspaceFolders" -> listOf(mapOf("uri" to rootUri, "name" to rootName))
                 "workspace/applyEdit" -> {
                     val edit = WorkspaceEdit.from(params["edit"])
@@ -115,7 +136,7 @@ class LspClient(
             "clientInfo" to mapOf("name" to "kpui Editor"),
             "rootUri" to rootUri,
             "workspaceFolders" to listOf(mapOf("uri" to rootUri, "name" to rootName)),
-            "capabilities" to CLIENT_CAPABILITIES,
+            "capabilities" to if (tellsFiles) TELLING_CAPABILITIES else CLIENT_CAPABILITIES,
         ))
         capabilities = ServerCapabilities(result["capabilities"])
         serverName = result["serverInfo"]["name"].asString()
@@ -145,6 +166,13 @@ class LspClient(
         params["textDocument"] = mapOf("uri" to uri)
         if (capabilities.saveWithText) params["text"] = text()
         rpc.notify("textDocument/didSave", params)
+    }
+
+    /** Tells the server of those of [changes] on the disk that it wants to hear of. */
+    fun filesChanged(changes: List<FileChange>) {
+        val wished = changes.filter { change -> wishes.values.any { list -> list.any { it.covers(change) } } }
+        if (wished.isEmpty()) return
+        rpc.notify(WATCHED_FILES, mapOf("changes" to wished.map { mapOf("uri" to FileUris.uriOf(it.path), "type" to it.kind.number) }))
     }
 
     /** Tells the server that the document at [uri] is closed; the file on disk is what counts again. */
@@ -307,7 +335,9 @@ class LspClient(
         /** The protocol's number for a message that is an error. */
         const val ERROR = 1
 
-        private val CLIENT_CAPABILITIES = mapOf(
+        private const val WATCHED_FILES = "workspace/didChangeWatchedFiles"
+
+        private val CLIENT_CAPABILITIES: Map<String, Map<String, Any?>> = mapOf(
             "general" to mapOf("positionEncodings" to listOf("utf-16")),
             "workspace" to mapOf(
                 "workspaceFolders" to true,
@@ -357,6 +387,10 @@ class LspClient(
                 "diagnostic" to mapOf("dynamicRegistration" to false, "relatedDocumentSupport" to false),
             ),
         )
+
+        // Said only where it is true: some servers watch the disk themselves for an editor that does not.
+        private val TELLING_CAPABILITIES = CLIENT_CAPABILITIES + ("workspace" to CLIENT_CAPABILITIES.getValue("workspace") +
+            ("didChangeWatchedFiles" to mapOf("dynamicRegistration" to true, "relativePatternSupport" to true)))
     }
 }
 

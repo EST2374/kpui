@@ -388,7 +388,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var serversChanged by state(0)
 
     /** The project's language servers. */
-    val languages = LanguageService(root, servers) {
+    val languages = LanguageService(root, servers, files = fs) {
         CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { serverScope = it }
     }
 

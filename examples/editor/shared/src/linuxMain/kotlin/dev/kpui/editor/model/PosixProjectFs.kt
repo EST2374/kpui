@@ -43,6 +43,7 @@ import platform.linux.posix_spawn_file_actions_destroy
 import platform.linux.posix_spawn_file_actions_init
 import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
+import platform.posix.DT_LNK
 import platform.posix.DT_REG
 import platform.posix.EEXIST
 import platform.posix.EINTR
@@ -102,7 +103,7 @@ object PosixProjectFs : ProjectFs {
                     DT_REG -> false
                     else -> isDirectory(child)
                 }
-                entries.add(FsEntry(name, child, folder))
+                entries.add(FsEntry(name, child, folder, isLink = folder && type == DT_LNK))
             }
         } finally {
             closedir(dir)
@@ -271,6 +272,8 @@ object PosixProjectFs : ProjectFs {
         if (fd >= 0) CoroutineScope(Dispatchers.IO).launch { deliver(fd) }
         fd
     }
+
+    override val watchesProjects: Boolean get() = events >= 0
 
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? {
         val fd = events

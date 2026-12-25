@@ -33,7 +33,7 @@ object NioProjectFs : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
         saying("Cannot list", path) {
             Files.list(Paths.get(path)).use { entries ->
-                entries.map { FsEntry(it.name, it.toString(), it.isDirectory()) }.toList()
+                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.toString(), it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
             }.sortedForListing()
         }
     }
@@ -149,6 +149,8 @@ object NioProjectFs : ProjectFs {
         }
     }
 
+    override val watchesProjects: Boolean get() = true
+
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? {
         val dir = Path.of(folder)
         val key = try {
@@ -201,9 +203,11 @@ object NioProjectFs : ProjectFs {
             }
             val dir = key.watchable() as Path
             for (event in key.pollEvents()) {
-                val name = event.context() as? Path ?: continue
-                val path = dir.resolve(name).toString()
-                listeners[key]?.forEach { it(path) }
+                val name = event.context() as? Path
+                // More at once than are kept, as when another branch is checked out: any of the
+                // folder's files may be among them.
+                val paths = if (name != null) listOf(dir.resolve(name)) else runCatching { Files.list(dir).use { it.toList() } }.getOrDefault(emptyList())
+                for (path in paths) listeners[key]?.forEach { it(path.toString()) }
             }
             key.reset()
         }

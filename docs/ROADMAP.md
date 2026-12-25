@@ -3212,6 +3212,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     in the project's `.venv`. A project's own programs are never started (`InstalledServersTest`, each
     skipped without its server). Not done: servers for shell scripts, YAML, JSON, HTML and CSS, the
     packages of `.venv` for a phone in a computer's project.
+  - [x] Language servers hear of files that change on the disk, whoever writes them: another branch,
+    a build, a package manager (`workspace/didChangeWatchedFiles`, `ProjectWatch`). The project's
+    folders are watched from when the first server asks for it, without what a build writes
+    (`FileIndex.skipped`) and folders behind links. Not done: a phone in a computer's project.
   - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
     tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
     lines that show the levels. The status bar says which. The tab size of the settings counts

@@ -194,4 +194,26 @@ class NioProjectFsTest {
         root.toFile().deleteRecursively()
         Unit
     }
+
+    @Test
+    fun manyFilesAtOnceAreAllReported() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-watch")
+        val names = (1..3_000).map { "File$it.kt" }
+        for (name in names) root.resolve(name).writeText("1")
+        val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val blocked = java.util.concurrent.CountDownLatch(1)
+        // Java keeps 512 events of a folder for one who does not come to fetch them.
+        val watch = NioProjectFs.watch(root.toString()) { path ->
+            blocked.await()
+            seen.add(path.substringAfterLast('/'))
+        }!!
+        for (name in names) root.resolve(name).writeText("22")
+        blocked.countDown()
+        val until = System.nanoTime() + 10_000_000_000
+        while (seen.size < names.size && System.nanoTime() < until) Thread.sleep(20)
+        assertEquals(emptyList(), names - seen)
+        watch.close()
+        root.toFile().deleteRecursively()
+        Unit
+    }
 }
