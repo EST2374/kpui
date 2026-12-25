@@ -41,6 +41,12 @@ interface AppCatalog {
     fun apps(): List<LauncherApp>
 
     /**
+     * Whether the app [id], which is not in [apps], is installed all the same and will be back:
+     * it is on a memory card that is not in the phone, or not ready yet after a start.
+     */
+    fun isAbsent(id: String): Boolean = false
+
+    /**
      * Whether the work profile is paused: its apps do not run and say nothing until it is turned
      * on again. `null` where there is no such profile, or none that the launcher may pause.
      */
@@ -819,6 +825,10 @@ class LauncherModel(
         if (looks.isNotEmpty()) catalog.useOwnIcons(ownIcons())
     }
 
+    // What stands in for the apps that are installed and not there ([AppCatalog.isAbsent]), by id;
+    // `null` for one that is gone. Asked once for each reading of the apps.
+    private val absent = HashMap<String, LauncherApp?>()
+
     // The apps as the catalog last had them, by their own names.
     private var ownApps: List<LauncherApp> = emptyList()
 
@@ -826,10 +836,14 @@ class LauncherModel(
     var apps by state(readApps())
         private set
 
+    /** Whether the app [id] is on a memory card that is not there: its place shows it cannot be opened now. */
+    fun isAbsent(id: String): Boolean = !isPin(id) && apps.none { it.id == id } && app(id) != null
+
     private fun ownIcons(): Map<String, OwnIcon> = looks.mapNotNull { (id, look) -> look.icon?.let { id to it } }.toMap()
 
     private fun readApps(): List<LauncherApp> {
         ownApps = catalog.apps()
+        absent.clear()
         return namedApps()
     }
 
@@ -1434,7 +1448,7 @@ class LauncherModel(
         if (drawerFolders.values.any { folder -> folder.apps.any { app(it) == null } }) {
             changeDrawer(drawerIds, drawerFolders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { app(it) != null }) })
         }
-        kids.keepOnly(apps.mapTo(HashSet()) { it.id })
+        kids.keepOnly(kids.apps.filterTo(HashSet()) { app(it) != null })
         choices.appsChanged()
         refreshPins()
     }
@@ -2832,8 +2846,13 @@ class LauncherModel(
     }
 
     private fun app(id: String): LauncherApp? = when {
-        !isPin(id) -> apps.firstOrNull { it.id == id }
+        !isPin(id) -> apps.firstOrNull { it.id == id } ?: absentApp(id)
         else -> pins.firstOrNull { it.id == id } ?: if (pinsKnown) null else LauncherApp(id, label = "Shortcut", hue = 0f)
+    }
+
+    private fun absentApp(id: String): LauncherApp? {
+        if (id !in absent) absent[id] = if (catalog.isAbsent(id)) LauncherApp(id, label = looks[id]?.name ?: "On the SD card", hue = 0f) else null
+        return absent[id]
     }
 
     /** The saved dock if there is one, else [fallback], else the first apps; without uninstalled apps. */
@@ -3076,13 +3095,20 @@ class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
     /** The ids of the apps launched so far, oldest first; a shortcut as `app#shortcut`. */
     val launched = ArrayList<String>()
 
+    /** The ids of the apps that are on a memory card which is not in the phone. */
+    var onMissingCard: Set<String> = emptySet()
+
     /** The ids of the apps the user asked to uninstall. */
     val uninstalled = ArrayList<String>()
 
     /** The labels of the apps that a work profile has too; there is none while this is empty. */
     var workLabels: List<String> = emptyList()
 
-    override fun apps(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
+    override fun apps(): List<LauncherApp> = installed().filter { it.id !in onMissingCard }
+
+    override fun isAbsent(id: String): Boolean = id in onMissingCard
+
+    private fun installed(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
         LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f, icon = icons[idOf(label)])
     } + kpuiApps.filter { it.id != kpuiId(AppJob.Home) && it.id != kpuiId(AppJob.Keyboard) } + workLabels.map { label ->
         LauncherApp(id = idOf(label) + WORK, label = label, hue = (sampleLabels.indexOf(label) * 47f) % 360f, icon = icons[idOf(label)], isWork = true)

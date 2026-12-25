@@ -507,6 +507,19 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         }
     }
 
+    override fun isAbsent(id: String): Boolean {
+        val name = componentOf(id)?.packageName ?: return false
+        val user = userOf(context, id) ?: return false
+        fun info(flags: Int): ApplicationInfo? = try {
+            if (Build.VERSION.SDK_INT >= 26) launcherApps.getApplicationInfo(name, flags, user) else context.packageManager.getApplicationInfo(name, flags)
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
+        }
+        // Its files are gone, or it would be found without the flag, but nobody uninstalled it.
+        val known = info(PackageManager.MATCH_UNINSTALLED_PACKAGES) ?: return false
+        return known.enabled && known.flags and ApplicationInfo.FLAG_INSTALLED != 0 && info(0) == null
+    }
+
     /** [icon] with the system's sign for [profile], a small briefcase for one for work. */
     private fun badged(icon: Image, profile: UserHandle): Image {
         val plain = BitmapDrawable(context.resources, icon.platformImage as Bitmap)
@@ -668,7 +681,11 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
             // SecurityException, IllegalStateException for a shortcut): the home screen stays.
-            tell(context, "${app.label} cannot be opened. It may have been removed or turned off")
+            tell(
+                context,
+                if (isAbsent(app.id)) "This app is on an SD card that is not in the phone, or not ready yet"
+                else "${app.label} cannot be opened. It may have been removed or turned off",
+            )
         }
     }
 

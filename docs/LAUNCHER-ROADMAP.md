@@ -90,6 +90,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   under keys of their own, and a version number lets a later layout read an older one.
 - A full dock no longer drops its last app without asking. "Add to dock" is disabled there and
   says "Dock is full". Ids of apps that were uninstalled are dropped on load.
+  Those of apps on a memory card that is not there, or not ready yet after a start, stay: their
+  places show a card until it is back (`AppCatalog.isAbsent`).
 - Tests: `LauncherTest`. A change to the dock survives a new model on the same store, a broken or
   older text falls back to the default dock, a full dock refuses another app.
 - On the phone: change the dock, kill the process (`am force-stop`), start it again, and the

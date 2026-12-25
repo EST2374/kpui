@@ -1996,7 +1996,7 @@ class LauncherView(
                 model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
                 else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
             }
-            if (!model.isPin(app.id)) item("Name and icon", icon = menuIcon(AppIcons.Edit)) { model.openAppLook(app) }
+            if (!model.isPin(app.id) && !model.isAbsent(app.id)) item("Name and icon", icon = menuIcon(AppIcons.Edit)) { model.openAppLook(app) }
             item("App info", icon = menuIcon(InfoIcon)) { model.showDetails(app) }
             if (model.menuCanUninstall) item("Uninstall", danger = true, icon = menuIcon(TrashIcon)) { model.uninstall(app) }
         }
@@ -2174,6 +2174,11 @@ class LauncherView(
     private fun ParentElement.appGlyph(app: LauncherApp, side: Px, image: Image? = app.icon) {
         if (image != null) {
             img(image) { size(side); flexNone() }
+        } else if (model.isAbsent(app.id)) {
+            div {
+                size(side); flexNone(); center(); iconCorners(side); bg(Color.White.withAlpha(0.2f))
+                icon(CardIcon) { size((side.value * 0.5f).px); stroke(1.8f); color(Color.White) }
+            }
         } else {
             cover(app.label, app.hue, app.hue + 40f, side).iconCorners(side)
         }
@@ -2241,7 +2246,6 @@ class LauncherView(
         }
     }
 
-    /** Whether this click ends a long press, a drag or a swipe and is no tap; it is taken. */
     // -----------------------------------------------------------------------------------------
     // Presses: tap, long press, swipes and drags
     // -----------------------------------------------------------------------------------------
@@ -2528,6 +2532,7 @@ class LauncherView(
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val DockIcon = "M6 3h12v18H6zM9 17h6"
         const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
+        const val CardIcon = "M7 21h10a2 2 0 0 0 2-2V8l-5-5H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2zM9 7v3M12 7v3"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PauseIcon = "M9 5v14M15 5v14"

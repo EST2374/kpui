@@ -2478,6 +2478,46 @@ class LauncherTest {
         assertTrue(model.drawerOpen, "back closes the folder, not the drawer")
     }
 
+    // Apps on a memory card
+
+    @Test
+    fun appsOnAMissingCardKeepTheirPlaces() {
+        val maps = "sample.maps"
+        val phone = "sample.phone"
+        val store = MemoryStore()
+        val first = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        model.kids.toggle(maps)
+        val dock = model.dockIds
+        val pages = model.pages
+        assertTrue(phone in dock && pages.any { maps in it })
+
+        catalog.onMissingCard = setOf(maps, phone)
+        model.refresh()
+        host.renderPng()
+        assertEquals(dock, model.dockIds)
+        assertEquals(pages, model.pages)
+        assertTrue(window.shows("On the SD card"))
+        assertTrue(model.apps.none { it.id == maps }, "the drawer has only what can be opened")
+        picture("sd-card-missing")
+        assertEquals(listOf(maps), model.kidsApps.map { it.id })
+        model.openMenu(model.kidsApps.single(), Point(100f, 300f))
+        host.renderPng()
+        assertTrue(window.shows("Remove from home") && !window.shows("Name and icon"))
+        model.closeMenu()
+
+        // The phone was started, and the launcher is there before the card is.
+        first.refresh()
+        first.startEditing()
+        first.addPage()
+        val later = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        assertEquals(dock, later.dockIds)
+        assertEquals(pages.first(), later.pages.first())
+        catalog.onMissingCard = emptySet()
+        later.refresh()
+        assertEquals("Phone", later.dock.first().label)
+        assertFalse(later.isAbsent(phone))
+    }
+
     // Work apps
 
     @Test
