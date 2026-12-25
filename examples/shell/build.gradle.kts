@@ -45,6 +45,12 @@ kotlin {
             )
         }
 
+        // The widget "Weather in 3D" is the weather app's own scene, in the same way.
+        commonMain {
+            kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
+            kotlin.include("dev/kpui/shell/**", "**/JavaLang.kt")
+            kotlin.include(listOf("DayScene", "DayStage", "WeatherKind", "*Models").map { "dev/kpui/examples/apps/weather/$it.kt" })
+        }
         commonMain.dependencies {
             implementation(project(":kpui-native"))
             implementation(project(":kpui-components"))

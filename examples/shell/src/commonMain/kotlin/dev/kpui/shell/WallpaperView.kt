@@ -126,7 +126,7 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         val weather = model.weather
         val arranging = model.arranging
         // Nothing to show is nothing at all, not an empty box; but its place can be chosen.
-        val empty = which == DesktopWidget.Media && media == null || which == DesktopWidget.Weather && weather == null
+        val empty = which == DesktopWidget.Media && media == null || (which == DesktopWidget.Weather || which == DesktopWidget.Scene) && weather == null
         if (empty && !arranging) return
         div {
             val palette = theme.palette
@@ -150,6 +150,9 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
                 row(); center(); bg(palette.window.withAlpha(0.85f)); text(which.label)
                 return@div
             }
+            val ground = model.widgetGround
+            // The wallpaper may be as light, or as dark, as the letters are.
+            if (ground != WidgetGround.Full) textShadow(palette.window.withAlpha(0.8f), blur = 6.px)
             if (which == DesktopWidget.Clock) {
                 val now = model.clock
                 col(); itemsCenter(); justifyCenter()
@@ -157,14 +160,25 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
                 text("${WEEKDAYS[now.weekday]}, ${now.day} ${MONTHS[now.month - 1]}") { size(18.px) }
                 return@div
             }
-            row(); itemsCenter(); gap(14.px); px(14.px); drop(20f); bg(palette.window.withAlpha(0.85f)); border(1.px, palette.border.withAlpha(0.7f))
+            if (which == DesktopWidget.Scene) {
+                child("scene", { SceneView(model, screen) })
+                return@div
+            }
+            if (which == DesktopWidget.Animation) {
+                child("animation", { AnimationView(model, screen) })
+                return@div
+            }
+            row(); itemsCenter(); gap(14.px); px(14.px); drop(20f)
+            if (ground != WidgetGround.None) { bg(palette.window.withAlpha(ground.alpha)); border(1.px, palette.border.withAlpha(ground.alpha * 0.8f)) }
+            // Without a ground only the strongest colour is sure to be seen.
+            val quiet = if (ground == WidgetGround.None) palette.text else palette.textMuted
             if (which == DesktopWidget.Weather && weather != null) {
-                icon(weatherIcon(weather.code, weather.day)) { size(36.px); stroke(1.4f); color(palette.accent) }
-                div { col(); flex1(); minW(0.px); text("${weather.temperature} °C, ${weatherText(weather.code).lowercase()}") { weight(FontWeight.Medium); ellipsis() }; muted(weather.place) { ellipsis() } }
+                icon(weatherIcon(weather.code, weather.day)) { size(36.px); stroke(1.4f); color(if (ground == WidgetGround.None) palette.text else palette.accent) }
+                div { col(); flex1(); minW(0.px); text("${weather.temperature} °C, ${weatherText(weather.code).lowercase()}") { weight(FontWeight.Medium); ellipsis() }; muted(weather.place) { color(quiet); ellipsis() } }
             }
             if (which == DesktopWidget.Media && media != null) {
                 picture(model.system, media.art, media.title, 46f)
-                div { col(); flex1(); minW(0.px); text(media.title) { weight(FontWeight.Medium); ellipsis() }; muted(media.artist) { ellipsis() } }
+                div { col(); flex1(); minW(0.px); text(media.title) { weight(FontWeight.Medium); ellipsis() }; muted(media.artist) { color(quiet); ellipsis() } }
                 iconButton(if (media.playing) ShellIcons.Pause else ShellIcons.Play, if (media.playing) "Pause" else "Play", filled = true) { id("desktop play"); onClick { model.media(MediaCommand.PlayPause) } }
                 iconButton(ShellIcons.Next, "Next", filled = true) { id("desktop next"); onClick { model.media(MediaCommand.Next) } }
             }
@@ -178,6 +192,8 @@ internal fun Div.placeWidget(which: DesktopWidget, at: Pair<Float, Float>, size:
         DesktopWidget.Clock -> 420f to 150f
         DesktopWidget.Weather -> 260f to 72f
         DesktopWidget.Media -> 360f to 72f
+        DesktopWidget.Scene -> 520f to 300f
+        DesktopWidget.Animation -> 280f to 280f
     }
     absolute(); w(width.px); h(height.px)
     left((at.first * size.width - width / 2).px); top((at.second * size.height - height / 2).px)

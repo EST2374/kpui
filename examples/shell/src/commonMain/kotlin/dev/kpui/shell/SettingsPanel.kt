@@ -44,12 +44,33 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         box("Desktop") {
             switchRow("dock switch", "Dock", model.dock) { model.toggleDock() }
             for (widget in DesktopWidget.entries) switchRow("widget ${widget.name}", widget.label, widget in model.desktop) { model.toggleWidget(widget) }
+            if (DesktopWidget.Animation in model.desktop) animations()
+            // The clock has none, and an animation brings its own.
+            if (model.desktop.keys.any { it != DesktopWidget.Clock && it != DesktopWidget.Animation }) div {
+                row(); itemsCenter(); gap(10.px)
+                text("Background of the widgets") { flex1() }
+                segmentedButton(WidgetGround.entries, model.widgetGround, label = { it.title }, style = { id("widget ground"); label("Background of the widgets"); w(210.px) }) { model.chooseWidgetGround(it) }
+            }
             if (model.desktop.isNotEmpty()) div {
                 row(); itemsCenter(); gap(10.px)
                 muted(if (model.arranging) "Drag them on a workspace without windows." else "They stay where they are until you arrange them.") { flex1(); minW(0.px) }
                 button(if (model.arranging) "Done" else "Arrange widgets") { id("arrange"); flexNone(); onClick { model.arrangeWidgets(!model.arranging) } }
             }
         }
+    }
+
+    /** Which Lottie plays on the desktop. */
+    private fun Div.animations() = div {
+        col(); gap(8.px)
+        div {
+            row(); wrap(); gap(6.px)
+            for (name in listOf("") + model.animations) chip(if (name.isEmpty()) "Sunset" else name.substringBeforeLast('.'), selected = name == model.animation) {
+                id("animation-$name")
+                onClick { model.chooseAnimation(name) }
+            }
+        }
+        if (model.animationFailed) text("${model.animation} is not a Lottie that can be read") { size(12.px); color(theme.palette.danger) }
+        muted("Lottie files (.json) for it go into ${model.animationFolder}")
     }
 
     private fun Div.scheme(scheme: String) = chip(scheme, selected = scheme == model.scheme) {

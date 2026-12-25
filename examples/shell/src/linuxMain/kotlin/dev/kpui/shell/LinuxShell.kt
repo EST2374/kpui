@@ -97,6 +97,9 @@ internal class LinuxShell : ShellSystem {
             val widget = DesktopWidget.entries.find { it.name == name } ?: return@mapNotNull null
             widget to ((x.toFloatOrNull() ?: widget.x) to (y.toFloatOrNull() ?: widget.y))
         }.toMap()
+        WidgetGround.entries.find { it.name == saved["widgetGround"] }?.let { model.widgetGround = it }
+        saved["animation"]?.let { model.animation = it }
+        model.animationFolder = animationFolder.replaceFirst(home, "~")
         useLocalNames()
         model.clock = now()
     }
@@ -185,6 +188,8 @@ internal class LinuxShell : ShellSystem {
         if (locker == null) scope.launch { guardSession() }
         model.followNight()
         setIdle(model.idleLock, model.idleOff)
+        watchAway(model.desktop.keys.any { it.moves })
+        if (DesktopWidget.Animation in model.desktop) model.readAnimation()
         if (backlight == null) aside { findMonitorLights() }
     }
 
@@ -657,6 +662,20 @@ internal class LinuxShell : ShellSystem {
         aside { idle_run(watch) }
     }
 
+    private var watchingAway: CPointer<idle_watch>? = null
+
+    override fun watchAway(on: Boolean) {
+        if (on == (watchingAway != null)) return
+        watchingAway?.let { idle_stop(it) }
+        watchingAway = null
+        model.away = false
+        if (!on) return
+        whenAway = { away -> scope.launch { if (watchingAway != null) model.away = away } }
+        val watch = idle_open(AWAY_MILLIS, 0, staticCFunction { _, idle -> whenAway(idle != 0) }) ?: return
+        watchingAway = watch
+        aside { idle_run(watch) }
+    }
+
     override fun setDark(dark: Boolean?) {
         if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
     }
@@ -745,6 +764,13 @@ internal class LinuxShell : ShellSystem {
     // -----------------------------------------------------------------------------------------
     // Wallpapers and monitors
     // -----------------------------------------------------------------------------------------
+
+    private val animationFolder = (environment("XDG_DATA_HOME") ?: "$home/.local/share") + "/kpui-shell/animations"
+
+    override fun readAnimation(name: String, then: (Lottie?) -> Unit) = aside {
+        val found = if ('/' in name) null else try { readText("$animationFolder/$name")?.let(Lottie::parse) } catch (_: IllegalArgumentException) { null }
+        onUi { then(found) }
+    }
 
     // On a picture's thread: the folder may be on a disk that sleeps, or in the network.
     override fun readWallpapers() {
@@ -853,6 +879,11 @@ internal class LinuxShell : ShellSystem {
             }
             panel == Panel.Monitors -> readMonitors()
             panel == Panel.Wallpapers -> readWallpapers()
+            panel == Panel.Settings -> later {
+                makeDirectories(animationFolder)
+                val found = listFiles(animationFolder).filter { it.endsWith(".json", ignoreCase = true) && !it.startsWith('.') }.sortedBy { it.lowercase() }
+                onUi { model.animations = found }
+            }
             panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
@@ -999,6 +1030,7 @@ internal class LinuxShell : ShellSystem {
         val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
         /** The second of the two times [idle_open] waits for. */
         const val SCREENS_OFF = 1
+        const val AWAY_MILLIS = 30_000
         const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -1026,3 +1058,6 @@ internal class LinuxShell : ShellSystem {
 
 /** What to do when nobody is there any more, or somebody again. C calls it back through a function that can hold nothing itself. */
 private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }
+
+/** The same for [LinuxShell.watchAway]. */
+private var whenAway: (Boolean) -> Unit = {}

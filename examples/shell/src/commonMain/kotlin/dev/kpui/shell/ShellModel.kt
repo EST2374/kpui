@@ -358,7 +358,58 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun toggleWidget(which: DesktopWidget) {
         desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
         if (desktop.isEmpty()) arranging = false
+        if (which.moves) system.watchAway(desktop.keys.any { it.moves })
+        if (which == DesktopWidget.Animation && which in desktop) readAnimation()
         saveDesktop()
+    }
+
+    var widgetGround by state(WidgetGround.Full)
+
+    fun chooseWidgetGround(which: WidgetGround) {
+        widgetGround = which
+        system.save("widgetGround", which.name)
+    }
+
+    /** Nobody touched the keyboard or the pointer for a while; known only while a widget is there that [moves][DesktopWidget.moves]. */
+    var away by state(false)
+
+    /**
+     * Whether the weather's scene and the animation move on [screen]. It costs a picture of the whole background each
+     * time, so only while somebody can see it: no window on the workspace, somebody there, and no
+     * wish to save power. Else it stands still.
+     */
+    fun sceneMoves(screen: String): Boolean {
+        val here = workspaceOn(screen)
+        return !away && profile != "power-saver" && (workspaces.find { it.id == here }?.windows ?: 0) == 0
+    }
+
+    /** The names of the Lottie files somebody put into [animationFolder], and the one that plays; empty for the one that is built in. */
+    var animations by state(emptyList<String>())
+    var animation by state("")
+    var animationFolder by state("")
+
+    private val sunset by lazy { Lottie.parse(SUNSET) }
+    private var ownAnimation by state<Lottie?>(null)
+
+    /** The file that was chosen cannot be read, or is no Lottie. */
+    var animationFailed by state(false)
+        private set
+
+    val animated: Lottie get() = ownAnimation ?: sunset
+
+    fun chooseAnimation(name: String) {
+        animation = name
+        system.save("animation", name)
+        readAnimation()
+    }
+
+    fun readAnimation() {
+        val name = animation
+        if (name.isEmpty()) { ownAnimation = null; animationFailed = false; return }
+        system.readAnimation(name) { found ->
+            // Another one may have been chosen meanwhile.
+            if (name == animation) { ownAnimation = found; animationFailed = found == null }
+        }
     }
 
     /** The widget whose menu is open while [panel] is [Panel.Widget], and which it was after that. */
