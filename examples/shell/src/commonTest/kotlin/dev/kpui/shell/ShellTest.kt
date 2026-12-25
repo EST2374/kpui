@@ -819,6 +819,28 @@ class ShellTest {
         assertEquals("a & b\nlink <3", plainText("<b>a</b> &amp; b<br/><a href=\"x\">link</a> &lt;3"))
     }
 
+    @Test
+    fun markupIsReadAsItWasByPatterns() {
+        assertEquals("a\nb\nc", plainText("a<br>b<BR />c"))
+        assertEquals("1 < 2 > 1, </ 3>", plainText("1 < 2 > 1, </ 3>"))
+        assertEquals("&lt; and <b>", plainText("&amp;lt; and &lt;b&gt;"))
+        // The line's end first, then what is a tag around it.
+        assertEquals("x", plainText("<a <br> >x"))
+        assertEquals("it's \"so\"", plainText("  it&apos;s &quot;so&#39; ".replace("&#39;", "&quot;")))
+        assertEquals("<br", plainText("<br"))
+    }
+
+    @Test
+    fun aTextOfTagsThatNeverEndIsReadAtOnce() {
+        // As patterns each "<a" looked to the text's end for its ">": this took most of a minute, and a hundred times as much ten times as long.
+        val text = "<a".repeat(8_000)
+        val began = kotlin.time.TimeSource.Monotonic.markNow()
+        assertEquals(text, plainText(text))
+        assertEquals("", plainText("<a href='".repeat(8_000) + ">"))
+        assertEquals("&".repeat(8_000), plainText("&".repeat(8_000)))
+        assertTrue(began.elapsedNow().inWholeSeconds < 5, "took ${began.elapsedNow()}")
+    }
+
     private companion object {
         const val MONITORS = """-- Monitors
 
