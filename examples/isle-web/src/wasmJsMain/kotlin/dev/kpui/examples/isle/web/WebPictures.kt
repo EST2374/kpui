@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.pdf.SamplePdf
 import dev.kpui.examples.apps.toolbox.AppIcon
+import kotlin.js.Promise
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -107,6 +108,124 @@ internal fun bytesOf(context: JsAny, width: Int, height: Int): ByteArray = withS
     for (i in out.indices) out[i] = (at + i).loadByte()
     out
 }
+
+/** The bytes of a `Uint8Array`. */
+@OptIn(UnsafeWasmMemoryApi::class)
+internal fun bytesIn(array: JsAny): ByteArray = withScopedMemoryAllocator { allocator ->
+    val out = ByteArray(lengthOf(array))
+    val at = allocator.allocate(out.size)
+    copyBytes(wasmMemory, array, at.address.toInt())
+    for (i in out.indices) out[i] = (at + i).loadByte()
+    out
+}
+
+private fun lengthOf(array: JsAny): Int = js("array.length")
+
+private fun copyBytes(memory: JsAny, array: JsAny, address: Int) { js("new Uint8Array(memory.buffer).set(array, address)") }
+
+/** The picture in the browser's [file] on a canvas, upright and with no side longer than [side]; null where it is none. */
+internal fun drawnWithin(file: JsAny, side: Int): Promise<JsAny?> = js(
+    """createImageBitmap(file).then(picture => {
+        const scale = Math.min(1, side / Math.max(picture.width, picture.height));
+        const paper = new OffscreenCanvas(Math.max(1, Math.round(picture.width * scale)), Math.max(1, Math.round(picture.height * scale)));
+        const context = paper.getContext('2d', { willReadFrequently: true });
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(picture, 0, 0, paper.width, paper.height);
+        picture.close();
+        return context;
+    }, () => null)""",
+)
+
+/** What is drawn on the canvas of [context], for the photo editor. */
+@OptIn(UnsafeWasmMemoryApi::class)
+internal fun pixelsOn(context: JsAny): Pixels {
+    val width = widthOf(context)
+    val height = heightOf(context)
+    val argb = IntArray(width * height)
+    // In strips: the memory a page once took it never gives back.
+    for (top in 0 until height step STRIP) withScopedMemoryAllocator { allocator ->
+        val rows = minOf(STRIP, height - top)
+        val at = allocator.allocate(width * rows * 4)
+        copyRows(wasmMemory, context, at.address.toInt(), top, width, rows)
+        for (i in 0 until width * rows) {
+            val abgr = (at + 4 * i).loadInt()
+            argb[top * width + i] = (abgr and 0xFF00FF00.toInt()) or (abgr and 0xFF shl 16) or (abgr shr 16 and 0xFF)
+        }
+    }
+    return Pixels(width, height, argb)
+}
+
+/** [pixels] as a JPEG file, a `Blob`. */
+@OptIn(UnsafeWasmMemoryApi::class)
+internal fun jpegOf(pixels: Pixels): Promise<JsAny> {
+    val context = newCanvas(pixels.width, pixels.height)
+    for (top in 0 until pixels.height step STRIP) withScopedMemoryAllocator { allocator ->
+        val rows = minOf(STRIP, pixels.height - top)
+        val at = allocator.allocate(pixels.width * rows * 4)
+        for (i in 0 until pixels.width * rows) {
+            val argb = pixels.argb[top * pixels.width + i]
+            (at + 4 * i).storeInt((argb and 0xFF00FF00.toInt()) or (argb and 0xFF shl 16) or (argb shr 16 and 0xFF))
+        }
+        putRows(wasmMemory, context, at.address.toInt(), top, pixels.width, rows)
+    }
+    return blobOf(context)
+}
+
+private const val STRIP = 256
+
+private fun newCanvas(width: Int, height: Int): JsAny = js("new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })")
+
+private fun copyRows(memory: JsAny, context: JsAny, address: Int, top: Int, width: Int, height: Int) {
+    js("new Uint8Array(memory.buffer).set(context.getImageData(0, top, width, height).data, address)")
+}
+
+private fun putRows(memory: JsAny, context: JsAny, address: Int, top: Int, width: Int, height: Int) {
+    js("context.putImageData(new ImageData(new Uint8ClampedArray(memory.buffer.slice(address, address + width * height * 4)), width, height), 0, top)")
+}
+
+private fun blobOf(context: JsAny): Promise<JsAny> = js("context.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })")
+
+/** The JPEG file [blob] with [part], a part of such a file, as its first. */
+@OptIn(UnsafeWasmMemoryApi::class)
+internal fun jpegWith(blob: JsAny, part: ByteArray): JsAny = withScopedMemoryAllocator { allocator ->
+    val at = allocator.allocate(part.size)
+    for (i in part.indices) (at + i).storeByte(part[i])
+    jsJpegWith(wasmMemory, blob, at.address.toInt(), part.size)
+}
+
+private fun jsJpegWith(memory: JsAny, blob: JsAny, address: Int, size: Int): JsAny =
+    js("new Blob([blob.slice(0, 2), memory.buffer.slice(address, address + size), blob.slice(2)], { type: 'image/jpeg' })")
+
+/** A picture out of the video in the browser's [file], covering [width] × [height] pixels or at its own size, on a canvas; null where it cannot be played. */
+internal fun firstPictureOf(file: JsAny, width: Int, height: Int): Promise<JsAny?> = js(
+    """new Promise(done => {
+        const video = document.createElement('video'), address = URL.createObjectURL(file);
+        const answer = context => {
+            clearTimeout(late);
+            video.onloadeddata = video.onseeked = video.onerror = null;
+            video.removeAttribute('src');
+            video.load();
+            URL.revokeObjectURL(address);
+            done(context);
+        };
+        const late = setTimeout(() => answer(null), 10000);
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.onerror = () => answer(null);
+        // The very first picture is often black.
+        video.onloadeddata = () => { video.currentTime = Math.min(1, (video.duration || 0) / 2); };
+        video.onseeked = () => {
+            const scale = Math.min(1, Math.max(width / video.videoWidth, height / video.videoHeight));
+            if (!(scale > 0)) return answer(null);
+            const paper = new OffscreenCanvas(Math.max(1, Math.round(video.videoWidth * scale)), Math.max(1, Math.round(video.videoHeight * scale)));
+            const context = paper.getContext('2d', { willReadFrequently: true });
+            context.drawImage(video, 0, 0, paper.width, paper.height);
+            answer(context);
+        };
+        video.src = address;
+    })""",
+)
 
 private fun copyPixels(memory: JsAny, context: JsAny, address: Int, width: Int, height: Int) {
     js("new Uint8Array(memory.buffer, address, width * height * 4).set(context.getImageData(0, 0, width, height).data)")

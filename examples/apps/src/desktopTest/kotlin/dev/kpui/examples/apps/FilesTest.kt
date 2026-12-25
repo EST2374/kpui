@@ -8,7 +8,6 @@ import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSort
 import dev.kpui.examples.apps.files.FileSource
 import dev.kpui.examples.apps.files.FilesModel
-import dev.kpui.examples.apps.files.FilesPlace
 import dev.kpui.examples.apps.files.FilesPlatform
 import dev.kpui.examples.apps.files.startsWhenOpened
 import dev.kpui.examples.apps.files.FilesScreen
@@ -126,7 +125,7 @@ class FilesTest {
             override suspend fun list(path: String) = disk.list(path).map { if (it.folder) it.copy(modified = 0) else it }
         }
         val model = FilesModel(source, SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {
-            override val places = listOf(FilesPlace("Another folder", "On this device") { opened++ }, FilesPlace("Locked", "On this device") { throw SaidException("It is locked") })
+            override val places = listOf(OpenPlace("Another folder", "On this device") { opened++ }, OpenPlace("Locked", "On this device") { throw SaidException("It is locked") })
         })
         val window = HeadlessWindow(390, 1400, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
         host = window

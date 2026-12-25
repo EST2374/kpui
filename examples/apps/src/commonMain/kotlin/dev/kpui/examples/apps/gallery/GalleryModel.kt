@@ -8,10 +8,13 @@ import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
 import dev.kpui.SavedState
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.reasonOf
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -197,7 +200,7 @@ class GalleryModel(
     fun shareSelected() {
         val items = selection
         if (items.isEmpty()) return
-        launch { source.share(items) }
+        change { source.share(items) }
     }
 
     /** Makes the selection favourites, or no longer when all of it were; selecting ends once it is done. */
@@ -205,7 +208,7 @@ class GalleryModel(
         val items = selection
         if (items.isEmpty()) return
         val on = !items.all { it.favorite }
-        launch {
+        change {
             if (source.favorite(items, on)) {
                 selected = emptySet()
                 read()
@@ -217,7 +220,7 @@ class GalleryModel(
     fun trashSelected() {
         val items = selection
         if (items.isEmpty()) return
-        launch {
+        change {
             if (source.trash(items)) {
                 selected = emptySet()
                 read()
@@ -487,6 +490,22 @@ class GalleryModel(
             delay(NOTICE_MILLIS)
             notice = null
         }
+    }
+
+    // What the source does with the media, which says why where it cannot.
+    private fun change(work: suspend () -> Unit) = launch {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            tell(reasonOf(e))
+        }
+    }
+
+    /** Goes to other media than these. */
+    fun open(place: OpenPlace) {
+        change { place.open() }
     }
 
     /** Takes back what [notice] tells of. */
@@ -831,14 +850,14 @@ class GalleryModel(
     /** Offers the photo shown to other apps. */
     fun share() {
         val item = viewing ?: return
-        launch { source.share(listOf(item)) }
+        change { source.share(listOf(item)) }
     }
 
     /** Makes the photo shown a favourite, or no longer one. */
     fun toggleFavorite() {
         val item = viewing ?: return
         if (trashOpen) return
-        launch { if (source.favorite(listOf(item), !item.favorite)) read() }
+        change { if (source.favorite(listOf(item), !item.favorite)) read() }
     }
 
     /**
@@ -848,7 +867,7 @@ class GalleryModel(
     fun trashShown() {
         val item = viewing ?: return
         if (trashOpen) return
-        launch { if (source.trash(listOf(item))) read() }
+        change { if (source.trash(listOf(item))) read() }
     }
 
     /**
@@ -940,7 +959,7 @@ class GalleryModel(
     fun restoreShown() {
         val item = viewing ?: return
         if (!trashOpen) return
-        launch {
+        change {
             if (source.restore(listOf(item))) {
                 afterTrashChange(item)
                 read()
@@ -952,14 +971,14 @@ class GalleryModel(
     fun deleteShown() {
         val item = viewing ?: return
         if (!trashOpen) return
-        launch { if (source.delete(listOf(item))) afterTrashChange(item) }
+        change { if (source.delete(listOf(item))) afterTrashChange(item) }
     }
 
     /** Empties the trash, everything in it deleted for good once the user confirms. */
     fun emptyTrash() {
         val all = trashed
         if (all.isEmpty()) return
-        launch { if (source.delete(all)) readTrash() }
+        change { if (source.delete(all)) readTrash() }
     }
 
     /** Offers the photo shown as the wallpaper. */
@@ -971,7 +990,7 @@ class GalleryModel(
     /** Offers the photo shown to other apps that open such files. */
     fun openWith() {
         val item = viewing ?: return
-        launch { source.openWith(item) }
+        change { source.openWith(item) }
     }
 
     /** How many days [item] has left in the trash: "29 days", "1 day", "Today". */
@@ -1001,7 +1020,7 @@ class GalleryModel(
     }
 
     private fun readTrash() {
-        launch { trashed = source.trashed() }
+        change { trashed = source.trashed() }
     }
 
     // ---------------------------------------------------------------------------------------

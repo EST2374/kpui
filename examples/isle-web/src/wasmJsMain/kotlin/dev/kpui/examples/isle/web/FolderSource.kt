@@ -56,6 +56,21 @@ internal class FolderSource(
     /** The file at [path] as the browser has it. */
     suspend fun file(path: String): JsAny = folders.file(root, path).answer(path)!!
 
+    /** The first [size] bytes of each file at [paths]; null for one that cannot be read. */
+    suspend fun heads(paths: List<String>, size: Int): List<ByteArray?> {
+        val list = newList()
+        for (path in paths) addTo(list, path)
+        val heads = folders.heads(root, list, size).answer("")!!
+        return List(paths.size) { i -> elementOrNull(heads, i)?.let(::bytesIn) }
+    }
+
+    /** Writes [blob] as a new file in [folder] called [name], or like it where that is taken; returns its path. */
+    suspend fun add(folder: String, name: String, blob: JsAny): String = withContext(NonCancellable) {
+        val to = free(folder, name)
+        orRemoved(to) { folders.writeBlob(root, to, blob).answer(to) }
+        to
+    }
+
     override fun preview(item: FileItem): ImageRequest? {
         if (item.name.substringAfterLast('.', "").lowercase() !in DRAWN) return null
         return object : ImageRequest() {
@@ -203,11 +218,11 @@ internal class FolderSource(
 
     private companion object {
         const val INFO = ".info"
-
-        // What every browser draws; an SVG is a drawing without a size, and some are programs.
-        val DRAWN = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
     }
 }
+
+/** The endings of the pictures that every browser draws; an SVG is a drawing without a size, and some are programs. */
+internal val DRAWN = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 
 private fun inside(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
 
@@ -231,8 +246,12 @@ internal suspend fun Promise<JsAny>.answer(path: String): JsAny? {
 }
 
 /** The picture in the browser's [file], covering [width] × [height] pixels or at its own size; null where it is none. */
-private suspend fun pictureOf(file: JsAny, width: Int, height: Int): Image? {
-    val drawn = drawnOf(file, width, height).await<JsAny?>() ?: return null
+internal suspend fun pictureOf(file: JsAny, width: Int, height: Int): Image? {
+    return imageOn(drawnOf(file, width, height).await<JsAny?>() ?: return null)
+}
+
+/** What is drawn on the canvas of [drawn], a context. */
+internal fun imageOn(drawn: JsAny): Image {
     val bytes = bytesOf(drawn, widthOf(drawn), heightOf(drawn))
     for (i in bytes.indices step 4) {
         val alpha = bytes[i + 3].toInt() and 0xff
@@ -253,15 +272,17 @@ private fun drawnOf(file: JsAny, width: Int, height: Int): Promise<JsAny?> = js(
     }, () => null)""",
 )
 
-private fun widthOf(context: JsAny): Int = js("context.canvas.width")
+internal fun widthOf(context: JsAny): Int = js("context.canvas.width")
 
-private fun heightOf(context: JsAny): Int = js("context.canvas.height")
+internal fun heightOf(context: JsAny): Int = js("context.canvas.height")
 
 private fun elements(list: JsAny): List<JsAny> = List(count(list)) { element(list, it) }
 
 private fun count(list: JsAny): Int = js("list.length")
 
 private fun element(list: JsAny, index: Int): JsAny = js("list[index]")
+
+private fun elementOrNull(list: JsAny, index: Int): JsAny? = js("list[index]")
 
 private fun newList(): JsAny = js("[]")
 
