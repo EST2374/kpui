@@ -218,11 +218,6 @@ class MessagesLinksTest {
         return window to model
     }
 
-    private fun HeadlessWindow.settle() = repeat(3) {
-        advance(16)
-        renderFrame()
-    }
-
     @Test
     fun aPreviewIsLoadedOnlyWhenAskedFor() {
         val links = Links()

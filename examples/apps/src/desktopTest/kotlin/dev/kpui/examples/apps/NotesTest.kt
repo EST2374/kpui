@@ -965,6 +965,43 @@ class NotesTest {
         assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
     }
 
+    // A note can come from somebody else, and "[Our plan](file:///...)" shows only "Our plan".
+    @Test
+    fun aLinkOpensOnlyAWebPageOrAMailAddress() {
+        val opened = ArrayList<String>()
+        val text = "# Links\n\n[Plan](content://dev.kpui.examples.files/secret) and [Garden](https://garden.example.org/plan)\n"
+        val (window, model) = open(
+            store = MemoryNoteStore(listOf(Note("links.md", text, now))),
+            platform = object : NotesPlatform {
+                override fun openLink(url: String) { opened += url }
+            },
+        )
+        model.open(model.notes.single())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.readMode(true)
+        window.advance(0)
+        // The line's first word is the one link, its last word the other.
+        val line = window.find { it.text == "Plan and Garden" && it.isVisible }.single().bounds
+        window.click(line.left + 8f, line.top + line.height / 2)
+        window.advance(0)
+        assertEquals(emptyList(), opened, "an address of the phone's own is not opened")
+        window.click(line.right - 8f, line.top + line.height / 2)
+        window.advance(0)
+        assertEquals(listOf("https://garden.example.org/plan"), opened)
+
+        opened.clear()
+        val web = listOf("http://example.org", "HTTPS://Example.org/a?b=c#d", "mailto:anna@example.org", "MailTo:anna@example.org?subject=Hi")
+        val other = listOf(
+            "file:///data/data/dev.kpui.examples.android/files/notes/a.md", "content://sms/inbox", "intent:#Intent;action=android.intent.action.CALL;end",
+            "tel:0900123456", "javascript:alert(1)", "market://details?id=x", "geo:0,0?q=x", "kpui://settings", "https:example.org", "https://",
+            "mailto:", "example.org", "", " https://example.org", "https://example.org\u0000", "ht\ttps://example.org", "//example.org", ":https://example.org",
+        )
+        for (url in web) assertTrue(NotesModel.opens(url), url)
+        for (url in other) assertFalse(NotesModel.opens(url), url)
+        (web + other).forEach(model::openLink)
+        assertEquals(web, opened)
+    }
+
     /** A platform whose picker answers with [folder], counting how often it was asked. */
     private class ExportPlatform(val folder: suspend () -> NotesFolder?) : NotesPlatform {
         var asked = 0

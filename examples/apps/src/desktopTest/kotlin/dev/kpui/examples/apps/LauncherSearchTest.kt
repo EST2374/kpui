@@ -42,10 +42,7 @@ class LauncherSearchTest {
 
     private fun newModel() = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
 
-    private fun settle() {
-        host.advance(600)
-        host.renderPng()
-    }
+    private fun settle() = host.settle()
 
     private fun labels() = model.visibleApps.map { it.label }
 

@@ -231,8 +231,9 @@ Tests alone are not enough for UI work. After any change that can affect pixels:
 Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
 `WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`). Find what to click by
 what is shown, `clickText("Send")`, `click("id")`, `find { }`, not by coordinates; give a model
-that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and move it with
-`advance`.
+that waits a `VirtualClock` (`kpuiTest { }` around the test, or
+`HeadlessWindow(..., clock = VirtualClock())`), move it with `advance`, and let motion and work on
+other threads end with `settle()`.
 
 ## Git workflow
 

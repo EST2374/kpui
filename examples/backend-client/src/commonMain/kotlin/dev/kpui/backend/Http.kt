@@ -156,6 +156,9 @@ class UrlTransport(
     }
 
     private fun open(path: String, token: String?): HttpURLConnection {
+        // A session kept from before such addresses were refused, or a caller that skipped
+        // Backend.normalize: nothing of it leaves this device.
+        if (Backend.unprotected(base)) throw UnprotectedServerException(base)
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.setRequestProperty("Accept", "application/json, application/problem+json")
         connection.setRequestProperty(CONTRACT_HEADER, CONTRACT)
@@ -165,6 +168,9 @@ class UrlTransport(
         return connection
     }
 }
+
+/** [server] is written with `http://` and is not on this device ([Backend.unprotected]): nothing was sent to it. */
+class UnprotectedServerException(val server: String) : IOException("$server has no https, so nothing is sent to it")
 
 internal fun problemOf(status: Int, body: String): ProblemException {
     val parsed = runCatching { Problem.of(Json.parseObject(body)) }.getOrNull()

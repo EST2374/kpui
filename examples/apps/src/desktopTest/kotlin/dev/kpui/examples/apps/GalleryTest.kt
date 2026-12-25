@@ -1007,13 +1007,6 @@ class GalleryTest {
         advance(50)
     }
 
-    // Lets what glides arrive: an animation starts in the frame that sees its new target.
-    private fun HeadlessWindow.settle() {
-        renderFrame()
-        advance(1000)
-        renderFrame()
-    }
-
     // The viewer's picture nearest the middle of the screen; the grid's thumbnails under it are smaller.
     private fun HeadlessWindow.photo(): Rect =
         pictures().map { it.bounds }.filter { it.width > 150f }.minBy { kotlin.math.abs(it.center.x - 195f) }

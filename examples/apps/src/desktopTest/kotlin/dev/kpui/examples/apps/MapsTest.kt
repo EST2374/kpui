@@ -157,11 +157,6 @@ class MapsTest {
         return Opened(window, model, server, settings)
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     /** Renders until no picture is on its way: tiles are read off the UI thread. */
     private fun HeadlessWindow.loaded() {
         repeat(600) {

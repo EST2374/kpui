@@ -42,4 +42,6 @@ tasks.named<Test>("desktopTest") {
         System.getenv(name)?.let { environment(name, it) }
     }
     inputs.property("backendUrl", System.getenv("KPUI_BACKEND_URL") ?: "")
+    // ClockRequestsTest reads the manifests that hold the clock: a change to one runs it again.
+    inputs.files("../android/src/main/AndroidManifest.xml", "../released-apps/src/clock/AndroidManifest.xml")
 }

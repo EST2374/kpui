@@ -177,7 +177,7 @@ class CalendarViewTest {
         // The clock shows it, apart from its own alarms.
         val clock = ClockModel(SettingsStore.inMemory(), time, RecordedClockPlatform(), RecordedNotifications())
         clock.setLinked(platform.rings)
-        val clockWindow = HeadlessWindow(390, 800, clock = VirtualClock()) { ClockView(clock) }
+        val clockWindow = HeadlessWindow(390, 800, clock = window.clock) { ClockView(clock) }
         clockWindow.advance(0)
         assertTrue(clockWindow.shows("From the calendar"))
         assertTrue(clockWindow.shows("Pack the bag"))

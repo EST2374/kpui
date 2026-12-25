@@ -2145,6 +2145,29 @@ implements kotlinx.coroutines' `Delay`, which that library marks internal; that 
 kotlinx-coroutines-test takes over time, and it spares the library a dependency on a test
 artifact.
 
+A model often exists before its window, and launches at once. An entity therefore looks up
+`Kpui.uiDispatcher` at each `launch` instead of keeping the first it saw, and `kpuiTest { }`
+installs the clock before anything is made; windows made inside take it (`VirtualClock.current`),
+and what was there before comes back at the end.
+
+`HeadlessWindow.settle()` draws frames 16 ms apart, moving frame clock and coroutines together,
+until no frame is asked for and no coroutine works. It leaves out the pixels of the frames on
+the way. A `delay` is not skipped (a ticker would never end) unless it is no longer than a frame,
+which is how a model moves something step by step, and what moves without an end is an
+error after ten seconds of window time. For work on other dispatchers it uses
+`VirtualClock.awaitBackground()`, which has to find that work by itself, since
+`withContext(Dispatchers.IO)` tells the dispatcher it leaves nothing:
+
+- The clock remembers the jobs dispatched on it. `withContext` makes a child job that is also the
+  scope of its coroutine, so its context names the dispatcher; a child on another one is work
+  elsewhere. A child that waits for a coroutine of this clock in turn is left out, as only
+  `advance` moves that on.
+- The work's job ends a moment before its coroutine is dispatched back here (longer for an
+  exception, whose stack trace is put together in between). So a job seen to have work elsewhere
+  counts as away until it is dispatched, ends, or 200 ms have passed, and each coroutine is
+  looked at right after its turn, before quick work can be over.
+- Waiting blocks the thread, which the browser cannot do; `settle()` there ends with the motion.
+
 ## The inspector (roadmap D5)
 
 `window.inspecting = true`, or the action `ToggleInspector` bound to a key

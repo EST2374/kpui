@@ -54,11 +54,6 @@ class FeedbackTest {
         return Form(window, button)
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     @Test
     fun withoutAServiceAReportOpensAsAMailAndNeedsNoAccount() {
         val form = form()

@@ -61,13 +61,6 @@ class GalleryOwnAlbumsTest {
         return window to model
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-        advance(400)
-        renderFrame()
-    }
-
     private fun HeadlessWindow.tap(key: String) {
         click(key)
         settle()

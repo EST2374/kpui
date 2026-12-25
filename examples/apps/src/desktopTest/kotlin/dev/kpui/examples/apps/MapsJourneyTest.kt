@@ -171,15 +171,6 @@ class MapsJourneyTest {
         return Opened(window, model, server)
     }
 
-    private fun HeadlessWindow.settle() {
-        repeat(3) {
-            advance(0)
-            renderFrame()
-        }
-        advance(MOTION)
-        renderFrame()
-    }
-
     private fun HeadlessWindow.answered() {
         advance(Transitous.GAP_MILLIS + 300)
         renderFrame()
@@ -1444,9 +1435,5 @@ class MapsJourneyTest {
             assertTrue(box.y + box.height <= sheetTop, "$key at $box, over the sheet from $sheetTop")
         }
         assertTrue(window.find { it.key == "locate" }.isNotEmpty(), "the crosshair stays")
-    }
-
-    private companion object {
-        const val MOTION = 340L
     }
 }

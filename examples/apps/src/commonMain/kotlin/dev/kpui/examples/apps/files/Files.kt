@@ -207,7 +207,7 @@ private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Window
 class DiskFiles(
     private val root: File,
     override val name: String = "Internal storage",
-    /** Where the disk is read and written; the tests pass `Dispatchers.Unconfined`, which does it at once. */
+    /** Where the disk is read and written; a test's `settle()` waits for it. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /**
      * Makes the picture of a file of a [FileKind]: the host's, which decodes it as its platform

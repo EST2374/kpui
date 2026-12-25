@@ -108,6 +108,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
   way, also when the app was too busy to hear of the last moves, and a flick that catches a `pager`
   still gliding turns the page after the one it was going to.
+- `kpui-core`, `kpui-native`, `kpui-web`: tests that wait by themselves. `HeadlessWindow.settle()`
+  draws frames until nothing moves any more and, on the JVM and the native desktop, waits for
+  what coroutines left to other dispatchers (`VirtualClock.awaitBackground()`). `kpuiTest { }`
+  has a `VirtualClock` in place before the test makes its first model and puts back what was
+  there; windows made inside use it (`VirtualClock.current`). `VirtualClock.runOne()` runs one
+  turn of one coroutine.
+- `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
+  at the entity's first launch. An app that sets it once sees no difference; a test's clock now
+  also reaches a model made before it.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

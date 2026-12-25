@@ -247,15 +247,6 @@ class DeparturesTest {
         error("tiles are still loading")
     }
 
-    private fun HeadlessWindow.settle() {
-        repeat(3) {
-            advance(0)
-            renderFrame()
-        }
-        advance(400)
-        renderFrame()
-    }
-
     // Past the gap a second request waits for.
     private fun HeadlessWindow.answered() {
         advance(Transitous.GAP_MILLIS)

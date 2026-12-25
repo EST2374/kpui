@@ -38,12 +38,6 @@ class SelectTest {
         return window
     }
 
-    private fun HeadlessWindow.settle() {
-        renderFrame()
-        advance(500)
-        renderFrame()
-    }
-
     @Test
     fun aTapOpensTheMenuAndAnOptionIsChosen() {
         val view = Language()

@@ -347,16 +347,6 @@ class RoutesTest {
         return Opened(window, model, server, phone)
     }
 
-    // Past the coroutines and the panels' motion.
-    private fun HeadlessWindow.settle() {
-        repeat(3) {
-            advance(0)
-            renderFrame()
-        }
-        advance(MOTION)
-        renderFrame()
-    }
-
     // Scrolls the list [key] down by a sheet's height.
     private fun HeadlessWindow.scrollDown(key: String) {
         val box = boundsOf(key)
@@ -1209,11 +1199,6 @@ class RoutesTest {
         val bent = straight + List(1_000) { GeoPoint(48.0999, 16.0 + it * 0.0001) }
         assertEquals(listOf(bent.first(), straight.last(), bent.last()), bent.thinned(2.0))
         assertEquals(bent, bent.thinned(0.0))
-    }
-
-    private companion object {
-        // The routes' sheet takes the longest, 300 ms.
-        const val MOTION = 340L
     }
 
     private fun Double.fmt() = String.format(java.util.Locale.US, "%.6f", this)
