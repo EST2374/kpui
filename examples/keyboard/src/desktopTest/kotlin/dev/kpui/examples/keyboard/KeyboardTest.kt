@@ -797,8 +797,8 @@ class KeyboardTest {
         }
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         typeInto("guten morgen. guten ")
-        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "learned from the first time")
-        keyboard.pick(keyboard.suggestions.single())
+        assertEquals(listOf("morgen", "Abend", "Tag"), keyboard.suggestions.map { it.word }, "learned from the first time, then what is usual")
+        keyboard.pick(keyboard.suggestions.first())
         assertEquals("guten morgen. guten morgen ", field.value)
         typeInto("morgen. ")
         assertTrue(keyboard.suggestions.isEmpty(), "nothing after a sentence's end")
@@ -807,11 +807,11 @@ class KeyboardTest {
 
         keyboard.start(KeyboardField(capitals = Capitals.None, learns = false), field)
         typeInto("guten ")
-        assertTrue(keyboard.suggestions.isEmpty(), "an incognito field shows no history")
+        assertEquals(listOf("Morgen", "Abend", "Tag"), keyboard.suggestions.map { it.word }, "an incognito field shows no history, only what is usual")
         typeInto("abend ")
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         typeInto("guten ")
-        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "and learns nothing")
+        assertEquals("morgen", keyboard.suggestions.first().word, "and learns nothing")
     }
 
     @Test

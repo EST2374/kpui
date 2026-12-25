@@ -1774,10 +1774,12 @@ class KeyboardModel(
         val typed = composing
         if (field.corrects) loadLanguages()
         if (field.corrects && typed.isEmpty()) {
-            // After a word and a space: what the user wrote after it before; nothing of it in a
-            // field that asked not to learn, which shows no history either.
+            // After a word and a space: what the user wrote after it before, then what is usual
+            // there. In a field that asked not to learn, which shows no history either, only that.
             val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
-            val next = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3).map { Suggestion(it) }
+            val own = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3)
+            val usual = if (previous == null || own.size >= 3) emptyList() else usualNext { UsualNext.after(previous, it) }
+            val next = (own + usual).distinctBy { it.lowercase() }.take(3).map { Suggestion(it) }
             if (next != suggestionsShown) suggestionsShown = next
             return
         }
@@ -1841,8 +1843,11 @@ class KeyboardModel(
         }
         // What the user wrote before after the same word is likelier than any other, unless the field
         // asked not to learn, where it would show their history.
-        val previous = if (field.learns) target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) } else null
-        if (previous != null) for (word in nextWords.completions(previous, typed, 2)) offer(word)
+        val previous = target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) }
+        if (previous != null) {
+            if (field.learns) for (word in nextWords.completions(previous, typed, 2)) offer(word)
+            for (word in usualNext { UsualNext.completions(previous, typed, it) }.take(2)) offer(word)
+        }
         // The word that is meant, whether it was typed with a slip or is not all typed yet: what
         // is likelier first.
         for (words in listOf(learned.list(), list)) words.goingOn(typed, neighbours, 3, landings).mapTo(likely) { it.word to it.score + WordList.BEGUN }
@@ -1850,6 +1855,12 @@ class KeyboardModel(
         likely.sortBy { it.second }
         for ((word) in likely) offer(word)
         suggestionsShown = offered
+    }
+
+    /** What [words] has for the language that is written, or for the other one where it has nothing for that. */
+    private inline fun usualNext(words: (KeyboardLanguage) -> List<String>): List<String> {
+        val written = spoken(composing.length)?.language ?: language
+        return words(written).ifEmpty { if (bothLanguages) words(KeyboardLanguage.entries.first { it != written }) else emptyList() }
     }
 
     /**

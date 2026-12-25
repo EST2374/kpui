@@ -2885,6 +2885,13 @@ among what replaces Samsung's apps; this builds it.
   added (`EverydayWords`), less usual than what was there, so that they come after it. 3 of the 440 are changed now instead of 20, all
   three slips of far more usual words ("haten" for "hatten"). In the messages above that mix both languages 3.7 % come out wrong instead
   of 4.8, and in the German ones as many as before. `WordListTest`.
+- **The next word, from the first day** (2026-12-25, sprint 8). After a space the strip was empty until the user had written the same two
+  words before. `UsualNext` has what usually follows some 300 words of messages in both languages ("guten": "Morgen", "Abend", "Tag"),
+  written for the keyboard. The user's own come before them, and those that begin with the letters typed come before other words that do
+  ("habe" after "ich h"). A field that asks not to learn shows these too, since they are nobody's history. In the simulated messages above
+  the next word is offered for 19 % of the words in German and 23 % in English, and whoever picks each word as soon as it is offered needs
+  14 % fewer taps (1,080 instead of 1,259 in German). The messages and the pairs are by the same hand, so a person will see less of it.
+  `LearnedWordsTest`.
 
 ### W11 · Log viewer and database client
 
