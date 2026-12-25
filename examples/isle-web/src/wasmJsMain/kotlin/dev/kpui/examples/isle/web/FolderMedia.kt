@@ -19,6 +19,9 @@ import dev.kpui.examples.apps.gallery.PhotoHead
 import dev.kpui.examples.apps.gallery.PhotoInfo
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.Position
+import dev.kpui.examples.apps.gallery.VideoListener
+import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.web.BrowserWindow
 import kotlinx.coroutines.await
 import java.util.TimeZone
 import kotlin.js.Promise
@@ -33,6 +36,8 @@ import kotlin.js.Promise
 internal class FolderMedia(
     private val files: FolderSource,
     private val settings: SettingsStore,
+    /** The window the videos show in; without one they show their thumbnail only. */
+    private val window: () -> BrowserWindow? = { null },
     private val elsewhere: () -> List<OpenPlace> = { emptyList() },
 ) : MediaSource {
     /** A file, and what it says about itself. [path] is where it lies now, in the trash too. */
@@ -140,7 +145,10 @@ internal class FolderMedia(
         }
     }
 
-    override val playsElsewhere: Boolean get() = true
+    override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? {
+        val file = fileOf(item) ?: return null
+        return WebVideo(window() ?: return null, "video:${files.name}/${file.path}", listener) { files.file(file.path) }
+    }
 
     override val canEdit: Boolean get() = !files.readOnly
 
@@ -240,5 +248,5 @@ internal class FolderMedia(
 
 private val FileItem.ending: String get() = name.substringAfterLast('.', "").lowercase()
 
-// The pictures that every browser draws, and the videos that a tab can play.
+// The pictures that every browser draws, and the videos that most play.
 private val FileItem.isShown: Boolean get() = ending in DRAWN || kind == FileKind.Video && shownAs(this) != null

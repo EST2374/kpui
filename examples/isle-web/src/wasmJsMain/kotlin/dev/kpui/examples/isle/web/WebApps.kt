@@ -60,6 +60,7 @@ import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.gallery.GalleryView
+import dev.kpui.web.BrowserWindow
 
 /** What an app is started with in the page. */
 internal class WebHost(
@@ -68,7 +69,7 @@ internal class WebHost(
     /** Whether the weather and the map are made up too, instead of asked of their servers. */
     val sample: Boolean,
     /** The window the apps are in, which is there once the first of them is made. */
-    private val window: () -> Window,
+    val window: () -> BrowserWindow,
 ) {
     /**
      * The phone the apps ask: it is made up, so it allows them their made-up contacts, photos
@@ -79,7 +80,7 @@ internal class WebHost(
         override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
             is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
             is RoleRequest -> true as A
-            else -> window().ask(request)
+            else -> window().window.ask(request)
         }
 
         override suspend fun openSettings() {}
@@ -178,8 +179,8 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(MusicView())
     },
     WebApp(entry("photos", "Photos", "Albums, search and an editor, for made-up pictures or a folder of yours", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
-        val page = PhotosPage(host.asker)
-        RunningApp(page, resume = page::resume)
+        val page = PhotosPage(host.asker, window = host.window)
+        RunningApp(page, resume = page::resume, pause = page::pause)
     },
     WebApp(entry("camera", "Camera", "Photo and video, with a made-up camera", ToolboxIcons.Camera, "video"), "Media", 250f) {
         val camera = SampleCamera(pictures = { taken -> LandscapeRequest(taken) })

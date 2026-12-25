@@ -83,9 +83,6 @@ interface MediaSource {
      */
     fun player(item: MediaItem, listener: VideoListener): VideoPlayer? = null
 
-    /** Whether a video that has no [player] here plays elsewhere, with [openWith]. */
-    val playsElsewhere: Boolean get() = false
-
     /**
      * [item]'s pixels for the editor (G9), upright, no side longer than [maxSide] (smaller
      * pictures keep their size); `null` when they cannot be read. Switches to a background

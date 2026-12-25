@@ -7,12 +7,18 @@ import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.web.BrowserWindow
 
 /**
  * The photos app in a page: with made-up pictures at first, and with those in a folder of the
  * user's own once one is opened from the menu at the top ([OwnFolders]).
  */
-internal class PhotosPage(private val asker: PlatformAsker, private val folders: DiskFolders = diskFolders()) : View() {
+internal class PhotosPage(
+    private val asker: PlatformAsker,
+    private val folders: DiskFolders = diskFolders(),
+    /** The window the videos show in. */
+    private val window: () -> BrowserWindow? = { null },
+) : View() {
     private val own = OwnFolders("photos", folders) { change(theirs(it)) }
 
     private var shown: GalleryView by state(madeUp())
@@ -23,8 +29,12 @@ internal class PhotosPage(private val asker: PlatformAsker, private val folders:
     /** Looks for new photos, and opens the last folder if the browser lets the page have it without a question. */
     fun resume() {
         model.resume()
+        model.startVideo()
         own.openLast()
     }
+
+    /** Another app is in front: a video stops where it is. */
+    fun pause() = model.stopVideo()
 
     override fun render(): Element = div { sizeFull(); child(shown) }
 
@@ -38,7 +48,7 @@ internal class PhotosPage(private val asker: PlatformAsker, private val folders:
     private fun theirs(folder: OwnFolder): GalleryView {
         // The albums made of a folder's photos and the favourites among them belong to that folder.
         val name = "photos-" + folder.name.encodeToByteArray().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }.take(MOST_NAME)
-        return on(FolderMedia(FolderSource(folder.handle, folder.readOnly, folders), Kpui.settings(name)) {
+        return on(FolderMedia(FolderSource(folder.handle, folder.readOnly, folders), Kpui.settings(name), window) {
             listOf(own.picking("Open another folder"), OpenPlace("Made-up photos", "To look around") { change(madeUp()) })
         }, name)
     }
