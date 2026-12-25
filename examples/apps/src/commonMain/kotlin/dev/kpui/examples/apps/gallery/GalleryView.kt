@@ -1621,7 +1621,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
         }
         if (editor.saveFailed) {
-            text("The ${if (editor.canReplace) "photo" else "copy"} could not be saved. There may be too little free space. Your changes are still here.") {
+            val why = if (editor.storageFull) " There is too little free space." else ""
+            text("The ${if (editor.canReplace) "photo" else "copy"} could not be saved.$why Your changes are still here.") {
                 flexNone(); px(20.px); pb(8.px); size(14.px); color(White); textCenter()
             }
         }

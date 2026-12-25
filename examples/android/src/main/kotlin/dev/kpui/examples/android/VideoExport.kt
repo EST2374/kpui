@@ -98,6 +98,8 @@ internal class VideoExport(
 
     private val MediaFormat.mime: String get() = getString(MediaFormat.KEY_MIME) ?: ""
     private fun MediaFormat.int(key: String, otherwise: Int): Int = if (containsKey(key)) runCatching { getInteger(key) }.getOrDefault(otherwise) else otherwise
+    private val MediaFormat.isHdr: Boolean
+        get() = int(MediaFormat.KEY_COLOR_TRANSFER, 0).let { it == MediaFormat.COLOR_TRANSFER_HLG || it == MediaFormat.COLOR_TRANSFER_ST2084 }
     private val MediaFormat.rotation: Int get() = int(MediaFormat.KEY_ROTATION, 0)
 
     // Copying.
@@ -165,8 +167,9 @@ internal class VideoExport(
 
         // The decoder would turn the pictures itself, but not every phone's does: [corners] has the turn.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
-        if (Build.VERSION.SDK_INT >= 31) {
-            // HDR as the encoder's colours can show it, not washed out.
+        if (Build.VERSION.SDK_INT >= 31 && format.isHdr) {
+            // HDR as the encoder's colours can show it, not washed out. Only for HDR: Qualcomm's
+            // decoder, asked for it with any other video, gives up at the first picture.
             format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         }
         val decoder = MediaCodec.createDecoderByType(format.mime).closedBy { release() }
