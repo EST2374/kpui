@@ -10,9 +10,6 @@ import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.HolidayCalendar
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
-import dev.kpui.examples.apps.camera.CameraModel
-import dev.kpui.examples.apps.camera.CameraView
-import dev.kpui.examples.apps.camera.SampleCamera
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockView
@@ -34,7 +31,6 @@ import dev.kpui.examples.apps.logs.SampleLogs
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
-import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.NotesModel
@@ -166,15 +162,15 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
-        val model = PhoneModel(host.asker, pageContacts, callLog = NamedCalls(SampleCalls(), pageContacts), settings = Kpui.settings("phone"))
+        val model = PhoneModel(host.asker, pageContacts, callLog = NamedCalls(SampleCalls(now()), pageContacts), dates = BrowserDates, settings = Kpui.settings("phone"))
         RunningApp(PhoneView(model), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
-        val model = PhoneModel(host.asker, pageContacts, settings = Kpui.settings("contacts"), contactsOnly = true)
+        val model = PhoneModel(host.asker, pageContacts, dates = BrowserDates, settings = Kpui.settings("contacts"), contactsOnly = true)
         RunningApp(PhoneView(model), resume = model::resume)
     },
     WebApp(entry("messages", "Messages", "SMS and chats, made up here", ToolboxIcons.Messages, "sms", "texts"), "People", 48f) { host ->
-        val model = MessagesModel(host.asker, NamedMessages(SampleMessages(), pageContacts))
+        val model = MessagesModel(host.asker, NamedMessages(DeliveredMessages(pageMessages()), pageContacts), BrowserDates)
         RunningApp(MessagesView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("chat", "Chat", "A messenger, with made-up conversations", ToolboxIcons.Chat, "messenger"), "People", 330f, wide = true) { RunningApp(ChatView()) },
@@ -188,9 +184,8 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(PhotosView(model), resume = model::resume)
     },
     WebApp(entry("camera", "Camera", "Photo and video, with a made-up camera", ToolboxIcons.Camera, "video"), "Media", 250f) {
-        val camera = SampleCamera(pictures = { taken -> LandscapeRequest(taken) })
-        val model = CameraModel(camera, Kpui.settings("camera"))
-        RunningApp(CameraView(model), resume = model::resume, pause = model::pause)
+        val page = CameraPage(::LandscapeRequest)
+        RunningApp(page, resume = page.model::resume, pause = page.model::pause)
     },
     WebApp(entry("files", "Files", "A file manager on a made-up storage", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
         val root = File("/storage")
