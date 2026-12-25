@@ -331,6 +331,7 @@ class PhoneView(
             onMouseDown { pick(it) }
             onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
             onMouseUp { heldLetter = null }
+            onPressCancel { heldLetter = null }
             for (letter in letters) {
                 text(letter.toString()) {
                     h(LETTER_SLOT.px); size(11.px); weight(FontWeight.Medium)

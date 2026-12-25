@@ -46,10 +46,10 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
                         } else {
                             cursorPointer()
                             active { bg(palette.surfacePressed) }
-                            onClick { if (!drag.wasDrag) departures.refresh() }
+                            onClick { departures.refresh() }
                         }
                     }
-                    placeClose(model, drag)
+                    placeClose(model)
                 }
             }
         }
@@ -59,7 +59,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             if (followed != null) wayStops(departures, open) { model.choose(it, remember = false) } else list(place)
         }
         if (open && followed == null) {
-            div { px(16.px); py(10.px); col(); flexNone(); borderT(1.px); borderColor(palette.border); placeButtons(model, place, drag) }
+            div { px(16.px); py(10.px); col(); flexNone(); borderT(1.px); borderColor(palette.border); placeButtons(model, place) }
         }
     }
 
@@ -72,7 +72,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             if (open) {
                 cursorPointer()
                 active { bg(palette.surfacePressed) }
-                onClick { if (!drag.wasDrag) departures.unfollow() }
+                onClick { departures.unfollow() }
             }
             icon(AppIcons.Back) { size(20.px); stroke(1.8f); color(palette.text) }
         }

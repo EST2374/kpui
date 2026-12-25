@@ -37,9 +37,7 @@ internal const val NOTE = "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 
  * nothing around it. A tap beside the card, a push up or back closes it.
  */
 class MediaCardView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
-    private var downY = 0f
-    private var pushed = false
-    private val card = MediaCard(model) { pushed }
+    private val card = MediaCard(model)
 
     override fun render(): Element = themed(themes) {
         id("media-window")
@@ -47,12 +45,7 @@ class MediaCardView(val model: StatusBarModel, private val themes: Themes = kpui
         textColor(theme.palette.text)
         onBack { model.closeMedia() }
         onKey("escape") { model.closeMedia() }
-        onMouseDown { event -> downY = event.position.y; pushed = false }
-        onMouseMove { event ->
-            if (!event.isDragging || pushed || downY - event.position.y < PUSH) return@onMouseMove
-            pushed = true
-            model.closeMedia()
-        }
+        onDrag(DragAxis.Vertical) { drag -> if (drag.movedY < -PUSH && model.mediaOpen) model.closeMedia() }
         onClick { model.closeMedia() }
         div {
             id("media-drop")
@@ -70,10 +63,9 @@ class MediaCardView(val model: StatusBarModel, private val themes: Themes = kpui
 /**
  * The player as a card: the cover, the song, what it is heard on, a line that moves like a wave
  * while it plays and takes a finger to any place in the song, and the buttons. A view of its
- * own, so that the seconds passing render nothing else. [dragged] tells whether the finger that
- * lifts over a button came by from elsewhere.
+ * own, so that the seconds passing render nothing else.
  */
-internal class MediaCard(private val model: StatusBarModel, private val dragged: () -> Boolean) : View() {
+internal class MediaCard(private val model: StatusBarModel) : View() {
     /** Where the finger holds the line, 0 to 1, while it does. */
     private var scrub: Float? by state(null)
 
@@ -105,7 +97,7 @@ internal class MediaCard(private val model: StatusBarModel, private val dragged:
         role(Role.Button); label("${media.title}, ${media.artist}, open ${media.app}")
         row(); itemsCenter(); gap(14.px); flexNone(); cursorPointer()
         active { opacity(0.7f) }
-        onClick { if (!dragged()) model.openPlayer() }
+        onClick { model.openPlayer() }
         if (media.cover != null) img(media.cover) { size(64.px); drop(16f); fit(ObjectFit.Cover); flexNone() }
         else div {
             size(64.px); row(); center(); drop(palette.text.withAlpha(0.08f), 16f); flexNone()
@@ -203,7 +195,7 @@ internal class MediaCard(private val model: StatusBarModel, private val dragged:
             role(Role.Button); label(if (media.playing) "Pause" else "Play")
             size(56.px); row(); center(); drop(palette.accent, 20f); flexNone(); cursorPointer()
             active { opacity(0.7f) }
-            onClick { if (!dragged()) model.press(MediaKey.PlayPause) }
+            onClick { model.press(MediaKey.PlayPause) }
             icon(if (media.playing) AppIcons.Pause else AppIcons.Play) { size(24.px); color(palette.onAccent) }
         }
         key("next", "Next", AppIcons.Next, media.canNext) { model.press(MediaKey.Next) }
@@ -216,7 +208,7 @@ internal class MediaCard(private val model: StatusBarModel, private val dragged:
         size(48.px); row(); center(); flexNone(); drop(theme.palette.text.withAlpha(0.08f), 16f); cursorPointer()
         active { opacity(0.6f) }
         whenDisabled { opacity(0.35f) }
-        onClick { if (!dragged()) tap() }
+        onClick { tap() }
         icon(glyph) { size(20.px); color(theme.palette.text) }
     }
 
@@ -227,7 +219,7 @@ internal class MediaCard(private val model: StatusBarModel, private val dragged:
         id("media-extra-$index")
         role(Role.Button); label(button.name); cursorPointer()
         active { opacity(0.6f) }
-        onClick { if (!dragged()) model.pressMedia(index) }
+        onClick { model.pressMedia(index) }
         img(button.glyph) { size(22.px); tint() }
     }
 

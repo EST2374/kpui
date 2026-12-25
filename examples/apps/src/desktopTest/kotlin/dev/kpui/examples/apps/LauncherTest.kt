@@ -1676,7 +1676,7 @@ class LauncherTest {
         for ((a, b) in (listOf(0f) + first).zipWithNext()) {
             assertTrue(a - b in -0.5f..5.5f, "5 pixels a frame at most, as the finger: $first")
         }
-        assertEquals(-90f, first.last(), 0.5f)
+        assertEquals(-92f, first.last(), 0.5f)
         fingerUp(200f, 600f)
         assertEquals(1, model.page)
 
@@ -1692,7 +1692,7 @@ class LauncherTest {
         val held = stripLeft()
         fingerMove(289f, 600f)
         host.renderFrame()
-        assertEquals(held - 1f, stripLeft(), 0.5f)
+        assertEquals(held - 3f, stripLeft(), 0.5f)
         fingerMove(150f, 600f)
         fingerUp(150f, 600f)
         settle()
@@ -1750,7 +1750,7 @@ class LauncherTest {
         settle()
         fingerDown(300f, 600f)
         val past = swipeFrames(300f, 100f, steps = 20)
-        assertEquals(-780f - 190f / 3f, past.last(), 0.5f)
+        assertEquals(-780f - 192f / 3f, past.last(), 0.5f)
         fingerUp(100f, 600f)
         settle()
         assertEquals(2, model.page)

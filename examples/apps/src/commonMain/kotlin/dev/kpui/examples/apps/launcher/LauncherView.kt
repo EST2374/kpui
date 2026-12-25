@@ -9,7 +9,6 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -65,9 +64,6 @@ private const val CROSSFADE = 0.35f
 
 /** How far a finger swipes down on the home screen before the notification shade comes. */
 private const val SHADE_PULL = 48f
-
-/** How far a finger may move before a press stops counting as a tap. */
-private const val PRESS_SLOP = 10f
 
 /** The part of a page's width a sideways swipe must cover to turn the page. */
 private const val PAGE_TURN = 0.15f
@@ -270,9 +266,6 @@ class LauncherView(
     private var pressedApp: Pair<LauncherApp, DragSource>? = null
     private var pressedWidget: String? = null
     private var pressedControl = false
-    // The click that follows a drag or a swipe is not a tap (the window drops the one after a
-    // long press).
-    private var swallowClick = false
     // How many presses in a row ended as taps on a free place of the home screen outside the
     // edit mode: a double tap locks only when both of its taps were such, and not when the
     // first one ended the edit mode.
@@ -390,8 +383,16 @@ class LauncherView(
                 else -> forgetPressedElement()
             }
         }
-        onMouseMove { event -> if (event.isDragging) movePress(event.position) }
-        onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityX, event.velocityY) }
+        // From here on nothing under the finger is tapped, and an Android widget there lets go of
+        // the press (K2), so that its buttons do not take the release.
+        onDrag { drag ->
+            when (drag.phase) {
+                GesturePhase.Start -> if (press == null) drag.propagate()
+                GesturePhase.Move -> movePress(drag.position)
+                GesturePhase.End -> endPress(drag.velocityX, drag.velocityY, drag.cancelled)
+            }
+        }
+        onMouseUp { event -> if (event.button == MouseButton.Left) endPress() }
         // The system can take a finger away mid-gesture (a widget under it keeps the touch, the
         // activity pauses): without this a pull stayed half done and the home screen half faded.
         onPressCancel { endPress(cancelled = true) }
@@ -649,7 +650,7 @@ class LauncherView(
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         // A tap on a free place ends the edit mode, as on Android's launchers.
-        onClick { if (!swallowClick && model.editing) model.stopEditing() }
+        onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
         // its label and its apps, folders and clock lost to a screen reader: the home screen is
         // a group whose elements are read one by one.
@@ -1111,12 +1112,12 @@ class LauncherView(
         // The time opens the clock app, the date the calendar, as on Android's launchers.
         div {
             id("time"); cursorPointer(); active { opacity(0.6f) }
-            onClick { if (!takeSwallowedClick() && !model.editing) model.openClock() }
+            onClick { if (!model.editing) model.openClock() }
             text(model.time) { size((if (large) 96 else 72).px); weight(FontWeight.Light) }
         }
         div {
             id("date"); cursorPointer(); active { opacity(0.6f) }
-            onClick { if (!takeSwallowedClick() && !model.editing) model.openCalendar() }
+            onClick { if (!model.editing) model.openCalendar() }
             text(model.date) { size((if (large) 19 else 17).px); color(ink.withAlpha(0.82f)) }
         }
         if (model.editing) {
@@ -1277,7 +1278,7 @@ class LauncherView(
             id("$key-$i")
             p(6.px); cursorPointer()
             control()
-            onClick { if (!takeSwallowedClick()) show(i) }
+            onClick { show(i) }
             div {
                 size(if (i == current) 8.px else 6.px); roundedFull()
                 bg(ink.withAlpha(if (i == current) 0.95f else 0.45f))
@@ -1290,7 +1291,7 @@ class LauncherView(
         col(); itemsCenter(); gap(2.px); py(if (landscape) 0.px else 6.px); cursorPointer(); flexNone()
         control()
         // A sideways swipe that starts and ends on it turns the page; it is no tap.
-        onClick { if (!takeSwallowedClick()) model.openDrawer() }
+        onClick { model.openDrawer() }
         icon(ChevronUp) { size(22.px); stroke(2.4f); color(ink.withAlpha(0.85f)) }
         if (!landscape) text("All apps") { size(12.px); color(ink.withAlpha(0.85f)) }
     }
@@ -1314,7 +1315,7 @@ class LauncherView(
         active { opacity(0.6f) }
         control()
         // A swipe over the bar turns the page and presses no button, "Remove page" least of all.
-        onClick { if (!takeSwallowedClick()) action() }
+        onClick { action() }
         icon(path) { size(20.px); stroke(2f); color(ink) }
         // Six buttons share a phone's width: a long label takes a second line rather than an ellipsis.
         text(label) { size(10.px); color(ink); textCenter(); maxW(Fraction(1f)) }
@@ -1822,10 +1823,8 @@ class LauncherView(
                 else -> model.open(app, from)
             }
         }
-        onClick { event -> if (!takeSwallowedClick()) tap(event.bounds) }
-        // A screen reader's double tap comes without a press of its own: what the last swipe or
-        // drag left to swallow is not for it.
-        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; tap(null) }
+        onClick { event -> tap(event.bounds) }
+        onAccessibilityAction(AccessibilityAction.Default) { tap(null) }
         onContextMenu { model.openMenu(app, it.position) }
         val count = model.badge(app)
         // Read by its name alone, also in the dock, where no name shows, and not as the letter
@@ -1895,8 +1894,8 @@ class LauncherView(
             event.propagate()
             pressedApp = model.asApp(folder) to source
         }
-        onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
-        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; model.openFolder(folder.id) }
+        onClick { model.openFolder(folder.id) }
+        onAccessibilityAction(AccessibilityAction.Default) { model.openFolder(folder.id) }
         val name = folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }
         val count = model.badge(folder)
         val what = "folder with ${cell.apps.size} apps"
@@ -1946,7 +1945,7 @@ class LauncherView(
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
         // A swipe here turns no page and pulls no drawer.
         control()
-        onClick { if (!takeSwallowedClick()) model.closeFolder() }
+        onClick { model.closeFolder() }
         val apps = model.appsOf(folder)
         div {
             id("folder-panel")
@@ -2087,12 +2086,6 @@ class LauncherView(
     }
 
     /** Whether this click ends a long press, a drag or a swipe and is no tap; it is taken. */
-    private fun takeSwallowedClick(): Boolean {
-        if (!swallowClick) return false
-        swallowClick = false
-        return true
-    }
-
     // -----------------------------------------------------------------------------------------
     // Presses: tap, long press, swipes and drags
     // -----------------------------------------------------------------------------------------
@@ -2104,7 +2097,6 @@ class LauncherView(
     }
 
     private fun beginPress(event: MouseEvent) {
-        swallowClick = false
         val app = pressedApp
         val widget = pressedWidget.takeIf { !model.drawerOpen }
         val control = pressedControl
@@ -2165,9 +2157,7 @@ class LauncherView(
     }
 
     private fun startDrag(p: Press, app: LauncherApp, at: Point) {
-        p.window.claimPress()
         p.gesture = Gesture.Drag
-        swallowClick = true
         model.startDrag(app, p.source ?: DragSource.Home, at)
     }
 
@@ -2194,14 +2184,12 @@ class LauncherView(
             }
             Gesture.Ignored -> {}
             Gesture.None -> {
-                if (hypot(dx, dy) <= PRESS_SLOP) return
-                swallowClick = true
+                val slop = p.window.touchSettings.slop
                 val app = p.app
                 when {
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
                     p.widget != null && (p.longPressed || model.editing) -> {
-                        p.window.claimPress()
                         p.gesture = Gesture.WidgetDrag
                         model.startWidgetDrag(at, p.widget)
                     }
@@ -2209,7 +2197,7 @@ class LauncherView(
                     model.openFolder != null -> p.gesture = Gesture.Ignored
                     p.inDrawer -> p.gesture = when {
                         abs(dx) > abs(dy) -> {
-                            p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                            p.slop = dx.coerceIn(-slop, slop)
                             drawerStrip.grab()
                             Gesture.DrawerSwipe
                         }
@@ -2217,7 +2205,7 @@ class LauncherView(
                         else -> Gesture.Ignored
                     }
                     abs(dx) > abs(dy) -> {
-                        p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                        p.slop = dx.coerceIn(-slop, slop)
                         homeStrip.grab()
                         p.gesture = Gesture.PageSwipe
                     }
@@ -2225,9 +2213,6 @@ class LauncherView(
                     !model.editing -> p.gesture = Gesture.ShadeDown
                     else -> p.gesture = Gesture.Ignored
                 }
-                // A swipe or a pull is the launcher's: an Android widget under the finger lets go
-                // of the press (K2), so that its buttons do not take the release.
-                if (p.gesture != Gesture.Ignored) p.window.claimPress()
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
             }
         }

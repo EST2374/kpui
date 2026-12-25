@@ -718,6 +718,16 @@ class MapsTest {
     }
 
     @Test
+    fun aFingerThatTremblesOnATapDoesNotMoveTheMap() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val before = model.camera
+        window.drag("map", 4f, 5f)
+        window.settle()
+        assertEquals(before, model.camera)
+    }
+
+    @Test
     fun oneFingerMovesTheMapAndTwoZoomIt() {
         val opened = open()
         val (window, model) = opened.window to opened.model
@@ -733,8 +743,9 @@ class MapsTest {
         touch.touchUp(0, x + 30f, y - 200f, 600)
         window.settle()
         assertEquals(before.zoom, model.camera.zoom, "a finger's swipe does not zoom")
-        near(30.0, model.camera.offsetX(before.center).toDouble(), 0.5)
-        near(-200.0, model.camera.offsetY(before.center).toDouble(), 0.5)
+        // Without the 8 pixels after which a press is a drag, or it would begin with a hop.
+        near(28.8, model.camera.offsetX(before.center).toDouble(), 0.5)
+        near(-192.1, model.camera.offsetY(before.center).toDouble(), 0.5)
         window.loaded()
 
         // A fast flick glides on, and still only moves.

@@ -429,6 +429,9 @@ class StatusBarTest {
         model.openPanel(); window.settle()
         window.drag("stack-files", 220f, 0f); window.settle()
         assertEquals(2, model.notifications.size)
+        // Nor is it a tap, however short it was.
+        window.drag("stack-files", 30f, 0f, holdMillis = 200); window.settle()
+        assertTrue(model.unfolded.isEmpty())
         assertFalse(done.any { it.startsWith("dismiss") })
     }
 
