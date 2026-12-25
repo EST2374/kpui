@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.BeforeConflict
+import dev.kpui.editor.model.Blocks
 import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Conflict
 import dev.kpui.editor.model.ConflictSide
@@ -865,7 +866,7 @@ class CodeView : View() {
             EditCommand.ShrinkSelection -> shrinkSelection()
             EditCommand.Fold -> foldAtCaret()
             EditCommand.Unfold -> unfoldAtCaret()
-            EditCommand.FoldAll -> doc.fold(Folding.all(doc.rope, currentHighlighter()))
+            EditCommand.FoldAll -> doc.fold(Blocks.all(doc.rope, currentHighlighter()))
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
             EditCommand.ShowActions -> showActions()
@@ -951,21 +952,14 @@ class CodeView : View() {
     // Ctrl+Minus: the block at the caret folds; again, the one around it.
     private fun foldAtCaret() {
         val doc = document
-        val lines = currentHighlighter()
-        var region = Folding.around(doc.rope, lines, doc.primary.head) ?: return
-        // Already folded: the next block out.
-        var guard = 0
-        while (region in doc.folds && guard++ < 64) {
-            region = Folding.around(doc.rope, lines, region.start - 1)?.takeIf { it != region } ?: return
-        }
-        doc.fold(region)
+        doc.fold(Blocks.around(doc.rope, currentHighlighter(), doc.primary.head, doc.folds) ?: return)
     }
 
     // Ctrl+Plus: the fold at the caret opens, else the one whose block the caret is in.
     private fun unfoldAtCaret() {
         val doc = document
         if (doc.unfoldAt(doc.primary.head)) return
-        val region = Folding.around(doc.rope, currentHighlighter(), doc.primary.head) ?: return
+        val region = Blocks.around(doc.rope, currentHighlighter(), doc.primary.head) ?: return
         for (f in doc.folds) if (f.start >= region.start && f.end <= region.end) doc.unfold(f)
     }
 
@@ -977,7 +971,7 @@ class CodeView : View() {
         if (segments != null && doc.lineAtRow(row) == line) {
             doc.unfoldAt(segments[1])
         } else {
-            doc.fold(Folding.regionAt(doc.rope, currentHighlighter(), line) ?: return)
+            doc.fold(Blocks.at(doc.rope, currentHighlighter(), line) ?: return)
         }
         refresh()
     }
@@ -1185,7 +1179,7 @@ class CodeView : View() {
                     if (bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
                 }
                 // The arrow that folds the block opening on the line, or opens the row's folds.
-                val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
+                val foldable = segments != null || Blocks.opens(text, lines, line, content, tokens)
                 val marker = foldMarker(gutter, line, foldable, segments != null, colors)
                 if (changed.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line

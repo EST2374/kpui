@@ -3202,11 +3202,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
     line with a number as state, so a minified file costs its length. "Reformat code" no longer
     pushes a file to the left whose indentation has a meaning: it says that this needs a language
-    server. Pictures `language-*`. Not done: folding by indentation and
-    tags, Vue's and Razor's own code in a page.
+    server. Pictures `language-*`. Not done: Vue's and Razor's own
+    code in a page.
   - [x] Tags close themselves (`Tags`) in HTML, XML, Vue and JSX: `<div>` gets its `</div>` behind the
     caret unless it has one, and `</` gets the name of the element it is in. Undo takes back only
     what was added.
+  - [x] Everything folds, not brackets alone (`Blocks`): elements between tags, with their attributes
+    where these take lines of their own, comments between tags, and in Python, YAML and shell
+    scripts the lines that stand further in. "Collapse" once more takes the block around. Not done:
+    a Markdown file's sections.
   - [x] Language servers for JavaScript, TypeScript, Python, Rust and Go, started where they are
     installed: `tsc` of TypeScript 7 (or `vtsls`, `typescript-language-server`), pyright (or
     `basedpyright`, `pylsp`, `jedi-language-server`), `rust-analyzer`, `gopls`. For them the editor

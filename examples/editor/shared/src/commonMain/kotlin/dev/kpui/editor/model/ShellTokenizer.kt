@@ -207,6 +207,8 @@ class ShellTokenizer private constructor(private val isFish: Boolean) : Tokenize
 
     override val lineComment: String get() = "#"
 
+    override val isFoldedByIndentation: Boolean get() = true
+
     override val isIndentedByBrackets: Boolean get() = false
 
     companion object {

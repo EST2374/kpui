@@ -38,6 +38,9 @@ interface Tokenizer {
     /** Whether a `-` belongs to a name, as in `font-size`; elsewhere it takes away. */
     val hasDashedNames: Boolean get() = false
 
+    /** Whether lines that stand further in than the one above them are its block, which then folds ([Blocks]). */
+    val isFoldedByIndentation: Boolean get() = false
+
     /** Whether the language has elements between tags, `<p>` and `</p>`, which [Tags] reads. */
     val hasTags: Boolean get() = false
 

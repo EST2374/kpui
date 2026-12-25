@@ -59,6 +59,37 @@ class EditingTest {
     private val shift = Modifiers(shift = true)
 
     @Test
+    fun blocksOfEveryLanguageFold() {
+        val editor = EditorView()
+        editor.show("a.py", "class A:\n    def f(self):\n        return 1\n\n    def g(self):\n        return 2\n\nprint(A())\n")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        document.setCaret(document.rope.toString().indexOf("return 1"))
+        editor.code.refresh()
+        window.key("-", ctrl)
+        assertEquals("    def f(self):...", document.rowText(document.rowOf(document.primary.head)))
+        window.key("-", ctrl)
+        assertEquals("class A:...", document.rowText(0), "again takes the block around")
+        window.key("+", ctrl)
+        assertEquals("class A:", document.rowText(0))
+        window.key("+", Modifiers(control = true, shift = true))
+        window.key("-", Modifiers(control = true, shift = true))
+        assertTrue(document.rowText(0).endsWith("..."))
+
+        editor.show("page.html", "<body>\n  <p>\n    a\n  </p>\n</body>\n")
+        window.renderFrame()
+        editor.code.document.setCaret(12)
+        editor.code.refresh()
+        window.key("-", ctrl)
+        window.renderFrame()
+        assertTrue(window.shows("..."))
+        assertEquals("  <p>...</p>", editor.code.document.rowText(1))
+        window.screenshot(File("build/editor/folded-tags.png").also { it.parentFile.mkdirs() })
+    }
+
+    @Test
     fun tagsCloseThemselvesWhileTyping() {
         val editor = EditorView()
         editor.show("page.html", "")
