@@ -11,6 +11,14 @@ internal const val TEST_PASSWORD = "probe-password-1"
  * that no other has, so that no test meets what another left, a server's patience included.
  */
 internal fun account(address: String, name: String): String {
+    // A new server makes its first account the owner, who also has a chat with the server itself.
+    if (servers.add(address)) register(address, "owner")
+    return register(address, name)
+}
+
+private val servers = HashSet<String>()
+
+private fun register(address: String, name: String): String {
     val user = "$name${System.nanoTime() % 100_000_000}"
     val call = URI("$address/_matrix/client/v3/register").toURL().openConnection() as HttpURLConnection
     call.requestMethod = "POST"

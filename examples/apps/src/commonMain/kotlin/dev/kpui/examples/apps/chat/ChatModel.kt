@@ -467,6 +467,9 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     /** Whether the server can't be reached at the moment. */
     val offline: Boolean get() = held.offline
 
+    /** What the user has to do before the chats can be here. */
+    val waitsFor: String? get() = held.waitsFor
+
     /** Whether a server only ever sees messages that it can't read. */
     val encrypts: Boolean get() = backend.encrypts
 

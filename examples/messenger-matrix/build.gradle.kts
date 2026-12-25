@@ -31,9 +31,20 @@ kotlin {
             // crypto library even where nothing is encrypted; vodozemac is Matrix's own.
             implementation(libs.trixnity.client)
             implementation(libs.trixnity.vodozemac)
+            // Keeps the client's store in SQLite, with a driver of ours for each platform.
+            implementation(libs.trixnity.room)
             // One engine for both: it is the only one of Ktor's that Android and the desktop share
             // and that speaks HTTP/2.
             implementation(libs.ktor.okhttp)
+        }
+        // Neither Room nor Android's own SQLite encrypts. SQLCipher is the usual one on Android and
+        // brings a driver for Room, but none for the JVM; there it is a build of sqlite-jdbc with
+        // SQLite3 Multiple Ciphers in it.
+        androidMain.dependencies {
+            implementation(libs.sqlcipher.android)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(libs.sqlite.jdbc)
         }
         getByName("desktopTest").dependencies {
             implementation(kotlin("test"))

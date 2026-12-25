@@ -11,6 +11,7 @@ import de.connect2x.trixnity.client.room.message.react
 import de.connect2x.trixnity.client.room.message.replace
 import de.connect2x.trixnity.client.room.message.reply
 import de.connect2x.trixnity.client.room.message.text
+import de.connect2x.trixnity.client.store.AccountStore
 import de.connect2x.trixnity.client.store.Room
 import de.connect2x.trixnity.client.store.RoomOutboxMessage
 import de.connect2x.trixnity.client.store.TimelineEvent
@@ -24,6 +25,7 @@ import de.connect2x.trixnity.client.user.getAccountData
 import de.connect2x.trixnity.clientserverapi.client.SyncState
 import de.connect2x.trixnity.clientserverapi.model.push.SetPushRule
 import de.connect2x.trixnity.clientserverapi.model.room.CreateRoom
+import de.connect2x.trixnity.core.MatrixServerException
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.ProfileField
 import de.connect2x.trixnity.core.model.RoomId
@@ -114,21 +116,24 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 }
             }
         }
+        val offline = MutableStateFlow(false)
         launch {
-            var offline = false
             client.syncState.collect { state ->
-                if (state == SyncState.ERROR || state == SyncState.TIMEOUT) offline = true else if (state == SyncState.RUNNING) offline = false
-                change { it.copy(offline = offline) }
+                if (state == SyncState.ERROR || state == SyncState.TIMEOUT) offline.value = true else if (state == SyncState.RUNNING) offline.value = false
             }
         }
         var known = false
-        combine(rooms, announced, readHere, ::Triple).conflate().collect { (rooms, announced, read) ->
-            known = known || announced != null && rooms.keys.containsAll(announced)
-            val (chats, invites, people) = overview(rooms, read)
-            change { it.copy(chats = chats, invites = invites, people = people, chatsKnown = known) }
+        combine(rooms, announced, readHere, offline, ::Seen).conflate().collect { now ->
+            known = known || now.announced != null && now.rooms.keys.containsAll(now.announced)
+            val (chats, invites, people) = overview(now.rooms, now.read)
+            // Chats that are on their way from the store don't wait for the server.
+            val waits = now.offline && (known || now.announced == null)
+            change { it.copy(chats = chats, invites = invites, people = people, chatsKnown = known, offline = waits) }
             shown.value = chats.mapTo(HashSet()) { it.id } to invites.mapTo(HashSet()) { it.id }
         }
     }
+
+    private class Seen(val rooms: Map<RoomId, Row>, val announced: Set<RoomId>?, val read: Map<RoomId, EventId>, val offline: Boolean)
 
     private fun overview(rooms: Map<RoomId, Row>, read: Map<RoomId, EventId>): Triple<List<Chat>, List<Invite>, List<Person>> {
         val open = rooms.entries.filter { it.value is Row.Open }.map { it.key to it.value as Row.Open }.sortedByDescending { it.second.at }
@@ -365,8 +370,12 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     // that (`initialSyncDone`, `syncState`) can be a moment ahead of its rooms.
     private val announced = MutableStateFlow<Set<RoomId>?>(null)
 
-    /** Notes what the server says besides the chats themselves. Call it before the first sync. */
-    fun listen() {
+    /**
+     * Notes what the server says besides the chats themselves. Call it before the first sync. The
+     * chats that were kept count as told of: they are shown at once, and brought up to date behind that.
+     */
+    suspend fun listen() {
+        if (client.di.get<AccountStore>().getAccount()?.syncBatchToken != null) announced.value = client.room.getAll().first().keys
         client.api.sync.subscribe { sync ->
             val said = sync.syncResponse.room
             announced.update { it.orEmpty() + said?.join?.keys.orEmpty() + said?.invite?.keys.orEmpty() - said?.leave?.keys.orEmpty() }
@@ -448,10 +457,16 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         if (readHere.value[id] == last) return
         readHere.update { it + (id to last) }
         scope.launch {
-            runCatching {
-                // The server has to know in any case, for the user's other devices.
-                client.api.room.setReadMarkers(id, fullyRead = last, read = last.takeIf { tellOthers }, privateRead = last.takeIf { !tellOthers }).getOrThrow()
-            }.onFailure { if (it is CancellationException) throw it }
+            // The server has to know in any case, for the user's other devices.
+            while (readHere.value[id] == last) {
+                val told = client.api.room.setReadMarkers(id, fullyRead = last, read = last.takeIf { tellOthers }, privateRead = last.takeIf { !tellOthers })
+                val problem = told.exceptionOrNull() ?: break
+                if (problem is CancellationException) throw problem
+                // It said no, and will again.
+                if (problem is MatrixServerException) break
+                delay(2.seconds)
+                client.syncState.first { it == SyncState.RUNNING }
+            }
         }
     }
 

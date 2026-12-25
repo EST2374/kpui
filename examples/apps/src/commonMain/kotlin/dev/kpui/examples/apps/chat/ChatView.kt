@@ -156,7 +156,7 @@ class ChatView(
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
                     val query = model.search.trim()
-                    val none = if (model.chatsKnown) "No chats here." else if (model.offline) "Your chats come once your server can be reached." else "Getting your chats…"
+                    val none = if (model.chatsKnown) "No chats here." else model.waitsFor ?: if (model.offline) "Your chats come once your server can be reached." else "Getting your chats…"
                     text(if (query.isNotEmpty()) "No chats match “$query”." else none) { size(14.px); color(theme.palette.textMuted); textCenter() }
                 }
             }

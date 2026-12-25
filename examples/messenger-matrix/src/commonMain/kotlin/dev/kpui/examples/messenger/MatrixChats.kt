@@ -8,7 +8,6 @@ import de.connect2x.trixnity.client.RepositoriesModule
 import de.connect2x.trixnity.client.create
 import de.connect2x.trixnity.client.cryptodriver.vodozemac.vodozemac
 import de.connect2x.trixnity.client.media.inMemory
-import de.connect2x.trixnity.client.store.repository.inMemory
 import de.connect2x.trixnity.clientserverapi.client.ClassicMatrixClientAuthProviderData
 import de.connect2x.trixnity.core.ErrorResponse
 import de.connect2x.trixnity.core.MatrixServerException
@@ -55,16 +54,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * The chats on a Matrix homeserver: the one that belongs to the user's kpui account ([account]),
- * or any other one. The chats are in memory and come from the server at each start, until they
- * are kept on the device (MESSENGER-ROADMAP C5); encrypted ones can't be opened before C4.
+ * or any other one. What [store] keeps of them is there at the next start, without a network too;
+ * encrypted ones can't be opened before MESSENGER-ROADMAP C4.
  *
- * The session is in [vault] and nowhere else. A kpui account is only ever shown to the user's own
+ * The session is in [vault] and nowhere else, and with it the key that opens [store]. A kpui account is only ever shown to the user's own
  * kpui server, and a password only to the server the user named.
  */
 class MatrixChats(
@@ -72,6 +74,7 @@ class MatrixChats(
     private val account: Backend,
     private val browser: SignInBrowser? = null,
     private val vault: TokenVault = SecretsVault,
+    private val store: ChatStore = NoChatStore,
     private val engine: HttpClientEngine = OkHttp.create(),
 ) : ChatBackend {
     private val matrix = MatrixServer(engine)
@@ -96,14 +99,19 @@ class MatrixChats(
 
     private suspend fun restore() {
         val kept = try {
-            vault.read(SESSION)?.let(MatrixSession::read)
+            vault.read(SESSION).let { text ->
+                val found = text?.let(MatrixSession::read)
+                // Nobody can open what is there without a session. Nobody signs in this early.
+                if (found == null) forget()
+                found
+            }
         } catch (_: SecretsUnavailableException) {
             // The keyring is locked, or there is none: then the user signs in again.
             null
         }
         // Whoever signed in meanwhile did so on purpose.
         if (session == null && kept != null) show(kept) else held.update { it.copy(ready = true) }
-        if (kept != null && session == kept) refresh(kept)
+        if (kept != null && session?.token == kept.token) refresh(kept)
     }
 
     // Asks the server what it knows of the user, which also tells whether the session still
@@ -111,14 +119,14 @@ class MatrixChats(
     private suspend fun refresh(of: MatrixSession) {
         try {
             val devices = matrix.otherDevices(of).map { ChatDevice(it.deviceId, it.displayName ?: "A device without a name", lastUsed(it.lastSeenTs)) }
-            if (session == of) held.update { it.copy(devices = devices) }
+            if (session?.token == of.token) held.update { it.copy(devices = devices) }
             val name = matrix.name(of)
             // Not over one the user chose meanwhile.
-            if (session == of) keepName(of, name)
+            if (session?.token == of.token) keepName(of, name)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (session == of && e.isRefused()) ended()
+            if (session?.token == of.token && e.isRefused()) ended()
         }
     }
 
@@ -127,7 +135,7 @@ class MatrixChats(
         val renamed = now.copy(name = name)
         session = renamed
         held.update { it.copy(me = it.me.copy(name = name)) }
-        write(renamed)
+        write()
     }
 
     private fun lastUsed(at: Long?): String = when (val day = at?.let(dates::day)) {
@@ -156,24 +164,59 @@ class MatrixChats(
         rooms = null
         following = scope.launch {
             before?.cancelAndJoin()
-            // Not on the UI's thread: a sync after a long time is a lot to read.
-            withContext(Dispatchers.Default) {
-                while (true) {
-                    val client = connect(of) ?: return@withContext
+            // Not on the UI's thread: a store and a sync after a long time are a lot to read.
+            withContext(Dispatchers.Default) { keepUp(of) }
+        }
+    }
+
+    // Until the server no longer knows [of].
+    private suspend fun keepUp(of: MatrixSession) {
+        // Without a place for its key the store would be closed for ever after this run.
+        val store = if (vault.available) store else NoChatStore
+        var wait = FIRST_WAIT
+        // What an earlier session left, or a first start that did not get to its end, is of no use.
+        var begins = !of.kept
+        while (true) {
+            try {
+                if (begins) store.forget()
+                store.use(Base64.decode(of.storeKey)) { repositories ->
+                    // Nothing of the client may use the store once this is over, and it only ends by itself.
+                    val life = SupervisorJob()
                     try {
-                        follow(of, client)
-                        return@withContext
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Whatever it was, a new start reads everything again.
-                        held.update { it.copy(offline = true) }
+                        val client = client(of, repositories, life, begins)
+                        if (begins) withContext(Kpui.uiDispatcher) { keepStore(of) }
+                        begins = false
+                        wait = LATER_WAIT
+                        held.update { it.copy(waitsFor = null) }
+                        try {
+                            follow(of, client)
+                        } finally {
+                            withContext(NonCancellable) { client.closeSuspending() }
+                        }
                     } finally {
-                        withContext(NonCancellable) { client.closeSuspending() }
+                        withContext(NonCancellable) { life.cancelAndJoin() }
                     }
-                    delay(30.seconds)
                 }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ChatStoreTaken) {
+                held.update { it.copy(waitsFor = "Your chats are open in another window of this app. Close it to see them here.") }
+                delay(FIRST_WAIT)
+                continue
+            } catch (_: StoreLost) {
+                begins = true
+                continue
+            } catch (e: Exception) {
+                if (e.isRefused()) {
+                    scope.launch { if (session?.token == of.token) ended() }
+                    return
+                }
+                // Whatever else it was, a new start reads everything again.
+                held.update { it.copy(offline = true) }
             }
+            delay(wait)
+            wait = minOf(wait * 2, 60.seconds)
         }
     }
 
@@ -193,29 +236,43 @@ class MatrixChats(
         Unit
     }
 
-    // Tries until the server answers; `null` when it no longer knows [of].
-    private suspend fun connect(of: MatrixSession): MatrixClient? {
-        var wait = 2.seconds
-        while (true) {
-            val client = MatrixClient.create(
-                RepositoriesModule.inMemory(), MediaStoreModule.inMemory(), CryptoDriverModule.vodozemac(),
-                ClassicMatrixClientAuthProviderData(Url(of.address), of.token, accessTokenExpiresInMs = null, refreshToken = null),
-            ) {
-                name = "chats"
-                httpClientEngine = engine
-                httpClientConfig = MatrixServer.limits
-                deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
-            }
-            client.onSuccess { return it }
-            val e = client.exceptionOrNull()
-            if (e is CancellationException) throw e
-            if (e is Exception && e.isRefused()) {
-                scope.launch { if (session?.token == of.token) ended() }
-                return null
-            }
-            held.update { it.copy(offline = true) }
-            delay(wait)
-            wait = minOf(wait * 2, 60.seconds)
+    /**
+     * The client with what [repositories] hold, which needs no network. Where it [begins] they are
+     * empty, and the server is told of this device first.
+     */
+    private suspend fun client(of: MatrixSession, repositories: RepositoriesModule, life: Job, begins: Boolean): MatrixClient {
+        // With the token the client would ask the server about it again, and not start offline.
+        val token = if (begins) ClassicMatrixClientAuthProviderData(Url(of.address), of.token, accessTokenExpiresInMs = null, refreshToken = null) else null
+        val client = MatrixClient.create(repositories, MediaStoreModule.inMemory(), CryptoDriverModule.vodozemac(), token, Dispatchers.Default + life) {
+            name = "chats"
+            httpClientEngine = engine
+            httpClientConfig = MatrixServer.limits
+            deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
+        }
+        client.onSuccess { return it }
+        val e = client.exceptionOrNull()!!
+        // Without a token it wants to find what an earlier start kept.
+        throw if (!begins && (e is IllegalArgumentException || e is IllegalStateException && e !is CancellationException)) StoreLost() else e
+    }
+
+    /** The store was damaged or removed, though the session is still there. */
+    private class StoreLost : Exception()
+
+    // From now on a start goes on with what is in the store.
+    private suspend fun keepStore(of: MatrixSession) {
+        val now = session?.takeIf { it.token == of.token } ?: return
+        val new = now.copy(kept = true)
+        session = new
+        write()
+    }
+
+    // Without its key nobody reads the store any more, so it does no harm where it can't be removed.
+    private suspend fun forget() {
+        try {
+            store.forget()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
@@ -241,14 +298,19 @@ class MatrixChats(
         scope.launch { client?.startSync(PRESENCE) }
     }
 
-    private suspend fun write(session: MatrixSession) {
+    // The session as it is now: what changes about it changes in more than one place.
+    private suspend fun write() {
         if (!vault.available) return
-        try {
-            vault.write(SESSION, session.write())
-        } catch (_: SecretsUnavailableException) {
-            // It lasts as long as this run, as where no secrets are kept at all.
+        writing.withLock {
+            try {
+                vault.write(SESSION, (session ?: return).write())
+            } catch (_: SecretsUnavailableException) {
+                // It lasts as long as this run, as where no secrets are kept at all.
+            }
         }
     }
+
+    private val writing = Mutex()
 
     // The server no longer knows the session: another device ended it, or the server's owner.
     private suspend fun ended() {
@@ -257,6 +319,7 @@ class MatrixChats(
         held.value = ChatState(signedOutBecause = "$server signed this device out. Sign in again to see your chats.")
         withContext(NonCancellable) { runCatching { vault.delete(SESSION) } }
         unfollow()
+        if (session == null) forget()
     }
 
     override suspend fun signIn() = asking {
@@ -308,7 +371,7 @@ class MatrixChats(
             val new = login()
             if (asked.isActive) {
                 show(new)
-                write(new)
+                write()
                 scope.launch { refresh(new) }
             } else {
                 runCatching { matrix.leave(new) }
@@ -329,6 +392,7 @@ class MatrixChats(
                 throw ChatProblem("This device could not forget the sign-in, because its store for passwords is locked. Unlock it and try again.", e)
             }
             session = null
+            forget()
             held.value = ChatState()
         }
     }
@@ -435,6 +499,10 @@ class MatrixChats(
         /** Where the session is in the vault. */
         const val SESSION = "kpui.chat.session"
         private const val LEAVE_MILLIS = 10_000L
+
+        /** How long to wait before the next try: at first, and after the chats have been there. */
+        private val FIRST_WAIT = 2.seconds
+        private val LATER_WAIT = 30.seconds
 
         /** The app says nothing about who is there, and so it tells nobody that this user is. */
         private val PRESENCE = Presence.OFFLINE
