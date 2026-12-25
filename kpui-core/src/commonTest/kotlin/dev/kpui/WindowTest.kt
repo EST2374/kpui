@@ -5360,6 +5360,46 @@ class WindowTest {
     }
 
     @Test
+    fun aListKeepsItsPlaceInAWindowThatGetsLower() {
+        val handle = ListHandle()
+        val window = Window(FakeHost(), object : View() {
+            // Reads the size, as a page does that is laid out in another way on its side: then
+            // the list is made again for the new one.
+            override fun render() = div {
+                val wide = windowSize().width >= 300f
+                col()
+                list(count = if (wide) 5 else 9, handle = handle, block = { flex1() }) { index ->
+                    h(20.px); text("$index")
+                }
+            }
+        })
+        fun shown(height: Float, width: Float = 200f) = repeat(3) { window.draw(width, height) }
+        // All of them fit, as on a phone held upright; turned, they do not any more.
+        shown(200f)
+        shown(60f)
+        assertEquals(0 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Scrolled down: the first one in view stays that.
+        shown(120f)
+        handle.scrollToItem(2, 5f)
+        shown(120f)
+        assertEquals(2 to 5f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+        shown(60f)
+        assertEquals(2 to 5f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Higher again: no gap below the last one.
+        shown(160f)
+        assertEquals(1 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Fewer rows in a wide window: they would fit in the height it had, not in the new one.
+        shown(60f, width = 400f)
+        assertEquals(1 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+        shown(200f)
+        shown(60f, width = 400f)
+        assertEquals(0 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+    }
+
+    @Test
     fun aListThatSticksToTheBottomStartsThereAndFollowsNewItems() {
         val messages = ArrayList((0 until 50).map { "Message $it" })
         val (window, view, _) = window {

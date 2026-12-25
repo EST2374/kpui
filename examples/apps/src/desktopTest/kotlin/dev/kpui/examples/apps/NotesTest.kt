@@ -89,6 +89,15 @@ class NotesTest {
     }
 
     @Test
+    fun theListStaysAtItsTopWhenThePhoneIsTurned() {
+        val (window, _) = open(MemoryNoteStore(SampleNotes.notes.take(5)))
+        assertTrue(window.shows("Pinned"))
+        window.resize(800, 390)
+        window.advance(100)
+        assertTrue(window.shows("Pinned"))
+    }
+
+    @Test
     fun theListShowsPinnedNotesFirstAndTheSearchNarrowsIt() {
         val (window, model) = open()
         assertTrue(window.shows("Pinned"))

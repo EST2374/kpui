@@ -1070,6 +1070,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
 - `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
   browser. So far it was drawn as the box of a missing glyph.
+- `kpui-core`: a `list` made again while its box gets lower, as in a view that reads `windowSize()`
+  when a phone is turned on its side, keeps its place. It jumped to its end if all its rows had
+  fitted in the height before.
 
 ## 0.1.0
 
