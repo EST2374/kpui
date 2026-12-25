@@ -707,6 +707,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     your default SMS app?": Android names the package, not the activity that asked, and every
     example app is in one APK. Not kpui's to fix; a separate APK for the everyday apps would
     be, once one of them is someone's default.
+    *Update:* the package is called "kpui" now and has kpui's own icon, so a question from the
+    step counter no longer looks like one from the component gallery. The app's own name and
+    icon there still take a package of its own, as the released apps have.
 64. **What made S2 easy:** K6's conversation style and its responses by channel, which arrive
     in a process a receiver started, with no activity; `RecordedNotifications`, which made the
     whole store-then-notify path a plain test; and U4's `nav.reset`, which put a conversation

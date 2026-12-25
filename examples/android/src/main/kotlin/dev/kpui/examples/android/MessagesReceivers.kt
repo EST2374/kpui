@@ -48,7 +48,7 @@ object Messaging {
         val store = ChatMessages(
             sms, ChatCapture(AndroidChatFile(File(context.filesDir, "chats.log"))), ChatNotificationListener.actions(context),
         ) { System.currentTimeMillis() }
-        private val host = AndroidNotifications(context, smallIcon = R.drawable.ic_messages_notification, open = { MessagesActivity.intent(context) })
+        private val host = AppNotifications(context, MessagesActivity::class.java, smallIcon = R.drawable.ic_messages_notification, open = { MessagesActivity.intent(context) })
         val notifier = MessageNotifier(store, host)
         val arrival = MessageArrival(store, notifier) { System.currentTimeMillis() }
         val chatArrival = ChatArrival(store, notifier)

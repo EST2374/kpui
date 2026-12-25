@@ -123,11 +123,14 @@
         </intent>
     </queries>
 
+    <!-- Android's own questions (a permission, the default SMS app, deleting a photo) and a toast
+         name the package and show its icon, never the activity that asked. All apps are in this
+         one, so it has kpui's name and icon, and not one app's. -->
     <application
         android:name=".ExamplesApplication"
         android:allowBackup="false"
-        android:label="@string/app_name"
-        android:icon="@mipmap/ic_gallery"
+        android:label="@string/suite_name"
+        android:icon="@mipmap/ic_kpui"
         android:networkSecurityConfig="@xml/network_security"
         android:theme="@style/Theme.Kpui">
 
@@ -137,6 +140,8 @@
         <!-- kpui redraws itself on these changes, so the activity (and its state) can stay. -->
         <activity
             android:name=".MainActivity"
+            android:icon="@mipmap/ic_gallery"
+            android:label="@string/app_name"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
@@ -545,6 +550,7 @@
 
         <receiver
             android:name=".StepsTodayWidget"
+            android:icon="@mipmap/ic_health"
             android:label="@string/steps_name"
             android:exported="true">
             <intent-filter>
@@ -665,6 +671,7 @@
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
             android:name=".WeatherForecastWidget"
+            android:icon="@mipmap/ic_weather"
             android:label="@string/weather_widget_forecast"
             android:exported="true">
             <intent-filter>
@@ -676,6 +683,7 @@
         </receiver>
         <receiver
             android:name=".WeatherSmallWidget"
+            android:icon="@mipmap/ic_weather"
             android:label="@string/weather_widget_small"
             android:exported="true">
             <intent-filter>
@@ -687,6 +695,7 @@
         </receiver>
         <receiver
             android:name=".WeatherStripWidget"
+            android:icon="@mipmap/ic_weather"
             android:label="@string/weather_widget_strip"
             android:exported="true">
             <intent-filter>
@@ -698,6 +707,7 @@
         </receiver>
         <receiver
             android:name=".WeatherClockWidget"
+            android:icon="@mipmap/ic_weather"
             android:label="@string/weather_widget_clock"
             android:exported="true">
             <intent-filter>
@@ -709,6 +719,7 @@
         </receiver>
         <activity
             android:name=".WeatherWidgetSettingsActivity"
+            android:icon="@mipmap/ic_weather"
             android:label="@string/weather_widget_settings"
             android:taskAffinity="dev.kpui.examples.weather.widgets"
             android:excludeFromRecents="true"
@@ -988,6 +999,7 @@
              the default home app has an activity for CONFIRM_PIN_SHORTCUT. -->
         <activity
             android:name=".PinShortcutActivity"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity=""
@@ -1004,6 +1016,7 @@
              user allows it in the system's settings; until then Android does not bind it. -->
         <service
             android:name=".BadgeListener"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -1030,6 +1043,7 @@
              it on in the accessibility settings. -->
         <service
             android:name=".LockService"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

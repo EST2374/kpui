@@ -92,7 +92,7 @@ object Steps {
 
     /** Shows the notification of the counting, which opens the app. */
     internal fun notifications(context: Context) =
-        AndroidNotifications(context, smallIcon = R.drawable.ic_steps_status, open = { HealthActivity.intent(context, HealthScreen.Steps) })
+        AppNotifications(context, HealthActivity::class.java, smallIcon = R.drawable.ic_steps_status, open = { HealthActivity.intent(context, HealthScreen.Steps) })
 }
 
 /**
