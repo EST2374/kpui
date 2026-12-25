@@ -70,6 +70,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     var onEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
 
+    /**
+     * What else is to change when the one selection makes [edit], somewhere beside it, or `null`
+     * for nothing: the name in an element's end when the one in its start does. Both are one
+     * step to undo.
+     */
+    var goesWith: ((edit: Edit) -> Edit?)? = null
+
     private var saved: Rope = text
     private val undoStack = ArrayList<Transaction>()
     private val redoStack = ArrayList<Transaction>()
@@ -1738,6 +1745,14 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             after.add(Selection(newStart + r.anchorInText, newStart + r.headInText))
             delta += r.text.length - (end - start)
             lastEnd = end
+        }
+        val other = edits.singleOrNull()?.takeIf { selections.size == 1 }?.let { goesWith?.invoke(it) }
+        if (other != null && other.end < edits[0].start) {
+            val moved = other.text.length - (other.end - other.start)
+            edits.add(0, other)
+            after[0] = Selection(after[0].anchor + moved, after[0].head + moved)
+        } else if (other != null && other.start > edits[0].end) {
+            edits.add(other)
         }
         commit(edits, after, primaryIndex, group)
     }

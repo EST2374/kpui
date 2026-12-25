@@ -3,13 +3,14 @@ package dev.kpui.editor.model
 /**
  * The tags of HTML, XML and JSX, read from the tokens of a [Highlighter], so that a `<` in a
  * string or a comment is none: what closes the element that was just opened, which one a `</`
- * closes, and which elements span lines. While somebody types it looks at the lines around the
+ * closes, which elements span lines, and that both names of one stay the same. While somebody types it looks at the lines around the
  * caret only.
  */
 object Tags {
     // How far to both sides, and the longest line worth reading.
     private const val LINES = 1_000
     private const val LONGEST_LINE = 5_000
+    private const val LONGEST_NAME = 200
 
     /** The tag from [start] to [end]; [name] is empty for JSX's `<>`. */
     private class Tag(val start: Int, var end: Int, val name: String, val closes: Boolean) {
@@ -77,6 +78,43 @@ object Tags {
         }
         return null
     }
+
+    /**
+     * What [edit], within the name of a tag, makes of the name in the other tag of the same
+     * element, or `null` where it does more than change a name, or that tag is missing or called
+     * otherwise.
+     */
+    fun twinOf(rope: Rope, highlighter: Highlighter, edit: Edit): Edit? {
+        if (!edit.text.all(::isOfName)) return null
+        var from = edit.start
+        while (from > 0 && edit.start - from < LONGEST_NAME && isOfName(rope[from - 1])) from--
+        val closes = from > 0 && rope[from - 1] == '/'
+        val start = if (closes) from - 2 else from - 1
+        if (start < 0 || rope[start] != '<') return null
+        val line = rope.lineOf(start)
+        val language = highlighter.languageAt(line)
+        if (!language.hasTags) return null
+        val tags = around(rope, highlighter, line).filter { !it.isWhole }
+        val at = tags.indexOfFirst { it.start == start }
+        val tag = tags.getOrNull(at) ?: return null
+        if (tag.closes != closes || edit.end > from + tag.name.length) return null
+        val key = language.elementOf(tag.name) ?: return null
+        var open = 0
+        var i = at
+        while (i in tags.indices) {
+            val other = tags[i]
+            if (language.elementOf(other.name) == key) open += if (other.closes == closes) 1 else -1
+            if (open == 0) {
+                if (other.name != tag.name) return null
+                val moved = other.start + (if (other.closes) 2 else 1) - from
+                return Edit(edit.start + moved, edit.end + moved, edit.text)
+            }
+            i += if (closes) -1 else 1
+        }
+        return null
+    }
+
+    internal fun isOfName(c: Char): Boolean = c.isLetterOrDigit() || c in "-_.:"
 
     private fun isQuoted(rope: Rope, highlighter: Highlighter, line: Int, offset: Int): Boolean {
         val tokens = Tokens()
@@ -269,5 +307,40 @@ object Tags {
         while (i < tokens.count && tokens.kind(i) == TokenKind.Whitespace) i++
         if (i >= tokens.count) return false
         return text[tokens.start(i)] in ",<" || text.startsWith("extends ", tokens.start(i))
+    }
+}
+
+/**
+ * Keeps the names of an element's two tags the same while one is edited ([Tags.twinOf]), also
+ * when all of a name is deleted before another is typed: `< class="a">` is no tag to a language's
+ * colours, so where the two were is kept until then.
+ */
+class TwinTags {
+    private var here = -1
+    private var there = -1
+    private var length = -1
+
+    /** What goes with [edit] in [rope], for [Document.goesWith]. */
+    fun of(rope: Rope, highlighter: Highlighter, edit: Edit): Edit? {
+        val known = here
+        here = -1
+        if (known >= 0 && edit.start == known && edit.end == known && rope.length == length && edit.text.all(Tags::isOfName) && isEmpty(rope, known) && isEmpty(rope, there)) {
+            return Edit(there, there, edit.text)
+        }
+        val twin = Tags.twinOf(rope, highlighter, edit) ?: return null
+        val isGone = edit.text.isEmpty() && !Tags.isOfName(rope[edit.start - 1]) && !(edit.end < rope.length && Tags.isOfName(rope[edit.end]))
+        if (isGone) {
+            val removed = edit.end - edit.start
+            here = if (twin.start < edit.start) edit.start - removed else edit.start
+            there = if (twin.start < edit.start) twin.start else twin.start - removed
+            length = rope.length - 2 * removed
+        }
+        return twin
+    }
+
+    // Whether a tag without a name is at [offset], behind its `<` or `</`.
+    private fun isEmpty(rope: Rope, offset: Int): Boolean {
+        val before = if (offset > 0 && rope[offset - 1] == '/') offset - 2 else offset - 1
+        return before >= 0 && rope[before] == '<' && !(offset < rope.length && Tags.isOfName(rope[offset]))
     }
 }

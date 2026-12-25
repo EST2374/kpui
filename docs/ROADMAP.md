@@ -3207,6 +3207,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] Tags close themselves (`Tags`) in HTML, XML, Vue and JSX: `<div>` gets its `</div>` behind the
     caret unless it has one, and `</` gets the name of the element it is in. Undo takes back only
     what was added.
+  - [x] The two names of an element stay the same (`TwinTags`): while one is edited the other
+    follows, in one step to undo, also when all of the name goes first. Not done: with a soft
+    keyboard that composes words, and with several carets.
   - [x] Everything folds, not brackets alone (`Blocks`): elements between tags, with their attributes
     where these take lines of their own, comments between tags, and in Python, YAML and shell
     scripts the lines that stand further in. "Collapse" once more takes the block around. Not done:

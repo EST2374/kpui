@@ -67,4 +67,70 @@ class TagsTest {
         assertEquals("return <>a</>|", typed("a.tsx", "return <>a</|"))
         assertEquals("<script>\nlet a = 1\n</script>|", typed("a.html", "<script>\nlet a = 1\n</|"))
     }
+
+    // [before] has `[` and `]` around what is replaced by [text]; the result with the other tag's name changed too.
+    private fun renamed(name: String, before: String, text: String): String {
+        val start = before.indexOf('[')
+        val end = before.indexOf(']') - 1
+        val document = Document(Rope.of(before.replace("[", "").replace("]", "")))
+        document.goesWith = { Tags.twinOf(document.rope, Highlighter(document.rope, Tokenizer.forFile(name)), it) }
+        document.select(start, end)
+        if (text.isEmpty()) document.backspace() else document.type(text)
+        assertEquals(document.primary.head, document.primary.anchor)
+        val out = document.rope.toString()
+        return out.substring(0, document.primary.head) + "|" + out.substring(document.primary.head)
+    }
+
+    @Test
+    fun bothNamesOfAnElementChange() {
+        assertEquals("<divs|><div></div></divs>", renamed("a.html", "<div[]><div></div></div>", "s"))
+        assertEquals("<div><p|></p></div>", renamed("a.html", "<div><[div]></div></div>", "p"))
+        assertEquals("<section class=\"a\">\n  <br>\n  x\n</section|>", renamed("a.html", "<div class=\"a\">\n  <br>\n  x\n</[div]>", "section"))
+        assertEquals("<a:|c><b/></a:c>", renamed("a.xml", "<a:[b]c><b/></a:bc>", ""))
+        assertEquals("return <Bo|><Box/>{a.map(i => <Box key={i}></Box>)}</Bo>", renamed("a.tsx", "return <Bo[x]><Box/>{a.map(i => <Box key={i}></Box>)}</Box>", ""))
+        // All of the name goes, and another comes.
+        assertEquals("<|>x</>", renamed("a.html", "<[b]>x</b>", ""))
+        assertEquals("return <i|>x</i>", renamed("a.tsx", "return <[]>x</>", "i"))
+    }
+
+    @Test
+    fun anotherNameInPlaceOfOneThatIsGone() {
+        for (name in listOf("a.html", "a.xml", "a.jsx")) {
+            val document = Document(Rope.of("<b><p class=\"a\">x</p></b>"))
+            val twins = TwinTags()
+            document.goesWith = { twins.of(document.rope, Highlighter(document.rope, Tokenizer.forFile(name)), it) }
+            document.setCaret(5)
+            document.backspace()
+            assertEquals("<b>< class=\"a\">x</></b>", document.rope.toString(), name)
+            document.type("q")
+            document.type("1")
+            assertEquals("<b><q1 class=\"a\">x</q1></b>", document.rope.toString(), name)
+            // From the other end.
+            document.setCaret(document.rope.toString().indexOf("</q1") + 4)
+            document.backspace()
+            document.backspace()
+            document.type("li")
+            assertEquals("<b><li class=\"a\">x</li></b>", document.rope.toString(), name)
+            assertEquals(document.rope.toString().indexOf("</li") + 4, document.primary.head)
+            // What is typed elsewhere meanwhile, or is no name, changes that place alone.
+            document.deleteWordLeft()
+            document.type(" ")
+            assertEquals("<b>< class=\"a\">x</ ></b>", document.rope.toString(), name)
+        }
+    }
+
+    @Test
+    fun whatIsNoNameChangesOneTagOnly() {
+        assertEquals("<div |></div>", renamed("a.html", "<div[]></div>", " "))
+        assertEquals("<|></div>", renamed("a.html", "<[div class=\"a\"]></div>", ""))
+        assertEquals("<div a|></div>", renamed("a.html", "<div []></div>", "a"))
+        assertEquals("<div>a|</div>", renamed("a.html", "<div>[]</div>", "a"))
+        // The other is missing, or called otherwise.
+        assertEquals("<divs|><p></p>", renamed("a.html", "<div[]><p></p>", "s"))
+        assertEquals("<DIVs|></div>", renamed("a.html", "<DIV[]></div>", "s"))
+        assertEquals("<brs|></p>", renamed("a.html", "<br[]></p>", "s"))
+        // Nothing else has tags, nor a comment.
+        assertEquals("<!-- <bs|></b> -->", renamed("a.html", "<!-- <b[]></b> -->", "s"))
+        assertEquals("List<As|>", renamed("a.kt", "List<A[]>", "s"))
+    }
 }

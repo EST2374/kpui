@@ -111,6 +111,31 @@ class EditingTest {
         assertEquals("<ul>\n    <li>one</li>\n    <b>".length, document.primary.head)
     }
 
+    @Test
+    fun theOtherTagOfAnElementFollowsItsName() {
+        val editor = EditorView()
+        editor.show("page.html", "<div>\n    text\n</div>\n")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        document.setCaret(4)
+        editor.code.refresh()
+        repeat(3) { window.key("backspace") }
+        assertEquals("<>\n    text\n</>\n", document.rope.toString())
+        for (letter in "main") window.type(letter.toString())
+        assertEquals("<main>\n    text\n</main>\n", document.rope.toString())
+        assertEquals(5, document.primary.head)
+        // From the end too, and one step takes both back.
+        document.setCaret("<main>\n    text\n</main".length)
+        editor.code.refresh()
+        window.type("s")
+        assertEquals("<mains>\n    text\n</mains>\n", document.rope.toString())
+        window.key("z", ctrl)
+        assertEquals("<main>\n    text\n</main>\n", document.rope.toString())
+        assertEquals("<main>\n    text\n</main".length, document.primary.head)
+    }
+
     // Where character [index] of the first [piece] of code is, from the advance of a monospace
     // font: the window reads a row's texts as one line.
     private fun HeadlessWindow.pointIn(piece: String, index: Int): Point {

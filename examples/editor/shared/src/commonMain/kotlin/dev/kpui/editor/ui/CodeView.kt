@@ -39,6 +39,7 @@ import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Tags
+import dev.kpui.editor.model.TwinTags
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.RunKind
@@ -231,7 +232,10 @@ class Declared(val here: Boolean, val offset: Int, val location: LspLocation, va
  */
 class CodeView : View() {
     /** The text being edited, its selections and its history. */
-    val document = Document()
+    val document = Document().apply {
+        val twins = TwinTags()
+        goesWith = { edit -> if (autoClose) twins.of(rope, currentHighlighter(), edit) else null }
+    }
 
     // Follows document.version after each command, which is what renders the view again.
     private var shownVersion by state(0)
