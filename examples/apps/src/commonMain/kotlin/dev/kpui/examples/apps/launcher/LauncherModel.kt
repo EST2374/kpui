@@ -219,6 +219,12 @@ interface AppCatalog {
     /** Opens one of the [settingsPages]. */
     fun openSettings(page: SettingsPage) {}
 
+    /**
+     * What the search tells someone who develops on the device about it, as it is now. Asked again
+     * every few seconds while the search shows one of them.
+     */
+    suspend fun deviceValues(): List<DeviceValue> = emptyList()
+
     /** Searches the web for [query] with [engine], in the user's browser. */
     fun searchWeb(query: String, engine: SearchEngine) {}
 
@@ -1306,12 +1312,33 @@ class LauncherModel(
     /** What is typed after the `>` of a command, or `null` while the query is a search. */
     val typedCommand: String? get() = if (commands != null && settings.commands) LauncherCommands.of(query) else null
 
+    // Read by the first search that may name one of them; an old value shows for a moment at most.
+    private var deviceValues by state<List<DeviceValue>>(emptyList())
+
+    private var valuesJob: Job? = null
+
+    private fun namedValues(): List<DeviceValue> =
+        if (commands == null || !settings.commands || typedCommand != null) emptyList() else deviceValues.filter { it.matches(query) }
+
+    /** Reads the device's values, and again and again for as long as the search shows one. */
+    private fun readDeviceValues() {
+        if (commands == null || !settings.commands || valuesJob?.isActive == true) return
+        if (deviceValues.isNotEmpty() && namedValues().isEmpty()) return
+        valuesJob = launch {
+            do {
+                deviceValues = catalog.deviceValues()
+                if (namedValues().isEmpty()) break
+                delay(VALUES_MILLIS)
+            } while (namedValues().isNotEmpty())
+        }
+    }
+
     // The catalog's settings pages, read on the first search: most launches never search.
     private val settingsPages by lazy { catalog.settingsPages() }
 
     /**
      * What the search finds besides apps, in order: the answer when [query] is arithmetic, the
-     * settings pages it names, and the web. Empty while nothing is typed.
+     * device's values and the settings pages it names, and the web. Empty while nothing is typed.
      */
     val searchResults: List<SearchResult>
         get() {
@@ -1319,6 +1346,7 @@ class LauncherModel(
             if (q.isEmpty() || typedCommand != null) return emptyList()
             val results = ArrayList<SearchResult>()
             Calculator.evaluate(q)?.let { results.add(SearchResult.Calculation(Calculator.format(it))) }
+            for (value in namedValues()) results.add(SearchResult.Device(value))
             when (contactsAccess?.access) {
                 Access.Granted, Access.Partly ->
                     contacts?.filter { it.matches(q) }?.take(MAX_CONTACT_RESULTS)?.forEach { results.add(SearchResult.Person(it)) }
@@ -1334,7 +1362,7 @@ class LauncherModel(
     /** Acts on a [result] of the search: opens the settings page, or searches the web. */
     fun open(result: SearchResult) {
         when (result) {
-            is SearchResult.Calculation -> return
+            is SearchResult.Calculation, is SearchResult.Device -> return
             is SearchResult.AllowContacts -> return askForContacts()
             is SearchResult.Person -> catalog.showContact(result.contact)
             is SearchResult.Settings -> catalog.openSettings(result.page)
@@ -1585,7 +1613,10 @@ class LauncherModel(
     fun search(text: String) {
         query = text
         drawerPage = 0
-        if (text.isNotBlank() && typedCommand == null) readContacts()
+        if (text.isNotBlank() && typedCommand == null) {
+            readContacts()
+            readDeviceValues()
+        }
     }
 
     /**
@@ -1728,7 +1759,7 @@ class LauncherModel(
             return
         }
         val app = visibleApps.firstOrNull()
-        if (app != null) open(app) else searchResults.firstOrNull { it !is SearchResult.Calculation }?.let { open(it) }
+        if (app != null) open(app) else searchResults.firstOrNull { it !is SearchResult.Calculation && it !is SearchResult.Device }?.let { open(it) }
     }
 
     fun openMenu(app: LauncherApp, at: Point) {
@@ -2996,6 +3027,9 @@ class LauncherModel(
         /** How many settings pages the search lists at most. */
         const val MAX_SETTINGS_RESULTS = 3
 
+        // Often enough to watch a battery warm up, and a few reads a search.
+        const val VALUES_MILLIS = 3000L
+
         /** How many rows of a page the clock widget spans. */
         const val WIDGET_ROWS = 2
 
@@ -3222,6 +3256,12 @@ class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
         SettingsPage("display", "Display", listOf("Brightness", "Dark mode")),
         SettingsPage("sound", "Sound", listOf("Volume", "Ringtone")),
         SettingsPage("battery", "Battery"),
+    )
+
+    override suspend fun deviceValues(): List<DeviceValue> = listOf(
+        DeviceValue("IP address", "192.168.178.24", listOf("Network", "Wi-Fi")),
+        DeviceValue("Battery temperature", "31.4 °C"),
+        DeviceValue("Free memory", "3.4 of 7.6 GB", listOf("RAM")),
     )
 
     override fun openSettings(page: SettingsPage) {

@@ -457,14 +457,14 @@ internal class LauncherSettingsView(
 
     private fun ParentElement.commandRows() {
         val on = model.settings.commands
-        settingRow("Commands in the search") {
+        settingRow("Developer search") {
             choice("commands-on", "On", on) { model.changeSettings { it.copy(commands = true) } }
             choice("commands-off", "Off", !on) { model.changeSettings { it.copy(commands = false) } }
         }
         if (on) div {
             val palette = theme.palette
             px(16.px); py(12.px); bg(palette.surface)
-            text("Type > and a command, such as > df -h. It may do what the launcher may.") {
+            text("Type > and a command, such as > df -h. It may do what the launcher may. A search for IP, battery or memory shows the value.") {
                 size(13.px); color(palette.textMuted); lineHeight(1.35f)
             }
         }

@@ -61,6 +61,7 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.DeviceValue
 import dev.kpui.examples.apps.launcher.IconPack
 import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
@@ -894,6 +895,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
     override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
+
+    override suspend fun deviceValues(): List<DeviceValue> = withContext(Dispatchers.IO) { readDeviceValues(context) }
 
     override fun searchWeb(query: String, engine: SearchEngine) {
         engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }

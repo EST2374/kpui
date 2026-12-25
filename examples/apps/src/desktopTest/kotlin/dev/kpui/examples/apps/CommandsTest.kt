@@ -2,9 +2,11 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.CommandEvent
 import dev.kpui.examples.apps.launcher.CommandOutput
 import dev.kpui.examples.apps.launcher.CommandRunner
+import dev.kpui.examples.apps.launcher.DeviceValue
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherCommands
 import dev.kpui.examples.apps.launcher.LauncherLayout
@@ -54,8 +56,8 @@ class CommandsTest {
         }
     }
 
-    private fun launcher(store: MemoryStore = MemoryStore(), runner: CommandRunner? = table, test: HeadlessWindow.(LauncherModel) -> Unit) {
-        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store, commandRunner = runner)
+    private fun launcher(store: MemoryStore = MemoryStore(), runner: CommandRunner? = table, catalog: AppCatalog = SampleCatalog(), test: HeadlessWindow.(LauncherModel) -> Unit) {
+        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store, commandRunner = runner)
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
         try {
             window.renderPng()
@@ -202,6 +204,37 @@ class CommandsTest {
         val long = CommandOutput().apply { repeat(1500) { add("$it\n") } }
         assertEquals(500, long.dropped)
         assertEquals("500" to "1499", long.lines().let { it.first() to it.last() })
+    }
+
+    @Test
+    fun aSearchTellsWhatTheDeviceIsLike() {
+        var reads = 0
+        val phone = object : AppCatalog by SampleCatalog() {
+            override suspend fun deviceValues() =
+                listOf(DeviceValue("IP address", "10.0.0.7"), DeviceValue("Battery temperature", "3${++reads}.0 °C", listOf("Akku")))
+        }
+        launcher(MemoryStore("kpui-launcher 3\ndock\nset commands on\n"), catalog = phone) { model ->
+            type(model, "akk")
+            advance(100)
+            renderPng()
+            assertTrue(shows("31.0 °C"))
+            assertFalse(shows("10.0.0.7"), "the query does not name it")
+            clickText("31.0 °C")
+            assertEquals("31.0 °C", window.clipboardText)
+            advance(3100)
+            renderPng()
+            assertTrue(shows("32.0 °C"), "read again while it is in sight")
+            model.search("messages")
+            advance(10_000)
+            assertEquals(2, reads, "nobody looks at it")
+            model.search("ip")
+            advance(100)
+            renderPng()
+            assertTrue(shows("10.0.0.7"))
+            model.changeSettings { it.copy(commands = false) }
+            renderPng()
+            assertFalse(shows("10.0.0.7"))
+        }
     }
 
     @Test

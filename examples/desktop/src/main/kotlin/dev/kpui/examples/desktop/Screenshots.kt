@@ -219,9 +219,9 @@ private fun launcherShots(shot: Shot) {
         window.clickText("Search apps")
         window.window.textInput("ca")
     }
-    // A command in the search, with what it wrote and two that were kept.
+    // A command in the search, with what it wrote and two that were kept, and what the phone is like.
     val kept = "kpui-launcher 3\ndock\nset commands on\ncmd uptime\ncmd ping%20-c%203%20kpui.dev\n"
-    for ((name, typed) in listOf("launcher-commands" to "> df -h", "launcher-commands-kept" to ">")) {
+    for ((name, typed) in listOf("launcher-commands" to "> df -h", "launcher-commands-kept" to ">", "launcher-device-values" to "wifi")) {
         launcher(name, layout = kept, runner = { sampleOutput() }) { window, model ->
             model.openDrawer()
             window.advance(600)
@@ -229,7 +229,7 @@ private fun launcherShots(shot: Shot) {
             window.clickText("Search apps")
             window.window.textInput(typed)
             window.renderPng()
-            window.window.keyDown("enter")
+            if (typed != "wifi") window.window.keyDown("enter")
             window.advance(200)
         }
     }

@@ -1614,6 +1614,7 @@ class LauncherView(
                 row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); rounded(14.px)
                 val (mark, label) = when (result) {
                     is SearchResult.Calculation -> "=" to result.text
+                    is SearchResult.Device -> "" to result.value.label
                     is SearchResult.Person -> "" to result.contact.name
                     is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
                     is SearchResult.Settings -> "⚙" to result.page.label
@@ -1625,10 +1626,13 @@ class LauncherView(
                 }
                 if (result !is SearchResult.Calculation) {
                     cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
-                    onClick { model.open(result) }
+                    onClick { if (result is SearchResult.Device) it.window.clipboardText = result.value.value else model.open(result) }
                 }
+                if (result is SearchResult.Device) { role(Role.Button); label("Copy ${result.value.label}, ${result.value.value}") }
                 if (result is SearchResult.Person) {
                     avatar(result.contact.name, result.contact.hue, 24.px).ml((-2).px).mr((-2).px)
+                } else if (result is SearchResult.Device) {
+                    icon(AppIcons.Copy) { size(18.px); mr(2.px); stroke(1.8f); color(Color.White.withAlpha(0.7f)); flexNone() }
                 } else {
                     text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
                 }
@@ -1636,6 +1640,7 @@ class LauncherView(
                     flex1(); color(Color.White)
                     size(if (result is SearchResult.Calculation) 22.px else 15.px)
                 }.ellipsis()
+                if (result is SearchResult.Device) text(result.value.value) { flexNone(); size(15.px); color(Color.White) }
             }
         }
     }

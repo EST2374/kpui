@@ -560,7 +560,7 @@ wireless debugging; without it those commands are left out, never asked for over
 - Tests: a `>` query runs and shows its output and exit code, a pinned command survives a new
   model, an unknown runner (no Termux, no shell) shows why instead of failing.
 
-- **Done (2026-12-25), its first part**, off until "Commands in the search" is turned on under
+- **Done (2026-12-25), its first part**, off until "Developer search" is turned on under
   Settings > For developers. A query that starts with `>` runs in `/system/bin/sh` as the launcher
   (`CommandRunner`, `ShellRunner`), in a folder of its own. What it writes streams in below the
   search in place of the apps, its last 1000 lines, with how it ended; a tap copies it, stops the
@@ -568,7 +568,13 @@ wireless debugging; without it those commands are left out, never asked for over
   lines of the layout. One command runs at a time, and none on unseen: closing the search or
   leaving the launcher ends it. The field asks the keyboard for no corrections
   (`TextInput.literal`). The desktop's launcher runs `/bin/sh`; the browser has no shell and so no
-  such setting. **Left:** Termux instead of `sh` where it is installed, and the developer tiles.
+  such setting. **Left:** Termux instead of `sh` where it is installed.
+- **Done (2026-12-25), the developer tiles as search results**, with the same switch: a search for
+  "IP", "battery", "memory" or "wireless debugging" shows the value in a row of its own, read again
+  every three seconds while it is in sight, and a tap copies it (`DeviceValue`,
+  `AppCatalog.deviceValues`). **Left:** the same as widgets; turning wireless debugging on and the
+  lines of `logcat`, which need Shizuku; the port of wireless debugging, which an app finds only in
+  the network, with the INTERNET permission that the released launcher does without.
 
 **H13b · An assistant in the search.**
 - A query that starts with `?` (or a button next to the search field) asks a language model.
