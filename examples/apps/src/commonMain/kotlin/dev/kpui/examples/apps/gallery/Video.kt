@@ -9,11 +9,17 @@ interface VideoListener {
     /** The video can play now; it runs [durationMillis] (0 where the player cannot tell). */
     fun prepared(durationMillis: Long)
 
+    /** Its picture is [width] by [height] pixels, upright: said before [prepared], for a source whose items do not know it. */
+    fun sized(width: Int, height: Int) {}
+
     /** It played to its end. */
     fun ended()
 
     /** It paused on its own: another app took the sound (a call, a voice message). */
     fun paused()
+
+    /** It plays on its own: a key of the keyboard for that, or the browser's own controls. */
+    fun played() {}
 
     /** It cannot be played: the file is broken, gone, or in a format the phone has no decoder for. */
     fun failed()
@@ -90,6 +96,10 @@ class VideoModel(
     var duration: Long by state(item.durationMillis)
         private set
 
+    /** How large its picture is: what the library said, or the player where that knew nothing; 0 until one has. */
+    var size: Pair<Int, Int> by state(item.width to item.height)
+        private set
+
     /** Where it is, in milliseconds. */
     var position: Long by state(startAt)
         private set
@@ -152,6 +162,10 @@ class VideoModel(
         if (durationMillis > 0) duration = durationMillis
     }
 
+    override fun sized(width: Int, height: Int) {
+        if (item.width <= 0 || item.height <= 0) size = width to height
+    }
+
     override fun ended() {
         changePlaying(false)
         ended = true
@@ -160,6 +174,11 @@ class VideoModel(
 
     override fun paused() {
         changePlaying(false)
+    }
+
+    override fun played() {
+        ended = false
+        changePlaying(true)
     }
 
     override fun failed() {

@@ -1611,7 +1611,7 @@ class GalleryTest {
         assertNotNull(model.viewing)
     }
 
-    /** What a browser gives a page: a folder's pictures, in Firefox to be read only, and videos that play in a tab. */
+    /** What a browser gives a page: a folder's pictures, in Firefox to be read only. */
     @Test
     fun aFolderToBeReadOffersNoTrashAndOtherPlaces() {
         val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
@@ -1621,8 +1621,6 @@ class GalleryTest {
             override val others = listOf(OpenPlace("Another folder", "") { opened++ }, OpenPlace("Locked", "") { throw SaidException("It is locked") })
             override val canTrash get() = false
             override val canSetAsWallpaper get() = false
-            override val playsElsewhere get() = true
-            override fun player(item: MediaItem, listener: dev.kpui.examples.apps.gallery.VideoListener) = null
         })
         assertTrue(window.shows("Trip"))
         window.click("photos-more")
@@ -1652,14 +1650,41 @@ class GalleryTest {
         window.renderFrame()
         assertTrue(window.find { it.key == "viewer-share" }.isNotEmpty())
         assertTrue(window.find { it.key == "viewer-trash" }.isEmpty())
-        assertFalse(window.shows("This video cannot be played"))
-        window.click("video-play-${video.id}")
-        window.advance(0)
-        assertEquals(listOf("open:${video.id}"), sample.offered)
+        assertTrue(model.video!!.playing)
+        window.window.keyDown(Keys.Space)
+        assertFalse(model.video!!.playing, "a key works without a click into the viewer")
         window.click("viewer-more")
         window.advance(0)
         assertTrue(window.shows("Open with"))
         assertFalse(window.shows("Set as wallpaper"))
+        window.window.keyDown(Keys.Escape)
+        window.advance(0)
+        assertFalse(window.shows("Open with"))
+        assertEquals(video, model.viewing, "only the menu closes")
+        window.window.keyDown(Keys.Escape)
+        assertNull(model.viewing)
+    }
+
+    /** The library of a folder says nothing of a video's size: the player does, and the box closes around the picture. */
+    @Test
+    fun aVideoOfUnknownSizeIsFittedOnceItsPlayerKnows() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun media(previous: MediaSnapshot?) =
+                sample.media(null).let { all -> MediaSnapshot(all.items.map { if (it.video) it.copy(width = 0, height = 0) else it }) }
+        })
+        val video = model.media.first { it.video }
+        model.open(video)
+        window.settle()
+        fun box() = window.find { it.key == "video-${video.id}" }.single().bounds
+        val stage = box()
+        assertTrue(stage.height > stage.width, "$stage")
+        model.video!!.sized(400, 200)
+        window.renderFrame()
+        val box = box()
+        assertEquals(stage.width, box.width)
+        assertEquals(stage.width / 2, box.height, 1f)
+        assertEquals(stage.top + stage.height / 2, box.top + box.height / 2, 1f)
     }
 
     @Test

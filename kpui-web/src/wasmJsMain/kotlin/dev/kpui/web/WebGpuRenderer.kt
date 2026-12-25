@@ -34,6 +34,7 @@ class WebGpuRenderer(
     private val plainLayout = jsPipelineLayout(device, instanceLayout, null)
     private val texturedLayout = jsPipelineLayout(device, instanceLayout, textureLayout)
     private val quadPipeline = pipeline(plainLayout, Shaders.QUAD_VERTEX, Shaders.QUAD_FRAGMENT)
+    private val holePipeline = jsHolePipeline(device, plainLayout, module, Shaders.QUAD_VERTEX, Shaders.QUAD_FRAGMENT, format)
     private val shadowPipeline = pipeline(plainLayout, Shaders.SHADOW_VERTEX, Shaders.SHADOW_FRAGMENT)
     private val glyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.GLYPH_FRAGMENT)
     private val colorGlyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
@@ -143,6 +144,7 @@ class WebGpuRenderer(
         for (c in 0 until frame.commandCount) {
             when (frame.kind(c)) {
                 GpuFrame.DRAW_QUADS -> jsDraw(pass, quadPipeline, quads.group!!, null, frame.first(c), frame.count(c))
+                GpuFrame.DRAW_HOLES -> jsDraw(pass, holePipeline, quads.group!!, null, frame.first(c), frame.count(c))
                 GpuFrame.DRAW_SHADOWS -> jsDraw(pass, shadowPipeline, shadows.group!!, null, frame.first(c), frame.count(c))
                 GpuFrame.DRAW_GLYPHS -> {
                     val page = atlas.pages[frame.texture(c)]

@@ -41,7 +41,7 @@ import kotlin.js.Promise
 fun main() {
     val base = scriptBase()
     lateinit var window: BrowserWindow
-    val shown = shownPage(queryValue("app"), WebHost(base, hasQuery("sample")) { window.window })
+    val shown = shownPage(queryValue("app"), WebHost(base, hasQuery("sample")) { window })
     describePage(shown.name, shown.shape)
     // A report from an app's feedback button goes to the visitor's mail program, or to GitHub.
     Feedback.open = ::openBeside
