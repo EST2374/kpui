@@ -38,6 +38,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -2314,6 +2315,90 @@ class LauncherTest {
         host.renderPng()
         assertNull(model.openFolder)
         assertTrue(model.drawerOpen, "back closes the folder, not the drawer")
+    }
+
+    // Work apps
+
+    @Test
+    fun workAppsHaveATabOfTheirOwnInTheDrawer() {
+        openDrawer()
+        assertFalse(window.shows("Personal"), "no tabs without a work profile")
+        val own = model.visibleApps
+        catalog.workLabels = listOf("Mail", "Calendar", "Files")
+        model.refresh()
+        host.renderPng()
+        assertEquals(own, model.visibleApps, "the user's own apps first")
+        window.clickText("Work")
+        host.renderPng()
+        assertEquals(listOf("sample.calendar@work", "sample.files@work", "sample.mail@work"), model.visibleApps.map { it.id })
+        assertTrue(window.shows("Files") && !window.shows("Browser"))
+        picture("drawer-work")
+        window.click("sample.files@work")
+        assertEquals("sample.files@work", catalog.launched.last())
+
+        model.search("mail")
+        host.renderPng()
+        assertEquals(setOf("sample.mail", "sample.mail@work"), model.visibleApps.map { it.id }.toSet(), "the search finds both")
+        assertFalse(window.shows("Personal"))
+        assertNotNull(window.semantics().find("Mail, work"), "a screen reader tells them apart")
+        model.search("")
+        host.renderPng()
+
+        catalog.workLabels = emptyList()
+        model.refresh()
+        host.renderPng()
+        assertEquals(own, model.visibleApps, "the profile is gone, and its tab with it")
+        assertFalse(window.shows("Personal"))
+    }
+
+    @Test
+    fun workAppsArePausedAndTurnedOnInTheirTab() {
+        catalog.workLabels = listOf("Mail")
+        model.refresh()
+        openDrawer()
+        assertFalse(window.shows("Turn on"))
+        window.clickText("Work")
+        host.renderPng()
+        window.click("pause-work")
+        // The system tells the launcher once it has done it.
+        model.refresh()
+        host.renderPng()
+        assertTrue(window.shows("Work apps are paused"))
+        assertFalse(window.shows("Mail"))
+        picture("drawer-work-paused")
+        window.clickText("Personal")
+        host.renderPng()
+        assertTrue(window.shows("Mail"), "the user's own go on")
+        window.clickText("Work")
+        host.renderPng()
+        window.clickText("Turn on")
+        model.refresh()
+        host.renderPng()
+        assertTrue(window.shows("Mail"))
+    }
+
+    @Test
+    fun workAppsAndTheUsersOwnAreArrangedEachByThemselves() {
+        catalog.workLabels = listOf("Mail", "Calendar", "Files", "Maps")
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        dropOntoInDrawer("sample.terminal", "sample.browser")
+        val own = drawer(30)
+        assertEquals(listOf("browser", "terminal"), own.first())
+        model.showWork(true)
+        host.renderPng()
+        assertEquals(listOf("calendar@work", "files@work", "mail@work", "maps@work"), drawer(9))
+        lift("sample.maps@work")
+        liftFinger(moveBeside("drawer-cell-0-sample.calendar@work"))
+        dropOntoInDrawer("sample.mail@work", "sample.files@work")
+        assertEquals(listOf("maps@work", "calendar@work", listOf("files@work", "mail@work")), drawer(9))
+        model.showWork(false)
+        assertEquals(own, drawer(30), "arranging the one leaves the other as it was")
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(own, drawer(30, again))
+        again.showWork(true)
+        assertEquals(listOf("maps@work", "calendar@work", listOf("files@work", "mail@work")), drawer(9, again), "both are saved")
     }
 
     @Test

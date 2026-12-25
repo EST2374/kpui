@@ -8,10 +8,12 @@ import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
@@ -40,6 +42,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
+import android.os.UserManager
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.ContactsContract
@@ -111,8 +114,15 @@ class LauncherActivity : Activity() {
 
         private fun changed(vararg names: String) {
             names.forEach(catalog::forget)
-            if (hasWindowFocus()) model.refresh() else packagesChanged = true
+            readAgain()
         }
+    }
+
+    private fun readAgain() = if (hasWindowFocus()) model.refresh() else packagesChanged = true
+
+    // A work profile made, taken away, paused or turned on.
+    private val profiles = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = readAgain()
     }
 
     // What kpui's own status bar needs to know: whether this is in front, and what it is over.
@@ -152,6 +162,14 @@ class LauncherActivity : Activity() {
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MANAGED_PROFILE_ADDED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+        }
+        // Only the system may send these, so nobody else needs to be kept out.
+        registerReceiver(profiles, filter)
     }
 
     /**
@@ -251,6 +269,7 @@ class LauncherActivity : Activity() {
         signs.forEach { it.cancel() }
         wallpaper?.stop()
         getSystemService(LauncherApps::class.java).unregisterCallback(packages)
+        unregisterReceiver(profiles)
         super.onDestroy()
     }
 
@@ -303,8 +322,9 @@ class LauncherActivity : Activity() {
     /** The badges by app id, from the notifications counted per package. */
     private fun showBadges(byPackage: Map<String, Int>) {
         model.badges = model.apps.mapNotNull { app ->
-            val pkg = ComponentName.unflattenFromString(app.id)?.packageName ?: return@mapNotNull null
-            byPackage[pkg]?.let { app.id to it }
+            val pkg = componentOf(app.id)?.packageName ?: return@mapNotNull null
+            val profile = app.id.substringAfter(PROFILE, "")
+            byPackage[if (profile.isEmpty()) pkg else "$pkg$PROFILE$profile"]?.let { app.id to it }
         }.toMap()
     }
 
@@ -372,10 +392,26 @@ private const val PICTURE_SIDE = 288
 /** The part of an adaptive icon's layer that lies outside the icon, at each edge. */
 private const val LAYER_EDGE = 1f / 6f
 
+/**
+ * An app's id is its component, and for an app of another profile that and the profile's serial
+ * number after an `@`, which no component has: the same app can be there twice.
+ */
+internal const val PROFILE = '@'
+
+private fun componentOf(id: String): ComponentName? = ComponentName.unflattenFromString(id.substringBefore(PROFILE))
+
+/** Whose app [id] is; `null` when that profile is gone. */
+private fun userOf(context: Context, id: String): UserHandle? {
+    if (PROFILE !in id) return Process.myUserHandle()
+    val serial = id.substringAfter(PROFILE).toLongOrNull() ?: return null
+    return context.getSystemService(UserManager::class.java).getUserForSerialNumber(serial)
+}
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val user = Process.myUserHandle()
+    private val users = context.getSystemService(UserManager::class.java)
     private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
 
     // As large as the menu of an app draws them.
@@ -384,18 +420,57 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     // Not the launcher itself: starting it from itself would do nothing. The one in another
     // APK (the development build's beside the released app) is an app like any other.
-    private fun activities(): List<LauncherActivityInfo> =
-        launcherApps.getActivityList(null, user).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
+    private fun activities(of: UserHandle = user): List<LauncherActivityInfo> =
+        launcherApps.getActivityList(null, of).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
+
+    /** The profiles beside the user's own whose apps are shown, and whether each is one for work. */
+    private fun profiles(): List<Pair<UserHandle, Boolean>> {
+        if (Build.VERSION.SDK_INT < 26) return emptyList()
+        val others = try {
+            launcherApps.profiles.filter { it != user }
+        } catch (e: SecurityException) {
+            return emptyList()
+        }
+        if (Build.VERSION.SDK_INT < 35) return others.map { it to true }
+        // The second copies of chat apps that some phones make are apps like any other. What is
+        // meant to be hidden, such as Android's private space, stays so.
+        return others.mapNotNull { profile ->
+            when (launcherApps.getLauncherUserInfo(profile)?.userType) {
+                UserManager.USER_TYPE_PROFILE_MANAGED -> profile to true
+                UserManager.USER_TYPE_PROFILE_CLONE -> profile to false
+                else -> null
+            }
+        }
+    }
+
+    // The first one: a phone has one work profile.
+    private fun workProfile(): UserHandle? = profiles().firstOrNull { it.second }?.first
+
+    override fun workPaused(): Boolean? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        // Only the home app may change it.
+        return workProfile()?.takeIf { isHomeApp() }?.let(users::isQuietModeEnabled)
+    }
+
+    override fun pauseWork(paused: Boolean) {
+        if (Build.VERSION.SDK_INT < 28) return
+        try {
+            users.requestQuietModeEnabled(paused, workProfile() ?: return)
+        } catch (e: SecurityException) {
+            // Another home app was chosen since the button showed.
+        }
+    }
 
     override fun apps(): List<LauncherApp> {
         val activities = activities()
+        val others = profiles().map { (profile, isWork) -> Triple(profile, isWork, activities(profile)) }
         val today = dayOfMonth()
         if (today != day) {
             day = today
-            pack?.let { icons.keys.removeAll(it.dated) }
+            pack?.let { pack -> icons.keys.removeAll { it.substringBefore(PROFILE) in pack.dated } }
         }
-        openPack(activities)
-        return activities.map { info ->
+        openPack(activities + others.flatMap { it.third })
+        val own = activities.map { info ->
             val id = info.componentName.flattenToString()
             LauncherApp(
                 id = id,
@@ -404,6 +479,26 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 icon = icons.getOrPut(id) { info.picture(id) },
             )
         }
+        return own + others.flatMap { (profile, isWork, infos) ->
+            val serial = users.getSerialNumberForUser(profile)
+            infos.map { info ->
+                val component = info.componentName.flattenToString()
+                val id = "$component$PROFILE$serial"
+                LauncherApp(
+                    id = id,
+                    label = info.label.toString(),
+                    hue = (component.hashCode() and 0xFFFF) % 360f,
+                    icon = icons.getOrPut(id) { badged(info.picture(id), profile) },
+                    isWork = isWork,
+                )
+            }
+        }
+    }
+
+    /** [icon] with the system's sign for [profile], a small briefcase for one for work. */
+    private fun badged(icon: Image, profile: UserHandle): Image {
+        val plain = BitmapDrawable(context.resources, icon.platformImage as Bitmap)
+        return context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide)
     }
 
     // The icon pack the settings name, and what was read of it: only what it has for the apps
@@ -438,7 +533,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             pack = null
             icons.clear()
         }
-        icons.keys.removeAll { ComponentName.unflattenFromString(it)?.packageName == name || ownIcons[it]?.pack == name }
+        icons.keys.removeAll { componentOf(it)?.packageName == name || ownIcons[it]?.pack == name }
     }
 
     private var shape = IconShape.System
@@ -460,7 +555,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     }
 
     override suspend fun picturesOf(pack: String, app: String): PackPictures =
-        withContext(Dispatchers.IO) { picturesOfPack(context, pack, app) }
+        withContext(Dispatchers.IO) { picturesOfPack(context, pack, app.substringBefore(PROFILE)) }
 
     override suspend fun picture(icon: OwnIcon): Image? = withContext(Dispatchers.IO) { drawnOwn(icon) }
 
@@ -491,9 +586,11 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     private fun LauncherActivityInfo.picture(id: String): Image {
         ownIcons[id]?.let(::drawnOwn)?.let { return it }
-        val pack = pack ?: return getBadgedIcon(0).shaped()
-        return pack.iconOf(id, day)?.shaped()
-            ?: getBadgedIcon(0).let { pack.framed(id, it, iconSide) ?: it.shaped() }
+        // The sign of another profile comes on top of the finished icon ([badged]).
+        val own = getIcon(0)
+        val pack = pack ?: return own.shaped()
+        val component = id.substringBefore(PROFILE)
+        return pack.iconOf(component, day)?.shaped() ?: pack.framed(component, own, iconSide) ?: own.shaped()
     }
 
     private fun Drawable.shaped(): Image {
@@ -507,7 +604,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
      */
     override fun launch(app: LauncherApp, from: Rect?) {
         val pin = PinnedShortcuts.parse(app.id)
-        val component = if (pin == null) ComponentName.unflattenFromString(app.id) ?: return else null
+        val component = if (pin == null) componentOf(app.id) ?: return else null
         val density = context.resources.displayMetrics.density
         val bounds = from?.let {
             android.graphics.Rect(
@@ -525,7 +622,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             if (pin != null) {
                 launcherApps.startShortcut(pin.first, pin.second, bounds, options, user)
             } else {
-                launcherApps.startMainActivity(component ?: return, user, bounds, options)
+                launcherApps.startMainActivity(component ?: return, userOf(context, app.id) ?: return, bounds, options)
             }
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
@@ -604,8 +701,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         val component = PinnedShortcuts.parse(app.id)?.let { (pkg, _) ->
             // A shortcut's app: its page needs a component, and any of the app's will do.
             launcherApps.getActivityList(pkg, user).firstOrNull()?.componentName
-        } ?: ComponentName.unflattenFromString(app.id) ?: return
-        launcherApps.startAppDetailsActivity(component, user, null, null)
+        } ?: componentOf(app.id) ?: return
+        launcherApps.startAppDetailsActivity(component, if (PinnedShortcuts.parse(app.id) != null) user else userOf(context, app.id) ?: return, null, null)
     }
 
     override fun pinnedShortcuts(): List<LauncherApp>? = PinnedShortcuts.read(context, user)?.map { info ->
@@ -625,7 +722,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun shortcuts(app: LauncherApp): List<AppShortcut> {
         if (Build.VERSION.SDK_INT < 25 || !launcherApps.hasShortcutHostPermission()) return emptyList()
         if (PinnedShortcuts.parse(app.id) != null) return emptyList()
-        val component = ComponentName.unflattenFromString(app.id) ?: return emptyList()
+        val component = componentOf(app.id) ?: return emptyList()
+        val user = userOf(context, app.id) ?: return emptyList()
         val query = LauncherApps.ShortcutQuery()
             .setPackage(component.packageName)
             .setActivity(component)
@@ -638,6 +736,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             launcherApps.getShortcuts(query, user).orEmpty()
         } catch (e: SecurityException) {
             // The user chose another home app since the check.
+            return emptyList()
+        } catch (e: IllegalStateException) {
+            // The app's profile is paused or locked.
             return emptyList()
         }
         return found
@@ -653,9 +754,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
         if (Build.VERSION.SDK_INT < 25) return
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val component = componentOf(app.id) ?: return
         try {
-            launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user)
+            launcherApps.startShortcut(component.packageName, shortcut.id, null, null, userOf(context, app.id) ?: return)
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
@@ -664,9 +765,10 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun canUninstall(app: LauncherApp): Boolean {
         if (PinnedShortcuts.parse(app.id) != null) return false
-        val component = ComponentName.unflattenFromString(app.id) ?: return false
+        val component = componentOf(app.id) ?: return false
         val info = try {
-            context.packageManager.getApplicationInfo(component.packageName, 0)
+            if (PROFILE !in app.id || Build.VERSION.SDK_INT < 26) context.packageManager.getApplicationInfo(component.packageName, 0)
+            else launcherApps.getApplicationInfo(component.packageName, 0, userOf(context, app.id) ?: return false)
         } catch (e: PackageManager.NameNotFoundException) {
             return false
         }
@@ -747,9 +849,10 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     }
 
     override fun uninstall(app: LauncherApp) {
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val component = componentOf(app.id) ?: return
         // The system asks the user; the launcher hears of the result when it is resumed.
         val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", component.packageName, null))
+            .putExtra(Intent.EXTRA_USER, userOf(context, app.id) ?: return)
         context.startActivity(intent)
     }
 

@@ -176,6 +176,12 @@ private fun launcherShots(shot: Shot) {
         model.openDrawer()
         window.advance(600)
     }
+    // The apps of a work profile, in a tab of their own.
+    launcher("launcher-drawer-work", catalog = SampleCatalog().apply { workLabels = listOf("Mail", "Calendar", "Contacts", "Files", "Notes", "Browser") }) { window, model ->
+        model.openDrawer()
+        model.showWork(true)
+        window.advance(600)
+    }
     launcher("launcher-search") { window, model ->
         model.openDrawer()
         window.advance(600)

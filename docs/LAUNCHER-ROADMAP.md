@@ -25,7 +25,7 @@ workaround in the example that hides the gap.
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
 - [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps in the drawer still open
-- [ ] H12 Motion and transitions · Depends on: I4
+- [x] H12 Motion and transitions · Depends on: I4 · the work profile not yet tried on a phone
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
@@ -503,6 +503,15 @@ What the maintainer noticed with the launcher as their home app, and what change
   finger went (between 100 and 240 ms; the ease-out starts at three times its mean speed).
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
+  **Done:** the drawer has the tabs "Personal" and "Work" when there is such a profile; the
+  search looks through both. An id is the component and, for another profile, `@` and the
+  profile's serial number, so a work app can stand on a page, in a folder or in the dock beside
+  the user's own copy, with its own badge. In the user's order each tab is arranged by itself.
+  The home app may pause the profile (Android 9 and later): a button in the tab does, its apps
+  on the home screen are then pale, and a tap on one has the system ask whether to turn it on.
+  From Android 15 on the kind of profile is known: second copies of chat apps are listed with
+  the user's own apps, and Android's private space stays hidden. Shortcuts that work apps pin
+  are not shown.
 
 ### H13 · Developer mode: commands, terminal and an assistant
 

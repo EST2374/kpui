@@ -15,13 +15,15 @@ import kotlinx.coroutines.delay
 /**
  * An app the launcher can start. [id] is what the platform knows it by (a component name on
  * Android); [icon] is its picture, or `null` for a tile drawn from [hue] and the label's
- * initials.
+ * initials. [isWork] says that it belongs to the phone's work profile, where the same app can be
+ * installed a second time, with accounts and data of its own.
  */
 data class LauncherApp(
     val id: String,
     val label: String,
     val hue: Float,
     val icon: Image? = null,
+    val isWork: Boolean = false,
 )
 
 /**
@@ -37,6 +39,15 @@ data class AppShortcut(val id: String, val label: String, val icon: Image? = nul
 interface AppCatalog {
     /** The apps that can be started, in any order. */
     fun apps(): List<LauncherApp>
+
+    /**
+     * Whether the work profile is paused: its apps do not run and say nothing until it is turned
+     * on again. `null` where there is no such profile, or none that the launcher may pause.
+     */
+    fun workPaused(): Boolean? = null
+
+    /** Pauses the work profile or turns it on; the system may ask for the profile's lock first. */
+    fun pauseWork(paused: Boolean) {}
 
     /**
      * From now on the icons of [apps] are cut to [shape]. An icon that comes in one piece, as old
@@ -1094,9 +1105,41 @@ class LauncherModel(
     val visibleApps: List<LauncherApp>
         get() = if (arranging) drawerOrder().flatMap { if (it is HomeCell.Folder) it.apps else listOf((it as HomeCell.App).app) } else rankApps(drawerApps, query, launches)
 
-    /** The installed apps that are not hidden ([LauncherSettings.hiddenApps]), by label. */
+    /**
+     * The installed apps that are not hidden ([LauncherSettings.hiddenApps]), by label: the user's
+     * own or those of the work profile ([drawerWork]), and both while searching.
+     */
     private val drawerApps: List<LauncherApp>
-        get() = settings.hiddenApps.let { hidden -> if (hidden.isEmpty()) apps else apps.filter { it.id !in hidden } }
+        get() {
+            val hidden = settings.hiddenApps
+            val tabs = hasWork && query.isBlank()
+            if (hidden.isEmpty() && !tabs) return apps
+            val work = drawerWork
+            return apps.filter { it.id !in hidden && (!tabs || it.isWork == work) }
+        }
+
+    /** Whether there are apps of a work profile, which the drawer then shows apart from the others. */
+    val hasWork: Boolean get() = apps.any { it.isWork }
+
+    private var workChosen by state(false)
+
+    /** Whether the drawer shows the work profile's apps instead of the user's own. */
+    val drawerWork: Boolean get() = workChosen && hasWork
+
+    /** Shows the work profile's apps in the drawer, or the user's own, from their first page. */
+    fun showWork(work: Boolean) {
+        if (work == drawerWork) return
+        workChosen = work
+        // At once: gliding there would go through pages of the other apps.
+        showDrawerPage(0, 0)
+    }
+
+    /** Whether the work profile is paused, or `null` where nothing can be paused ([AppCatalog.workPaused]). */
+    var workPaused by state(catalog.workPaused())
+        private set
+
+    /** Pauses the work profile or turns it on; [refresh] tells once the system has done it. */
+    fun pauseWork(paused: Boolean) = catalog.pauseWork(paused)
 
     /** Whether the drawer shows its apps in the user's order, which a drag there changes. */
     private val arranging: Boolean
@@ -1115,12 +1158,15 @@ class LauncherModel(
             val folder = drawerFolders[id]
             when {
                 id == without -> null
-                folder != null -> HomeCell.Folder(folder, appsOf(folder).filter { it.id != without })
+                folder != null -> if (isWork(folder) == drawerWork) HomeCell.Folder(folder, appsOf(folder).filter { it.id != without }) else null
                 else -> left.remove(id)?.let { HomeCell.App(it) }
             }
         }
         return listed + left.values.map { HomeCell.App(it) }
     }
+
+    // Its apps are all of one kind: only what the drawer shows together can be put together.
+    private fun isWork(folder: LauncherFolder): Boolean = folder.apps.any { app(it)?.isWork == true }
 
     private fun idOf(cell: HomeCell): String = if (cell is HomeCell.Folder) cell.folder.id else (cell as HomeCell.App).app.id
 
@@ -1300,6 +1346,7 @@ class LauncherModel(
     fun refresh() {
         checkNotificationAccess()
         apps = readApps()
+        workPaused = catalog.workPaused()
         // A pack that was just installed joins the list the user came back to.
         if (settingsOpen) iconPacks = catalog.iconPacks()
         val installed = dockIds.filter { app(it) != null }
@@ -1667,30 +1714,35 @@ class LauncherModel(
         save()
     }
 
+    private fun isWork(id: String): Boolean = drawerFolders[id]?.let { isWork(it) } ?: (app(id)?.isWork == true)
+
     /** The moved app or folder [id] lands in the drawer at [over]. */
     private fun dropInDrawer(id: String, over: DropSlot) {
         val order = drawerOrder(without = id).mapTo(ArrayList()) { idOf(it) }
         val moved = drawerFolders[id]
         val others = foldersWithout(id, drawerFolders)
+        // What the other half of the drawer has, the user's own apps or those for work, stays as it is.
+        val shown = order.toHashSet().also { it += id; it += moved?.apps.orEmpty() }
+        val elsewhere = drawerIds.filter { it !in shown && isWork(it) != drawerWork }
         when (over) {
             is DropSlot.Drawer -> {
                 order.add(over.index.coerceIn(0, order.size), id)
-                changeDrawer(order, others)
+                changeDrawer(order + elsewhere, others)
             }
             is DropSlot.DrawerFolder -> {
                 val into = others[over.id]
-                if (into != null) return changeDrawer(order, others + (into.id to into.copy(apps = into.apps + id)))
+                if (into != null) return changeDrawer(order + elsewhere, others + (into.id to into.copy(apps = into.apps + id)))
                 val made = LauncherFolder(newFolderId(DRAWER_FOLDER, drawerFolders), DEFAULT_FOLDER_NAME, listOf(over.id, id))
                 val at = order.indexOf(over.id)
                 if (at < 0) return
                 order[at] = made.id
-                changeDrawer(order, others + (made.id to made))
+                changeDrawer(order + elsewhere, others + (made.id to made))
             }
             // The folder ends, and its apps stand where it stood.
             DropSlot.Remove -> if (moved != null) {
                 val at = drawerOrder().indexOfFirst { idOf(it) == id }.coerceIn(0, order.size)
                 order.addAll(at, moved.apps)
-                changeDrawer(order, others - id)
+                changeDrawer(order + elsewhere, others - id)
             }
             else -> {}
         }
@@ -2876,12 +2928,25 @@ class SampleCatalog : AppCatalog {
     /** The ids of the apps the user asked to uninstall. */
     val uninstalled = ArrayList<String>()
 
+    /** The labels of the apps that a work profile has too; there is none while this is empty. */
+    var workLabels: List<String> = emptyList()
+
     override fun apps(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
         LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f)
+    } + workLabels.map { label ->
+        LauncherApp(id = idOf(label) + WORK, label = label, hue = (sampleLabels.indexOf(label) * 47f) % 360f, isWork = true)
+    }
+
+    private var paused = false
+
+    override fun workPaused(): Boolean? = if (workLabels.isEmpty()) null else paused
+
+    override fun pauseWork(paused: Boolean) {
+        this.paused = paused
     }
 
     // The app's own, whatever the user calls it.
-    private fun labelOf(app: LauncherApp) = sampleLabels.firstOrNull { idOf(it) == app.id }
+    private fun labelOf(app: LauncherApp) = sampleLabels.firstOrNull { idOf(it) == app.id.removeSuffix(WORK) }
 
     private fun idOf(label: String) = "sample.${label.lowercase().replace(' ', '.')}"
 
@@ -3015,6 +3080,7 @@ class SampleCatalog : AppCatalog {
     }
 
     private companion object {
+        const val WORK = "@work"
         val sampleLabels = listOf(
             "Phone", "Messages", "Camera", "Browser", "Mail", "Calendar", "Clock", "Calculator",
             "Contacts", "Files", "Gallery", "Maps", "Music", "Notes", "Podcasts", "Recorder",
