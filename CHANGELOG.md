@@ -103,6 +103,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   turns, with the one in the middle chosen. A flick lets it spin on, a tap takes the item under it.
 - `kpui-components`: `timeWheels(hour, minute) { h, m -> }`, a time of day on two such wheels, beside
   the dial of `timePicker`. Style rules `timewheels`, `timewheels.band` and `timewheels.wheel`.
+- `kpui-core`: two fingers moving sideways on a touchpad, a wheel that tilts and Shift with the
+  wheel turn the pages of a `pager`, one page for each gesture. So far only a drag did.
 - `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
   page follows the finger, so the button that was pressed was still under it when it lifted.
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
@@ -117,6 +119,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
+  tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
+  mouse's back button; that one works now.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

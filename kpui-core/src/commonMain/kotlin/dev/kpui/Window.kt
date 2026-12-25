@@ -4764,7 +4764,9 @@ class Window(private val host: WindowHost, private val root: View) {
      * when a page scrolls a list under the pointer, the list does not take over the rest of the
      * gesture. Once that container is at its end, what is left goes to the containers around it.
      * A wheel gesture ends after a pause of half a second or when the pointer moves; one
-     * with [touch] (a finger's drag and the fling after it) ends with the next press.
+     * with [touch] (a finger's drag and the fling after it) ends with the next press. A [Pager]
+     * keeps only what goes sideways: fingers on a touchpad drift, and a gesture that began so
+     * would not reach the list on the page.
      */
     fun scroll(
         x: Float,
@@ -4780,9 +4782,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val latched = scrollLatch?.let { id ->
             val alive = if (scrollLatchTouch) touch else !touch && now - scrollLatchNanos < WHEEL_LATCH_MILLIS * 1_000_000L
             if (alive) hitboxes.indexOf(id) else -1
-        } ?: -1
+        }?.takeUnless { it >= 0 && hitboxes.elements[it] is Pager && abs(deltaY) >= abs(deltaX) } ?: -1
         scrollLatchNanos = now
         if (latched >= 0) {
+            event.takenBy = scrollLatch
             for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event, touch)) return true
             return false
         }

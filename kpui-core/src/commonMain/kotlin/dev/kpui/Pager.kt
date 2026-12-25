@@ -47,6 +47,22 @@ internal class PagerMemory {
     /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
     var pressEpoch = 0
 
+    /** Whether a wheel's or a touchpad's gesture is in course, or was the last to move the pages. */
+    var wheeling = false
+
+    /** Whether that gesture turned its page; the rest of it does nothing more. */
+    var wheelTurned = false
+
+    /** Where the gesture began, in pages, and how far it went since, in logical pixels, forward positive. */
+    var wheelPosition = 0f
+    var wheelTravel = 0f
+
+    /** When its last step came. */
+    var wheelNanos = 0L
+
+    /** Whether the pages stand where a wheel moved them, and go back when nothing more comes. */
+    val wheelMoves: Boolean get() = wheeling && !wheelTurned
+
     /** Takes [position] to the page a release decided on. */
     val settle = SpringGlide(0f)
 
@@ -78,6 +94,11 @@ internal class PagerMemory {
  * lands on is reported through [onPageChange] when the release decides it; a caller that does
  * not take the report sees the pages go back. A `page` set from outside jumps there at once.
  *
+ * Two fingers moving sideways on a touchpad turn a page as well, and so do a wheel that tilts and
+ * Shift with the wheel: the pages follow a little, and once the gesture has clearly gone one way
+ * the next page glides in. One gesture turns one page, however long it is, since nothing tells
+ * when the fingers lift. What scrolls sideways inside a page keeps the gestures it began.
+ *
  * The pager is a row of page-sized boxes and clips what falls outside; give it a size in
  * [block] (`flex1()` or an explicit one), as a list's block gives the list its height. Each
  * page is a column as tall as the pager: what a page holds with `flex1()` fills it. The
@@ -99,6 +120,8 @@ class Pager internal constructor(
         onMouseMove(::drag)
         onMouseUp(::release)
         onPressCancel(::letGo)
+        // Only wheels and touchpads: a finger's drag comes as the pointer events above.
+        onScrollWheel(fingers = false, ::wheel)
     }
 
     override val kind: String get() = "pager"
@@ -133,6 +156,12 @@ class Pager internal constructor(
             mem.position = asked.toFloat()
             mem.dragging = false
             mem.stay()
+            // What is left of a wheel's gesture was meant for the page before.
+            mem.wheelTurned = true
+        }
+        if (mem.wheelMoves && cx.nowNanos() - mem.wheelNanos > WHEEL_QUIET_NANOS) {
+            mem.wheeling = false
+            settle(cx, mem, mem.followedPage, velocityX = 0f, if (mem.pageWidth.isNaN()) cx.width else mem.pageWidth)
         }
         // A settle in course advances by the time since the frame before; the next frame is
         // asked of the host as the pager is painted, below.
@@ -215,8 +244,9 @@ class Pager internal constructor(
         mem.dragPosition = mem.position
         mem.dragLead = mem.settle.target - mem.position
         mem.pressEpoch = event.window.pressEpoch
-        // A finger down takes over from a settle, wherever it was.
+        // A finger down takes over from a settle, wherever it was, and from a wheel.
         mem.stay()
+        mem.wheeling = false
     }
 
     private fun drag(event: MouseEvent) {
@@ -283,6 +313,50 @@ class Pager internal constructor(
         settle(event.window, mem, target, event.velocityX, width)
     }
 
+    // -----------------------------------------------------------------------------------------
+    // The wheel and the touchpad: a gesture sideways turns one page
+    // -----------------------------------------------------------------------------------------
+
+    private fun wheel(event: ScrollEvent) {
+        val window = event.window
+        val mem = memoryOf(window)
+        val width = mem.pageWidth
+        // What goes up or down is for a list around the pager. What began in something on the
+        // page is that one's to its end, also at its edge: nobody means to turn the page with
+        // the rest of a scroll.
+        val sideways = abs(event.deltaX) > abs(event.deltaY)
+        val foreign = event.takenBy != null && event.takenBy != elementId
+        if (!sideways || foreign || mem.dragging || width.isNaN() || width <= 0f) return event.propagate()
+        val now = window.nowNanos()
+        if (!mem.wheeling || now - mem.wheelNanos > WHEEL_QUIET_NANOS) {
+            // Nothing to turn to: a pager around this one may have a page there.
+            if (beside(mem, event.deltaX) == mem.followedPage) return event.propagate()
+            mem.wheeling = true
+            mem.wheelTurned = false
+            mem.wheelTravel = 0f
+            mem.wheelPosition = mem.position
+            // The next page of quick swipes is caught on its way, as a finger catches it.
+            mem.stay()
+        }
+        mem.wheelNanos = now
+        if (mem.wheelTurned) return
+        mem.wheelTravel += event.deltaX
+        val target = beside(mem, mem.wheelTravel)
+        if (target != mem.followedPage && abs(mem.wheelTravel) >= min(WHEEL_TURN, width * WHEEL_TURN_PART)) {
+            mem.wheelTurned = true
+            onPageChange?.invoke(target)
+            if (onPageChange != null) mem.followedPage = target
+            settle(window, mem, mem.followedPage, velocityX = 0f, width)
+            return
+        }
+        mem.position = (mem.wheelPosition + mem.wheelTravel / width).coerceIn(0f, max(0, count - 1).toFloat())
+        window.invalidate(elementId)
+    }
+
+    /** The page beside the shown one in the direction of [way], or the shown one where there is none. */
+    private fun beside(mem: PagerMemory, way: Float): Int =
+        (mem.followedPage + if (way > 0f) 1 else -1).coerceIn(0, max(0, count - 1))
+
     /** Goes on to page [target], let go of at [velocityX] logical pixels a second. */
     private fun settle(window: Window, mem: PagerMemory, target: Int, velocityX: Float, width: Float) {
         if (target.toFloat() == mem.position) return
@@ -316,8 +390,9 @@ class Pager internal constructor(
         val previous = mem.pageWidth
         mem.pageWidth = inner
         // The settle's next step is a layout away, and so is a page width other than the one
-        // the pages were built at: both ask for the pager to be laid out again.
-        if (previous.isNaN() || previous != inner || mem.settle.moving) cx.invalidate(elementId)
+        // the pages were built at: both ask for the pager to be laid out again. So does a wheel
+        // that may have stopped, which only the time tells.
+        if (previous.isNaN() || previous != inner || mem.settle.moving || mem.wheelMoves) cx.invalidate(elementId)
     }
 
     private companion object {
@@ -325,6 +400,16 @@ class Pager internal constructor(
 
         /** Takes the pages to where a release left them going. */
         val SETTLE = Spring(360)
+
+        /** How long nothing comes from the wheel until its gesture is over: nothing says so. */
+        const val WHEEL_QUIET_NANOS = 200_000_000L
+
+        /**
+         * How far a wheel's gesture goes until it turns the page: two notches, since a touchpad
+         * on X11 sends whole notches and a finger's drift makes one. A narrow pager takes less.
+         */
+        const val WHEEL_TURN = 96f
+        const val WHEEL_TURN_PART = 0.25f
     }
 }
 
