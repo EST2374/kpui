@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: pictures shown together that take more than `Kpui.images.maxBytes` no longer drive
+  each other out. A zoomed photo flickered between sharp and blurred for as long as it was zoomed.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
