@@ -203,6 +203,13 @@ class EventEditorModel(
         picking = which
     }
 
+    /** Closes the picker that is open; returns whether one was. */
+    fun closePicker(): Boolean {
+        if (picking == null) return false
+        picking = null
+        return true
+    }
+
     /** Starts on [day]; the end keeps its distance. */
     fun startOn(day: Long) = moveStart(day * WallTime.DAY + WallTime.ofDay(draft.start))
 
