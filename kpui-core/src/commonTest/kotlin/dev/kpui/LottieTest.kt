@@ -5,6 +5,8 @@ import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -36,7 +38,7 @@ class LottieTest {
         var sum = 0f
         var n = 0
         for (i in 2 until op.path.coordinateCount step 2) { sum += op.path.coordinate(i); n++ }
-        return sum / n
+        return op.x + sum / n
     }
 
     @Test
@@ -61,6 +63,48 @@ class LottieTest {
     }
 
     @Test
+    fun aLayerWhoseShapesRestKeepsItsPathsAndMovesThem() {
+        val animation = Lottie.parse(mover())
+        val early = vectors(animation, 5f).single()
+        val late = vectors(animation, 20f).single()
+        assertSame(early.path, late.path)
+        assertTrue(late.x > early.x + 10f)
+        assertEquals(middleX(vectors(Lottie.parse(mover()), 20f).single()), middleX(late), 0.001f)
+        // Another size is another path, and does not cost the first one its own.
+        assertNotSame(early.path, vectors(animation, 5f, 200f, 100f).single().path)
+        assertSame(early.path, vectors(animation, 6f).single().path)
+    }
+
+    @Test
+    fun aPropertyRestsBetweenKeyframesOfTheSameValue() {
+        fun key(time: Float, start: Float?, hold: Boolean = false, end: Float? = null, bend: FloatArray? = null) = LottieKey(
+            time, start?.let { floatArrayOf(it, 0f) }, end?.let { floatArrayOf(it, 0f) }, hold,
+            FloatArray(0), FloatArray(0), FloatArray(0), FloatArray(0), bend, bend,
+        )
+        fun rests(vararg keys: LottieKey) = LottieTimes().also { it.add(LottieProp(floatArrayOf(0f, 0f), arrayOf(*keys))) }.rests()
+        fun LottieRests.at(vararg frames: Float) = frames.map { at(it) }
+
+        val moving = LottieRests.MOVING
+        // Moves from 10 to 20, waits until 30, jumps there and stays.
+        val some = rests(key(10f, 1f), key(20f, 2f), key(25f, 2f, hold = true), key(30f, 5f))
+        val (before, first, on, waiting, held) = some.at(9.9f, 10f, 15f, 20f, 25f)
+        assertEquals(listOf(moving, moving), listOf(first, on))
+        val after = some.at(30f)
+        assertEquals(after, some.at(1000f))
+        assertTrue(listOf(before, waiting, held, after).all { it != moving })
+        assertEquals(4, setOf(before, waiting, held, after).size, "each rest is one of its own")
+        // The old form of the file, in which each keyframe says where it ends.
+        assertEquals(moving, rests(key(0f, 1f, end = 2f), key(10f, null)).at(5f))
+        assertTrue(rests(key(0f, 1f, end = 1f), key(10f, null)).at(5f) != moving)
+        // From a place back to the same place, but around a curve.
+        assertEquals(moving, rests(key(0f, 1f, bend = floatArrayOf(9f, 9f)), key(10f, 1f)).at(5f))
+        // Nothing moves, and a damaged file, of which nothing is sure.
+        assertEquals(LottieTimes().rests().at(0f), LottieTimes().rests().at(1e9f))
+        assertEquals(moving, rests(key(10f, 1f), key(0f, 1f), key(5f, 1f)).at(100f))
+        assertEquals(moving, rests(key(0f, null), key(10f, 1f), key(20f, 1f)).at(100f))
+    }
+
+    @Test
     fun easingIsCssCubicBezier() {
         assertEquals(0.5f, cubicEase(0.42f, 0f, 0.58f, 1f, 0.5f), 1e-4f)
         // ease-in-out at a quarter: 0.129 by the browsers' tables.
@@ -77,7 +121,7 @@ class LottieTest {
         val square = vectors(animation, 15f, 200f, 200f).single()
         assertEquals(100f, middleX(square), 0.01f)
         var top = Float.MAX_VALUE
-        for (i in 1 until square.path.coordinateCount step 2) top = minOf(top, square.path.coordinate(i))
+        for (i in 1 until square.path.coordinateCount step 2) top = minOf(top, square.y + square.path.coordinate(i))
         assertEquals(50f + 25f * 2f - 10f, top, 0.01f)
     }
 

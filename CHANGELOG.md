@@ -13,6 +13,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a blur of a Lottie's image that moves costs a fraction of what it did: the image is
   read once and blurred from kept smaller copies of itself, and a blur that comes back in a loop is
   not worked out again.
+- `kpui-core`: a playing Lottie makes less garbage: the shapes of a layer that does not change keep
+  their paths from frame to frame, also while the layer moves across the stage.
 - `kpui-core`: the effects of a Lottie's layers work on images too (roadmap K17): Gaussian Blur,
   Drop Shadow in the image's own shape, Fill, Tint and Tritone. An image under them was drawn as
   it is, without a shadow.

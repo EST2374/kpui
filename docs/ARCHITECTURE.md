@@ -1715,6 +1715,15 @@ Its width is rounded to steps of two to three hundredths, so one that moves in a
 the same copies, of which the image keeps a million pixels (`KEPT_PIXELS`). What a new copy costs
 counts against what a picture may cost (`MAX_WORK`).
 
+What a frame has in common with the one before is not worked out again either. `LottieRests` knows
+from the keyframes when nothing in a layer's shapes changes, and as long as that lasts and the layer
+is turned, sized and coloured as before, its paths are the ones already made, drawn somewhere else
+if the layer moved. Renderers keep what they make of a path, so they save work too. Clips lie where
+they are: under a mask or a matte the paths are kept only while the layer stands still, and so are
+the clips a layer's own masks come to. **Whoever adds a property that decides how a shape or a mask
+looks adds it to `LottieTimes` too**; `LottieKeptTest` compares every frame of the samples with a
+freshly read file's.
+
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A

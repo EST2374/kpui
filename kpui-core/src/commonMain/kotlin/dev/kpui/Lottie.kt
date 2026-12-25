@@ -79,6 +79,9 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
     /** Whether it has played [loops] times (never when that is 0) [millis] after it started. */
     fun isOver(millis: Long, loops: Int = 0): Boolean = loops > 0 && millis >= durationMillis * loops
 
+    // Where the painter lets outlines grow, kept so that it has to grow only once.
+    private val outline = Path()
+
     /**
      * Draws [frame] into the box at ([x], [y]) of [width] × [height], as large as fits and in
      * its middle, onto [scene]. Shapes are made into paths in the box's pixels, so nothing is
@@ -93,7 +96,7 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
         val top = y + (height - this.height * scale) / 2f
         // What moves in from outside the stage waits there unseen.
         scene.pushClip(Rect(left, top, this.width * scale, this.height * scale))
-        LottiePainter(scene, text, Rect(left, top, this.width * scale, this.height * scale))
+        LottiePainter(scene, text, Rect(left, top, this.width * scale, this.height * scale), outline)
             .comp(root, frame, Matrix2D(scale, 0f, 0f, scale, left, top))
         scene.popClip()
     }
@@ -218,6 +221,11 @@ fun ParentElement.lottie(animation: Lottie, playing: Boolean = true, loops: Int 
 
 /** An affine map: x' = [a] x + [c] y + [tx], y' = [b] x + [d] y + [ty]. */
 internal class Matrix2D(val a: Float, val b: Float, val c: Float, val d: Float, val tx: Float, val ty: Float) {
+    /** Whether it turns, sizes and skews as [other] does; they may move by different ways. */
+    fun differsOnlyInPlace(other: Matrix2D): Boolean = a == other.a && b == other.b && c == other.c && d == other.d
+
+    fun isAs(other: Matrix2D): Boolean = differsOnlyInPlace(other) && tx == other.tx && ty == other.ty
+
     /** This after [inner]: [inner] is applied to a point first. */
     fun times(inner: Matrix2D): Matrix2D = Matrix2D(
         a * inner.a + c * inner.b,
@@ -268,7 +276,7 @@ internal class LottieKey(
 )
 
 /** A property: a [fixed] value, or one that moves by [keys]. */
-internal class LottieProp(private val fixed: FloatArray, private val keys: Array<LottieKey>?) {
+internal class LottieProp(private val fixed: FloatArray, val keys: Array<LottieKey>?) {
     val animated: Boolean get() = keys != null
 
     /** Its value at [frame]; the array may be the property's own, to be read and not kept. */
@@ -344,18 +352,30 @@ internal class LottieProp(private val fixed: FloatArray, private val keys: Array
     }
 }
 
-/** A path's points as Lottie keeps them: [vertices], and handles relative to them. */
-internal class LottieShapeData(val vertices: FloatArray, val inTangents: FloatArray, val outTangents: FloatArray, val closed: Boolean)
+/**
+ * A path's points as Lottie keeps them, x and y after each other: [count] vertices, then as many
+ * handles that lead into them and as many that lead out of them, relative to them. They are one
+ * array because a path that moves is one property of so many numbers.
+ */
+internal class LottieShapeData(val values: FloatArray, val closed: Boolean) {
+    constructor(vertices: FloatArray, into: FloatArray, out: FloatArray, closed: Boolean) : this(vertices + into + out, closed)
+
+    val count: Int get() = values.size / 6
+
+    /** Where the handles into the vertices begin in [values]. */
+    val into: Int get() = 2 * count
+
+    /** Where the handles out of the vertices begin in [values]. */
+    val out: Int get() = 4 * count
+}
 
 /** A path property, fixed or moving by keyframes whose values are [LottieShapeData]. */
-internal class LottieShapeProp(private val fixed: LottieShapeData?, private val keys: Array<LottieKey>?, private val closed: Boolean) {
+internal class LottieShapeProp(private val fixed: LottieShapeData?, val keys: Array<LottieKey>?, private val closed: Boolean) {
     fun at(frame: Float): LottieShapeData? {
         val keys = keys ?: return fixed
-        // A path's keyframes hold its numbers flat: vertices, in handles, out handles.
         val values = LottieProp(FloatArray(0), keys).at(frame)
         if (values.isEmpty()) return null
-        val n = values.size / 6
-        return LottieShapeData(values.copyOfRange(0, 2 * n), values.copyOfRange(2 * n, 4 * n), values.copyOfRange(4 * n, 6 * n), closed)
+        return LottieShapeData(values, closed)
     }
 }
 
@@ -370,7 +390,20 @@ internal class LottieTransform(
     val skew: LottieProp,
     val skewAxis: LottieProp,
 ) {
+    private val rests by lazy { LottieTimes().also { it.add(this) }.rests() }
+    private var kept: Matrix2D? = null
+    private var keptIn = LottieRests.MOVING
+
     fun matrix(frame: Float): Matrix2D {
+        val rest = rests.at(frame)
+        if (rest != LottieRests.MOVING && rest == keptIn) kept?.let { return it }
+        return worked(frame).also {
+            kept = it
+            keptIn = rest
+        }
+    }
+
+    private fun worked(frame: Float): Matrix2D {
         val a = anchor.at(frame)
         val px: Float
         val py: Float
@@ -504,7 +537,17 @@ internal class LottieLayer(
     val effects: List<LottieEffect>,
     val blurs: List<LottieBlur>,
     val shadows: List<LottieShadow>,
-)
+) {
+    /** When its shapes rest, wherever the layer moves meanwhile. */
+    val shapesRest by lazy { LottieTimes().also { it.add(shapes) }.rests() }
+
+    /** When its masks rest. */
+    val masksRest by lazy { LottieTimes().also { masks.forEach(it::add) }.rests() }
+
+    /** Cache slots for what the painter makes of its shapes and of its masks, as [Path.platformPath] is for a path. */
+    var keptShapes: Any? = null
+    var keptMasks: Any? = null
+}
 
 internal class LottieComp(val width: Int, val height: Int, val inPoint: Float, val outPoint: Float, val frameRate: Float) {
     var layers: List<LottieLayer> = emptyList()
@@ -914,7 +957,7 @@ private class LottieReader(private val json: String) {
                 // A path's keyframe value: a list of one path.
                 val data = ((v as? List<*>)?.firstOrNull() as? Map<*, *> ?: v as? Map<*, *>)?.let { shapeData(it) }
                 if (data != null) closed = data.closed
-                data?.let { it.vertices + it.inTangents + it.outTangents }
+                data?.values
             }
         }
         return LottieShapeProp(null, keys.toTypedArray().takeIf { it.isNotEmpty() }, closed)
@@ -1006,7 +1049,28 @@ private class Paint(
     val gradient: PathGradient?,
     val stroke: Stroke?,
     val evenOdd: Boolean = false,
+) {
+    // What was made of it to be drawn, as long as it is kept ([Shapes]).
+    var line: Path? = null
+    var filled: Path? = null
+    var look: PathPaint? = null
+}
+
+/**
+ * What a layer's shapes fill and stroke, worked out for [matrix], [tones] and [blur] in one of
+ * the layer's rests. Every frame of that rest shows the same, moved if the layer moves.
+ */
+private class Shapes(
+    val rest: Int,
+    val matrix: Matrix2D,
+    val tones: List<LottieEffect.Tone>,
+    val blur: Float,
+    val cost: Int,
+    val paints: List<Paint>,
 )
+
+/** The clips a layer's masks come to in one of their rests; `null` if they let nothing through. */
+private class Masks(val rest: Int, val matrix: Matrix2D, val blur: Float, val clips: List<PathClip>?)
 
 /** A stroke in the box's pixels, its dashes too. */
 private class Stroke(
@@ -1091,7 +1155,11 @@ private class Region {
 private class MatteShape(val path: Path, val value: Float)
 
 /** Draws into [scene], where the animation has the place [stage]. */
-private class LottiePainter(private val scene: Scene, private val system: TextLayoutCache?, private val stage: Rect) {
+private class LottiePainter(
+    private val scene: Scene, private val system: TextLayoutCache?, private val stage: Rect,
+    // For outlines while they grow.
+    private val outline: Path,
+) {
     // What cuts all that is drawn now, from the masks and mattes of the layers it is in.
     private var clips: List<PathClip> = emptyList()
 
@@ -1212,7 +1280,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             return
         }
         val outer = clips
-        clips = outer + by
+        clips = if (outer.isEmpty()) by else outer + by
         block()
         clips = outer
     }
@@ -1274,17 +1342,16 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
 
     private fun masked(layer: LottieLayer, frame: Float, matrix: Matrix2D) {
         var cut = emptyList<PathClip>()
-        if (layer.masks.isNotEmpty()) {
-            val region = Region()
-            masks(layer.masks, frame, matrix, region)
-            if (region.isEmpty) return
-            cut = region.clips()
-        }
+        if (layer.masks.isNotEmpty()) cut = clips(layer, frame, matrix) ?: return
         toned(layer, frame) {
             if (layer.type == SHAPE || layer.type == SOLID) {
-                val paints = paints(layer, frame, matrix)
+                // Clips are where they are: what they cut is worked out for its place.
+                val shapes = shapes(layer, frame, matrix, inPlace = cut.isNotEmpty() || clips.isNotEmpty())
+                val paints = shapes.paints
+                val x = matrix.tx - shapes.matrix.tx
+                val y = matrix.ty - shapes.matrix.ty
                 cut(cut, { paints.size > 1 && cut.any { it.isSoft } }) {
-                    for (p in paints.indices.reversed()) draw(paints[p])
+                    for (p in paints.indices.reversed()) draw(paints[p], x, y)
                 }
             } else {
                 cut(cut, { cut.any { it.isSoft } || pictured(layer, frame) }) { content(layer, frame, matrix) }
@@ -1310,6 +1377,49 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             IMAGE -> layer.image?.let { image(it, matrix) }
             TEXT -> layer.text?.let { text(it, frame, matrix) }
         }
+    }
+
+    /** What [layer]'s masks let through, or `null` if that is nothing. */
+    private fun clips(layer: LottieLayer, frame: Float, matrix: Matrix2D): List<PathClip>? {
+        val rest = layer.masksRest.at(frame)
+        val kept = layer.keptMasks as Masks?
+        if (kept != null && rest != LottieRests.MOVING && kept.rest == rest && kept.blur == blur && kept.matrix.isAs(matrix)) return kept.clips
+        val region = Region()
+        masks(layer.masks, frame, matrix, region)
+        val clips = if (region.isEmpty) null else region.clips()
+        layer.keptMasks = if (rest == LottieRests.MOVING) null else Masks(rest, matrix, blur, clips)
+        return clips
+    }
+
+    /**
+     * [paints] of a layer whose shapes may be those of an earlier frame. They are where
+     * [Shapes.matrix] put them, which is another place than [matrix] says unless [inPlace].
+     */
+    private fun shapes(layer: LottieLayer, frame: Float, matrix: Matrix2D, inPlace: Boolean): Shapes {
+        val rest = layer.shapesRest.at(frame)
+        if (rest == LottieRests.MOVING) {
+            layer.keptShapes = null
+            return Shapes(rest, matrix, tones, blur, 0, paints(layer, frame, matrix))
+        }
+        // A layer can be there more than once: its shadows, and a composition used twice.
+        @Suppress("UNCHECKED_CAST")
+        val kept = layer.keptShapes as Array<Shapes?>? ?: arrayOfNulls<Shapes>(MOST_KEPT).also { layer.keptShapes = it }
+        for (shapes in kept) {
+            if (shapes == null) break
+            if (shapes.rest != rest || shapes.blur != blur || shapes.tones != tones) continue
+            if (!(if (inPlace) shapes.matrix.isAs(matrix) else shapes.matrix.differsOnlyInPlace(matrix))) continue
+            // As much as if they were worked out: a picture leaves out the same things each time.
+            if (spend(shapes.cost)) return shapes else break
+        }
+        val before = work
+        val paints = paints(layer, frame, matrix)
+        val shapes = Shapes(rest, matrix, tones, blur, before - work, paints)
+        // With nothing left, something may be missing in them.
+        if (work > 0) {
+            kept.copyInto(kept, 1, 0, kept.size - 1)
+            kept[0] = shapes
+        }
+        return shapes
     }
 
     /** What a shape layer, a solid one or a text's own shapes fill and stroke, top first. */
@@ -1596,7 +1706,8 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             }
             IMAGE -> layer.image?.let { into.add(MatteShape(rectangle(it.width, it.height, matrix), opacity)) }
             else -> {
-                for (paint in paints(layer, frame, matrix).reversed()) {
+                val paints = if (layer.type == TEXT) paints(layer, frame, matrix) else shapes(layer, frame, matrix, inPlace = true).paints
+                for (paint in paints.asReversed()) {
                     val alpha = opacity * paint.color.alpha / 255f
                     into.add(MatteShape(filled(paint), if (byBrightness) alpha * brightness(paint.color) else alpha))
                 }
@@ -1661,7 +1772,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                         innerOpacity *= it.opacity(time)
                     }
                     // A group's paints take only its own shapes; its shapes go on to the paints below it.
-                    val own = ArrayList<Geometry>()
+                    val own = ArrayList<Geometry>(2)
                     if (innerOpacity > 0f) items(item.items, item.items.size, time, inner, innerOpacity, own, paints)
                     geometries.addAll(own)
                 }
@@ -1729,7 +1840,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
 
     private fun paintColor(paint: LottiePaint, time: Float, alpha: Float): Color {
         val values = paint.color.at(time)
-        val big = values.take(3).any { it > 1f }
+        val big = (0 until min(3, values.size)).any { values[it] > 1f }
         val k = if (big) 1f / 255f else 1f
         return color(
             values.getOrElse(0) { 0f } * k,
@@ -1807,42 +1918,53 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         )
     }
 
-    private fun draw(paint: Paint) {
+    /** Draws [paint], moved by ([x], [y]). */
+    private fun draw(paint: Paint, x: Float = 0f, y: Float = 0f) {
         val soft = soft(clips) + if (blur > 0f) 1 else 0
         if (soft > 0 && !spend(soft * LAYER_WORK)) return
         val stroke = paint.stroke
         val plain = paint.gradient == null && clips.isEmpty()
         if (plain && stroke != null && stroke.end == StrokeEnd.Round && stroke.corner == StrokeCorner.Round) {
             // What every renderer strokes by itself.
-            val path = Path()
-            for (contour in lines(paint, stroke)) add(contour, path)
-            if (path.verbCount > 0) scene.vector(path.blurred(blur), 0f, 0f, 1f, 1f, null, paint.color, stroke.width)
+            val path = paint.line ?: path(lines(paint, stroke)).blurred(blur).also { paint.line = it }
+            if (path.verbCount > 0) scene.vector(path, x, y, 1f, 1f, null, paint.color, stroke.width)
             return
         }
         val path = filled(paint)
         if (path.verbCount == 0) return
         if (plain) {
-            scene.vector(path, 0f, 0f, 1f, 1f, paint.color, null, 0f)
+            scene.vector(path, x, y, 1f, 1f, paint.color, null, 0f)
         } else {
-            scene.path(path, 0f, 0f, PathPaint(paint.color, paint.gradient, clips))
+            val look = paint.look?.takeIf { it.clips === clips } ?: PathPaint(paint.color, paint.gradient, clips).also { paint.look = it }
+            scene.path(path, x, y, look)
         }
     }
 
     /** What [paint] covers, as a path to be filled: of a stroke its outline. */
-    private fun filled(paint: Paint): Path {
-        val path = Path()
+    private fun filled(paint: Paint): Path = paint.filled ?: run {
         val stroke = paint.stroke
-        if (stroke == null) {
-            path.evenOdd(paint.evenOdd)
-            for (geometry in paint.geometries) for (contour in geometry.contours) add(contour, path)
+        val path = if (stroke == null) {
+            path(contours(paint)).evenOdd(paint.evenOdd)
         } else {
-            strokeOutline(lines(paint, stroke), stroke.width, stroke.end, stroke.corner, stroke.miterLimit, path)
+            // Nobody knows before how long an outline gets.
+            outline.clear()
+            strokeOutline(lines(paint, stroke), stroke.width, stroke.end, stroke.corner, stroke.miterLimit, outline)
+            outline.copy()
         }
-        return path.blurred(blur)
+        path.blurred(blur).also { paint.filled = it }
+    }
+
+    private fun contours(paint: Paint): List<Contour> = paint.geometries.singleOrNull()?.contours ?: paint.geometries.flatMap { it.contours }
+
+    private fun path(contours: List<Contour>): Path {
+        var numbers = 0
+        for (contour in contours) numbers += contour.points.size
+        // Of each contour's numbers two are where it starts, for which it has a verb, and one to close it.
+        return Path().reserve(numbers / 6 + 2 * contours.size, numbers).also { for (contour in contours) add(contour, it) }
     }
 
     private fun lines(paint: Paint, stroke: Stroke): List<Contour> {
-        val contours = paint.geometries.flatMap { it.contours }
+        val contours = contours(paint)
         val dashes = stroke.dashes ?: return contours
         return contours.flatMap { dashed(it, dashes, stroke.dashOffset) }
     }
@@ -1862,10 +1984,10 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     // ------------------------------------------------------------------ shapes as contours
 
     private fun pathContour(data: LottieShapeData, reversed: Boolean, m: Matrix2D): Contour {
-        val v = data.vertices
-        val ti = data.inTangents
-        val to = data.outTangents
-        val n = v.size / 2
+        val v = data.values
+        val n = data.count
+        val ti = data.into
+        val to = data.out
         if (n == 0) return Contour(FloatArray(2), false)
         val segments = if (data.closed) n else n - 1
         val out = FloatArray(2 + 6 * segments)
@@ -1873,10 +1995,10 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         for (s in 0 until segments) {
             val from = s
             val to2 = (s + 1) % n
-            val c1x = v[2 * from] + to[2 * from]
-            val c1y = v[2 * from + 1] + to[2 * from + 1]
-            val c2x = v[2 * to2] + ti[2 * to2]
-            val c2y = v[2 * to2 + 1] + ti[2 * to2 + 1]
+            val c1x = v[2 * from] + v[to + 2 * from]
+            val c1y = v[2 * from + 1] + v[to + 2 * from + 1]
+            val c2x = v[2 * to2] + v[ti + 2 * to2]
+            val c2y = v[2 * to2 + 1] + v[ti + 2 * to2 + 1]
             val at = 2 + 6 * s
             out[at] = m.x(c1x, c1y); out[at + 1] = m.y(c1x, c1y)
             out[at + 2] = m.x(c2x, c2y); out[at + 3] = m.y(c2x, c2y)
@@ -2186,6 +2308,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
          * most 500 of them. The fullest animation of the tests has 29 layers.
          */
         const val LAYER_WORK = 200
+
+        /** How many places a layer's shapes are kept for: one each for its shadows and itself. */
+        const val MOST_KEPT = 4
 
         /** Layers of the scene in each other: each keeps a picture in memory. The tests' animations have three. */
         const val MOST_DEEP = 16
