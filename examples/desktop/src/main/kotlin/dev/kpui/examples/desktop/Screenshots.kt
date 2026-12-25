@@ -22,6 +22,8 @@ import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.GuideStep
+import dev.kpui.examples.apps.launcher.CommandEvent
+import dev.kpui.examples.apps.launcher.CommandRunner
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -55,6 +57,7 @@ import dev.kpui.examples.apps.toolbox.AppIconLayer
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.appIcon
 import dev.kpui.examples.gallery.GalleryView
+import kotlinx.coroutines.flow.flowOf
 import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.TexturePaint
@@ -167,6 +170,12 @@ private class RightToLeft(private val inner: View) : View() {
     }
 }
 
+/** What `df -h` says on a phone. */
+private fun sampleOutput() = flowOf(
+    CommandEvent.Output("Filesystem       Size  Used Avail Use%\ntmpfs            3.6G  2.1M  3.6G   1%\n/dev/block/dm-9  1.1G  1.1G     0 100%\n/dev/fuse        226G   97G  129G  43%\n"),
+    CommandEvent.Ended(0),
+)
+
 /**
  * The launcher on a phone: its home screen, the drawer, a search, an app's menu after a long
  * press, the edit mode, an app being dragged and folders. Its clock is fixed, so the shots do not change
@@ -180,9 +189,12 @@ private fun launcherShots(shot: Shot) {
         height: Int = 800,
         catalog: SampleCatalog = SampleCatalog(),
         guide: Boolean = false,
+        runner: CommandRunner? = null,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide)
+        val model = LauncherModel(
+            catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
+        )
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -206,6 +218,20 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.clickText("Search apps")
         window.window.textInput("ca")
+    }
+    // A command in the search, with what it wrote and two that were kept.
+    val kept = "kpui-launcher 3\ndock\nset commands on\ncmd uptime\ncmd ping%20-c%203%20kpui.dev\n"
+    for ((name, typed) in listOf("launcher-commands" to "> df -h", "launcher-commands-kept" to ">")) {
+        launcher(name, layout = kept, runner = { sampleOutput() }) { window, model ->
+            model.openDrawer()
+            window.advance(600)
+            window.renderPng()
+            window.clickText("Search apps")
+            window.window.textInput(typed)
+            window.renderPng()
+            window.window.keyDown("enter")
+            window.advance(200)
+        }
     }
     launcher("launcher-menu") { window, model ->
         model.openDrawer()

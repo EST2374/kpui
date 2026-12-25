@@ -1516,6 +1516,13 @@ class LauncherView(
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
             val results = model.searchResults
             if (!bottomSearch) searchBar()
+            val commands = model.commands
+            val typed = model.typedCommand
+            if (commands != null && typed != null) {
+                commandPanel(commands, typed) { model.search("${LauncherCommands.PREFIX} $it") }
+                if (bottomSearch) searchBar()
+                return@div
+            }
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
             // The search looks through all apps, so it has no use for the tabs.
@@ -1586,6 +1593,8 @@ class LauncherView(
         onKey("enter") { model.launchFirstMatch() }
         textField(model.query, placeholder = "Search apps", style = {
             includeComposition(); flex1(); h(44.px); px(18.px); roundedFull()
+            // A command is run as it was typed: no keyboard makes "of" out of its "df".
+            literal(model.typedCommand != null)
             bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }

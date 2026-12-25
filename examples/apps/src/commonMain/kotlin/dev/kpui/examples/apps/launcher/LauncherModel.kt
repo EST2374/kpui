@@ -316,6 +316,8 @@ data class LauncherLayout(
     val before: Map<String, String> = emptyMap(),
     /** The names and icons that the user gave apps, by id. */
     val looks: Map<String, AppLook> = emptyMap(),
+    /** The commands that the user kept ([LauncherCommands.saved]). */
+    val commands: List<String> = emptyList(),
 ) {
     /** The grid of the [pages], by the settings: cells in reading order mean nothing without it. */
     val grid: HomeGrid get() = HomeGrid.of(settings[LauncherSettings.GRID])
@@ -361,6 +363,7 @@ data class LauncherLayout(
             if (look.icon != null) append(" i:").append(escape("${look.icon.pack.orEmpty()}/${look.icon.picture}"))
             append('\n')
         }
+        for (command in commands) append("cmd ").append(escape(command)).append('\n')
         if (kids != KidsState()) {
             append("kids ").append(if (kids.active) "on" else "off").append(' ').append(kids.pin ?: FREE)
             for (id in kids.apps) append(' ').append(id)
@@ -421,6 +424,7 @@ data class LauncherLayout(
             val choices = LinkedHashMap<String, String>()
             val before = LinkedHashMap<String, String>()
             val looks = LinkedHashMap<String, AppLook>()
+            val commands = ArrayList<String>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -454,6 +458,7 @@ data class LauncherLayout(
                         val pin = parts[2].takeIf { it != FREE && it.length == KidsMode.PIN_LENGTH && it.all(Char::isDigit) }
                         kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
                     }
+                    "cmd" -> if (parts.size == 2) commands.add(unescape(parts[1]))
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                     "look" -> if (parts.size >= 3) {
                         val name = parts.drop(2).firstOrNull { it.startsWith("n:") }?.removePrefix("n:")?.let(::unescape)
@@ -471,7 +476,7 @@ data class LauncherLayout(
             }
             return LauncherLayout(
                 dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, drawerFolders,
-                kids, guideDue, choices, before, looks,
+                kids, guideDue, choices, before, looks, commands.distinct(),
             )
         }
     }
@@ -617,6 +622,8 @@ data class LauncherSettings(
     val iconPack: String? = null,
     /** The ids of the apps that the drawer and its search leave out; the home screen keeps them. */
     val hiddenApps: Set<String> = emptySet(),
+    /** Whether a search that starts with `>` is a command ([LauncherCommands]). */
+    val commands: Boolean = false,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -636,6 +643,7 @@ data class LauncherSettings(
         "dock-size" to dockSize.toString(),
     ).also {
         if (iconPack != null) it["icon-pack"] = iconPack
+        if (commands) it["commands"] = "on"
         if (hiddenApps.isNotEmpty()) it[HIDDEN_APPS] = hiddenApps.joinToString(",")
     }
 
@@ -669,6 +677,7 @@ data class LauncherSettings(
                 dockSize = map["dock-size"]?.toIntOrNull()?.takeIf { it in DOCK_SIZES } ?: default.dockSize,
                 iconPack = map["icon-pack"]?.takeIf { it.isNotBlank() },
                 hiddenApps = map[HIDDEN_APPS]?.split(',')?.filterTo(LinkedHashSet()) { it.isNotBlank() }.orEmpty(),
+                commands = map["commands"] == "on",
             )
         }
     }
@@ -796,6 +805,7 @@ class LauncherModel(
     private val contactSource: ContactSource? = null,
     asker: PlatformAsker? = null,
     guideNewUsers: Boolean = false,
+    commandRunner: CommandRunner? = null,
 ) : Entity() {
     // Reading the contacts needs the user's leave; without a source or an asker, the search
     // has no contacts at all (and no row that asks for them).
@@ -824,6 +834,14 @@ class LauncherModel(
         if (settings.iconPack != null) catalog.useIconPack(settings.iconPack)
         if (looks.isNotEmpty()) catalog.useOwnIcons(ownIcons())
     }
+
+    /** The commands of the search, `null` where there is no shell to run them. */
+    val commands: LauncherCommands? = commandRunner?.let { runner ->
+        LauncherCommands(runner, LauncherLayout.parse(store.load())?.commands.orEmpty()) { save() }
+    }
+
+    // Without a shell here, what the layout holds stays in it.
+    private val otherCommands = if (commands == null) LauncherLayout.parse(store.load())?.commands.orEmpty() else emptyList()
 
     // What stands in for the apps that are installed and not there ([AppCatalog.isAbsent]), by id;
     // `null` for one that is gone. Asked once for each reading of the apps.
@@ -1285,6 +1303,9 @@ class LauncherModel(
         return ArrayList<HomeCell>(list.size + 1).apply { addAll(list); add(drawerGap.coerceIn(0, size), HomeCell.Landing) }
     }
 
+    /** What is typed after the `>` of a command, or `null` while the query is a search. */
+    val typedCommand: String? get() = if (commands != null && settings.commands) LauncherCommands.of(query) else null
+
     // The catalog's settings pages, read on the first search: most launches never search.
     private val settingsPages by lazy { catalog.settingsPages() }
 
@@ -1295,7 +1316,7 @@ class LauncherModel(
     val searchResults: List<SearchResult>
         get() {
             val q = query.trim()
-            if (q.isEmpty()) return emptyList()
+            if (q.isEmpty() || typedCommand != null) return emptyList()
             val results = ArrayList<SearchResult>()
             Calculator.evaluate(q)?.let { results.add(SearchResult.Calculation(Calculator.format(it))) }
             when (contactsAccess?.access) {
@@ -1534,6 +1555,7 @@ class LauncherModel(
     fun closeDrawer(speed: Float = 0f) {
         if (drawerOpen) moveDrawer(false, speed)
         query = ""
+        commands?.close()
         menu = null
     }
 
@@ -1563,7 +1585,7 @@ class LauncherModel(
     fun search(text: String) {
         query = text
         drawerPage = 0
-        if (text.isNotBlank()) readContacts()
+        if (text.isNotBlank() && typedCommand == null) readContacts()
     }
 
     /**
@@ -1641,8 +1663,8 @@ class LauncherModel(
      * The launcher went out of sight: an app came in front, the screen went off, or the recent
      * apps were shown. Coming back shows it where the user left it, at once, with nothing
      * gliding there: the page, the drawer and its page, an open folder. What only made sense
-     * in the moment ends: the edit mode, a menu, a drag, a question, a search (the drawer then
-     * starts at its first page), the settings, unless their page "Your apps" sent the user off.
+     * in the moment ends: the edit mode, a menu, a drag, a question, a command, a search (the
+     * drawer then starts at its first page), the settings, unless their page "Your apps" sent the user off.
      */
     fun leave() {
         away = true
@@ -1656,6 +1678,7 @@ class LauncherModel(
             query = ""
             drawerPage = 0
         }
+        commands?.close()
         menu = null
         cancelDrag()
         // The user comes back from the picker of pictures to the page that asked for one.
@@ -1695,10 +1718,15 @@ class LauncherModel(
 
     /**
      * Enter in the search field: launches the first app the search finds, or, where none
-     * matches, does what the first other result does (the web search, as a last resort).
+     * matches, does what the first other result does (the web search, as a last resort). A
+     * command runs.
      */
     fun launchFirstMatch() {
         if (query.isBlank()) return
+        typedCommand?.let { command ->
+            commands?.start(command)
+            return
+        }
         val app = visibleApps.firstOrNull()
         if (app != null) open(app) else searchResults.firstOrNull { it !is SearchResult.Calculation }?.let { open(it) }
     }
@@ -2831,7 +2859,7 @@ class LauncherModel(
             lookedBeforeSaving = true
             keepOtherVersion()
         }
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, drawerFolders.values.toList(), kids.saved, guide.due, choices.chosen, choices.before, looks).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, drawerFolders.values.toList(), kids.saved, guide.due, choices.chosen, choices.before, looks, commands?.saved ?: otherCommands).write())
     }
 
     // The first save writes over what an older or a newer launcher left, or over a text this one

@@ -560,6 +560,16 @@ wireless debugging; without it those commands are left out, never asked for over
 - Tests: a `>` query runs and shows its output and exit code, a pinned command survives a new
   model, an unknown runner (no Termux, no shell) shows why instead of failing.
 
+- **Done (2026-12-25), its first part**, off until "Commands in the search" is turned on under
+  Settings > For developers. A query that starts with `>` runs in `/system/bin/sh` as the launcher
+  (`CommandRunner`, `ShellRunner`), in a folder of its own. What it writes streams in below the
+  search in place of the apps, its last 1000 lines, with how it ended; a tap copies it, stops the
+  command or keeps it. Kept commands show after a lone `>` and run with one tap; they are `cmd`
+  lines of the layout. One command runs at a time, and none on unseen: closing the search or
+  leaving the launcher ends it. The field asks the keyboard for no corrections
+  (`TextInput.literal`). The desktop's launcher runs `/bin/sh`; the browser has no shell and so no
+  such setting. **Left:** Termux instead of `sh` where it is installed, and the developer tiles.
+
 **H13b · An assistant in the search.**
 - A query that starts with `?` (or a button next to the search field) asks a language model.
   The first one is Claude, through the Messages API with streaming, with a key the user enters

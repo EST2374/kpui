@@ -127,6 +127,10 @@ internal class LauncherSettingsView(
         card { screenRows() }
         heading("More")
         card { moreRows() }
+        if (model.commands != null) {
+            heading("For developers")
+            card { commandRows() }
+        }
     }
 
     private fun appsSummary(): String {
@@ -447,6 +451,21 @@ internal class LauncherSettingsView(
         if (statusBar && !model.lockAccess) {
             accessRow("allow-status-bar", "Only an accessibility service may draw over the phone's bar. Turn on kpui Launcher's, or off and on again after an update…") {
                 model.requestLockAccess()
+            }
+        }
+    }
+
+    private fun ParentElement.commandRows() {
+        val on = model.settings.commands
+        settingRow("Commands in the search") {
+            choice("commands-on", "On", on) { model.changeSettings { it.copy(commands = true) } }
+            choice("commands-off", "Off", !on) { model.changeSettings { it.copy(commands = false) } }
+        }
+        if (on) div {
+            val palette = theme.palette
+            px(16.px); py(12.px); bg(palette.surface)
+            text("Type > and a command, such as > df -h. It may do what the launcher may.") {
+                size(13.px); color(palette.textMuted); lineHeight(1.35f)
             }
         }
     }

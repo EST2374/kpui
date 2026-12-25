@@ -73,6 +73,7 @@ import dev.kpui.examples.apps.launcher.OwnIcon
 import dev.kpui.examples.apps.launcher.PackPictures
 import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
+import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
@@ -139,6 +140,7 @@ class LauncherActivity : Activity() {
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
             contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
+            commandRunner = ShellRunner("/system/bin/sh", File(filesDir, "home"), cacheDir),
         )
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
