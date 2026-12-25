@@ -225,9 +225,10 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /**
      * Starts a new line at every caret, indented like the line it was on, and one level deeper
      * after an opening bracket. Between a pair of brackets the closing one goes to a line of its
-     * own, so that `{|}` becomes a block with the caret inside.
+     * own, so that `{|}` becomes a block with the caret inside. Where the [language]'s blocks
+     * begin otherwise (`if x:`, `<div>`), it tells.
      */
-    fun newline() {
+    fun newline(language: Tokenizer = PlainTokenizer) {
         finishComposition()
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
@@ -245,12 +246,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             var after = sel.end
             while (after < endOfLine && rope[after].let { it == ' ' || it == '\t' }) after++
             val next = if (after < rope.length) rope[after] else ' '
+            val opens = closer != null || language.opensBlock(rope.substring(lineStart, before))
             when {
-                closer != null && next == closer -> {
+                closer != null && next == closer || opens && language.closesBlock(rope.substring(after, endOfLine)) -> {
                     val inner = "$br$indent$indentUnit"
                     Replacement(sel.start, after, "$inner$br$indent", anchorInText = inner.length)
                 }
-                closer != null -> Replacement(sel.start, after, "$br$indent$indentUnit")
+                opens -> Replacement(sel.start, after, "$br$indent$indentUnit")
                 else -> Replacement(sel.start, after, "$br$indent")
             }
         }
@@ -261,15 +263,15 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      * line of a selection), indented as that line and one level more after an opening bracket,
      * with the caret on it; the line it leaves stays as it was. A line that shows a folded
      * block ends where the block does: the new line comes below what the row shows, and the
-     * block stays folded.
+     * block stays folded. [language] is that of [newline].
      */
-    fun startNewLine() {
+    fun startNewLine(language: Tokenizer = PlainTokenizer) {
         finishComposition()
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
             val segments = rowSegments(rowOf(sel.end))
             val end = if (segments == null) rope.lineEnd(rope.lineOf(sel.end)) else segments[segments.size - 1]
-            Replacement(end, end, br + indentAfter(rope.lineOf(end)))
+            Replacement(end, end, br + indentAfter(rope.lineOf(end), language))
         }
     }
 
@@ -317,12 +319,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     // The indentation of a line that follows [line]: its own, one level more after an opener.
-    private fun indentAfter(line: Int): String {
+    private fun indentAfter(line: Int, language: Tokenizer): String {
         var last = rope.lineEnd(line) - 1
         val start = rope.lineStart(line)
         while (last >= start && rope[last].let { it == ' ' || it == '\t' }) last--
         val indent = indentOfLine(line)
-        return if (last >= start && rope[last] in BRACKET_OPENERS) indent + indentUnit else indent
+        val opens = last >= start && (rope[last] in BRACKET_OPENERS || language.opensBlock(rope.substring(start, last + 1)))
+        return if (opens) indent + indentUnit else indent
     }
 
     /**
@@ -371,7 +374,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             if (last > first && rope.lineStart(last) == sel.end) last--
             for (line in first..last) lines.add(line)
         }
-        val edits = lines.sorted().mapNotNull(edit)
+        changeRanges(lines) { listOfNotNull(edit(it)) }
+    }
+
+    // As changeLines, with any number of edits for each of [lines], in the order of the text.
+    private fun changeRanges(lines: Collection<Int>, change: (Int) -> List<Edit>) {
+        val edits = lines.sorted().flatMap(change)
         if (edits.isEmpty()) return
         // The start of a selection that begins a line stays there, so the whole line stays selected.
         val after = selections.map { sel ->
@@ -559,6 +567,39 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             // "// note" loses its space too; "//    code" commented at the first column keeps its indentation.
             if (stop < end && rope[stop] == ' ' && (stop + 1 >= end || rope[stop + 1] != ' ' && rope[stop + 1] != '\t')) stop++
             Edit(at, stop, "")
+        }
+        if (single && rope.lineOf(primary.head) + 1 < rope.lineCount) move(Motion.Down)
+    }
+
+    /**
+     * Ctrl+/ in a language whose comments have an end as well (`<!--`, `-->`): puts [open] and
+     * [close] around each line, or takes them away when every line that is not blank has them.
+     * A line with a [close] in it stays as it is, for that would end the comment too early.
+     */
+    fun toggleLineComment(open: String, close: String) {
+        finishComposition()
+        val lines = ArrayList<Int>()
+        for ((first, last) in lineBlocks()) for (line in first..last) lines.add(line)
+        fun code(line: Int) = rope.substring(indentEnd(line), rope.lineEnd(line)).trimEnd()
+        val commented = lines.map(::code).filter { it.isNotEmpty() }.let { filled ->
+            filled.isNotEmpty() && filled.all { it.length >= open.length + close.length && it.startsWith(open) && it.indexOf(close, open.length) == it.length - close.length }
+        }
+        val single = selections.size == 1 && primary.isEmpty
+        // Two edits for a line, so that the carets in it keep their place.
+        changeRanges(lines) { line ->
+            val at = indentEnd(line)
+            val text = code(line)
+            val end = at + text.length
+            when {
+                text.isEmpty() -> emptyList()
+                !commented -> if (close in text) emptyList() else listOf(Edit(at, at, "$open "), Edit(end, end, " $close"))
+                else -> {
+                    val inner = text.substring(open.length, text.length - close.length)
+                    val before = if (inner.startsWith(' ')) 1 else 0
+                    val after = if (inner.length > before && inner.endsWith(' ')) 1 else 0
+                    listOf(Edit(at, at + open.length + before, ""), Edit(end - close.length - after, end, ""))
+                }
+            }
         }
         if (single && rope.lineOf(primary.head) + 1 < rope.lineCount) move(Motion.Down)
     }

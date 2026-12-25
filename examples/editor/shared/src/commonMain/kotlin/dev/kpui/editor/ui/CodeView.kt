@@ -831,12 +831,18 @@ class CodeView : View() {
             EditCommand.MoveLinesDown -> doc.moveLines(up = false)
             EditCommand.JoinLines -> doc.joinLines()
             EditCommand.ToggleCase -> doc.toggleCase()
-            EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
+            EditCommand.LineComment -> {
+                val lang = languageAtCaret()
+                val prefix = lang.lineComment
+                val (open, close) = lang.blockComment ?: (null to null)
+                if (prefix != null) doc.toggleLineComment(prefix)
+                else doc.toggleLineComment(open ?: return, close ?: return)
+            }
             EditCommand.Generate -> showGenerate()
             EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
-                val (open, close) = tokenizer.blockComment ?: return
+                val (open, close) = languageAtCaret().blockComment ?: return
                 doc.toggleBlockComment(open, close)
             }
             EditCommand.ExtendSelection -> extendSelection()
@@ -847,7 +853,7 @@ class CodeView : View() {
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
             EditCommand.ShowActions -> showActions()
-            EditCommand.StartNewLine -> doc.startNewLine()
+            EditCommand.StartNewLine -> doc.startNewLine(languageAtCaret())
             EditCommand.StartNewLineAbove -> doc.startNewLineAbove()
             EditCommand.SplitLine -> doc.splitLine()
             EditCommand.NextProblem -> goToProblem(forward = true)
@@ -874,6 +880,9 @@ class CodeView : View() {
         }
         return highlighter
     }
+
+    // The language at the caret, which in a page's script is not the file's.
+    private fun languageAtCaret(): Tokenizer = currentHighlighter().languageAt(document.rope.lineOf(document.primary.head))
 
     // Ctrl+Alt+L: the language server's formatting where it has some, else Reformat's
     // indentation; the lines of the selection only, if there is one.
@@ -914,6 +923,10 @@ class CodeView : View() {
 
     private fun reformatHere(fromLine: Int, toLine: Int) {
         val doc = document
+        if (!tokenizer.isIndentedByBrackets) {
+            // Its indentation means something, or nobody here knows what it should be.
+            return note("Reformatting this file needs a language server", doc.primary.head)
+        }
         val (ranges, texts) = Reformat.edits(doc.rope, currentHighlighter(), doc.indentUnit, fromLine, toLine)
         if (ranges.isNotEmpty()) doc.replaceRanges(ranges, texts)
     }
@@ -1764,7 +1777,7 @@ class CodeView : View() {
         if (lsp == null) {
             // Without a server, the names of the open files (EM3). Plain text gets them only
             // when asked for: prose would have a list open at every word.
-            if (!explicit && tokenizer === PlainTokenizer) return
+            if (!explicit && !languageAtCaret().completes) return
             hideHover()
             completionJob?.cancel()
             completionJob = null
@@ -1807,7 +1820,7 @@ class CodeView : View() {
     // with what is typed of the name from [start] to [caret].
     private fun wordProposals(start: Int, caret: Int): List<CompletionItem> {
         val rope = document.rope
-        val keywords = tokenizer.keywords
+        val keywords = languageAtCaret().keywords
         val prefix = rope.substring(start, caret)
         val words = Words.complete(prefix, rope, start, otherFiles(), keywords)
         return words.map { word ->
@@ -2709,7 +2722,7 @@ class CodeView : View() {
                 if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
                 if (SurroundWith.of(tokenizer).isNotEmpty()) edits(EditCommand.SurroundWith, mnemonic = 's')
                 edits(EditCommand.Reformat, mnemonic = 'f')
-                if (tokenizer.lineComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
+                if (tokenizer.lineComment != null || tokenizer.blockComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
             separator()
             val marked = document.rope.lineOf(document.primary.head) in document.bookmarks
@@ -3356,7 +3369,7 @@ class CodeView : View() {
         endTouchToolbar()
         // A note or a problem's card has been read once typing goes on.
         hideHover()
-        if (text == "\n" || text == "\r") document.newline() else document.type(text)
+        if (text == "\n" || text == "\r") document.newline(languageAtCaret()) else document.type(text)
         refresh(reveal = true)
         afterTyping(text)
     }
@@ -3679,7 +3692,7 @@ class CodeView : View() {
                 showActions()
                 return
             }
-            event.key == Keys.Enter && editable && !word -> doc.newline()
+            event.key == Keys.Enter && editable && !word -> doc.newline(languageAtCaret())
             event.key == Keys.Tab && editable && !word && snippet != null && nextStop(back = shift) -> return
             event.key == Keys.Tab && editable && !word && !shift && expandTemplate() -> return
             event.key == Keys.Escape && snippet != null -> snippet = null

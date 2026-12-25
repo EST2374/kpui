@@ -1,0 +1,178 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.MemoryFs
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Pages, scripts, styles and settings in the IDE: their comments, their indentation and their colours. */
+class MoreLanguagesUiTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private val clock = VirtualClock()
+
+    private val page = """
+        |<!DOCTYPE html>
+        |<html lang="en">
+        |<head>
+        |  <title>Tea &amp; cups</title>
+        |  <style>
+        |    .cup:hover { color: #0a7; margin: 0 -2px }
+        |  </style>
+        |</head>
+        |<body>
+        |  <ul id="cups"></ul>
+        |  <script>
+        |    const cups = [1, 2].map(n => `cup ${'$'}{n}`) // both
+        |    document.title = cups.join(", ").replace(/cup/g, "Cup")
+        |  </script>
+        |</body>
+        |</html>
+        |
+    """.trimMargin()
+
+    private val readme = """
+        |# Tea
+        |
+        |Boil the **water**, see [the notes](notes.md) and `brew()`.
+        |
+        |- [x] cups
+        |- [ ] a pot
+        |
+        |```python
+        |@timer
+        |def brew(cups: int = 2) -> str:
+        |    # four minutes
+        |    return f"{cups} cups\n"
+        |```
+        |
+        |```sh
+        |if [ -f kettle ]; then ./brew --cups "${'$'}N"; fi
+        |```
+        |
+        |```yaml
+        |tea:
+        |  - name: Assam # strong
+        |    minutes: 4
+        |```
+        |
+    """.trimMargin()
+
+    @BeforeTest
+    fun setUp() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private fun open(path: String, theme: Theme = Theme.light(), scale: Float = 1f): Pair<CodeView, HeadlessWindow> {
+        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.py" to "if tea:\nbrew()\n")
+        val ide = IdeView(files, "/work/tea", emptyList())
+        val window = HeadlessWindow(900, 560, scale = scale, clock = clock) { Themed(theme, ide) }
+        host = window
+        settle(window)
+        ide.open(path)
+        settle(window)
+        window.click("code")
+        settle(window)
+        return ide.activeEditor!!.code to window
+    }
+
+    private class Themed(private val theme: Theme, private val inner: View) : View() {
+        override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
+    }
+
+    private fun settle(window: HeadlessWindow, millis: Long = 80) {
+        repeat((millis / 10).toInt()) {
+            clock.advance(10)
+            window.renderFrame()
+        }
+    }
+
+    private fun HeadlessWindow.key(key: String, modifiers: Modifiers = Modifiers.None) {
+        window.keyDown(key, modifiers)
+        settle(this)
+    }
+
+    private fun CodeView.line(text: String): String = document.rope.toString().lines().first { text in it }
+
+    @Test
+    fun aCommentIsWrittenInTheLanguageAtTheCaret() {
+        val (code, window) = open("/work/tea/index.html")
+        val doc = code.document
+        val control = Modifiers(control = true)
+        for ((text, commented) in listOf(
+            "<title>" to "  <!-- <title>Tea &amp; cups</title> -->",
+            "margin" to "    /* .cup:hover { color: #0a7; margin: 0 -2px } */",
+            "document.title" to "//    document.title = cups.join(\", \").replace(/cup/g, \"Cup\")",
+        )) {
+            doc.setCaret(doc.rope.toString().indexOf(text))
+            window.key("/", control)
+            assertEquals(commented, code.line(text))
+            doc.setCaret(doc.rope.toString().indexOf(text))
+            window.key("/", control)
+        }
+        assertEquals(page, doc.rope.toString())
+    }
+
+    @Test
+    fun enterAfterATagAndAColonGoesDeeper() {
+        val (code, window) = open("/work/tea/index.html")
+        val doc = code.document
+        doc.setCaret(page.indexOf("</ul>"))
+        window.key(Keys.Enter)
+        assertTrue("  <ul id=\"cups\">\n      \n  </ul>\n" in doc.rope.toString(), doc.rope.toString())
+        window.dispose()
+        val (python, other) = open("/work/tea/brew.py")
+        python.document.setCaret(7)
+        other.key(Keys.Enter)
+        assertEquals("if tea:\n    \nbrew()\n", python.document.rope.toString())
+    }
+
+    @Test
+    fun reformattingLeavesAnIndentationWithAMeaningAlone() {
+        val (code, window) = open("/work/tea/README.md")
+        window.key("l", Modifiers(control = true, alt = true))
+        assertEquals(readme, code.document.rope.toString())
+        assertTrue(window.shows("Reformatting this file needs a language server"))
+    }
+
+    @Test
+    fun proseGetsNoListOfWords() {
+        val (code, window) = open("/work/tea/README.md")
+        code.document.setCaret(5)
+        window.window.textInput("t")
+        settle(window, 600)
+        assertFalse(code.completionLabels().isNotEmpty())
+        // In a fenced script the names help as in a file of its own.
+        code.document.setCaret(code.document.rope.toString().indexOf("    return"))
+        window.window.textInput("r")
+        settle(window, 600)
+        assertTrue("return" in code.completionLabels(), "${code.completionLabels()}")
+    }
+
+    @Test
+    fun pictures() {
+        val dir = File("build/editor").apply { mkdirs() }
+        val dark = Theme.dark()
+        for (theme in listOf(Theme.light(), dark)) for (path in listOf("index.html", "README.md")) {
+            val (_, window) = open("/work/tea/$path", theme, scale = 2f)
+            settle(window, 300)
+            val name = "language-${path.substringAfterLast('.')}-${if (theme === dark) "dark" else "light"}.png"
+            File(dir, name).writeBytes(window.renderPng())
+            window.dispose()
+        }
+        host = null
+    }
+}

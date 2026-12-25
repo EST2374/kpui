@@ -80,7 +80,7 @@ object SurroundWith {
         for (line in lines) {
             val text = highlighter.tokens(line, tokens)
             val stays = text.isBlank() || text.startsWith("#") ||
-                line > lines.first && highlighter.stateAt(line) != 0 && tokens.count > 0 && tokens.kind(0) in IN_STRING
+                line > lines.first && highlighter.startsInside(line) && tokens.count > 0 && tokens.kind(0) in IN_STRING
             val put = if (stays) before else before + indentUnit
             if (!stays) grown += indentUnit.length
             if (put.isNotEmpty()) edits += Edit(rope.lineStart(line), rope.lineStart(line), put)

@@ -3195,6 +3195,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     that is taken where they go, is said before anything moves; where the disk refuses one, the
     question goes on about it and the rest. Packages and imports change once for all. Pictures
     `tree-several-*`. Not done: a finger chooses one, so on a phone it is one at a time.
+  - [x] Colours for what else lies in a project (`Tokenizer.forFile`): JavaScript and TypeScript
+    with tags, Python, HTML, XML, CSS, SCSS, JSON, YAML, TOML, settings files, SQL, shells,
+    Dockerfiles and Markdown, whose fenced code is read in its own language as a page's script and
+    style are. Ctrl+/ writes the comment of the language at the caret, `<!-- -->` where there is
+    no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
+    line with a number as state, so a minified file costs its length. "Reformat code" no longer
+    pushes a file to the left whose indentation has a meaning: it says that this needs a language
+    server. Pictures `language-*`. Not done: language servers for them, tags that close
+    themselves, folding by indentation and tags, Vue's and Razor's own code in a page.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the

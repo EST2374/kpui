@@ -17,14 +17,66 @@ interface Tokenizer {
     /** What opens and closes a comment inside a line (`/*`, `*/`), or `null` if the language has none. */
     val blockComment: Pair<String, String>? get() = null
 
+    /**
+     * The language of a line that starts in [state]: another one in the script of a page or
+     * between the fences of a Markdown text, whose comments are written as that language's.
+     */
+    fun languageAt(state: Int): Tokenizer = this
+
+    /** Whether a line that starts in [state] starts inside a comment or a string, whose lines are left as they are when the code is indented. */
+    fun isInside(state: Int): Boolean = state != 0
+
+    /** Whether brackets alone decide how far a line is indented, so that [Reformat] may do it; not where indentation has a meaning of its own. */
+    val isIndentedByBrackets: Boolean get() = true
+
+    /** Whether the names of the open files are proposed while typing; prose and lists of values would have a list open at every word. */
+    val completes: Boolean get() = true
+
+    /** Whether a new line behind [before], a line up to the caret, belongs one level deeper, beyond what an opening bracket says already (Python's `:`). */
+    fun opensBlock(before: CharSequence): Boolean = false
+
+    /** Whether [after], the line from the caret on, ends the block that [opensBlock] began, as `</p>` does. */
+    fun closesBlock(after: CharSequence): Boolean = false
+
     companion object {
-        /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, Java for `.java`, C# for `.cs` and `.csx`, C and C++ for theirs, else plain text. */
-        fun forFile(name: String): Tokenizer = when {
-            name.endsWith(".kt") || name.endsWith(".kts") -> KotlinTokenizer
-            name.endsWith(".java") -> JavaTokenizer
-            name.endsWith(".cs") || name.endsWith(".csx") -> CSharpTokenizer
-            ImportLanguage.of(name) == ImportLanguage.C || ImportLanguage.of(name) == ImportLanguage.Cpp -> CTokenizer
-            else -> PlainTokenizer
+        /** The tokenizer for a file named [name], by the end of its name or, for some, all of it; [PlainTokenizer] where the language is not known. */
+        fun forFile(name: String): Tokenizer {
+            when (ImportLanguage.of(name)) {
+                ImportLanguage.C, ImportLanguage.Cpp -> return CTokenizer
+                else -> Unit
+            }
+            val lower = name.lowercase()
+            if (lower == "dockerfile" || lower == "containerfile" || lower.startsWith("dockerfile.")) return DockerTokenizer
+            // `.env.local` and the like are settings whatever comes behind.
+            if (lower == ".env" || lower.startsWith(".env.")) return ConfigTokenizer.Lines
+            return when (lower.substringAfterLast('.')) {
+                "kt", "kts" -> KotlinTokenizer
+                "java" -> JavaTokenizer
+                "cs", "csx" -> CSharpTokenizer
+                "js", "mjs", "cjs", "jsx" -> ScriptTokenizer.JavaScript
+                "ts", "mts", "cts" -> ScriptTokenizer.TypeScript
+                "tsx" -> ScriptTokenizer.TypeScriptTags
+                "py", "pyw", "pyi" -> PythonTokenizer
+                "sh", "bash", "zsh", "ksh", "bashrc", "bash_profile", "zshrc", "zshenv", "zprofile", "profile", "pkgbuild", "gradlew" -> ShellTokenizer.Posix
+                "fish" -> ShellTokenizer.Fish
+                "sql" -> SqlTokenizer
+                "json", "jsonc", "json5", "gltf", "ipynb", "webmanifest", "geojson", "lottie" -> JsonTokenizer
+                "yml", "yaml" -> YamlTokenizer
+                "toml" -> ConfigTokenizer.Toml
+                "properties" -> ConfigTokenizer.Properties
+                "ini" -> ConfigTokenizer.Ini
+                "env", "conf", "cfg", "desktop", "service", "timer", "socket", "editorconfig", "gitconfig", "gitignore", "gitattributes", "gitmodules",
+                "dockerignore", "npmrc",
+                -> ConfigTokenizer.Lines
+                "html", "htm", "xhtml", "vue", "svelte" -> MarkupTokenizer.Html
+                "xml", "svg", "xsd", "xsl", "xslt", "xaml", "axaml", "plist", "csproj", "fsproj", "vbproj", "vcxproj", "props", "targets", "nuspec", "resx",
+                "iml", "rss", "wsdl",
+                -> MarkupTokenizer.Xml
+                "css" -> StyleTokenizer.Css
+                "scss", "less" -> StyleTokenizer.Scss
+                "md", "markdown" -> MarkdownTokenizer
+                else -> PlainTokenizer
+            }
         }
     }
 }
@@ -42,6 +94,10 @@ object PlainTokenizer : Tokenizer {
         }
         return 0
     }
+
+    override val isIndentedByBrackets: Boolean get() = false
+
+    override val completes: Boolean get() = false
 }
 
 /**
@@ -76,6 +132,12 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
         }
         return starts[line]
     }
+
+    /** Whether line [line] starts inside a comment or a string of the lines before it. */
+    fun startsInside(line: Int): Boolean = tokenizer.isInside(stateAt(line))
+
+    /** The language line [line] starts in, which is another one in a page's script. */
+    fun languageAt(line: Int): Tokenizer = tokenizer.languageAt(stateAt(line))
 
     /** Tokenizes line [line] into [out] and returns its text. */
     fun tokens(line: Int, out: Tokens): String {
