@@ -623,7 +623,7 @@ class CodeView : View() {
 
     private var highlighter = Highlighter(Rope.Empty, PlainTokenizer)
     private var highlighterFor: Tokenizer = PlainTokenizer
-    private val scroll = ScrollHandle()
+    internal val scroll = ScrollHandle()
 
     // What the last paint and event saw, for keeping the caret in view and placing the input
     // method's window: the list's place and size, the gutter's width, the primary caret's x.
@@ -632,6 +632,11 @@ class CodeView : View() {
     private var viewportWidth = 0f
     private var viewportHeight = 0f
     private var gutterWidth = 0f
+
+    // How wide the code was painted, and with which document and font size it was rendered last.
+    private var listWidth = 0f
+    private var renderedKey: Any? = null
+    private var renderedSize = 0f
     private var primaryCaretX = 0f
 
     // How a drag selects: by characters, words or lines, from the range it started on.
@@ -946,16 +951,17 @@ class CodeView : View() {
         val rowHeight = lineHeight
         val tab = tabSize
         val hasFocus = focused
+        val key = documentKey
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
         val numbers = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP
         val authors = lineAuthors()
         val authorsWidth = if (authors.isEmpty()) 0f else ceil(authorsLength(authors) * size * AUTHOR_SIZE * DIGIT_WIDTH) + GUTTER_PADDING
+        val rowWidth = widthOfRows(key, size)
         gutterWidth = authorsWidth + numbers + FOLD_WIDTH
         val tokens = Tokens()
         val pieces = StringBuilder()
-        val key = documentKey
         val selections = doc.selections
         val primary = doc.primary
         val composition = doc.compositionRanges
@@ -1065,7 +1071,7 @@ class CodeView : View() {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
                     changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
                 }
-                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px); ml(gutterWidth.px) }
+                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(max(1f, rowWidth()).px); ml(gutterWidth.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
                 if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
                 if (segments == null) {
@@ -1115,6 +1121,28 @@ class CodeView : View() {
             if (touchHandles && hasFocus && composition == null) touchPopovers(this, primary)
         }
         return box
+    }
+
+    // How wide the code of a row is at least, asked for each row that is built. The list is as wide as
+    // its widest row in view, so while the code is scrolled sideways, short lines further down would
+    // scroll it back. The rows keep the width that was there then; at the left edge there is nothing to
+    // keep, and it follows the lines in view again.
+    private fun widthOfRows(key: Any, size: Float): () -> Float {
+        val rangeThen = scroll.maxScrollX
+        val scrolledThen = scroll.scrollX > 0f
+        // A pinch makes the lines wider and narrower.
+        val then = if (scrolledThen && renderedKey == key && renderedSize > 0f) (rangeThen + listWidth - gutterWidth) * size / renderedSize else 0f
+        renderedKey = key
+        renderedSize = size
+        return {
+            val range = scroll.maxScrollX
+            when {
+                scroll.scrollX <= 0f -> 0f
+                // Not painted since: what was measured belongs to the old file or font size.
+                scrolledThen && range == rangeThen -> then
+                else -> max(then, range + listWidth - gutterWidth)
+            }
+        }
     }
 
     // What stays where it is while the code scrolls sideways, as in IntelliJ: the numbers, arrows and strips
@@ -3016,6 +3044,7 @@ class CodeView : View() {
         list.apply {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
+            onSizeChange { listWidth = it.width }
             trackFocus(focus)
             onFocusChange {
                 focused = it

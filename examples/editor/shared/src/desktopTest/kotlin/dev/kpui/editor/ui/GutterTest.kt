@@ -75,6 +75,32 @@ class GutterTest {
     }
 
     @Test
+    fun shortLinesFurtherDownDoNotScrollTheCodeBack() {
+        val (window, view) = open()
+        view.document.setText(Rope.of("// ${"wide ".repeat(80)}\n" + "val x = 1\n".repeat(200)))
+        view.refresh()
+        window.renderFrame()
+        window.sideways(700f)
+        assertEquals(700f, view.scroll.scrollX)
+        val list = window.boundsOf("code")
+        val range = view.scroll.maxScrollX
+        repeat(30) {
+            window.window.scroll(list.x + 200f, list.y + 100f, 0f, 100f)
+            if (it % 5 == 0) view.refresh()
+            window.renderFrame()
+        }
+        assertEquals(700f, view.scroll.scrollX)
+        assertEquals(range, view.scroll.maxScrollX, "the width does not creep")
+        // Back at the left edge, what is no longer in view counts no more.
+        window.sideways(-700f)
+        view.document.setText(Rope.of("val x = 1\n".repeat(200)))
+        view.refresh()
+        window.renderFrame()
+        window.renderFrame()
+        assertEquals(0f, view.scroll.maxScrollX)
+    }
+
+    @Test
     fun codeScrolledUnderTheGutterDoesNotShowThroughIt() {
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
             val (window, view) = open(theme)
