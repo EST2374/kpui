@@ -134,7 +134,7 @@ object JavaCode {
             if (NOT_A_MEMBER.containsMatchIn(head)) return
             val paren = head.indexOf('(')
             if (paren >= 0) {
-                val called = NAME_AT_END.find(head.substring(0, paren))?.value?.trim() ?: return
+                val called = nameBefore(head, paren) ?: return
                 if (called == name) {
                     val close = KotlinCode.matching(head, paren, '(', ')') ?: return
                     constructors += parameters(head.substring(paren + 1, close))
@@ -223,6 +223,15 @@ object JavaCode {
         return out.toString()
     }
 
+    // The name that ends before [at], spaces between them or not. By hand: a pattern would try it from each of its letters.
+    private fun nameBefore(text: String, at: Int): String? {
+        var end = at
+        while (end > 0 && text[end - 1].isWhitespace()) end--
+        var start = end
+        while (start > 0 && (text[start - 1].isLetterOrDigit() || text[start - 1] in "_$")) start--
+        return if (start == end) null else text.substring(start, end)
+    }
+
     private fun skipSpaces(text: String, from: Int): Int {
         var i = from
         while (i < text.length && text[i].isWhitespace()) i++
@@ -241,9 +250,9 @@ object JavaCode {
     private val HEADER = Regex("""(?<![\w.$])(class|record|enum|interface)\s+([A-Za-z_$][\w$]*)""")
     private val EXTENDS = Regex("""\bextends\s+([\w.$]+)""")
     private val SPACES = Regex("""\s+""")
-    private val NAME_AT_END = Regex("""[\w$]+\s*$""")
     private val NOT_A_MEMBER = Regex("""(?<![\w.$])(class|enum|interface|record\s+[\w$]+\s*[(<])""")
-    private val DECLARATOR = Regex("""\s*([A-Za-z_$][\w$]*)\s*((?:\[\s*]\s*)*)(=[\s\S]*)?""")
+    // A pattern goes one call deeper with every repeat of a group: brackets without end would end the stack.
+    private val DECLARATOR = Regex("""\s*([A-Za-z_$][\w$]*)\s*((?:\[\s*]\s*){0,16})(=[\s\S]*)?""")
     private val MODIFIERS = setOf(
         "public", "private", "protected", "static", "final", "transient", "volatile", "abstract", "native", "synchronized", "strictfp", "default",
         "sealed", "non-sealed",

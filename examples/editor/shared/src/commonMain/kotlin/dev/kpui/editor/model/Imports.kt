@@ -702,7 +702,8 @@ object Imports {
         """\b(enum\s+class|enum\s+struct|record\s+struct|record\s+class|fun\s+interface|class|interface|object|struct|enum|record|typealias|typedef|fun|val|var|union|delegate|define)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)""",
     )
     // An enum's body: Kotlin's and C++'s `enum class` may have parentheses before it, C's `enum` in a function's head has not.
-    private val ENUM = Regex("""\benum\s+(?:class|struct)\b[^{;]*\{|\benum\b[^{;()]*\{""")
+    // No further than a head reaches: each "enum" of a file that opens no body would look to its end.
+    private val ENUM = Regex("""\benum\s+(?:class|struct)\b[^{;]{0,1000}\{|\benum\b[^{;()]{0,1000}\{""")
     private val VARIANCE = setOf("in", "out", "reified")
     private val STD_OBJECTS = setOf("cout", "cin", "cerr", "clog", "endl", "nullopt")
     private const val ATTRIBUTE_SCAN = 400
