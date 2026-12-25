@@ -457,7 +457,8 @@ kinds of text system.
 from version 12 on. It stands on two small platform layers and does the rest itself:
 
 ```
-FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback
+FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback,
+             emoji
 TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, range) -> offsets
 ---------------------------------------------------------------------------------------------
 ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,

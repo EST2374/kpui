@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `drag.scrollAtEdges()` on the start of an `onDrag` or `onDragAfterLongPress` scrolls the
+  list around while something is held near its edge; `DragEvent.scrolledX` and `scrolledY` say how far.
+- `kpui-core`: a character followed by U+FE0F ("❤️", "☀️", "1️⃣") is drawn in colour on the desktop
+  and in the browser too, where the text's own font has a black sign for it. A `FontSystem` of
+  your own says where such a picture comes from with `emoji`.
+- `kpui-components`: `navHost(takesBack = ...)` decides on the first screen as well, so that back
+  closes a search or a card that is open over it before it leaves the app. It is `nav.canPop` unless
+  given; whoever passed a condition of their own adds that to it.
+- `kpui-components`: a `searchField` keeps its glass and its clear button in the middle at any height.
+- `kpui-core` for tests: `HeadlessWindow.drag(..., longPress = true)` picks up what waits for a long press.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

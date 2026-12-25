@@ -499,6 +499,7 @@ abstract interface dev.kpui/FontSystem { // dev.kpui/FontSystem|null[0]
     abstract fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui/FontSystem.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
     abstract fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui/FontSystem.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
     abstract fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui/FontSystem.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
+    open fun emoji(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui/FontSystem.emoji|emoji(dev.kpui.FontId;kotlin.Int){}[0]
 }
 
 abstract interface dev.kpui/ImeEditable { // dev.kpui/ImeEditable|null[0]
@@ -1194,6 +1195,13 @@ final class dev.kpui/DragEvent : dev.kpui/InputEvent { // dev.kpui/DragEvent|nul
         final fun <get-velocityX>(): kotlin/Float // dev.kpui/DragEvent.velocityX.<get-velocityX>|<get-velocityX>(){}[0]
     final val velocityY // dev.kpui/DragEvent.velocityY|{}velocityY[0]
         final fun <get-velocityY>(): kotlin/Float // dev.kpui/DragEvent.velocityY.<get-velocityY>|<get-velocityY>(){}[0]
+
+    final var scrolledX // dev.kpui/DragEvent.scrolledX|{}scrolledX[0]
+        final fun <get-scrolledX>(): kotlin/Float // dev.kpui/DragEvent.scrolledX.<get-scrolledX>|<get-scrolledX>(){}[0]
+    final var scrolledY // dev.kpui/DragEvent.scrolledY|{}scrolledY[0]
+        final fun <get-scrolledY>(): kotlin/Float // dev.kpui/DragEvent.scrolledY.<get-scrolledY>|<get-scrolledY>(){}[0]
+
+    final fun scrollAtEdges(dev.kpui/Px = ...) // dev.kpui/DragEvent.scrollAtEdges|scrollAtEdges(dev.kpui.Px){}[0]
 }
 
 final class dev.kpui/Edges { // dev.kpui/Edges|null[0]

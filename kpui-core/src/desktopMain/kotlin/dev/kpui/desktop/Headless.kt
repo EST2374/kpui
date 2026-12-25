@@ -340,6 +340,9 @@ class HeadlessWindow(
      * moves there in [steps] even steps over [millis] (the clock moves with it, and each step
      * draws a frame, so what follows the finger is laid out under it), rests [holdMillis] and
      * is lifted. A slider's drag, a reorder, a pull; [swipe] is the quick one.
+     *
+     * With [longPress] it rests first until the window takes that for a long press, and picks up
+     * what waits for one ([dev.kpui.Div.onDragAfterLongPress]) instead of scrolling.
      */
     fun drag(
         fromX: Float,
@@ -349,9 +352,15 @@ class HeadlessWindow(
         millis: Long = 300,
         steps: Int = 10,
         holdMillis: Long = 0,
+        longPress: Boolean = false,
     ) {
         require(steps > 0) { "a drag takes at least one step" }
         current().touchDown(DRAG_POINTER, fromX, fromY, touchMillis())
+        if (longPress) {
+            advance(window.touchSettings.longPressMillis)
+            // The window looks for a long press before it draws.
+            renderFrame()
+        }
         for (step in 1..steps) {
             advance(millis * step / steps - millis * (step - 1) / steps)
             val x = fromX + (toX - fromX) * step / steps

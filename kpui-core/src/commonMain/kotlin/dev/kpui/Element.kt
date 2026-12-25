@@ -953,7 +953,8 @@ open class Div : Element(), Styled, ParentElement {
      * Like [onDrag], but a finger has to rest on the element first ([TouchSettings.longPressMillis]):
      * for what is picked up out of something that scrolls, a row to move, an icon, a selection to
      * draw. [GesturePhase.Start] comes when the time is up, before the finger has moved, with
-     * the tick of a long press. A finger that moves earlier scrolls the list or drags something
+     * the tick of a long press; [DragEvent.scrollAtEdges] there lets the list scroll along near
+     * its edges. A finger that moves earlier scrolls the list or drags something
      * else, and one that lifts earlier clicks.
      *
      * A mouse has no long press: with it the drag begins as an [onDrag] in any direction does.

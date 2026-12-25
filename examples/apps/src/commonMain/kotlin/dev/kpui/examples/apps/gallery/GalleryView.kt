@@ -99,7 +99,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.library() {
         // A photo another app opened lies over its album, but back returns to that app: the
         // stack below must not take it (the viewer takes it while it has details to close).
-        navHost(model.nav, back = model::back, takesBack = !(model.external && model.viewing != null)) { screen ->
+        navHost(model.nav, back = model::back, takesBack = model.nav.canPop && !(model.external && model.viewing != null)) { screen ->
             when (screen) {
                 GalleryScreen.Library -> tabsScreen()
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }

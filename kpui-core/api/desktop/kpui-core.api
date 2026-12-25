@@ -488,9 +488,13 @@ public final class dev/kpui/DragEvent : dev/kpui/InputEvent {
 	public final fun getPhase ()Ldev/kpui/GesturePhase;
 	public final fun getPointer ()Ldev/kpui/PointerKind;
 	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getScrolledX ()F
+	public final fun getScrolledY ()F
 	public final fun getStart ()Ldev/kpui/Point;
 	public final fun getVelocityX ()F
 	public final fun getVelocityY ()F
+	public final fun scrollAtEdges-ibEC-14 (F)V
+	public static synthetic fun scrollAtEdges-ibEC-14$default (Ldev/kpui/DragEvent;FILjava/lang/Object;)V
 }
 
 public abstract interface class dev/kpui/DrawOp {
@@ -879,9 +883,14 @@ public final class dev/kpui/FontScale$Companion {
 
 public abstract interface class dev/kpui/FontSystem {
 	public abstract fun covers-DiXF1Gk (II)Z
+	public fun emoji-VnoNNRk (II)Ldev/kpui/FontId;
 	public abstract fun fallback-VnoNNRk (II)Ldev/kpui/FontId;
 	public abstract fun font-hP3vQc0 (Ljava/lang/String;IZ)I
 	public abstract fun metrics-DiXF1Gk (IF)Ldev/kpui/FontMetrics;
+}
+
+public final class dev/kpui/FontSystem$DefaultImpls {
+	public static fun emoji-VnoNNRk (Ldev/kpui/FontSystem;II)Ldev/kpui/FontId;
 }
 
 public final class dev/kpui/FontWeight {
@@ -3891,9 +3900,9 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public static synthetic fun clickText$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public fun closeWindow ()V
 	public final fun dispose ()V
-	public final fun drag (FFFFJIJ)V
+	public final fun drag (FFFFJIJZ)V
 	public final fun drag (Ljava/lang/Object;FFJJ)V
-	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJILjava/lang/Object;)V
+	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJZILjava/lang/Object;)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;FFJJILjava/lang/Object;)V
 	public final fun dragFiles (Ljava/lang/Object;)V
 	public final fun dropFiles (Ljava/lang/Object;[Ljava/lang/String;)V
@@ -3976,6 +3985,7 @@ public final class dev/kpui/desktop/SkiaDesktopSurface : dev/kpui/desktop/Deskto
 public final class dev/kpui/desktop/SkiaFonts : dev/kpui/FontSystem {
 	public static final field INSTANCE Ldev/kpui/desktop/SkiaFonts;
 	public fun covers-DiXF1Gk (II)Z
+	public fun emoji-VnoNNRk (II)Ldev/kpui/FontId;
 	public fun fallback-VnoNNRk (II)Ldev/kpui/FontId;
 	public fun font-hP3vQc0 (Ljava/lang/String;IZ)I
 	public fun metrics-DiXF1Gk (IF)Ldev/kpui/FontMetrics;

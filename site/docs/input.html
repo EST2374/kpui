@@ -78,7 +78,8 @@ the pointer went, and an end with the finger's speed. No click follows a drag, a
 scrolls under it. With <code>DragAxis.Horizontal</code> or <code>DragAxis.Vertical</code> only
 a drag that way is taken, so a row that is pushed aside leaves its list scrolling.
 <code>onDragAfterLongPress { }</code> waits until a finger has rested on the element, for what is
-picked up out of a list.</p>
+picked up out of a list. Call <code>drag.scrollAtEdges()</code> on the start and the list scrolls
+along near its edges; <code>drag.scrolledY</code> says how far.</p>
 <pre class="code"><code class="language-kotlin">class Swipe : View() {
     private var pull by state(0f)
     private var gone by state(false)

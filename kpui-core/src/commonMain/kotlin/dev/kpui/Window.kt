@@ -481,6 +481,17 @@ class Window(private val host: WindowHost, private val root: View) {
     private var dragPointer = PointerKind.Mouse
     private var dragX = 0f
     private var dragY = 0f
+    // For a drag that scrolls at the edges (DragEvent.scrollAtEdges): how near, the containers
+    // around its element, innermost first, how far they went, and when they were moved last.
+    private var dragZone = 0f
+    private var dragScrollers: List<ElementId> = emptyList()
+    private var dragScrolledX = 0f
+    private var dragScrolledY = 0f
+    private var dragScrollNanos = -1L
+    // How far the element itself went with them since the last frame painted it.
+    private var dragShiftX = 0f
+    private var dragShiftY = 0f
+    private var dragModifiers = Modifiers.None
     // The platform view that shares the press, which then makes no click, and whether an
     // element took it from that view (holdPress).
     private var platformPress: Any? = null
@@ -1277,9 +1288,12 @@ class Window(private val host: WindowHost, private val root: View) {
         finishSequenceInTime()
         // So do a long press whose time has come and the next step of a fling.
         touch.beforeFrame(timeNanos)
+        scrollAtEdges(timeNanos)
         drawingThread = currentThread()
         try {
             var scene = drawFrame(width, height, scale, timeNanos)
+            dragShiftX = 0f
+            dragShiftY = 0f
             // What depends on an element's size is drawn before the frame shows, too. A change may
             // give other elements another size; what does not come to rest goes on in later frames.
             var attempts = 0
@@ -4263,6 +4277,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val element = hitbox.element
         val handler = (if (held) element.heldDragHandler else element.dragHandler) ?: return false
         dragPointer = pointerKind
+        dragScrolledX = 0f
+        dragScrolledY = 0f
+        dragShiftX = 0f
+        dragShiftY = 0f
         val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
         handler(event)
         // The handler may have ended the press itself, by closing what it is in.
@@ -4272,9 +4290,82 @@ class Window(private val host: WindowHost, private val root: View) {
         dragHeld = held
         dragX = pressX
         dragY = pressY
+        dragZone = event.edgeZone
+        dragScrollNanos = -1L
+        dragScrollers = if (dragZone <= 0f) emptyList() else pointerChain(chainFrom(hitboxes.indexOf(hitbox.id)))
+            .filter { it.turn < 0 && (it.element.style.overflowX == Overflow.Scroll || it.element.style.overflowY == Overflow.Scroll) }
+            .map { it.id }
         claimPress()
         leavePressTo(hitbox.id)
         return true
+    }
+
+    /**
+     * Scrolls what the dragged element lies in while the pointer is near its edge, and tells the
+     * drag; before each frame. See [DragEvent.scrollAtEdges].
+     */
+    private fun scrollAtEdges(timeNanos: Long) {
+        if (dragging == null || dragScrollers.isEmpty()) return
+        val before = dragScrollNanos
+        dragScrollNanos = -1L
+        // Moved a little by a finger that rests is not a wish to go anywhere.
+        if (hypot(dragX - pressX, dragY - pressY) <= touchSettings.slop) return
+        // The first frame near an edge starts the clock.
+        val seconds = if (before < 0) 0f else ((timeNanos - before) / 1e9f).coerceIn(0f, 0.05f)
+        var goesX = false
+        var goesY = false
+        for (id in dragScrollers) {
+            val hitbox = hitbox(id) ?: continue
+            val state = states[id] ?: continue
+            val style = hitbox.element.style
+            val bounds = hitbox.bounds
+            if (!goesX && style.overflowX == Overflow.Scroll) {
+                val pull = edgePull(dragX - bounds.left, bounds.width)
+                if (pull < 0f && state.scrollX > 0f || pull > 0f && state.scrollX < state.maxScrollX) {
+                    goesX = true
+                    val by = scrollBy(state, false, pull * EDGE_SPEED * seconds)
+                    if (by != 0f) passedUnderDrag(id, by, 0f)
+                }
+            }
+            if (!goesY && style.overflowY == Overflow.Scroll) {
+                val pull = edgePull(dragY - bounds.top, bounds.height)
+                if (pull < 0f && state.scrollY > 0f || pull > 0f && state.scrollY < state.maxScrollY) {
+                    goesY = true
+                    val by = scrollBy(state, true, pull * EDGE_SPEED * seconds)
+                    if (by != 0f) passedUnderDrag(id, 0f, by)
+                }
+            }
+        }
+        if (!goesX && !goesY) return
+        dragScrollNanos = timeNanos
+        // Before the frame, where a request for an animation frame would be forgotten.
+        scheduleFrame()
+        if (seconds > 0f) sendDrag(GesturePhase.Move, dragX, dragY, dragModifiers)
+    }
+
+    /** The container [id] around the dragged element, or that element itself, scrolled by ([dx], [dy]). */
+    private fun passedUnderDrag(id: ElementId, dx: Float, dy: Float) {
+        invalidate(id)
+        dragScrolledX += dx
+        dragScrolledY += dy
+        if (id != dragging) {
+            dragShiftX += dx
+            dragShiftY += dy
+        }
+    }
+
+    /** How strongly a pointer at [at] in a box of [size] pulls at its nearer edge: -1 at the first, 1 at the last, 0 away from both. */
+    private fun edgePull(at: Float, size: Float): Float {
+        // In a low box the middle has to stay free of it.
+        val zone = min(dragZone, size / 4)
+        val into = when {
+            zone <= 0f -> 0f
+            at < zone -> (at - zone) / zone
+            at > size - zone -> (at - size + zone) / zone
+            else -> 0f
+        }.coerceIn(-1f, 1f)
+        // Slow at first, to stop at the place that comes into view.
+        return into * abs(into)
     }
 
     /**
@@ -4306,6 +4397,7 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val dx = x - dragX
         val dy = y - dragY
+        dragModifiers = modifiers
         dragX = x
         dragY = y
         val hitbox = hitbox(dragging ?: return) ?: return
@@ -4325,8 +4417,12 @@ class Window(private val host: WindowHost, private val root: View) {
         val moved = turned(turn, x - pressX, y - pressY)
         val speed = turned(turn, velocityX, velocityY)
         val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, dragPointer, modifiers)
-        event.bounds = hitbox.bounds
+        val at = hitbox.bounds
+        event.bounds = if (dragShiftX == 0f && dragShiftY == 0f) at else Rect(at.x - dragShiftX, at.y - dragShiftY, at.width, at.height)
         event.window = this
+        val scrolled = turned(turn, dragScrolledX, dragScrolledY)
+        event.scrolledX = scrolled.x
+        event.scrolledY = scrolled.y
         return event
     }
 
@@ -4522,6 +4618,7 @@ class Window(private val host: WindowHost, private val root: View) {
         platformPress = null
         platformPressTaken = false
         dragging = null
+        dragScrollers = emptyList()
         pressTaker = null
         pressed = emptyList()
         bumpPressEpoch()
@@ -4887,9 +4984,16 @@ class Window(private val host: WindowHost, private val root: View) {
         val newX = if (scrollsX) (state.scrollX + event.deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
         val newY = if (scrollsY) (state.scrollY + event.deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
         if (newX == state.scrollX && newY == state.scrollY) return false
+        val byX = newX - state.scrollX
+        val byY = newY - state.scrollY
         state.scrollX = newX
         state.scrollY = newY
         invalidate(hitbox.id)
+        if (dragging != null && hitbox.id in dragScrollers) {
+            // The wheel turned while something is carried over the list.
+            passedUnderDrag(hitbox.id, byX, byY)
+            sendDrag(GesturePhase.Move, dragX, dragY, dragModifiers)
+        }
         return true
     }
 
@@ -5663,6 +5767,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** How far a mouse may drift during a click before it drags ([Div.onDrag]). */
         private const val MOUSE_DRAG_SLOP = 3f
+
+        /** How fast a drag at the edge of a list scrolls it, in logical pixels a second ([DragEvent.scrollAtEdges]). */
+        private const val EDGE_SPEED = 1000f
 
         /** Changed entities a window keeps between two frames before it looks at every cache instead. */
         const val MAX_CHANGED_ENTITIES = 4096

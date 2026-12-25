@@ -44,6 +44,7 @@ object FreeTypeFonts : FontSystem {
     private val requested = HashMap<Request, FontId>()
     private val byFile = HashMap<String, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
+    private val emoji = HashMap<Long, FontId?>()
     private val emojiFonts = HashMap<Int, FontId>()
     private val coverage = HashMap<Long, Boolean>()
     private val metrics = HashMap<Long, FontMetrics>()
@@ -215,24 +216,34 @@ object FreeTypeFonts : FontSystem {
         // Sorting every installed font takes milliseconds, and a page of emoji is hundreds of
         // characters: the colour font that had one is asked first for the next.
         val emoji = if (isEmoji(codePoint)) emojiFonts[font.value] else null
-        val found = if (emoji != null && covers(emoji, codePoint)) emoji else findFallback(wanted, codePoint)
+        val found = if (emoji != null && covers(emoji, codePoint)) emoji else findFallback(wanted, codePoint, isEmoji(codePoint))
         if (found != null && emoji == null && isEmoji(codePoint) && faces[found.value].color) emojiFonts[font.value] = found
         fallbacks[key] = found
         return found
     }
 
+    override fun emoji(font: FontId, codePoint: Int): FontId? {
+        emojiFonts[font.value]?.let { if (covers(it, codePoint)) return it }
+        val key = key(font, codePoint)
+        if (key in emoji) return emoji[key]
+        val found = findFallback(faces[font.value], codePoint, inColor = true)?.takeIf { faces[it.value].color }
+        if (found != null) emojiFonts[font.value] = found
+        emoji[key] = found
+        return found
+    }
+
     /**
      * The first of the fonts fontconfig sorts by closeness to the wanted face that has the
-     * character, as Skia's font manager looks for one. An emoji is asked for in colour.
+     * character, as Skia's font manager looks for one. An emoji is asked for [inColor].
      */
-    private fun findFallback(wanted: Face, codePoint: Int): FontId? {
+    private fun findFallback(wanted: Face, codePoint: Int, inColor: Boolean): FontId? {
         val pattern = FcPatternCreate() ?: return null
         val charset = FcCharSetCreate() ?: return null
         try {
             FcCharSetAddChar(charset, codePoint.convert())
             FcPatternAddCharSet(pattern, FC_CHARSET, charset)
             addStyle(pattern, wanted.weight, wanted.italic)
-            if (isEmoji(codePoint)) {
+            if (inColor) {
                 FcPatternAddBool(pattern, FC_COLOR, 1)
                 FcPatternAddString(pattern, FC_LANG, "und-zsye".utf8Bytes())
             }

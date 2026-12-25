@@ -257,6 +257,19 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aVariationSelectorAsksForTheColouredFont() {
+        // Font 2 draws an "h" in colour; the text's own font has one too.
+        val fonts = object : FontSystem by FakeFonts() {
+            override fun emoji(font: FontId, codePoint: Int) = if (codePoint == 'h'.code) FontId(2) else null
+        }
+        fun runs(text: String) = (ShapedTextSystem(fonts, FakeShaper()).layout(text, TextStyle(fontSize = 10f), Float.POSITIVE_INFINITY, Int.MAX_VALUE, false) as ShapedTextLayout)
+            .lines[0].runs.map { text.substring(it.start, it.end) to it.font.value }
+        assertEquals(listOf("oh oh" to 0), runs("oh oh"))
+        assertEquals(listOf("o" to 0, "h\uFE0F" to 2, " oh" to 0), runs("oh\uFE0F oh"))
+        assertEquals(listOf("o\uFE0Fh" to 0), runs("o\uFE0Fh"), "one that has no picture stays")
+    }
+
+    @Test
     fun aTabReachesToTheNextStop() {
         // A space is 5 wide, so a stop is every 40.
         fun after(text: String) = layout(text).let { it.caretX(it.text.lastIndexOf('\t') + 1) }

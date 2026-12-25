@@ -1982,7 +1982,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     over the map, back closed Maps. The tests called `model.back()` and were content. *Now:* the
     map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
     *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
-    model.somethingOpen })`), and tests that press `window.back()`.
+    model.somethingOpen })`), and tests that press `window.back()`. *Done:* `takesBack` holds on the
+    first screen too: `takesBack = nav.canPop || model.closesOnBack`, as the map says it now.
 236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
     that turning the home screen's pages is a little jerky. The finger's place was a state of
     the view that holds all pages, so each move rendered, laid out and painted every icon of
@@ -2103,10 +2104,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     selection wrote that loop first (a speed from how near the edge is, a coroutine that scrolls
     every 16 ms and works out anew what is under the finger), the calendar wrote it again.
     *Would help:* the scroller doing it for an `onDrag` inside it, and sending the drag a move
-    whenever the content passed under a finger that rests.
+    whenever the content passed under a finger that rests. *Done:* `drag.scrollAtEdges()` on the
+    drag's start, and `scrolledY`; the calendar uses it. The gallery still has its loop: its
+    selection begins with the long press of a cell, which is gone once it has scrolled out.
 249. **A test cannot pick something up (calendar).** `HeadlessWindow.drag` starts at once, which
     scrolls; `onDragAfterLongPress` needs a finger that waits, so the test presses, advances, draws a
-    frame, moves and lifts by itself. *Would help:* `drag(..., pressMillis = 600)`.
+    frame, moves and lifts by itself. *Would help:* `drag(..., pressMillis = 600)`. *Done:*
+    `drag(..., longPress = true)`.
 250. **Nobody says whether a screen reader listens (maps).** The stops of the map are drawn on a
     canvas, and for a screen reader each is an element of its own that draws nothing. The window
     knows whether a host asks for semantics, an app does not, so they are made for everybody and
@@ -2117,7 +2121,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `searchField` places the glass and the cross by `metrics.controlHeight`, not by the height the
     field gets: 48 px from the rule `searchfield.input` put them 8 px too high. Workaround: the
     height in the theme's metrics, for every control at once. *Would help:* both centred in the
-    field, whatever its height.
+    field, whatever its height. *Done.*
 252. **A time that sits beside the last line has no way to be laid out (messenger).** Every
     messenger lets the time share the last line where it fits and take one of its own where it
     does not. Text cannot flow around a box in the corner, so the bubble ends its text with
@@ -2126,7 +2130,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
 253. **The variation selector for an emoji is not heard on the desktop (messenger).** "❤\uFE0F" and
     "☀\uFE0F" ask for the coloured picture, but the text's own font is used where it has the
     character. Inter has both, so a black heart stands in a row of coloured emoji. *Would help:*
-    a character followed by U+FE0F going to the emoji font before any other.
+    a character followed by U+FE0F going to the emoji font before any other. *Done:* also for the
+    native desktop and the browser (`FontSystem.emoji`).
 254. **A menu on a message cannot be a popover (messenger).** The bubble stands out of the
     darkened page with something above it and something below it, and all three move together to
     fit the window. A popover hangs on one side of its anchor and knows nothing of a second.
