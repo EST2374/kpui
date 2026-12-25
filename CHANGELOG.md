@@ -25,6 +25,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
   building from behind any more.
+- Isle's island is cleaner from every side: no slivers of wall in the roof or of rock in the
+  lighthouse's foot, a jetty and a boat whose planks and deck stay in place, firs with clear
+  tiers, and mill sails without teeth.
 - `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
   colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and

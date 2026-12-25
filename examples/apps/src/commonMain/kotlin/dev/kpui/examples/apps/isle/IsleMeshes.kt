@@ -47,7 +47,7 @@ internal object IsleMeshes {
 
     /** How far before the mill's middle its sails turn. */
     const val SAILS = 0.47f
-    val Chimney = Point3D(0.28f, 1.22f, -0.12f)
+    val Chimney = Point3D(0.306f, 1.22f, -0.185f)
 
     private val Stone = rgb(0x8B8F98)
     private val Bark = rgb(0x7A5438)
@@ -187,7 +187,7 @@ internal object IsleMeshes {
         add(Mesh.box(0.98f, 0.56f, 0.74f, rgb(0xF3E7D3)))
         val gable = Path().moveTo(-0.6f, 0f).lineTo(0.6f, 0f).lineTo(0f, -0.5f).close()
         add(Mesh.extrude(gable, 0.9f, rgb(0xC2603F)), Transform3D().translate(0f, 0.56f, 0f))
-        add(Mesh.box(0.14f, 0.48f, 0.14f, rgb(0x9B5A44)), Transform3D().translate(Chimney.x, 0.72f, Chimney.z))
+        add(Mesh.box(0.12f, 0.48f, 0.12f, rgb(0x9B5A44)), Transform3D().translate(Chimney.x, 0.72f, Chimney.z))
     }
 
     /** What always lies about: rocks, the logs of the fire with stones round them, a bench. */

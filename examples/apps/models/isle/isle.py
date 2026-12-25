@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import kit  # noqa: E402  (first: it brings Blender along)
 import bmesh  # noqa: E402
-from kit import Model, at, ball, cut_down, ease, evened, export, facing, join, lathe, melt, mix, place, rgb, sheet, start, tube  # noqa: E402
+from kit import Model, at, ball, cut_down, ease, evened, export, facing, join, lathe, melt, mix, outside, place, rgb, sheet, start, tube  # noqa: E402
 from mathutils import Vector, noise  # noqa: E402
 
 LIFT = 0.004  # how far the lit glass stands before the dark one: the same triangles, a hair nearer
@@ -47,6 +47,42 @@ def away(bm, point):
 def above(bm, level=0.0):
     """Only what is above the ground: nobody sees the rest, and it would be sorted with what is seen."""
     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=at(0, level, 0), plane_no=at(0, 1, 0), clear_inner=True, dist=1e-5)
+    return bm
+
+
+def finer(bm, where, longest):
+    """Halves the edges longer than `longest` that lie at places where(place) holds for, until none is left."""
+    for _ in range(4):
+        long = [e for e in bm.edges if e.calc_length() > longest and all(where((v.co.x, v.co.z, -v.co.y)) for v in e.verts)]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    return bm
+
+
+def patch(corners):
+    """One flat face with these corners, kpui's places; corners that come twice count once."""
+    bm = bmesh.new()
+    kept = []
+    for corner in corners:
+        if not any((Vector(corner) - Vector(other)).length < 1e-6 for other in kept):
+            kept.append(corner)
+    bm.faces.new([bm.verts.new(at(*c)) for c in kept])
+    return bm
+
+
+def thirds(near_low, near_high, far_low, far_high):
+    """
+    A four-sided piece in three triangles: one that has the whole near edge and comes to a point
+    half way along the far one, and the two beside it. The large one's middle is then half way
+    along the piece, as that of its like in the piece that lies along the near edge.
+    """
+    bm = bmesh.new()
+    a, b, c, d = (bm.verts.new(at(*p)) for p in (near_low, near_high, far_low, far_high))
+    half = bm.verts.new((c.co + d.co) / 2)
+    for corners in ((a, b, half), (a, half, c), (b, d, half)):
+        bm.faces.new(corners)
     return bm
 
 
@@ -174,11 +210,14 @@ THICK = 0.052  # the roof's thickness, measured upright
 RIDGE = WALL + HALF_X * PITCH + THICK
 EAVES = 0.62
 VERGE = 0.45
-CHIMNEY = (0.28, 1.22, -0.12)
-
-# Where the windows and the door are: the wall, the cell's middle along it and up, its width and height.
-WINDOWS = (("front", -0.3, 0.305, 0.17, 0.17), ("front", 0.3, 0.305, 0.17, 0.17), ("left", 0.0, 0.305, 0.2, 0.17), ("right", 0.0, 0.305, 0.2, 0.17), ("back", 0.0, 0.305, 0.2, 0.17))
-
+# Where the roof's tiles end, from the ridge down and along it: at the walls under them, and in
+# between so often that a tile is not much larger than what stands on the roof or under its edge.
+ROWS = (0.0, HALF_X / 4, HALF_X / 2, 3 * HALF_X / 4, HALF_X, EAVES)
+ALONG = (-VERGE, -HALF_Z, -2 * HALF_Z / 3, -HALF_Z / 3, 0.0, HALF_Z / 3, 2 * HALF_Z / 3, HALF_Z, VERGE)
+# The chimney stands in the place of one tile; `IsleMeshes.Chimney` is where its smoke rises.
+CHIMNEY_X, CHIMNEY_Z = ROWS[2:4], ALONG[2:4]
+CHIMNEY = ((CHIMNEY_X[0] + CHIMNEY_X[1]) / 2, 1.22, (CHIMNEY_Z[0] + CHIMNEY_Z[1]) / 2)
+SIDE_WINDOW = ALONG[5] - ALONG[3] - 0.045  # a side wall's window fills its cell with its frame
 
 def roof_at(x):
     return RIDGE - PITCH * abs(x)
@@ -197,29 +236,46 @@ def house_walls(model):
         """Whether the cell with this middle is the door's or a window's."""
         if name == "front" and abs(x) < 0.01:
             return y < 0.3
-        return abs(y - 0.305) < 1e-3 and (name != "front" or abs(abs(x) - 0.3) < 1e-3)
+        return abs(y - 0.305) < 1e-3 and abs(abs(x) - (0.3 if name == "front" else 0.0)) < 1e-3
     walls = {}
     for name, origin, right, out, half in (
         ("front", (0, 0, HALF_Z), (1, 0, 0), (0, 0, 1), HALF_X), ("back", (0, 0, -HALF_Z), (-1, 0, 0), (0, 0, -1), HALF_X),
         ("right", (HALF_X, 0, 0), (0, 0, -1), (1, 0, 0), HALF_Z), ("left", (-HALF_X, 0, 0), (0, 0, 1), (-1, 0, 0), HALF_Z),
     ):
+        rows = (0, 0.05, 0.14, 0.47, WALL)
+        # The row under the roof is in short pieces on every wall: the roof's shade lies in its
+        # corners, and one long piece drew it out along the whole wall as a smudge.
         if name == "front":
-            columns = ((-half, -0.11, (0, 0.05, 0.14, 0.47, WALL)), (-0.11, 0.11, (0, 0.385, WALL)), (0.11, half, (0, 0.05, 0.14, 0.47, WALL)))
-        elif name in ("left", "right", "back"):
-            edge = 0.17 if name != "back" else 0.2
-            columns = ((-half, -edge, (0, 0.05, 0.3, WALL)), (-edge, edge, (0, 0.05, 0.14, 0.47, WALL)), (edge, half, (0, 0.05, 0.3, WALL)))
+            columns = ((-half, -0.11, rows[:-1]), (-0.11, 0.11, (0, 0.385, WALL)), (0.11, half, rows[:-1]))
+            columns += tuple((side * a, side * b, rows[-2:]) for side in (-1, 1) for a, b in ((0.11, ROWS[2]), (ROWS[2], ROWS[3]), (ROWS[3], half)))
+        elif name == "back":
+            columns = ((-half, -0.2, rows[:-1]), (-0.2, 0.2, rows[:-1]), (0.2, half, rows[:-1]))
+            columns += tuple((side * a, side * b, rows[-2:]) for side in (-1, 1) for a, b in zip(ROWS[:-2], ROWS[1:-1]))
+        else:
+            # Under the eaves a wall ends where the tiles over it do, and in a low row: a wide or a
+            # tall piece of wall has its middle before that of the tile that hides its top.
+            columns = tuple((a, b, rows if abs(a) > 0.15 or abs(b) > 0.15 else rows[-2:]) for a, b in zip(ALONG[1:-1], ALONG[2:-1])) + ((ALONG[3], ALONG[5], rows[:-1]),)
         made = []
         for x0, x1, ys in columns:
-            made.append(cells(model, origin, right, (0, 1, 0), (x0, x1), ys, lambda x, y: None if hole(name, x, y) else painted(x, y), out))
+            made.append(cells(model, origin, right, (0, 1, 0), (min(x0, x1), max(x0, x1)), ys, lambda x, y: None if hole(name, x, y) else painted(x, y), out))
         walls[name] = (made, out, wall)
         if name in ("front", "back"):
-            # The gable, in two rows that grow narrower, up to under the ridge.
-            levels = (WALL, WALL + 0.2, RIDGE - THICK)
-            for low, high in zip(levels, levels[1:]):
-                w0, w1 = (RIDGE - THICK - low) / PITCH, max(0.004, (RIDGE - THICK - high) / PITCH)
-                o, r = Vector(origin), Vector(right)
-                rows = [[o + r * (w0 * k) + Vector((0, low, 0)) for k in (-1, -1 / 3, 1 / 3, 1)], [o + r * (w1 * k) + Vector((0, high, 0)) for k in (-1, -1 / 3, 1 / 3, 1)]]
-                model.add(facing(sheet(rows), out), wall, smooth=False)
+            # The gable, in upright strips that end where the tiles over them do, each with a band
+            # along the roof for the roof's shade, so that it lies there as a line and not as a patch.
+            o, r = Vector(origin), Vector(right)
+
+            def spot(x, y):
+                return o + r * x + Vector((0, y, 0))
+            for side in (-1, 1):
+                for x0, x1 in zip(ROWS[:-2], ROWS[1:-1]):
+                    high0, high1 = RIDGE - THICK - PITCH * x0, RIDGE - THICK - PITCH * x1
+                    band0, band1 = max(WALL, high0 - 0.08), max(WALL, high1 - 0.08)
+                    x0, x1 = side * x0, side * x1
+                    pieces = [[(x0, WALL), (x1, WALL), (x1, band1), (x0, band0)], [(x0, band0), (x1, band1), (x1, high1), (x0, high0)]]
+                    if band0 - WALL < 0.03:
+                        pieces = [[(x0, WALL), (x1, WALL), (x1, high1), (x0, high0)]]
+                    for piece in pieces:
+                        model.add(facing(patch([spot(*corner) for corner in piece]), out), wall, smooth=False)
     return walls
 
 
@@ -230,9 +286,10 @@ def panes(model, walls, glass, frame=None, door=None, lift=0.0):
             for (i, j), corners in column.items():
                 (a, b), (c, d) = corners
                 w, h = (Vector(b) - Vector(a)).length, (Vector(c) - Vector(a)).length
-                if abs((a[1] + c[1]) / 2 - 0.305) > 1e-3 or name == "front" and abs(abs((a[0] + b[0]) / 2) - 0.3) > 1e-3:
+                middle = (Vector(a) + Vector(b)) / 2
+                if abs((a[1] + c[1]) / 2 - 0.305) > 1e-3 or abs(abs(middle.z if name in ("left", "right") else middle.x) - (0.3 if name == "front" else 0.0)) > 1e-3:
                     continue
-                wide = 0.17 if name == "front" else 0.2
+                wide = 0.17 if name == "front" else 0.2 if name == "back" else SIDE_WINDOW
                 fw, fh, pw, ph = (wide + 0.045) / w, 0.215 / h, wide / w, 0.17 / h
                 inlay(model, corners, [(wall if frame else None, None), (frame, (0.5 - fw / 2, 0.5 + fw / 2, 0.5 - fh / 2, 0.5 + fh / 2)), (glass, (0.5 - pw / 2, 0.5 + pw / 2, 0.5 - ph / 2, 0.5 + ph / 2))], out, lift)
     if door is not None:
@@ -254,50 +311,57 @@ def house(name):
         down = Vector((s / slope, -PITCH / slope, 0))
         normal = (PITCH / slope * s, 1 / slope, 0)
         run = EAVES * slope
-        # Cut where the walls stand under it: a tile half over a wall and half before it would be
-        # drawn as a whole before the wall or after it, and either is wrong.
-        rows = [x * slope for x in (0, HALF_X / 3, 2 * HALF_X / 3, HALF_X, EAVES)]
-        along = [-VERGE, -HALF_Z, -HALF_Z / 3, HALF_Z / 3, HALF_Z, VERGE]
+        rows = [x * slope for x in ROWS]
         top = Vector((0, RIDGE, 0))
-        for k in range(4):
-            tone = mix(ROOF, rgb(0xA94F36), 0.5 * (k % 2) + 0.2 * pick.random())
-            cells(model, top + Vector((0, 0, 0)), (0, 0, 1), down, along, rows[k:k + 2], lambda x, y, c=tone: mix(c, rgb(0xD87A55), 0.25 * pick.random()), normal)
+        for k in range(len(rows) - 1):
+            # Courses of tiles, one darker and one lighter, each tile a little of its own.
+            course = mix(ROOF, rgb(0xA94F36), 0.45 * (k % 2))
+
+            def tile(z, y, course=course, k=k):
+                if s > 0 and k == 2 and CHIMNEY_Z[0] < z < CHIMNEY_Z[1]:
+                    return None  # the chimney stands here, with no roof inside it
+                return mix(course, rgb(0xD87A55), 0.3 * pick.random())
+            cells(model, top, (0, 0, 1), down, ALONG, rows[k:k + 2], tile, normal)
         # Its edge all round, and what shows of it from below: only where it stands out over the walls.
         thick = Vector((0, -THICK, 0))
         eave = top + down * run
         trim = rgb(0xF6EFE2)
-        for a, b in zip(along, along[1:]):
+        for a, b in zip(ALONG, ALONG[1:]):
             model.add(facing(sheet([[eave + Vector((0, 0, a)), eave + Vector((0, 0, b))], [eave + thick + Vector((0, 0, a)), eave + thick + Vector((0, 0, b))]]), (s, 0, 0)), trim, smooth=False)
         for z in (-VERGE, VERGE):
             for a, b in zip(rows, rows[1:]):
                 p, q = top + down * a + Vector((0, 0, z)), top + down * b + Vector((0, 0, z))
                 model.add(facing(sheet([[p, q], [p + thick, q + thick]]), (0, 0, z)), trim, smooth=False)
         under = rgb(0x9A7256)
-        inner = HALF_X * slope
-        for a, b in zip(along, along[1:]):
-            p, q = top + thick + down * inner, top + thick + down * run
+        for a, b in zip(ALONG, ALONG[1:]):
+            p, q = top + thick + down * rows[-2], top + thick + down * rows[-1]
             model.add(facing(sheet([[p + Vector((0, 0, a)), p + Vector((0, 0, b))], [q + Vector((0, 0, a)), q + Vector((0, 0, b))]]), (-normal[0], -normal[1], 0)), under, smooth=False)
         for z0, z1 in ((-VERGE, -HALF_Z), (HALF_Z, VERGE)):
-            for a, b in ((0, inner / 2), (inner / 2, inner)):
+            for a, b in zip(rows[:-2], rows[1:-1]):
                 p, q = top + thick + down * a, top + thick + down * b
                 model.add(facing(sheet([[p + Vector((0, 0, z0)), p + Vector((0, 0, z1))], [q + Vector((0, 0, z0)), q + Vector((0, 0, z1))]]), (-normal[0], -normal[1], 0)), under, smooth=False)
-    # The chimney from the roof up, with a collar and its dark mouth.
+    # The chimney from the roof up, with a collar and its dark mouth: it stands on the edge of
+    # the hole the roof has for it.
     cx, top_y, cz = CHIMNEY
-    h = 0.07
+    (x_in, x_out), (z_back, z_front) = CHIMNEY_X, CHIMNEY_Z
     brick = rgb(0x9B5A44)
-    for (x0, z0), (x1, z1), out in (((cx - h, cz + h), (cx + h, cz + h), (0, 0, 1)), ((cx + h, cz + h), (cx + h, cz - h), (1, 0, 0)),
-                                    ((cx + h, cz - h), (cx - h, cz - h), (0, 0, -1)), ((cx - h, cz - h), (cx - h, cz + h), (-1, 0, 0))):
-        low0, low1 = roof_at(x0) - 0.004, roof_at(x1) - 0.004
+    lip = 0.02
+    for (x0, z0), (x1, z1), out in (((x_in, z_front), (x_out, z_front), (0, 0, 1)), ((x_out, z_front), (x_out, z_back), (1, 0, 0)),
+                                    ((x_out, z_back), (x_in, z_back), (0, 0, -1)), ((x_in, z_back), (x_in, z_front), (-1, 0, 0))):
+        low0, low1 = roof_at(x0), roof_at(x1)
         middle = (max(low0, low1) + top_y - 0.05) / 2
         rows = [[(x0, low0, z0), (x1, low1, z1)], [(x0, middle, z0), (x1, middle, z1)], [(x0, top_y - 0.05, z0), (x1, top_y - 0.05, z1)]]
         model.add(facing(sheet(rows), out), lambda p, n: mix(rgb(0x8A4E3B), brick, ease((p[1] - 0.8) / 0.3)), smooth=False)
-        w = h + 0.02
-        ox0, oz0 = cx + (x0 - cx) * w / h, cz + (z0 - cz) * w / h
-        ox1, oz1 = cx + (x1 - cx) * w / h, cz + (z1 - cz) * w / h
-        model.add(facing(sheet([[(ox0, top_y - 0.05, oz0), (ox1, top_y - 0.05, oz1)], [(ox0, top_y, oz0), (ox1, top_y, oz1)]]), out), rgb(0xB5705A), smooth=False)
-    w = h + 0.02
-    inlay(model, [[(cx - w, top_y, cz - w), (cx + w, top_y, cz - w)], [(cx - w, top_y, cz + w), (cx + w, top_y, cz + w)]], [(rgb(0xB5705A), None), (rgb(0x3B2A25), (0.25, 0.75, 0.25, 0.75))], (0, 1, 0))
-    return model.shade(strength=0.6, reach=0.22, rays=96)
+
+        def wider(x, z):
+            return x + math.copysign(lip, x - cx), z + math.copysign(lip, z - cz)
+        # The collar grows out of the chimney: one that stood out over it would hide a piece of it
+        # that is sorted with what is seen.
+        (ox0, oz0), (ox1, oz1) = wider(x0, z0), wider(x1, z1)
+        model.add(facing(sheet([[(x0, top_y - 0.05, z0), (x1, top_y - 0.05, z1)], [(ox0, top_y, oz0), (ox1, top_y, oz1)]]), out), rgb(0xB5705A), smooth=False)
+    inlay(model, [[(x_in - lip, top_y, z_back - lip), (x_out + lip, top_y, z_back - lip)], [(x_in - lip, top_y, z_front + lip), (x_out + lip, top_y, z_front + lip)]],
+          [(rgb(0xB5705A), None), (rgb(0x3B2A25), (0.25, 0.75, 0.25, 0.75))], (0, 1, 0))
+    return model.shade(strength=0.6, reach=0.22, rays=96, joined=True)
 
 
 def house_lights(name):
@@ -323,9 +387,19 @@ def lighthouse(name):
     pick = random.Random(7)
     model = Model(name)
     rock = lump((0, 0.05, 0), 0.6, pick, 0.62, 5) + lump((0.3, 0.0, 0.25), 0.36, pick, 0.6, 2) + lump((-0.36, 0.0, -0.2), 0.34, pick, 0.6, 2)
-    model.add(above(melt(rock, 0.045, 190, smooth=2, even=1)), stone(0.2), smooth=False)
-    # A foot of stone, in the rock: where the two meet, both have one colour.
-    model.add(lathe([(0.32, 0.3), (0.3, 0.5), (tower_r(0.5), 0.5)], TOWER), stone(0.5), sharp=40)
+    rock = melt(rock, 0.045, 190, smooth=2, even=1)
+    # A foot of stone in the rock. Each ends at the other: the foot where it goes into the rock,
+    # the rock where the foot stands on it. What was left of either inside the other would be
+    # sorted with what is seen, and the rock was drawn over the foot's rim. Both are in small
+    # pieces where they meet: a cut only finds what crosses an edge, and a large piece beside
+    # the foot reaches behind its curve with its middle still before the foot's.
+    finer(rock, lambda p: math.hypot(p[0], p[2]) < 0.47, 0.11)
+    foot = finer(lathe([(0.32, 0.1), (0.32, 0.3), (0.3, 0.5), (tower_r(0.5), 0.5)], TOWER), lambda p: p[1] < 0.49, 0.11)
+    foot = outside(foot, rock, 0.0005)
+    stands = lathe([(0.0, -0.2), (0.32, -0.2), (0.32, 0.3), (0.3, 0.5), (0.0, 0.5)], TOWER)
+    model.add(above(outside(rock, stands, 0.0005)), stone(0.2), smooth=False)
+    stands.free()
+    model.add(foot, stone(0.5), sharp=40)
     bands = 5
     rows = []
     for k in range(bands):
@@ -373,7 +447,9 @@ def windmill(name):
     """A tower that grows narrower, on a foot of stone, a cap like a boat upside down, and the axle of its sails."""
     model = Model(name)
     model.add(lathe([(0.47, 0.0), (0.455, 0.12), (mill_r(0.12), 0.12)], MILL), stone(0.6), sharp=40)
-    heights = [0.12, 0.42, 0.72, 1.02, 1.3, MILL_TOP]
+    # The last ring is a hand under the cap: the cap's rim stands out over the tower, and a tall
+    # piece of wall under it has its middle before the rim's.
+    heights = [0.12, 0.42, 0.72, 1.02, 1.3, MILL_TOP - 0.07, MILL_TOP - 0.01]
     profile = [(mill_r(y), y) for y in heights]
     tower = lathe(profile, MILL)
     hole, out = opened(tower, ring_cell(profile, 0, 9, MILL), (0.12, 0.88, 0.0, 0.96))
@@ -382,11 +458,18 @@ def windmill(name):
         hole, out = opened(tower, ring_cell(profile, row, segment, MILL), (0.2, 0.8, 0.25, 0.75))
         inlay(model, hole, [(rgb(0xFBF6EC), None), (rgb(0x4F6F86), (0.15, 0.85, 0.14, 0.86))], out)
     model.add(tower, lambda p, n: mix(rgb(0xE2D4BC), rgb(0xF4EBDB), ease(p[1] / MILL_TOP)))
-    slate = rgb(0x5B6B8C)
-    model.add(lathe([(mill_r(MILL_TOP), MILL_TOP - 0.01), (0.345, MILL_TOP + 0.03), (0.33, MILL_TOP + 0.09), (0.25, MILL_TOP + 0.24), (0.13, MILL_TOP + 0.35), (0.0, MILL_TOP + 0.39)], MILL),
-              lambda p, n: mix(rgb(0x495878), rgb(0x7384A6), max(0.0, n[1])))
-    # The axle, from the cap to where the sails turn.
-    model.add(tube([(0, HUB, 0.28), (0, HUB, 0.47)], 0.045, 6, capped=False), rgb(0x4A3626))
+    cap = lathe([(mill_r(MILL_TOP - 0.01), MILL_TOP - 0.01), (0.345, MILL_TOP + 0.03), (0.33, MILL_TOP + 0.09), (0.25, MILL_TOP + 0.24), (0.13, MILL_TOP + 0.35), (0.0, MILL_TOP + 0.39)], MILL)
+    # The axle, from the cap's skin to where the sails turn. The cap is in small pieces about it,
+    # since a cut only finds what crosses an edge.
+    finer(cap, lambda p: math.dist(p, (0, HUB, 0.28)) < 0.17, 0.07)
+    axle = outside(tube([(0, HUB, 0.2), (0, HUB, 0.47)], 0.045, 6, capped=False), cap, 0.0005)
+    # The cap has a hole where the axle comes out of it: the piece of it behind the axle's foot
+    # was drawn over the axle from the side.
+    through = tube([(0, HUB, 0.1), (0, HUB, 0.6)], 0.045, 6)
+    outside(cap, through, 0.0005)
+    through.free()
+    model.add(cap, lambda p, n: mix(rgb(0x495878), rgb(0x7384A6), max(0.0, n[1])))
+    model.add(axle, rgb(0x4A3626))
     return model.shade(strength=0.6, reach=0.3, rays=96)
 
 
@@ -399,22 +482,27 @@ def blades(name):
         a = math.radians(90 * k)
         up = Vector((-math.sin(a), math.cos(a), 0))
         side = Vector((math.cos(a), math.sin(a), 0))
-        # The stock in pieces, its four sides.
-        steps = [0.05, 0.37, 0.69, 1.02]
+        # The stock in pieces that end where the canvas's fields do, its four sides. Where stock and
+        # canvas lie side by side, each piece has one triangle all along that edge, with its middle
+        # half way along (`thirds`): seen along a sail, two halves of a square have their middles
+        # a third of its length apart, and stock and canvas were drawn through each other in teeth.
+        steps = [0.05, 0.28, 0.465, 0.65, 0.835, 1.02]
         for lo, hi in zip(steps, steps[1:]):
             for dx, dz, out in ((0.022, 0, side), (-0.022, 0, -side), (0, 0.016, Vector((0, 0, 1))), (0, -0.016, Vector((0, 0, -1)))):
-                across = Vector((0, 0, 1)) * 0.016 if dz == 0 else side * 0.022
+                # `across` goes towards the canvas: to the side on the stock's front and back, back on its sides.
+                across = Vector((0, 0, -1)) * 0.016 if dz == 0 else side * 0.022
                 middle = side * dx + Vector((0, 0, dz))
-                rows = [[up * lo + middle - across, up * lo + middle + across], [up * hi + middle - across, up * hi + middle + across]]
-                model.add(facing(sheet(rows), tuple(out)), wood, smooth=False)
-        # The canvas, in fields, leaning into the wind.
-        lean = Vector((0, 0, -0.05))
+                model.add(facing(thirds(up * lo + middle + across, up * hi + middle + across, up * lo + middle - across, up * hi + middle - across), tuple(out)), wood, smooth=False)
+        # The canvas, in fields, leaning into the wind. It begins level with the stock's back, a
+        # little beside it, and goes back from there: then it is behind the stock from the front and
+        # before it from behind.
+        back, lean = Vector((0, 0, -0.016)), Vector((0, 0, -0.066))
         fields = [0.28, 0.465, 0.65, 0.835, 1.0]
         for n, (lo, hi) in enumerate(zip(fields, fields[1:])):
             tone = mix(rgb(0xF6F1E6), rgb(0xE4DAC6), 0.5 * (n % 2))
-            rows = [[up * lo + side * 0.03, up * lo + side * 0.23 + lean], [up * hi + side * 0.03, up * hi + side * 0.23 + lean]]
-            model.add(facing(sheet(rows), (0, 0, 1)), tone, smooth=False)
-            model.add(facing(sheet(rows), (0, 0, -1)), mix(tone, rgb(0xB9AE9A), 0.35), smooth=False)
+            field = (up * lo + side * 0.03 + back, up * hi + side * 0.03 + back, up * lo + side * 0.23 + lean, up * hi + side * 0.23 + lean)
+            model.add(facing(thirds(*field), (0, 0, 1)), tone, smooth=False)
+            model.add(facing(thirds(*field), (0, 0, -1)), mix(tone, rgb(0xB9AE9A), 0.35), smooth=False)
     return model
 
 
@@ -445,7 +533,9 @@ def things(name):
         dx, dz = math.cos(a) * 0.17, math.sin(a) * 0.17
         log = tube([(FIRE[0] - dx, 0.035, FIRE[1] - dz), (FIRE[0], 0.075, FIRE[1]), (FIRE[0] + dx, 0.035, FIRE[1] + dz)], 0.036, 4)
         model.add(log, lambda p, n: mix(rgb(0x4A3626), rgb(0x2E2420), ease(1 - math.hypot(p[0] - FIRE[0], p[2] - FIRE[1]) / 0.17)), sharp=50)
-    # The bench: two stumps and a seat of two planks.
+    # The bench: two stumps and a seat of two planks that lie against each other, with no
+    # strip of grass between them. The planks are in pieces that end before and after a stump:
+    # the seat stands out over the stumps, and a long piece of its side was drawn behind them.
     turn = math.radians(-42)
     along = Vector((math.cos(turn), 0, -math.sin(turn)))
     across = Vector((math.sin(turn), 0, math.cos(turn)))
@@ -454,10 +544,10 @@ def things(name):
         stump = lathe([(0.06, 0.0), (0.052, 0.15)], 6, tuple(middle + along * 0.2 * s))
         model.add(stump, BARK)
     for s in (-1, 1):
-        centre = middle + across * 0.043 * s + Vector((0, 0.18, 0))
-        steps = [-0.31, -0.1, 0.1, 0.31]
+        centre = middle + across * 0.038 * s + Vector((0, 0.18, 0))
+        steps = [-0.31, -0.27, -0.13, 0.13, 0.27, 0.31]
+        tone = mix(PLANK, rgb(0x8F6843), 0.4 * pick.random())
         for lo, hi in zip(steps, steps[1:]):
-            tone = mix(PLANK, rgb(0x8F6843), 0.4 * pick.random())
             top = [[centre + along * lo - across * 0.038 + Vector((0, 0.03, 0)), centre + along * hi - across * 0.038 + Vector((0, 0.03, 0))],
                    [centre + along * lo + across * 0.038 + Vector((0, 0.03, 0)), centre + along * hi + across * 0.038 + Vector((0, 0.03, 0))]]
             model.add(facing(sheet(top), (0, 1, 0)), tone, smooth=False)
@@ -468,7 +558,10 @@ def things(name):
             end = centre + along * 0.31 * e
             cap = [[end - across * 0.038 - Vector((0, 0.03, 0)), end + across * 0.038 - Vector((0, 0.03, 0))], [end - across * 0.038 + Vector((0, 0.03, 0)), end + across * 0.038 + Vector((0, 0.03, 0))]]
             model.add(facing(sheet(cap), tuple(along * e)), rgb(0xC79A6B), smooth=False)
-    return model.shade(strength=0.6, reach=0.2)
+    return model.shade(strength=0.6, reach=0.2, joined=True)
+
+
+BEAM = 0.12  # where the jetty's beams lie, either side of its middle: well behind the planks' ends
 
 
 def jetty(name):
@@ -480,27 +573,39 @@ def jetty(name):
         w, half = 0.075, 0.21 + pick.uniform(-0.012, 0.012)
         skew = pick.uniform(-0.008, 0.008)
         tone = mix(PLANK, rgb(0x8A6540), pick.random())
-        top = [[(x - w, 0.06, -half), (x + w, 0.06, -half + skew)], [(x - w, 0.06, half), (x + w, 0.06, half + skew)]]
+        # A plank's top in three pieces, cut over the beams' outer sides: one piece as long as the
+        # plank has its middle behind the beam it lies on, for whoever looks from the side.
+        across = (-half, -BEAM - 0.02, BEAM + 0.02, half)
+        top = [[(x - w, 0.06, z), (x + w, 0.06, z + (skew if abs(z) > BEAM + 0.02 else 0.0))] for z in across]
         model.add(facing(sheet(top), (0, 1, 0)), tone, smooth=False)
         dark = mix(tone, rgb(0x5E4330), 0.35)
         for z, out in ((half, 1), (-half, -1)):
             model.add(facing(sheet([[(x - w, 0.02, z), (x + w, 0.02, z + skew)], [(x - w, 0.06, z), (x + w, 0.06, z + skew)]]), (0, 0, out)), dark, smooth=False)
         if k == 6:
-            model.add(facing(sheet([[(x + w, 0.02, -half), (x + w, 0.02, half)], [(x + w, 0.06, -half), (x + w, 0.06, half)]]), (1, 0, 0)), dark, smooth=False)
+            end = [z + (skew if abs(z) > BEAM + 0.02 else 0.0) for z in across]
+            model.add(facing(sheet([[(x + w, 0.02, z) for z in end], [(x + w, 0.06, z) for z in end]]), (1, 0, 0)), dark, smooth=False)
+    # The beams under them, in pieces that end with each plank: a long piece has its middle
+    # before a plank it reaches under. Between two planks one sees a beam from above.
     beam = rgb(0x6B4D36)
-    for z in (-0.15, 0.15):
-        for x0, x1 in ((0.0, 0.43), (0.43, 0.86), (0.86, 1.26)):
+    for z in (-BEAM, BEAM):
+        ends = sorted({round(k * 0.185 + d, 4) for k in range(7) for d in (0.0, 0.15)})
+        for x0, x1 in zip(ends, ends[1:]):
             for dz, out in ((0.02, 1), (-0.02, -1)):
                 model.add(facing(sheet([[(x0, -0.03, z + dz), (x1, -0.03, z + dz)], [(x0, 0.02, z + dz), (x1, 0.02, z + dz)]]), (0, 0, out)), beam, smooth=False)
-    for k in range(3):
-        for z in (-0.2, 0.2):
-            post = lathe([(0.036, -0.3), (0.036, 0.14), (0.0, 0.165)], 5, (0.12 + k * 0.48, 0, z + (0.035 if z > 0 else -0.035)))
+            if x1 - x0 < 0.1:
+                model.add(facing(sheet([[(x0, 0.02, z - 0.02), (x1, 0.02, z - 0.02)], [(x0, 0.02, z + 0.02), (x1, 0.02, z + 0.02)]]), (0, 1, 0)), beam, smooth=False)
+        model.add(facing(sheet([[(ends[-1], -0.03, z - 0.02), (ends[-1], -0.03, z + 0.02)], [(ends[-1], 0.02, z - 0.02), (ends[-1], 0.02, z + 0.02)]]), (1, 0, 0)), beam, smooth=False)
+    # The posts stand clear of the planks' ends, beside the first, the middle and the last, and are
+    # in pieces too: the part under the planks, the part beside them and the part above.
+    for k in (0, 3, 6):
+        for z in (-0.275, 0.275):
+            post = lathe([(0.036, -0.3), (0.036, 0.0), (0.036, 0.14), (0.0, 0.165)], 5, (k * 0.185 + 0.075, 0, z))
             model.add(post, lambda p, n: mix(rgb(0x4E3A2B), BARK, ease((p[1] + 0.25) / 0.3)), sharp=50)
-    return model.shade(strength=0.5, reach=0.15, ground=False)
+    return model.shade(strength=0.5, reach=0.15, ground=False, joined=True)
 
 
 def boat(name):
-    """A hull with a white rail, a deck, a mast with its boom, the sail behind it and the jib before it."""
+    """A hull with a white rail, a deck level with it, a cabin, a mast with its boom, the sail behind it and the jib before it."""
     model = Model(name)
     # Stations from the stern to the bow: where, half its width at the rail, how deep, how high the rail.
     stations = [(-0.46, 0.105, -0.02, 0.2), (-0.3, 0.145, -0.07, 0.19), (-0.05, 0.16, -0.085, 0.185), (0.2, 0.15, -0.08, 0.19), (0.4, 0.1, -0.05, 0.205), (0.56, 0.012, 0.06, 0.23)]
@@ -512,15 +617,42 @@ def boat(name):
     model.add(hull, lambda p, n: white if p[1] > 0.15 else mix(rgb(0x8E3528), red, ease((p[1] + 0.08) / 0.2)), cuts=(("y", 0.15),))
     x, half, keel, rail = stations[0]
     model.add(facing(sheet([[(x, keel, 0.0), (x, keel, 0.0)], [(x, (rail + keel) * 0.55, -half * 0.86), (x, (rail + keel) * 0.55, half * 0.86)], [(x, rail, -half), (x, rail, half)]]), (-1, 0, 0)), red, smooth=False)
-    deck = [[(x, rail - 0.03, -half * 0.94), (x, rail - 0.03, half * 0.94)] for x, half, keel, rail in stations]
-    model.add(facing(sheet(deck), (0, 1, 0)), lambda p, n: mix(PLANK, rgb(0xC79A6B), 0.5 + 0.5 * math.sin(p[2] * 90)), smooth=False)
-    # A low cabin before the mast.
-    for (x0, z0), (x1, z1), out in (((0.14, 0.07), (0.36, 0.055), (0, 0, 1)), ((0.36, 0.055), (0.36, -0.055), (1, 0, 0)), ((0.36, -0.055), (0.14, -0.07), (0, 0, -1)), ((0.14, -0.07), (0.14, 0.07), (-1, 0, 0))):
-        model.add(facing(sheet([[(x0, 0.16, z0), (x1, 0.16, z1)], [(x0, 0.245, z0), (x1, 0.245, z1)]]), out), rgb(0xF4EEE2), smooth=False)
-    model.add(facing(sheet([[(0.13, 0.245, -0.078), (0.37, 0.245, -0.062)], [(0.13, 0.245, 0.078), (0.37, 0.245, 0.062)]]), (0, 1, 0)), rgb(0x3F6C8C), smooth=False)
+    # The deck lies level with the rail, so that hull and deck are one shape with nothing behind
+    # an edge. It has a hole where the cabin stands and is in pieces about it: under the cabin it
+    # would be sorted with the cabin's walls, and a piece as wide as the boat was drawn over them.
+    cabin = ((0.14, 0.07), (0.36, 0.055))  # where it begins and ends, and half its width there
+
+    def across(x):
+        """Half the boat's width at its rail, how high the rail is, and half the cabin's width there."""
+        for (x0, half0, _, rail0), (x1, half1, _, rail1) in zip(stations, stations[1:]):
+            if x0 <= x <= x1:
+                t = (x - x0) / (x1 - x0)
+                half, rail = half0 + (half1 - half0) * t, rail0 + (rail1 - rail0) * t
+        (c0, w0), (c1, w1) = cabin
+        return half, rail, min(w0 + (w1 - w0) * min(1.0, max(0.0, (x - c0) / (c1 - c0))), half * 0.5)
+    planks = lambda p, n: mix(PLANK, rgb(0xC79A6B), 0.5 + 0.5 * math.sin(p[2] * 90))  # noqa: E731
+    xs = sorted({x for x, _, _, _ in stations} | {cabin[0][0], cabin[1][0]})
+    for x0, x1 in zip(xs, xs[1:]):
+        (h0, r0, c0), (h1, r1, c1) = across(x0), across(x1)
+        lines0, lines1 = (-h0, -c0, c0, h0), (-h1, -c1, c1, h1)
+        for k in range(3):
+            if k == 1 and cabin[0][0] - 1e-6 <= x0 and x1 <= cabin[1][0] + 1e-6:
+                continue
+            model.add(facing(sheet([[(x0, r0, lines0[k]), (x0, r0, lines0[k + 1])], [(x1, r1, lines1[k]), (x1, r1, lines1[k + 1])]]), (0, 1, 0)), planks, smooth=False)
+    # A low cabin before the mast: four walls from the deck up and a roof that ends with them.
+    roof = 0.28
+    (c0, w0), (c1, w1) = cabin
+    low0, low1 = across(c0)[1], across(c1)[1]
+    for (x0, z0, y0), (x1, z1, y1), out in (((c0, w0, low0), (c1, w1, low1), (0, 0, 1)), ((c1, w1, low1), (c1, -w1, low1), (1, 0, 0)),
+                                            ((c1, -w1, low1), (c0, -w0, low0), (0, 0, -1)), ((c0, -w0, low0), (c0, w0, low0), (-1, 0, 0))):
+        model.add(facing(sheet([[(x0, y0, z0), (x1, y1, z1)], [(x0, roof, z0), (x1, roof, z1)]]), out), rgb(0xF4EEE2), smooth=False)
+    model.add(facing(sheet([[(c0, roof, -w0), (c1, roof, -w1)], [(c0, roof, w0), (c1, roof, w1)]]), (0, 1, 0)), rgb(0x3F6C8C), smooth=False)
     mast_x = 0.06
-    model.add(tube([(mast_x, 0.16, 0), (mast_x, 0.55, 0), (mast_x, 0.9, 0), (mast_x, 1.22, 0)], [0.02, 0.019, 0.016, 0.012], 5), BARK)
-    model.add(tube([(mast_x, 0.33, 0), (-0.2, 0.325, 0.015), (-0.45, 0.32, 0.03)], 0.013, 4), BARK)
+    # The mast in pieces as high as the sails' fields: beside them a long piece is drawn now before, now behind them.
+    foot, head = across(mast_x)[1], 1.22
+    heights = [foot, 0.36, 0.51, 0.64, 0.775, 0.91, 1.065, head]
+    model.add(tube([(mast_x, y, 0) for y in heights], [0.02 - 0.008 * (y - foot) / (head - foot) for y in heights], 4), BARK)
+    model.add(tube([(mast_x, 0.35, 0), (-0.2, 0.345, 0.015), (-0.45, 0.34, 0.03)], 0.013, 4), BARK)
 
     def canvas(corner, tip, clew, belly, tone, fields=3):
         """A sail between three places, bellied to one side, in fields, seen from both sides."""
@@ -543,18 +675,19 @@ def boat(name):
                 model.add(facing(sheet(quad), (0, 0, 1)), shade, smooth=False)
                 model.add(facing(sheet(quad), (0, 0, -1)), mix(shade, rgb(0xB9AE9A), 0.25), smooth=False)
 
-    canvas((mast_x - 0.025, 0.36, 0), (mast_x - 0.02, 1.17, 0), (-0.44, 0.35, 0.03), 0.05, rgb(0xFBF7EE))
-    canvas((mast_x + 0.04, 0.3, 0), (mast_x + 0.025, 1.05, 0), (0.52, 0.27, 0), 0.04, rgb(0xF0C27B))
-    return model.shade(strength=0.5, reach=0.2, ground=False)
+    canvas((mast_x - 0.025, 0.38, 0), (mast_x - 0.02, 1.17, 0), (-0.44, 0.37, 0.03), 0.05, rgb(0xFBF7EE))
+    canvas((mast_x + 0.04, 0.34, 0), (mast_x + 0.025, 1.05, 0), (0.52, 0.3, 0), 0.04, rgb(0xF0C27B))
+    return model.shade(strength=0.5, reach=0.2, ground=False, joined=True)
 
 
 # -------------------------------------------------------------------------------------------
 # What grows
 # -------------------------------------------------------------------------------------------
 
-def trunk(model, height=0.56, lean=0.0):
+def trunk(model, crown, height=0.56, lean=0.0):
+    """A trunk that ends at the crown's skin: what went on inside the crown was sorted with its leaves."""
     wood = tube([(0, 0.0, 0), (lean * 0.2, 0.07, 0), (lean * 0.6, height * 0.6, 0), (lean, height, 0)], [0.1, 0.07, 0.055, 0.04], 6, capped=False)
-    model.add(wood, lambda p, n: mix(rgb(0x5E4330), BARK, ease(p[1] / 0.3)))
+    model.add(outside(wood, crown, 0.0005), lambda p, n: mix(rgb(0x5E4330), BARK, ease(p[1] / 0.3)))
 
 
 CROWNS = {
@@ -577,7 +710,7 @@ def leafy(name, shape, colours, seed):
     """A trunk and a crown of balls of leaves melted into one, lighter towards the sun and with patches of its other colour."""
     pick = random.Random(seed)
     model = Model(name)
-    trunk(model, 0.56, pick.uniform(-0.03, 0.03))
+    lean = pick.uniform(-0.03, 0.03)
     puffs = []
     for x, y, z, r in CROWNS[shape]:
         puffs.append(ball((x, y, z), (r, r * 0.92, r), 2))
@@ -590,7 +723,9 @@ def leafy(name, shape, colours, seed):
     def paint(p, n):
         patchy = 0.5 + 0.5 * noise.noise(Vector(p) * 3.2 + Vector((seed, 0, 0)))
         return mix(low, high, 0.15 + 0.5 * ease((p[1] - 0.45) / 0.75) + 0.25 * max(0.0, n[1]) + 0.2 * (patchy - 0.5))
-    model.add(melt(puffs, 0.035, 170, smooth=3, even=2), paint)
+    crown = melt(puffs, 0.035, 170, smooth=3, even=2)
+    trunk(model, crown, 0.56, lean)
+    model.add(crown, paint)
     return model.shade(strength=0.7, reach=0.35)
 
 
@@ -612,9 +747,15 @@ def bare(name, seed):
         wood.append(tube([tuple(fork), tuple(twig)], [0.02, 0.007], 4))
         if k % 2 == 0:
             snow.append(ball(tuple(fork + Vector((0, 0.03, 0))), (0.055, 0.03, 0.055), 1))
-    model.add(melt(wood, 0.016, 160, smooth=1, even=1), lambda p, n: mix(rgb(0x5E4330), BARK, ease(p[1] / 0.3)))
+    # The snow lies on the wood and ends at it, and the wood ends under the snow.
+    wood = melt(wood, 0.016, 160, smooth=1, even=1)
+    whole = wood.copy()
     for lumpy in snow:
-        model.add(lumpy, SNOW)
+        outside(wood, lumpy, 0.0005)
+    model.add(wood, lambda p, n: mix(rgb(0x5E4330), BARK, ease(p[1] / 0.3)))
+    for lumpy in snow:
+        model.add(outside(lumpy, whole, 0.0005), SNOW)
+    whole.free()
     return model.shade(strength=0.6, reach=0.2)
 
 
@@ -625,19 +766,31 @@ def pine(name, snowy, seed, tall=1.0):
     model.add(tube([(0, 0.0, 0), (0, 0.1, 0), (0, 0.3, 0)], [0.075, 0.055, 0.05], 5, capped=False), BARK)
     tiers = 4
     points = 6
+    radii = (0.4, 0.32, 0.245, 0.175)
     green_low, green_high = rgb(0x24624A), rgb(0x4C9A6E)
     for t in range(tiers):
         f = t / (tiers - 1)
         base = (0.18 + 0.2 * t) * tall
-        radius = 0.4 - 0.085 * t
+        radius = radii[t]
         height = 0.42 * tall
         last = t == tiers - 1
         turn = pick.uniform(0, 6.28)
-        # A skirt ends where the one above hides it; only the last has a tip.
-        ends = 1.0 if last else 0.62
+        # A skirt's rings: its hem, the end of the strip that hangs over the skirt below, the
+        # last ring one sees, a hand under the hem of the skirt above, and its end, drawn in
+        # under that skirt so that it is inside it all round. Only the last skirt has a tip.
+        # Each piece is then either seen whole or hidden whole, and short enough for its middle
+        # to say which: one long slope from hem to end was drawn over the hem above it.
+        if last:
+            rows = ((0.0, 1.0, None), (0.16, 0.4, None), (0.55, 0.0, None), (1.0, 0.0, None))
+        else:
+            above_base, above_radius = base + 0.2 * tall, radii[t + 1]
+            rows = ((0.0, 1.0, None), (0.16, 0.4, None), ((above_base - 0.03 - base) / height, 0.0, None), ((above_base + 0.05 - base) / height, 0.0, 0.6 * above_radius))
         rings = []
-        for row, (part, wave) in enumerate(((0.0, 1.0), (0.3, 0.35), (ends, 0.0)) if not last else ((0.0, 1.0), (0.3, 0.35), (0.65, 0.0), (1.0, 0.0))):
-            r = radius * (1 - part) ** 0.9 if part < 1 else 0.0
+        for part, wave, drawn_in in rows:
+            # Hollow like a bough that hangs: where the hem above comes down on it, a skirt is well inside that hem.
+            r = radius * (1 - part) ** (0.9 if part < 0.2 else 1.3) if part < 1 else 0.0
+            if drawn_in is not None:
+                r = min(r, drawn_in)
             y = base + height * part
             ring = []
             for k in range(points * 2):
@@ -655,7 +808,7 @@ def pine(name, snowy, seed, tall=1.0):
             if not snowy:
                 return green
             flake = 0.5 + 0.5 * noise.noise(Vector((p[0] * 9, p[2] * 9, t * 3.1)))
-            return mix(green, SNOW, ease((up - 0.08 - 0.22 * flake) / 0.2))
+            return mix(green, SNOW, ease((up - 0.02 - 0.12 * flake) / 0.12))
         model.add(skirt, paint)
     return model.shade(strength=0.75, reach=0.3)
 

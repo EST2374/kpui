@@ -437,11 +437,14 @@ class Model:
         bm.free()
         return self
 
-    def shade(self, strength=0.6, reach=0.7, ground=True, rays=72, others=(), tint=(0.16, 0.18, 0.34), soft=2):
+    def shade(self, strength=0.6, reach=0.7, ground=True, rays=72, others=(), tint=(0.16, 0.18, 0.34), soft=2, joined=False):
         """
         Darkens each corner by how much of the sky over it is hidden within `reach`, towards a cool
         shadow. A corner's shade is evened out with that of its neighbours on the same skin in `soft`
         rounds: few rays and few corners would leave blotches where there is only a soft hollow.
+        `joined`: corners in one place that look the same way count as one corner. A wall made of
+        pieces with corners of their own is then shaded as one wall; without it each piece is evened
+        out by itself, and the shade steps from piece to piece.
         """
         self.bm.normal_update()
         self.bm.verts.ensure_lookup_table()
@@ -477,6 +480,18 @@ class Model:
                 if distance is not None:
                     hidden += ray.z * (1 - distance / reach)
             darks[v] = hidden / total
+        same = {}
+        if joined:
+            for v in self.bm.verts:
+                same.setdefault((*(round(c, 4) for c in v.co), *(round(c, 2) for c in v.normal)), []).append(v)
+
+        def as_one(values):
+            for group in same.values():
+                if len(group) > 1:
+                    mean = sum(values[v] for v in group) / len(group)
+                    for v in group:
+                        values[v] = mean
+        as_one(darks)
         for _ in range(soft):
             evened_out = {}
             for v in self.bm.verts:
@@ -488,6 +503,7 @@ class Model:
                     whole += w * darks[e.other_vert(v)]
                 evened_out[v] = whole / weight
             darks = evened_out
+            as_one(darks)
         for v in self.bm.verts:
             c = v[self.colour]
             v[self.colour] = (*(mix(c[:3], tuple(p * q for p, q in zip(c[:3], tint)), strength * darks[v])), 1.0)
