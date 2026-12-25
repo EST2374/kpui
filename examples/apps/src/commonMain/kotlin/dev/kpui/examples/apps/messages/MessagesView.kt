@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.awayWhileTyping
+import dev.kpui.examples.apps.pageColumn
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -89,7 +90,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         navHost(model.nav, back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true }) { screen ->
             when (screen) {
                 MessagesScreen.Conversations -> conversationsScreen()

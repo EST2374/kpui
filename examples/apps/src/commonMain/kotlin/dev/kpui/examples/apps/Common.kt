@@ -205,6 +205,16 @@ internal fun heldSideways(): Boolean {
 }
 
 /**
+ * Keeps a page of rows or keys in the middle of a tablet, at most [most] wide: across the whole
+ * of it a row's switch is far from its words, and a dial pad's keys are as wide as a hand. On a
+ * phone nothing changes. For a [surface], or a page inside it.
+ */
+internal fun <S : Styled> S.pageColumn(most: Float = 720f): S = apply {
+    val margin = ((pageWidth() - most) / 2f).coerceAtLeast(0f)
+    if (margin > 0f) style.padding = style.padding + Edges(0f, margin, 0f, margin)
+}
+
+/**
  * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
  * on a phone held sideways: the field that is typed into and what it finds need the room. It is
  * back as soon as the keyboard closes. Not [hidden]: a form that was opened from the title row is

@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.pageColumn
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
@@ -171,7 +172,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         confirmDialog(asking, onClose = { asking = null })
         navHost(model.nav, back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true }) { screen ->
             col(); bg(theme.palette.window)

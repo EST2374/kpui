@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.heldSideways
+import dev.kpui.examples.apps.pageColumn
 
 /** The decline and hang-up red, the same in light and dark. */
 private val hangUpRed = rgb(0xE5383B)
@@ -35,7 +36,7 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
             }
             div { col(); flex1(); minW(0.px); hFull(); justifyCenter(); buttons(sideways = true) }
         } else {
-            col(); itemsCenter(); pt(72.px); pb(112.px); px(24.px)
+            col(); itemsCenter(); pt(72.px); pb(112.px); px(24.px); pageColumn(480f)
             caller(portrait = 96f)
             div { flex1() }
             buttons(sideways = false)

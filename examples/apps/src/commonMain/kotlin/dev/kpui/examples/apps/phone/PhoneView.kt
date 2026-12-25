@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
+import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
@@ -99,7 +100,7 @@ class PhoneView(
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
