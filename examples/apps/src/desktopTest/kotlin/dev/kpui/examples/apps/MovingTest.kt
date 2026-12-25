@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.launcher.AppLook
 import dev.kpui.examples.apps.launcher.KidsState
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherFolder
@@ -12,6 +13,7 @@ import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MovedLayout
+import dev.kpui.examples.apps.launcher.OwnIcon
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.movedLayout
@@ -184,6 +186,11 @@ class MovingTest {
             launches = mapOf(clock to 4, "a/b" to 1),
             drawer = listOf(notes, clock),
             kids = KidsState(false, "1234", listOf(clock)),
+            looks = mapOf(
+                clock to AppLook("Time", OwnIcon("org.lines", "ic_clock")),
+                "a/b" to AppLook("B", OwnIcon(null, "icon1.png")),
+                photos to AppLook(icon = OwnIcon(null, "icon2.png")),
+            ),
         )
         val moved: MovedLayout = movedLayout(old.write()) { it == newClock }!!
         assertEquals(
@@ -198,6 +205,8 @@ class MovingTest {
                 launches = mapOf(newClock to 4, "a/b" to 1),
                 drawer = listOf(notes, newClock),
                 kids = KidsState(false, "1234", listOf(newClock)),
+                // The user's own pictures are in the old launcher's files.
+                looks = mapOf(newClock to AppLook("Time", OwnIcon("org.lines", "ic_clock")), "a/b" to AppLook("B")),
             ),
             LauncherLayout.parse(moved.text),
         )

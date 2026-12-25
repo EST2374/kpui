@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
@@ -1953,6 +1954,7 @@ class LauncherView(
                 model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
                 else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
             }
+            if (!model.isPin(app.id)) item("Name and icon", icon = menuIcon(AppIcons.Edit)) { model.openAppLook(app) }
             item("App info", icon = menuIcon(InfoIcon)) { model.showDetails(app) }
             if (model.menuCanUninstall) item("Uninstall", danger = true, icon = menuIcon(TrashIcon)) { model.uninstall(app) }
         }

@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.matches
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -51,6 +52,24 @@ interface AppCatalog {
      * for the apps' own, which also stand in for a pack that is no longer there.
      */
     fun useIconPack(id: String?) {}
+
+    /** From now on the apps named in [icons] have these in [apps], before a pack's and before their own. */
+    fun useOwnIcons(icons: Map<String, OwnIcon>) {}
+
+    /** What pictures the icon pack [pack] has, to pick one for the app [app] ([IconPackPictures]). */
+    suspend fun picturesOf(pack: String, app: String): PackPictures = PackPictures(null, emptyList())
+
+    /** The picture [icon], as [apps] would have it, or `null` if there is none. */
+    suspend fun picture(icon: OwnIcon): Image? = null
+
+    /** Whether the user can take a picture of their own for an icon ([keepPicture]). */
+    val takesPictures: Boolean get() = false
+
+    /** Keeps the picture in the file [bytes] for an app's icon; `null` if it cannot be read. */
+    suspend fun keepPicture(bytes: ByteArray): OwnIcon? = null
+
+    /** Deletes a picture that [keepPicture] kept; no app has it any more. */
+    fun forgetPicture(icon: OwnIcon) {}
 
     /**
      * Starts [app]. [from] is where its icon is in the window, for an animation that opens the
@@ -209,7 +228,9 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
  * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids with a `drawer-folder` line
  * for each folder in it, written as a `folder` is, and `guide due` while the
- * first start's guide is not through. Unknown keys are skipped, so an
+ * first start's guide is not through. An app that the user gave a name or an icon has a `look` line
+ * with its id, `n:` and the name (escaped) and `i:` and the icon, as `pack/picture`; without a
+ * pack it is a picture of their own. Unknown keys are skipped, so an
  * older launcher reads a newer layout as far as it understands it. [pages] is `null` in a layout
  * from before pages (version 1), [widgets] in one from before widgets.
  */
@@ -229,6 +250,8 @@ data class LauncherLayout(
     val kids: KidsState = KidsState(),
     /** Whether the guide of the first start ([LauncherGuide]) was begun and not ended yet. */
     val guideDue: Boolean = false,
+    /** The names and icons that the user gave apps, by id. */
+    val looks: Map<String, AppLook> = emptyMap(),
 ) {
     /** The grid of the [pages], by the settings: cells in reading order mean nothing without it. */
     val grid: HomeGrid get() = HomeGrid.of(settings[LauncherSettings.GRID])
@@ -268,6 +291,12 @@ data class LauncherLayout(
             append('\n')
         }
         for (folder in drawerFolders) writeFolder("drawer-folder", folder)
+        for ((id, look) in looks) {
+            append("look ").append(id)
+            if (look.name != null) append(" n:").append(escape(look.name))
+            if (look.icon != null) append(" i:").append(escape("${look.icon.pack.orEmpty()}/${look.icon.picture}"))
+            append('\n')
+        }
         if (kids != KidsState()) {
             append("kids ").append(if (kids.active) "on" else "off").append(' ').append(kids.pin ?: FREE)
             for (id in kids.apps) append(' ').append(id)
@@ -323,6 +352,7 @@ data class LauncherLayout(
             val drawerFolders = ArrayList<LauncherFolder>()
             var kids = KidsState()
             var guideDue = false
+            val looks = LinkedHashMap<String, AppLook>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -355,6 +385,14 @@ data class LauncherLayout(
                         kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
                     }
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
+                    "look" -> if (parts.size >= 3) {
+                        val name = parts.drop(2).firstOrNull { it.startsWith("n:") }?.removePrefix("n:")?.let(::unescape)
+                        val icon = parts.drop(2).firstOrNull { it.startsWith("i:") }?.removePrefix("i:")?.let(::unescape)
+                        val own = icon?.takeIf { '/' in it && !it.endsWith('/') }
+                            ?.let { OwnIcon(it.substringBefore('/').ifEmpty { null }, it.substringAfter('/')) }
+                        val look = AppLook(name?.takeIf { it.isNotBlank() }, own)
+                        if (look != AppLook()) looks[parts[1]] = look
+                    }
                     "folder", "drawer-folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
                         val into = if (parts[0] == "folder") folders else drawerFolders
                         into.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
@@ -362,7 +400,7 @@ data class LauncherLayout(
                 }
             }
             return LauncherLayout(
-                dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, drawerFolders, kids, guideDue,
+                dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, drawerFolders, kids, guideDue, looks,
             )
         }
     }
@@ -701,14 +739,33 @@ class LauncherModel(
     var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
         private set
 
+    /** The names and icons that the user gave apps, by id. An app that is gone keeps its own for its return. */
+    var looks by state(LauncherLayout.parse(store.load())?.looks.orEmpty())
+        private set
+
     init {
         if (settings.iconShape != IconShape.System) catalog.shapeIcons(settings.iconShape)
         if (settings.iconPack != null) catalog.useIconPack(settings.iconPack)
+        if (looks.isNotEmpty()) catalog.useOwnIcons(ownIcons())
     }
 
-    /** Every app, by label. */
-    var apps by state(sorted(catalog.apps()))
+    // The apps as the catalog last had them, by their own names.
+    private var ownApps: List<LauncherApp> = emptyList()
+
+    /** Every app, by label: the user's for it, or its own. */
+    var apps by state(readApps())
         private set
+
+    private fun ownIcons(): Map<String, OwnIcon> = looks.mapNotNull { (id, look) -> look.icon?.let { id to it } }.toMap()
+
+    private fun readApps(): List<LauncherApp> {
+        ownApps = catalog.apps()
+        return namedApps()
+    }
+
+    private fun namedApps(): List<LauncherApp> = ownApps
+        .map { app -> looks[app.id]?.name?.let { app.copy(label = it) } ?: app }
+        .sortedBy { it.label.lowercase() }
 
     /**
      * The shortcuts pinned to the home screen ([AppCatalog.pinnedShortcuts]). They are placed as
@@ -1242,7 +1299,7 @@ class LauncherModel(
     /** Asks the catalog again, after apps were installed or removed. */
     fun refresh() {
         checkNotificationAccess()
-        apps = sorted(catalog.apps())
+        apps = readApps()
         // A pack that was just installed joins the list the user came back to.
         if (settingsOpen) iconPacks = catalog.iconPacks()
         val installed = dockIds.filter { app(it) != null }
@@ -1401,7 +1458,7 @@ class LauncherModel(
         closeDrawer()
         cancelDrag()
         openFolder = null
-        settingsOpen = false
+        closeSettings()
         if (editing) stopEditing()
         page = 0
     }
@@ -1441,7 +1498,8 @@ class LauncherModel(
         }
         menu = null
         cancelDrag()
-        settingsOpen = false
+        // The user comes back from the picker of pictures to the page that asked for one.
+        if (!pickingPicture) closeSettings()
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
@@ -1697,6 +1755,7 @@ class LauncherModel(
 
     fun closeSettings() {
         settingsOpen = false
+        appLook?.closePack()
     }
 
     /** Opens the settings' page for the shape and the colour. */
@@ -1743,6 +1802,89 @@ class LauncherModel(
         if (hidden && drawerIds.isNotEmpty()) changeDrawer(drawerIds - id, foldersWithout(id, drawerFolders))
     }
 
+    /** The page "Name and icon" of an app, while it is open or on its way out. */
+    var appLook by state<AppLookPage?>(null)
+        private set
+
+    /**
+     * Opens the page of [app] for its name and its icon, from its menu: over what is open, and
+     * without the edit mode, since back leads to where the app was held.
+     */
+    fun openAppLook(app: LauncherApp) {
+        menu = null
+        if (kids.active) return
+        val own = ownApps.firstOrNull { it.id == app.id } ?: return
+        appLook?.release()
+        appLook = AppLookPage(own.id, own.label, catalog)
+        settingsNav.reset(listOf(LauncherSettingsPage.AppLook))
+        iconPacks = catalog.iconPacks()
+        settingsOpen = true
+    }
+
+    /** Whether an app's icon can be a picture from the phone. */
+    val takesPictures: Boolean get() = catalog.takesPictures
+
+    /** Shows the pictures of [pack] to pick the app's icon from. */
+    fun openPackPictures(pack: IconPack) {
+        val page = appLook ?: return
+        page.openPack(pack, apps.firstOrNull { it.id == page.id }?.label ?: page.ownLabel)
+        settingsNav.push(LauncherSettingsPage.PackPictures)
+    }
+
+    /** Calls the app [id] [name]; blank, it has its own name again. */
+    fun renameApp(id: String, name: String) = changeLook(id) { it.copy(name = name.takeIf(String::isNotBlank)) }
+
+    /** Gives the app [id] the [icon], or with `null` the one it has without. */
+    fun setIcon(id: String, icon: OwnIcon?) = changeLook(id) { it.copy(icon = icon) }
+
+    private var pickingPicture = false
+
+    /** Asks for a picture from the phone and makes it the icon of the page's app. */
+    fun pickPicture(window: Window) {
+        val page = appLook ?: return
+        launch {
+            pickingPicture = true
+            val file = try {
+                window.pickFiles(listOf("image/*")).firstOrNull() ?: return@launch
+            } finally {
+                pickingPicture = false
+            }
+            val kept = try {
+                // A film passed off as a picture would not fit into the memory.
+                if ((file.size ?: 0) > MAX_PICTURE_BYTES) null else catalog.keepPicture(file.read())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            page.pictureFailed = kept == null
+            if (kept != null) setIcon(page.id, kept)
+        }
+    }
+
+    private fun changeLook(id: String, change: (AppLook) -> AppLook) {
+        val before = looks[id] ?: AppLook()
+        val look = change(before)
+        if (look == before) return
+        looks = if (look == AppLook()) looks - id else looks + (id to look)
+        // Asking the system for all apps takes too long for every letter of a name.
+        if (look.icon != before.icon) {
+            catalog.useOwnIcons(ownIcons())
+            appLook?.pictureFailed = false
+            apps = readApps()
+        } else {
+            apps = namedApps()
+        }
+        save()
+        // Only now: should the save fail, the layout still names it.
+        before.icon?.takeIf { it.pack == null && it != look.icon }?.let(catalog::forgetPicture)
+    }
+
+    /** Closes the page on top, and with the last one the settings. */
+    fun closeSettingsPage() {
+        if (!settingsNav.pop()) closeSettings()
+    }
+
     /** Closes that page, back to the list of settings. */
     fun closeLook() {
         settingsNav.pop()
@@ -1755,7 +1897,7 @@ class LauncherModel(
         if (settings.iconShape != before.iconShape || settings.iconPack != before.iconPack) {
             catalog.shapeIcons(settings.iconShape)
             catalog.useIconPack(settings.iconPack)
-            apps = sorted(catalog.apps())
+            apps = readApps()
         }
         val inDock = if (dockShown) dockIds.take(settings.dockSize) else dockIds
         if (grid == before.grid && inDock.size == dockIds.size) return save()
@@ -2479,7 +2621,7 @@ class LauncherModel(
             lookedBeforeSaving = true
             keepOtherVersion()
         }
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, drawerFolders.values.toList(), kids.saved, guide.due).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, drawerFolders.values.toList(), kids.saved, guide.due, looks).write())
     }
 
     // The first save writes over what an older or a newer launcher left, or over a text this one
@@ -2642,10 +2784,10 @@ class LauncherModel(
         /** How the ids of pinned shortcuts start ([AppCatalog.pinnedShortcuts]); no app's or folder's does. */
         const val PIN = "pin:"
 
+        private const val MAX_PICTURE_BYTES = 64L * 1024 * 1024
+
         /** What a new folder is called until the user names it. */
         const val DEFAULT_FOLDER_NAME = "Folder"
-
-        private fun sorted(apps: List<LauncherApp>) = apps.sortedBy { it.label.lowercase() }
 
         // Stands for the dragged app in pageCells; ids never contain spaces.
         private const val LANDING = " landing"
@@ -2738,6 +2880,9 @@ class SampleCatalog : AppCatalog {
         LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f)
     }
 
+    // The app's own, whatever the user calls it.
+    private fun labelOf(app: LauncherApp) = sampleLabels.firstOrNull { idOf(it) == app.id }
+
     private fun idOf(label: String) = "sample.${label.lowercase().replace(' ', '.')}"
 
     override fun launch(app: LauncherApp, from: Rect?) {
@@ -2811,14 +2956,14 @@ class SampleCatalog : AppCatalog {
         listOf("Phone", "Messages", "Browser", "Camera", "Music").map { idOf(it) }
 
     override fun shortcuts(app: LauncherApp): List<AppShortcut> =
-        sampleShortcuts[app.label].orEmpty().map { AppShortcut(it.lowercase().replace(' ', '-'), it) }
+        sampleShortcuts[labelOf(app)].orEmpty().map { AppShortcut(it.lowercase().replace(' ', '-'), it) }
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
         launched.add("${app.id}#${shortcut.id}")
     }
 
     // The phone's own apps stay, as on a phone.
-    override fun canUninstall(app: LauncherApp): Boolean = app.label !in systemLabels
+    override fun canUninstall(app: LauncherApp): Boolean = labelOf(app) !in systemLabels
 
     override fun uninstall(app: LauncherApp) {
         uninstalled.add(app.id)

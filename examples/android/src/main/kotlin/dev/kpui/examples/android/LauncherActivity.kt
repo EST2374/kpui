@@ -19,6 +19,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,6 +30,8 @@ import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -62,15 +65,22 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.OwnIcon
+import dev.kpui.examples.apps.launcher.PackPictures
 import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The launcher example as a home screen: Android offers it when the home button is pressed, and
@@ -356,6 +366,12 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
 /** The request code of the question which app is the home app; its answer is looked up, not read. */
 private const val REQUEST_HOME = 0x6B74
 
+/** How large a picture of the user's own is kept for an icon: enough for the largest icon on the sharpest screen. */
+private const val PICTURE_SIDE = 288
+
+/** The part of an adaptive icon's layer that lies outside the icon, at each edge. */
+private const val LAYER_EDGE = 1f / 6f
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -422,7 +438,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             pack = null
             icons.clear()
         }
-        icons.keys.removeAll { ComponentName.unflattenFromString(it)?.packageName == name }
+        icons.keys.removeAll { ComponentName.unflattenFromString(it)?.packageName == name || ownIcons[it]?.pack == name }
     }
 
     private var shape = IconShape.System
@@ -433,7 +449,48 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         icons.clear()
     }
 
+    // The icons the user picked for single apps, and where pictures of their own are kept.
+    private var ownIcons: Map<String, OwnIcon> = emptyMap()
+    private val ownPictures = File(context.filesDir, "launcher-icons")
+
+    override fun useOwnIcons(icons: Map<String, OwnIcon>) {
+        val before = ownIcons
+        ownIcons = icons
+        for (id in before.keys + icons.keys) if (before[id] != icons[id]) this.icons.remove(id)
+    }
+
+    override suspend fun picturesOf(pack: String, app: String): PackPictures =
+        withContext(Dispatchers.IO) { picturesOfPack(context, pack, app) }
+
+    override suspend fun picture(icon: OwnIcon): Image? = withContext(Dispatchers.IO) { drawnOwn(icon) }
+
+    private fun drawnOwn(icon: OwnIcon): Image? {
+        val pack = icon.pack
+        if (pack != null) return pictureOfPack(context, pack, icon.picture)?.shaped()
+        val bitmap = BitmapFactory.decodeFile(File(ownPictures, icon.picture).path) ?: return null
+        val drawable = BitmapDrawable(context.resources, bitmap)
+        // A photo fills the icon's shape; what brings a form of its own, as a logo, keeps it.
+        if (bitmap.hasOwnForm || Build.VERSION.SDK_INT < 26) return drawable.toImage(iconSide)
+        return AdaptiveIconDrawable(InsetDrawable(drawable, LAYER_EDGE), null).shaped()
+    }
+
+    override val takesPictures: Boolean get() = true
+
+    override suspend fun keepPicture(bytes: ByteArray): OwnIcon? = withContext(Dispatchers.IO) {
+        val square = squareOf(bytes, PICTURE_SIDE) ?: return@withContext null
+        ownPictures.mkdirs()
+        // A new name each time: an icon that changed is told from the one before by it.
+        val file = File.createTempFile("icon", ".png", ownPictures)
+        file.outputStream().use { square.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        OwnIcon(null, file.name)
+    }
+
+    override fun forgetPicture(icon: OwnIcon) {
+        File(ownPictures, icon.picture).delete()
+    }
+
     private fun LauncherActivityInfo.picture(id: String): Image {
+        ownIcons[id]?.let(::drawnOwn)?.let { return it }
         val pack = pack ?: return getBadgedIcon(0).shaped()
         return pack.iconOf(id, day)?.shaped()
             ?: getBadgedIcon(0).let { pack.framed(id, it, iconSide) ?: it.shaped() }
@@ -712,6 +769,42 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             all.firstOrNull { it.componentName.packageName == pkg }?.componentName?.flattenToString()
         }.distinct()
     }
+}
+
+/** Whether a picture has a form of its own, as a logo does: it does not reach its corners. */
+private val Bitmap.hasOwnForm: Boolean
+    get() = hasAlpha() && listOf(0 to 0, width - 1 to 0, 0 to height - 1, width - 1 to height - 1).any { (x, y) -> Color.alpha(getPixel(x, y)) < 255 }
+
+/**
+ * The picture in the file [bytes] as a square [side] wide: a photo's middle, upright, and a logo
+ * whole. `null` when it is no picture.
+ */
+private fun squareOf(bytes: ByteArray, side: Int): Bitmap? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    val shorter = minOf(options.outWidth, options.outHeight)
+    if (shorter <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inSampleSize = maxOf(1, Integer.highestOneBit(shorter / side))
+    val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val turned = try {
+        ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } catch (e: IOException) {
+        ExifInterface.ORIENTATION_NORMAL
+    }
+    val edge = if (picture.hasOwnForm) maxOf(picture.width, picture.height) else minOf(picture.width, picture.height)
+    val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    Canvas(square).apply {
+        translate(side / 2f, side / 2f)
+        when (turned) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> rotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> rotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> rotate(270f)
+        }
+        scale(side / edge.toFloat(), side / edge.toFloat())
+        drawBitmap(picture, -picture.width / 2f, -picture.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+    return square
 }
 
 /** Draws a drawable into a square bitmap, the picture kpui's Android renderer draws. */

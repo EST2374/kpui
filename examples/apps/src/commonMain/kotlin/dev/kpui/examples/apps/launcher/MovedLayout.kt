@@ -37,6 +37,10 @@ fun movedLayout(text: String?, installed: (String) -> Boolean): MovedLayout? {
         settings = layout.settings.mapValues { (key, value) ->
             if (key == LauncherSettings.HIDDEN_APPS) value.split(',').joinToString(",", transform = ::name) else value
         },
+        // A picture of the user's own stays with the launcher that kept it.
+        looks = layout.looks.mapKeys { name(it.key) }
+            .mapValues { (_, look) -> if (look.icon?.pack == null) look.copy(icon = null) else look }
+            .filterValues { it != AppLook() },
         kids = layout.kids.copy(apps = layout.kids.apps.map(::name)),
     )
     val widgets = layout.widgets.orEmpty().keys.count { it != LauncherModel.CLOCK }
