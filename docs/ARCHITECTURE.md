@@ -1375,6 +1375,20 @@ text to be worth a picture as large as the window, and must have stood still for
 more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
 as before. The pictures go when the window is no longer shown.
 
+In a page that scrolls there is no front and no back to speak of: everything is somewhere else
+in each frame, and on a phone half of the main thread's work was to hand the system the same
+cards, texts and shadows again a few pixels further up. So the middle has pieces (`ScenePieces`):
+operations are lined up with those of the frame before, from the start and from the end, and
+neighbours that all moved by the same are a piece, if they close the clips and layers they open.
+A `PieceDrawer` records a piece when it is new and moves the record after that; Android's has a
+`RenderNode` without a layer for each, so nothing is kept but the operations. A piece stays as it
+is while all of it goes on moving together. Where something within it changes, it is given up,
+and the stretches on either side become pieces of their own, so that beside a scene that moves
+24 times a second in a page scrolled at 120 the pieces soon end where the scene begins. In the
+weather, some 360 of 390 operations of most frames of a scroll come out of records. Android 11
+and earlier go without: their texts are drawn as `StaticLayout`s, which leave out lines beside
+the clip while they are recorded.
+
 ### How often the screen refreshes
 
 `PaintScope.nextFrame(afterMillis)` leaves out frames, but the screen does not know: Android

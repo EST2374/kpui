@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android 12 and later: a page that scrolls is no longer recorded anew in every
+  frame. Stretches of it that are what they were but for their place, its cards with their text and
+  shadows, are recorded once and moved. Nothing to do for an app; what an app draws in a `canvas`
+  that changes is drawn as before.
 - `kpui-core`: a `scene3d` in which much goes by costs less: the triangles are sorted in two passes
   instead of three, what stands still between two things that move is not written again, and with
   `smoothEdges` upright and level edges of what is four pixels or more further in every frame go
