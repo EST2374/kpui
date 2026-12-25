@@ -199,6 +199,12 @@ class WorkspaceTest {
         assertTrue(!tree.isListed("/p/a/b") && tree.isListed("/p/z/b"))
         tree.reveal("/elsewhere/x.kt")
         assertEquals(6, tree.rows.size, "nothing outside the project is shown")
+        // To another folder: gone from the one, there in the other, which shows now.
+        disk.rename("/p/z/b/c", "/p/ab/c")
+        tree.moved("/p/z/b/c", "/p/ab/c")
+        assertEquals(listOf("ab", "c", "Two.kt", "Three.kt", "z", "b", "One.kt"), tree.rows.map { it.entry.name })
+        disk.rename("/p/ab/c", "/p/z/b/c")
+        tree.moved("/p/ab/c", "/p/z/b/c")
 
         val files = OpenFiles()
         files.open("/p/a/b/One.kt")

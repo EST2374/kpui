@@ -38,6 +38,11 @@ object RenameFile : Action {
     override val label: String get() = "Rename file or folder…"
 }
 
+/** IntelliJ's Move (F6): asks for another folder for the file or folder selected in the project's tree. */
+object MoveFile : Action {
+    override val label: String get() = "Move file or folder…"
+}
+
 /** Deletes the file or folder selected in the project's tree, after asking (Delete in the tree, as in IntelliJ). */
 object DeleteFile : Action {
     override val label: String get() = "Delete file or folder…"
@@ -423,6 +428,7 @@ object IdeKeys {
         Kpui.keymap.context(TREE) {
             bind("alt-insert", NewFile)
             bind("shift-f6", RenameFile)
+            bind("f6", MoveFile)
             bind("delete", DeleteFile)
         }
         Kpui.keymap.context(TERMINAL) {

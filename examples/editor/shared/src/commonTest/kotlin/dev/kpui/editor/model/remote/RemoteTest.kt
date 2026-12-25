@@ -298,7 +298,8 @@ class RemoteTest {
         assertEquals(disk.deletesToTrash, fs.deletesToTrash)
         fs.createFile("/work/app/ui/Button.kt")
         fs.createFolder("/work/app/docs")
-        fs.rename("/work/app/App.kt", "/work/app/Main.kt")
+        fs.rename("/work/app/App.kt", "/work/app/docs/App.kt")
+        fs.rename("/work/app/docs/App.kt", "/work/app/Main.kt")
         assertEquals(setOf("/work/secret.txt", "/work/app/ui/Button.kt", "/work/app/Main.kt"), disk.contents.keys.toSet())
         // What the host's disk says is what the phone shows.
         val refused = assertFailsWith<LspException> { fs.createFile("/work/app/Main.kt") }

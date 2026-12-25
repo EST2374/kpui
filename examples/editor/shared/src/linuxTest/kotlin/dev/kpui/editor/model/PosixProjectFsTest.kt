@@ -103,6 +103,11 @@ class PosixProjectFsTest {
             PosixProjectFs.rename("$root/ui", "$root/view")
             assertEquals("val x = 1", PosixProjectFs.read("$root/view/widgets/Knopf ß.kt"))
             assertEquals(null, PosixProjectFs.isFolder("$root/ui"))
+            // To another folder and back; a folder does not go into itself.
+            PosixProjectFs.rename("$root/view/widgets", "$root/docs/widgets")
+            assertEquals("val x = 1", PosixProjectFs.read("$root/docs/widgets/Knopf ß.kt"))
+            assertFailsWith<IllegalStateException> { PosixProjectFs.rename("$root/docs", "$root/docs/widgets/docs") }
+            PosixProjectFs.rename("$root/docs/widgets", "$root/view/widgets")
 
             // A link in a deleted folder goes; what it points to stays.
             system("ln -s '$root/kept.txt' '$root/view/link.txt'; ln -s '$root' '$root/view/up'; ln -s /nowhere '$root/view/broken'")

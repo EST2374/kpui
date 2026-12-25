@@ -3181,6 +3181,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it can, one from before offers nothing), and in a folder on the phone itself: Android
     gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
     `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
+  - [x] A file or folder goes to another folder of the project with "Move…" in the same menu (F6
+    in the tree, as in IntelliJ): the folders by a few letters, or a path for a new one
+    (`FileMover`). Or the mouse pulls it there (`TreePull`): the folder under it is marked, a
+    folded one opens when the mouse rests on it, and what was let go is asked about first.
+    Nothing is replaced on the way. In the phone's own folders it rests on
+    `DocumentsContract.moveDocument`, which was not tried on a phone. Pictures `move-*`.
+    Not done: several at once, the tree does not scroll by itself at its edges, and code that
+    names the moved file is not changed with it.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held

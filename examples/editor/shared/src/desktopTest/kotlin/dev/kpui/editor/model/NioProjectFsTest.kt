@@ -142,6 +142,11 @@ class NioProjectFsTest {
             NioProjectFs.rename(root.resolve("ui").toString(), root.resolve("view").toString())
             assertEquals("val x = 1", NioProjectFs.read(root.resolve("view/widgets/Knopf ß.kt").toString()))
             assertEquals(null, NioProjectFs.isFolder(root.resolve("ui").toString()))
+            // To another folder and back; a folder does not go into itself.
+            NioProjectFs.rename(root.resolve("view/widgets").toString(), root.resolve("docs/widgets").toString())
+            assertEquals("val x = 1", NioProjectFs.read(root.resolve("docs/widgets/Knopf ß.kt").toString()))
+            assertFailsWith<IOException> { NioProjectFs.rename(root.resolve("docs").toString(), root.resolve("docs/widgets/docs").toString()) }
+            NioProjectFs.rename(root.resolve("docs/widgets").toString(), root.resolve("view/widgets").toString())
 
             // A link in a deleted folder goes; what it points to stays.
             root.resolve("kept.txt").writeText("kept")

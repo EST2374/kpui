@@ -45,7 +45,7 @@ interface ProjectFs {
     /** Makes the folder [path] and the folders above it that are missing. Fails when something is there already. */
     suspend fun createFolder(path: String): Unit = throw UnsupportedOperationException("Folders cannot be made here")
 
-    /** Gives the file or folder at [from] the path [to]. Fails when something is there already. */
+    /** Gives the file or folder at [from] the path [to], in the same folder or in another one that is there. Fails when something is at [to] already. */
     suspend fun rename(from: String, to: String): Unit = throw UnsupportedOperationException("Nothing can be renamed here")
 
     /** Deletes the file at [path], or the folder with everything in it; see [deletesToTrash]. */

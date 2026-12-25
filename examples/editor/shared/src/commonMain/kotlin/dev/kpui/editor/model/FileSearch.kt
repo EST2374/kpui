@@ -16,9 +16,14 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
     var files: List<File> = emptyList()
         private set
 
+    /** The folders that the last [scan] went through, without the root itself. */
+    var folders: List<File> = emptyList()
+        private set
+
     /** Lists the whole project again, at most [limit] files. */
     suspend fun scan(limit: Int = 50_000) {
         val out = ArrayList<File>()
+        val below = ArrayList<File>()
         val pending = ArrayDeque<Pair<String, String>>()
         pending.addLast(root to "")
         while (pending.isNotEmpty() && out.size < limit) {
@@ -26,7 +31,10 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
             for (entry in fs.list(folder)) {
                 val relative = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
                 if (entry.isDirectory) {
-                    if (entry.name !in skipped) pending.addLast(entry.path to relative)
+                    if (entry.name !in skipped) {
+                        pending.addLast(entry.path to relative)
+                        below.add(File(entry.path, relative))
+                    }
                 } else {
                     out.add(File(entry.path, relative))
                     if (out.size >= limit) break
@@ -34,6 +42,7 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
             }
         }
         files = out
+        folders = below
     }
 
     companion object {

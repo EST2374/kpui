@@ -80,6 +80,10 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
         entry(DocumentsContract.renameDocument(resolver, uriOf(id), name) ?: error("This folder's files cannot be renamed"))
     }
 
+    override suspend fun move(id: String, parent: String, to: String): DocumentEntry = withContext(Dispatchers.IO) {
+        entry(DocumentsContract.moveDocument(resolver, uriOf(id), uriOf(parent), uriOf(to)) ?: error("This folder's files cannot be moved"))
+    }
+
     override suspend fun delete(id: String) {
         withContext(Dispatchers.IO) {
             if (!DocumentsContract.deleteDocument(resolver, uriOf(id))) error("This folder's files cannot be deleted")

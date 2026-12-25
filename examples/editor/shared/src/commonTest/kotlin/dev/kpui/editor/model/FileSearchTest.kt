@@ -29,6 +29,13 @@ class FileSearchTest {
     }
 
     @Test
+    fun theIndexKnowsTheFoldersToo() = runTest {
+        val index = index()
+        assertEquals(listOf("docs", "src", "src/main", "src/test"), index.folders.map { it.relative }.sorted())
+        assertEquals("/p/src/main", index.folders.first { it.name == "main" }.path)
+    }
+
+    @Test
     fun aNameBeatsAPathAndWordStartsBeatLettersInside() = runTest {
         val files = index().files
         assertEquals("src/main/App.kt", FileSearch.find("app", files).names().first(), "the shortest name that starts with it")

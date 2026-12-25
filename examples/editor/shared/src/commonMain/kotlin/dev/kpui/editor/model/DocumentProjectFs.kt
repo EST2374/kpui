@@ -42,6 +42,9 @@ interface DocumentTree {
     /** Gives the document [id] the name [name], or another one as [create] does; returns what it is now. */
     suspend fun rename(id: String, name: String): DocumentEntry
 
+    /** Moves the document [id] from the folder [parent] to the folder [to]; returns what it is now. By default a provider moves nothing. */
+    suspend fun move(id: String, parent: String, to: String): DocumentEntry = throw UnsupportedOperationException("Nothing can be moved to another folder here")
+
     /** Deletes the document [id], a folder with everything in it. */
     suspend fun delete(id: String)
 }
@@ -135,13 +138,18 @@ class DocumentProjectFs(private val tree: DocumentTree) : ProjectFs {
         node
     }
 
-    /** Gives the file or folder at [from] a new name; it stays in its folder, moving it to another is not done here. */
+    /** Gives the file or folder at [from] a new name, or another folder; not both at once, which providers do in two steps. */
     override suspend fun rename(from: String, to: String) {
         val parent = PathText.parent(from)
         if (partsOf(from).isEmpty() || parent == null) error("Cannot rename $from: it is the project itself")
-        if (PathText.parent(to) != parent) error("Cannot rename $from: it can only get a new name here, not another folder")
         val old = PathText.name(from)
         val new = PathText.name(to)
+        val target = PathText.parent(to)
+        if (target != null && target != parent) {
+            if (old != new) error("Cannot rename $from: it can get a new name or go to another folder, not both at once")
+            if (target == from || PathText.isInside(target, from)) error("Cannot move $from: it cannot go into itself")
+            return move(from, find(parent), target, old)
+        }
         val folder = find(parent)
         listed(folder)
         val (node, taken) = nodes.withLock { folder.children?.get(old) to folder.children?.get(new) }
@@ -173,6 +181,24 @@ class DocumentProjectFs(private val tree: DocumentTree) : ProjectFs {
                     nodes.withLock { folder.children = null }
                 }
                 throw failure
+            }
+        }
+    }
+
+    private suspend fun move(from: String, folder: Node, to: String, name: String) {
+        val target = find(to)
+        if (!target.isFolder) error("Cannot move $from: $to is not a folder")
+        listed(folder)
+        listed(target)
+        val (node, taken) = nodes.withLock { folder.children?.get(name) to target.children?.keys?.firstOrNull { it.equals(name, ignoreCase = true) } }
+        if (node == null) error("Cannot move $from: it is not there")
+        if (taken != null) error("Cannot move $from: $taken is already in $to")
+        withContext(NonCancellable) {
+            val now = tree.move(node.id, folder.id, target.id)
+            // A provider may have called it otherwise there; what the folders say counts then.
+            nodes.withLock {
+                folder.children = folder.children.orEmpty() - name
+                target.children = if (now.name == name) target.children.orEmpty() + (name to Node(now.id, node.isFolder)) else null
             }
         }
     }

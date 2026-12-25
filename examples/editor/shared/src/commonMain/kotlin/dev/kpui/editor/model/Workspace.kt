@@ -87,7 +87,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         flatten()
     }
 
-    /** Follows a file or folder that was renamed from [from] to [to]: what was unfolded in it stays unfolded. */
+    /** Follows a file or folder that was renamed or moved from [from] to [to]: what was unfolded in it stays unfolded. */
     suspend fun moved(from: String, to: String) {
         val open = expanded.mapNotNull { PathText.moved(it, from, to) }.sorted()
         forget(from)
@@ -95,6 +95,9 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
             list(folder)
             expanded.add(folder)
         }
+        // Where it was shows it no longer.
+        val left = PathText.parent(from)
+        if (left != null && left in listed && left != PathText.parent(to)) list(left)
         reveal(to)
     }
 

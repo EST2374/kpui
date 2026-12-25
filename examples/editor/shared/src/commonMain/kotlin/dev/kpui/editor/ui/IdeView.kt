@@ -1224,6 +1224,34 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         ask(FilePrompt.Rename, at, PathText.name(at))
     }
 
+    /** The question where something in the tree is to go, from the first time it is asked. */
+    var mover: FileMover? by state(null)
+        private set
+
+    private fun mover(): FileMover = mover ?: FileMover(index) { rootName }.also {
+        it.list = {
+            if (indexStale) {
+                index.scan()
+                indexStale = false
+            }
+        }
+        it.move = { path, folder, make ->
+            if (make) fs.createFolder(folder)
+            rename(path, PathText.child(folder, PathText.name(path)))
+        }
+        mover = it
+    }
+
+    /** Asks for another folder for what is selected in the tree, as F6 there does. */
+    fun openMoveFile() {
+        val at = changeable() ?: return
+        paletteOpen = false
+        mover().open(at)
+    }
+
+    // What the mouse pulls through the tree, and the folder that it would go to.
+    private val pull = TreePull(tree) { path, folder -> if (folder == null) toggle(path) else mover().ask(path, folder) }
+
     /** Asks whether to delete what is selected in the tree, as Delete there does. */
     fun openDeleteFile() {
         deleteProblem = null
@@ -1892,6 +1920,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             child(status)
             branches?.let { child(it) }
             rewriter?.let { child(it) }
+            mover?.let { child(it) }
+            child(pull)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
@@ -1953,6 +1983,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<NewFolder> { openNewFolder() }
                 if (changeable() != null) {
                     onAction<RenameFile> { openRenameFile() }
+                    onAction<MoveFile> { openMoveFile() }
                     onAction<DeleteFile> { openDeleteFile() }
                 }
             }
@@ -2048,6 +2079,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             switcher(this)
             branches?.let { child(it) }
             rewriter?.let { child(it) }
+            mover?.let { child(it) }
+            child(pull)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
@@ -2160,7 +2193,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         },
                         rowHeight = 40.px,
                         style = { flex1(); minH(0.px); trackFocus(treeFocus) },
-                        row = gitColors(),
+                        row = treeRow(),
                     )
                 }
             }
@@ -2552,18 +2585,30 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         onToggle = { toggle(it.key as String) },
                         onOpen = { open(it.key as String) },
                         style = { flex1(); trackFocus(treeFocus) },
-                        row = gitColors(),
+                        row = treeRow(),
                     )
                 }
             }
         }
     }
 
-    // Colours the tree's names by what Git says about them, as IntelliJ does; null without Git.
-    private fun gitColors(): (Div.(TreeRow) -> Unit)? {
-        val status = gitStatus ?: return null
+    // Colours the tree's names by what Git says about them, as IntelliJ does, and marks the
+    // folder that what the mouse pulls would go to.
+    private fun treeRow(): Div.(TreeRow) -> Unit {
+        val status = gitStatus
         val colors = CodeColors.forTheme(theme)
-        return { row -> status.of(row.key as String)?.let { textColor(colors.of(it)) } }
+        val into = pull.into
+        val accent = theme.palette.accent
+        return { row ->
+            val path = row.key as String
+            status?.of(path)?.let { textColor(colors.of(it)) }
+            if (path == into) {
+                bg(accent.withAlpha(0.28f))
+                // The mouse is over it, which has a colour of its own.
+                hover { bg(accent.withAlpha(0.28f)) }
+            }
+            onHover { over -> pull.over(path, over) }
+        }
     }
 
     // The box around the project's tree, with the menu that a right click, Shift+F10 or a long
@@ -2582,6 +2627,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col(); flex1(); minH(0.px)
             keyContext(IdeKeys.TREE)
             onContextMenu { openMenu(it.position) }
+            if (managesFiles) pull.follow(this, theme.palette.accent.withAlpha(0.12f))
             // The press selected the row that the finger is held on.
             if (managesFiles) onLongPress { openMenu(it.position) }
             tree()
@@ -2593,6 +2639,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(NewFolder, mnemonic = 'f')
                 separator()
                 action(RenameFile, label = "Rename…", mnemonic = 'r')
+                action(MoveFile, label = "Move…", mnemonic = 'm')
                 action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
                 separator()
                 action(CopyPath, mnemonic = 'c')
