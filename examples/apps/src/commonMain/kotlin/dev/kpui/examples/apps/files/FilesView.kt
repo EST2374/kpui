@@ -10,7 +10,6 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.listHalf
-import dev.kpui.examples.apps.listWidth
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.sideBySide
 
@@ -61,9 +60,6 @@ private const val GRID_TILE = 88f
 
 /** The folder that the phone keeps downloads in. */
 private const val DOWNLOADS = "Download"
-
-/** A list narrower than this has one category in a row beside the files. */
-private const val TWO_TILES = 360f
 
 /** A square with the kind's icon on its colour, as rows and cards show a file. */
 private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
@@ -291,8 +287,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // A category, or the downloads (null), which is a folder rather than a kind.
     private fun ParentElement.categoryTile(kind: FileKind?) = div {
         val palette = theme.palette
-        // Two in a row where their names have the room.
-        w(if (sideBySide() && listWidth() < TWO_TILES) 100.percent else 50.percent); p(4.px)
+        w(50.percent); p(4.px)
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(DOWNLOADS) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
