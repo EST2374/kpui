@@ -274,6 +274,11 @@ class DesktopTest {
         switch.render()
         switch.click("dock switch")
         assertTrue(model.dock)
+        // The row takes the click as well, beside the switch: on its name.
+        switch.clickText("Dock")
+        assertFalse(model.dock)
+        switch.click("dock switch row")
+        assertTrue(model.dock)
         switch.dispose()
         assertEquals("Gruvbox", system.saved["scheme"])
         window.dispose()

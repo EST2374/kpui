@@ -209,7 +209,6 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         }
         box {
             switchRow("night", "Night light", model.nightLight) { model.toggleNightLight() }
-            muted("Takes blue out of the picture, so it is warmer in the evening.")
             switchRow("awake", "Caffeine", model.caffeine) { model.toggleCaffeine() }
             muted("The machine does not go to sleep by itself.")
         }
@@ -272,7 +271,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         model.battery?.limited?.let { limited ->
             box {
                 switchRow("charge limit", "Spare the battery", limited) { model.toggleChargeLimit() }
-                muted("Stops charging before it is full, which makes the battery last longer.")
+                muted("Stops charging before it is full.")
             }
         }
     }
