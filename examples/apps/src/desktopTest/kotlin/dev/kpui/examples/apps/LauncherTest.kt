@@ -1407,6 +1407,45 @@ class LauncherTest {
     }
 
     @Test
+    fun thePlacesToDropOntoGlideInAndOut() {
+        val rest = host.renderPng()
+        val app = model.apps.first { it.id == "sample.maps" }
+        // One pixel of the bar: the dragged app is far below it.
+        fun bar(png: ByteArray): Int =
+            org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(png)).getColor(60, 30)
+        model.startDrag(app, DragSource.Home, Point(195f, 700f))
+        host.renderPng(maxFrames = 1)
+        assertTrue(window.boundsOf("drop-remove").width > 0f, "takes the app from its first frame")
+        host.advance(50)
+        val coming = bar(host.renderPng(maxFrames = 1))
+        val shown = bar(host.renderPng())
+        assertFalse(coming == shown, "it does not appear at once")
+        model.cancelDrag()
+        host.renderPng(maxFrames = 1)
+        host.advance(40)
+        val leaving = bar(host.renderPng(maxFrames = 1))
+        assertTrue(host.find { it.key == "drop-remove" }.isEmpty(), "takes nothing on its way out")
+        assertFalse(leaving == shown || leaving == bar(rest), "it does not vanish at once")
+        assertContentEquals(rest, host.renderPng(), "gone in the end")
+    }
+
+    @Test
+    fun theDrawersSearchFieldComesBackAsItsDropBarGoes() {
+        openArrangedDrawer(MemoryStore())
+        val rest = host.renderPng()
+        model.startDrag(model.apps.first { it.id == "sample.terminal" }, DragSource.Drawer, Point(195f, 700f))
+        host.renderPng()
+        assertTrue(window.boundsOf("drop-home").width > 0f)
+        model.cancelDrag()
+        host.renderPng(maxFrames = 1)
+        host.advance(40)
+        val leaving = host.renderPng(maxFrames = 1)
+        assertTrue(host.find { it.key == "drop-home" }.isEmpty(), "takes nothing on its way out")
+        assertFalse(rest.contentEquals(leaving))
+        assertContentEquals(rest, host.renderPng(), "gone in the end, the field back")
+    }
+
+    @Test
     fun aFolderOfManyIsNoLargerThanOneOfSixteen() {
         // Whether the mark beside the apps, a light bar on the dark panel, is drawn at [y].
         fun marked(y: Float): Boolean {

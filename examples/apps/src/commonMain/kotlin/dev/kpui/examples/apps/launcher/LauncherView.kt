@@ -144,6 +144,12 @@ private const val RESULT_ROW = 44f
 /** What a press on the launcher has turned into, once the finger moved. */
 private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, WidgetResize, Ignored }
 
+/**
+ * What a drop bar offers a dragged app: to take it off, in the words of [remove] (`null`: to carry
+ * it onto the home screen instead), and to uninstall it. The finger is over [over].
+ */
+private data class DropOffer(val remove: String?, val canUninstall: Boolean, val over: DropSlot?)
+
 /** An app's or a folder's [icon] as a place to drop an app onto, in the [cell] whose apps make room beside it. */
 private class Onto(val icon: DropSlot, val cell: DropSlot)
 
@@ -705,8 +711,18 @@ class LauncherView(
             if (model.editing) editBar(ink) else allApps(ink)
             if (model.dockShown) dock(ink)
         }
-        model.drag?.let { dropBar(it.source == DragSource.Drawer, it.canUninstall, it.over) }
-        model.widgetDrag?.let { dropBar(fromDrawer = false, canUninstall = false, over = if (it.removing) DropSlot.Remove else null) }
+        // At the top while an app or a widget is dragged: where to drop it to take it off or uninstall it.
+        val app = model.drag
+        val widget = model.widgetDrag
+        child("drops", { DropBar(inDrawer = false) }) {
+            it.show(
+                when {
+                    app != null -> DropOffer(if (app.source == DragSource.Drawer) "Cancel" else "Remove", app.canUninstall, app.over)
+                    widget != null -> DropOffer("Remove", canUninstall = false, if (widget.removing) DropSlot.Remove else null)
+                    else -> null
+                },
+            )
+        }
     }
 
     private fun ParentElement.pager(width: Float, ink: Color) = div {
@@ -1413,22 +1429,69 @@ class LauncherView(
         }
     }
 
-    /** At the top while an app or the clock is dragged: where to drop it to take it off or uninstall it. */
-    private fun ParentElement.dropBar(fromDrawer: Boolean, canUninstall: Boolean, over: DropSlot?) = div {
-        id("drop-bar")
-        absolute(); top(0.px); left(0.px); right(0.px)
-        row(); gap(12.px); p(if (compact) 20.px else 32.px)
-        dropZone("drop-remove", if (fromDrawer) "Cancel" else "Remove", CloseIcon, DropSlot.Remove, over, Color.White)
-        if (canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, over, rgb(0xFF8A80))
+    /**
+     * The places over the home screen, or the drawer's search field, that take a dragged app off,
+     * carry it onto the home screen or uninstall it. They glide in as something is lifted and out
+     * once it is dropped; on their way out they keep what they said and take nothing.
+     */
+    private inner class DropBar(private val inDrawer: Boolean) : View() {
+        private var offer by state<DropOffer?>(null)
+        private var open by state(false)
+
+        /** At the bottom of the drawer, where its search field is. */
+        var atBottom by state(false)
+
+        /** What there is to drop onto now, or `null` when nothing is dragged. */
+        fun show(new: DropOffer?) {
+            open = new != null
+            if (new != null) offer = new
+        }
+
+        override fun render(): Element = div {
+            val offer = offer
+            id(if (inDrawer) "drawer-drop-bar" else "drop-bar")
+            absolute(); left(0.px); right(0.px)
+            if (atBottom) bottom(0.px) else top(0.px)
+            row(); gap(12.px)
+            if (inDrawer) { px(16.px); py(8.px) } else p(if (compact) 20.px else 32.px)
+            if (offer == null) {
+                hidden()
+                return@div
+            }
+            glideDropBar(open)
+            when {
+                offer.remove != null -> dropZone(if (inDrawer) "drop-ungroup" else "drop-remove", offer.remove, CloseIcon, DropSlot.Remove, offer.over, Color.White, open)
+                else -> div {
+                    id("drop-home")
+                    flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
+                    bg(Color.Black.withAlpha(0.45f))
+                    // Reaching it is enough: the drawer goes, and the app is placed on a page.
+                    if (open) onHover { inside -> if (inside) model.carryHome() }
+                    icon(HomeIcon) { size(20.px); stroke(2.2f); color(Color.White) }
+                    text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
+                }
+            }
+            if (offer.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, offer.over, rgb(0xFF8A80), open)
+        }
     }
 
-    private fun ParentElement.dropZone(key: String, label: String, path: String, slot: DropSlot, over: DropSlot?, ink: Color) = div {
+    /** Fades a drop bar in or, not [shown], out. What lies under it in the drawer does the opposite. */
+    private fun Div.glideDropBar(shown: Boolean) =
+        animate(if (shown) 1f else 0f, if (shown) 150 else 100, if (shown) Easing.EaseOut else Easing.EaseIn, from = 0f) { t ->
+            if (t <= 0f && !shown) hidden() else opacity(t)
+        }
+
+    /** Hides the drawer's search field or tabs under its drop bar; they keep their room. */
+    private fun Div.underDropBar() =
+        animate(if (model.dragInDrawer) 0f else 1f, if (model.dragInDrawer) 100 else 150) { t -> opacity(t) }
+
+    private fun ParentElement.dropZone(key: String, label: String, path: String, slot: DropSlot, over: DropSlot?, ink: Color, open: Boolean) = div {
         id(key)
         flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
         val here = over == slot
         bg(Color.Black.withAlpha(if (here) 0.55f else 0.35f))
         if (here) border(2.px, ink)
-        onHover { inside -> if (inside) model.dragOver(slot) else model.dragOut(slot) }
+        if (open) onHover { inside -> if (inside) model.dragOver(slot) else model.dragOut(slot) }
         icon(path) { size(20.px); stroke(2.2f); color(ink) }
         text(label) { size(15.px); color(ink); weight(FontWeight.Medium) }
     }
@@ -1446,11 +1509,6 @@ class LauncherView(
     // App drawer
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * The drawer, over the home screen and the bars: a search field (at the top or the bottom, as
-     * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
-     * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
-     */
     /**
      * The shade over the wallpaper, which comes with the drawer from the start: in its colour,
      * which costs nothing, where an opacity would draw the whole screen into a layer of its own.
@@ -1476,6 +1534,11 @@ class LauncherView(
         bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.2f), 0.5f to Color.Black.withAlpha(0.14f), 1f to Color.Black.withAlpha(0f)))
     }
 
+    /**
+     * The drawer, over the home screen and the bars: a search field (at the top or the bottom, as
+     * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
+     * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
+     */
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
@@ -1524,34 +1587,21 @@ class LauncherView(
             if (tabs && bottomSearch) drawerTabs()
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
-            model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
+            // While an app is moved about the drawer: a place that carries it onto the home
+            // screen, and "Uninstall" for apps that are not the system's. Over the search field:
+            // at the top, with the field at the bottom, it would cover the first row of apps.
+            val drag = model.drag?.takeIf { model.dragInDrawer }
+            child("drops", { DropBar(inDrawer = true) }) {
+                it.atBottom = bottomSearch
+                it.show(
+                    when {
+                        drag == null -> null
+                        model.isFolder(drag.app.id) -> DropOffer("Remove folder", canUninstall = false, drag.over)
+                        else -> DropOffer(null, drag.canUninstall, drag.over)
+                    },
+                )
+            }
         }
-    }
-
-    /**
-     * Over the drawer's search field while an app is moved about it: a place that carries it
-     * onto the home screen, and "Uninstall" for apps that are not the system's. [bottom] when the
-     * field is at the bottom: at the top the bar would cover the first row of apps.
-     */
-    private fun ParentElement.drawerDropBar(drag: AppDrag, bottom: Boolean) = div {
-        id("drawer-drop-bar")
-        absolute(); left(0.px); right(0.px)
-        if (bottom) bottom(0.px) else top(0.px)
-        row(); gap(12.px); px(16.px); py(8.px)
-        if (model.isFolder(drag.app.id)) {
-            dropZone("drop-ungroup", "Remove folder", CloseIcon, DropSlot.Remove, drag.over, Color.White)
-            return@div
-        }
-        div {
-            id("drop-home")
-            flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
-            bg(Color.Black.withAlpha(0.45f))
-            // Reaching it is enough: the drawer goes, and the app is placed on a page.
-            onHover { inside -> if (inside) model.carryHome() }
-            icon(HomeIcon) { size(20.px); stroke(2.2f); color(Color.White) }
-            text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
-        }
-        if (drag.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, drag.over, rgb(0xFF8A80))
     }
 
     /**
@@ -1579,7 +1629,7 @@ class LauncherView(
         row(); itemsCenter(); gap(8.px); p(12.px, 16.px); flexNone()
         // Under the drop bar while an app is moved about the drawer; it keeps its room, so that
         // the apps stay where the finger found them.
-        if (model.dragInDrawer) opacity(0f)
+        underDropBar()
         control()
         onKey("enter") { model.launchFirstMatch() }
         textField(model.query, placeholder = "Search apps", style = {
@@ -1641,7 +1691,7 @@ class LauncherView(
         id("drawer-tabs")
         row(); itemsCenter(); h(DRAWER_TABS.px); flexNone(); gap(8.px); px(16.px)
         // As the search field: under the drop bar where that is at the top, and of no use to a moved app.
-        if (model.dragInDrawer) opacity(0f)
+        underDropBar()
         div {
             role(Role.TabList); row(); gap(8.px); flex1()
             for (work in listOf(false, true)) div {
@@ -1695,7 +1745,7 @@ class LauncherView(
             if (landscape) mx(1.px) // As the home screen's pager.
             // Where a moved app is, for the strips at the sides that turn the drawer's page.
             onHover { inside -> overDrawerPages = inside }
-            if (apps.isEmpty()) {
+            if (apps.isEmpty() && model.query.isNotBlank()) {
                 div {
                     flex1(); col(); itemsCenter(); py(48.px)
                     text("No apps match “${model.query.trim()}”") { color(Color.White.withAlpha(0.75f)) }
