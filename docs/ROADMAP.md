@@ -3036,6 +3036,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
     `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
     with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
+  - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
+    for problems, completion, usages and renaming, also in a folder without a build file
+    (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

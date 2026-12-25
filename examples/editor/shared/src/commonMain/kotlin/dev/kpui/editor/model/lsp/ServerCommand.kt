@@ -19,7 +19,7 @@ class ServerCommand(
         /**
          * The servers the editor looks for: JetBrains' Kotlin language server (`kotlin-lsp`, from
          * github.com/Kotlin/kotlin-lsp) for Kotlin, `csharp-ls` for C# (`dotnet tool install
-         * --global csharp-ls`), clangd for C and C++. Each is used only when installed.
+         * --global csharp-ls`), clangd for C and C++, `jdtls` for Java. Each is used only when installed.
          */
         val defaults: List<ServerCommand> = listOf(
             ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"),
@@ -30,6 +30,9 @@ class ServerCommand(
                 help = "Install it with: dotnet tool install --global csharp-ls"),
             ServerCommand("clangd", mapOf(".c" to "c", ".h" to "c", ".cpp" to "cpp", ".cc" to "cpp", ".hpp" to "cpp"), listOf("clangd"),
                 help = "Install clangd from your system's packages, where it is often a part of clang."),
+            // Eclipse's server, which IDEs other than Eclipse use too; its newest builds need Java 25 to run.
+            ServerCommand("jdtls", mapOf(".java" to "java"), listOf("jdtls"),
+                help = "Install jdtls (Eclipse JDT Language Server) from your system's packages, on Arch Linux from the AUR. Its newest builds need Java 25."),
         )
 
         /**

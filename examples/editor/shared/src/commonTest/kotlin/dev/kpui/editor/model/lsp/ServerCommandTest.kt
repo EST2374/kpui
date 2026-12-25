@@ -9,7 +9,7 @@ class ServerCommandTest {
     fun argumentsReplaceTheDefaultsForTheirExtensions() {
         val rejected = ArrayList<String>()
         val servers = ServerCommand.fromArguments(listOf("src", "--lsp=.kt=kotlin:/opt/kls/bin/kotlin-lsp --stdio", "--lsp=nonsense")) { rejected.add(it) }
-        assertEquals(listOf("kotlin-lsp", "csharp-ls", "clangd"), servers.map { it.name })
+        assertEquals(listOf("kotlin-lsp", "csharp-ls", "clangd", "jdtls"), servers.map { it.name })
         assertEquals(mapOf("DOTNET_ROLL_FORWARD" to "Major"), servers[1].environment)
         assertEquals(listOf("/opt/kls/bin/kotlin-lsp", "--stdio"), servers[0].command)
         assertEquals(mapOf(".kt" to "kotlin"), servers[0].languages)
