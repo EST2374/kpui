@@ -28,6 +28,7 @@ import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -97,6 +98,52 @@ class GalleryTest {
         model.resume()
         window.advance(0)
         return window to model
+    }
+
+    @Test
+    fun theViewersSignsAndWordsReadOnAWhitePhoto() {
+        val source = SampleMedia(picture = { _, w, h ->
+            val surface = Surface.makeRasterN32Premul(w, h)
+            surface.canvas.clear(0xFFFFFFFF.toInt())
+            Image(w, h, surface.makeImageSnapshot())
+        })
+        val (window, model) = open(source)
+        // As upright as the window, so that they lie under the bars too.
+        source.add(MediaItem(id = 9001, taken = 1, width = 390, height = 800))
+        source.add(MediaItem(id = 9002, taken = 2, width = 390, height = 800, video = true, durationMillis = 42_000))
+        window.advance(0)
+        for (id in listOf(9001L, 9002L)) {
+            model.open(model.media.first { it.id == id })
+            repeat(3) {
+                window.renderFrame()
+                window.advance(400)
+            }
+            model.video?.pause()
+            val shot = org.jetbrains.skia.Image.makeFromEncoded(window.renderPng())
+            val pixels = org.jetbrains.skia.Bitmap.makeFromImage(shot)
+            val scale = shot.width / 390f
+            // How white stands out from what is painted at a place of the window (WCAG).
+            fun whiteOn(x: Float, y: Float): Double {
+                val c = pixels.getColor((x * scale).toInt(), (y * scale).toInt())
+                fun part(shift: Int) = ((c shr shift and 0xFF) / 255.0).let { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+                return 1.05 / (0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05)
+            }
+            assertTrue(whiteOn(195f, 400f) < 1.1, "the photo itself is white")
+            val signs = listOf("viewer-back", "viewer-more", "viewer-favourite", "viewer-share", "viewer-trash") +
+                if (id == 9002L) listOf("video-toggle", "video-mute") else emptyList()
+            for (key in signs) {
+                val b = window.boundsOf(key)
+                val contrast = whiteOn(b.x + 6f, b.y + b.height / 2)
+                assertTrue(contrast >= 4.5, "$key on $id: $contrast")
+            }
+            // Beside the day and the time in the top bar, and beside the video's times.
+            val back = window.boundsOf("viewer-back")
+            assertTrue(whiteOn(back.right + 6f, back.y + 6f) >= 4.5, "the top bar")
+            if (id == 9002L) {
+                val sound = window.boundsOf("video-mute")
+                assertTrue(whiteOn(sound.x - 4f, sound.y + sound.height / 2) >= 4.5, "the video's length")
+            }
+        }
     }
 
     @Test

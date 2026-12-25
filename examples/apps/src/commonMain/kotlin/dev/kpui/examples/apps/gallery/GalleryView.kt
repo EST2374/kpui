@@ -1391,23 +1391,23 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 absolute(); top(0.px); left(0.px); right(0.px)
                 row(); itemsCenter(); gap(12.px); h((TOP_BAR + safe.top).px); pt(safe.top.px)
                 pl((12f + safe.left).px); pr((12f + safe.right).px)
-                bg(Black.withAlpha(0.35f))
-                roundButton("viewer-back", GalleryIcons.Back, "Back") { if (!model.back()) model.onLeave() }
+                bg(Black.withAlpha(OVER_PHOTO))
+                roundButton("viewer-back", GalleryIcons.Back, "Back", ground = OverPhoto) { if (!model.back()) model.onLeave() }
                 div {
                     col(); flex1(); minW(0.px)
                     if (item.outside) {
                         // A file from another app: its name is all that is known for sure.
                         text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.Medium); color(White); ellipsis() }
-                        if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(Dim) }
+                        if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(White) }
                     } else {
                         val day = model.dates.day(item.taken)
                         text(model.dayLabel(day)) { size(16.px); weight(FontWeight.Medium); color(White) }
-                        text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+                        text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(White) }
                     }
                 }
                 if (model.canChange && !model.trashOpen) {
                     div {
-                        roundButton("viewer-more", GalleryIcons.More, "More") { menuOpen = !menuOpen }
+                        roundButton("viewer-more", GalleryIcons.More, "More", ground = OverPhoto) { menuOpen = !menuOpen }
                         menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                             item("Details") { model.openDetails() }
                             item("Set as wallpaper") { model.setAsWallpaper() }
@@ -1438,7 +1438,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     model.canChange -> div {
                         // As the phone's gallery: favourite, edit, share and delete in one bar.
                         row(); itemsCenter(); gap(4.px); h(56.px); px(8.px)
-                        drop(Chip, radius = 28f)
+                        drop(OverPhoto, radius = 28f)
                         barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
                         if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                         barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
@@ -1449,15 +1449,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                 }
             }
-            // The video's controls, above the bottom bar and over the picture (K12), on a shade
+            // The video's controls, above the bottom bar and over the picture (K12), on a ground
             // that keeps them readable on a bright frame.
             val video = model.video?.takeIf { it.item.id == item.id && !it.failed }
             if (video != null) {
                 div {
                     id("video-controls")
-                    absolute(); left(0.px); right(0.px); bottom((BOTTOM_BAR + safe.bottom).px); h(VIDEO_CONTROLS.px)
-                    bg(linearGradient(90f, Black.withAlpha(0f), Black.withAlpha(0.35f)))
-                    pl(safe.left.px); pr(safe.right.px)
+                    absolute(); left((12f + safe.left).px); right((12f + safe.right).px); bottom((BOTTOM_BAR + safe.bottom).px); h(VIDEO_CONTROLS.px)
+                    drop(OverPhoto, radius = VIDEO_CONTROLS / 2)
                     child(controlsFor(video))
                 }
             }
@@ -1474,7 +1473,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     /** A video's play button, position, seek bar, length and sound (G3), in a row. */
     private inner class VideoControls(val video: VideoModel) : View() {
         override fun render(): Element = div {
-            row(); itemsCenter(); gap(10.px); hFull(); px(12.px)
+            row(); itemsCenter(); gap(10.px); hFull(); px(6.px)
             roundButton("video-toggle", if (video.playing) AppIcons.Pause else AppIcons.Play, if (video.playing) "Pause" else "Play") { video.toggle() }
             text(model.durationOf(video.position)) { size(13.px); color(White); tabularNums(); flexNone() }
             div {
@@ -1486,7 +1485,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     video.seek(it.toLong())
                 }
             }
-            text(model.durationOf(video.duration)) { size(13.px); color(Dim); flexNone() }
+            text(model.durationOf(video.duration)) { size(13.px); color(White); flexNone() }
             roundButton("video-mute", if (video.muted) GalleryIcons.Muted else AppIcons.Volume, if (video.muted) "Sound on" else "Sound off") { video.toggleMute() }
         }
     }
@@ -1543,7 +1542,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id(key)
             row(); itemsCenter(); gap(8.px); h(48.px); px(22.px); cursorPointer()
-            drop(Chip, radius = 22f)
+            drop(OverPhoto, radius = 22f)
             role(Role.Button); label(label)
             onClick { onTap() }
             icon(path) { size(20.px); stroke(1.8f); color(White) }
@@ -1565,11 +1564,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    private fun Div.roundButton(key: String, path: String, label: String, enabled: Boolean = true, onTap: () -> Unit) {
+    private fun Div.roundButton(key: String, path: String, label: String, enabled: Boolean = true, ground: Color = Chip, onTap: () -> Unit) {
         div {
             id(key)
             size(44.px); center(); flexNone(); cursorPointer()
-            drop(Chip, radius = 22f)
+            drop(ground, radius = 22f)
             role(Role.Button); label(label)
             if (!enabled) opacity(0.35f) else onClick { onTap() }
             icon(path) { size(22.px); stroke(1.8f); color(White) }
@@ -1864,6 +1863,13 @@ private val Black = rgb(0x000000)
 private val White = rgb(0xFFFFFF)
 private val Dim = rgb(0xB0B0B0)
 private val Chip = rgb(0xFFFFFF).withAlpha(0.14f)
+
+// The ground of what lies right on a photo: beside one, on the viewer's black, it looks as [Chip]
+// does, and on a white one it is still dark enough for white signs and words, and for the red heart.
+private val OverPhoto = rgb(0x282828).withAlpha(0.9f)
+
+/** The shade under the viewer's top bar: white words on it read on a white photo too (4.7:1). */
+private const val OVER_PHOTO = 0.55f
 private val FavouriteRed = rgb(0xFF4D5E)
 
 /** The viewer's and the editor's icons, on a 24 unit grid like [AppIcons]. */
