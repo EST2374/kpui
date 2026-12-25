@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a
+  font of bitmaps (Noto Color Emoji on most Linux desktops) such a line had no height at all: a
+  label of one emoji took no room, and a text field that held only emoji could not be clicked.
 - `kpui-web`: a damaged PNG no longer ends or hangs the page. A header that claims more pixels
   than the file's data can hold had the page ask for more memory than a browser gives, which ends
   it for good, and a chunk with a length that cannot be was read without end. Both are no picture

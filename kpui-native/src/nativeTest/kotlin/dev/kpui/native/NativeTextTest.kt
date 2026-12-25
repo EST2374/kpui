@@ -103,4 +103,17 @@ class NativeTextTest {
         assertTrue(FreeTypePathRasterizer().rasterize(square, 2f, 2f, 0f, 0f, true, 1f, into))
         assertEquals(0, into.pixels[(10 - into.top) * into.width + (10 - into.left)].toInt(), "a stroke is hollow")
     }
+
+    // The colour emoji of most Linux desktops are a font of bitmaps, which has no ascent of its
+    // own. Where the machine has no such font the text's font draws a box, as high as its line.
+    @Test
+    fun aLineOfEmojiAloneIsAsHighAsALine() {
+        val system = NativeTextSystem()
+        val style = TextStyle(fontSize = 14f)
+        val line = system.layout("a", style, maxWidth = 200f).height
+        for (text in listOf("\uD83D\uDE00", "\uD83D\uDC4D\uD83C\uDFFD", "\uD83C\uDDE6\uD83C\uDDF9")) {
+            val height = system.layout(text, style, maxWidth = 200f).height
+            assertTrue(height > line * 0.7f && height < line * 1.6f, "$height beside a line of $line")
+        }
+    }
 }
