@@ -445,8 +445,11 @@ class SkiaSceneRenderer internal constructor(
                 BlendMode.Color -> SkiaBlendMode.COLOR
                 BlendMode.Luminosity -> SkiaBlendMode.LUMINOSITY
                 BlendMode.Add -> SkiaBlendMode.PLUS
-                BlendMode.Mask -> SkiaBlendMode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> SkiaBlendMode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> SkiaBlendMode.DST_OUT
             }
+            // Makes the alpha of what is in the layer its brightness.
+            if (blend == BlendMode.MaskByBrightness || blend == BlendMode.CutByBrightness) colorFilter = ColorFilter.luma
         }
         canvas.saveLayer(EVERYTHING, layerPaint)
     }

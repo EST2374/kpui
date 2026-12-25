@@ -148,6 +148,9 @@ class LottieSkottieTest {
     @Test
     fun imagesUnderEffects() = compare("pictures", floatArrayOf(0f, 13f, 30f, 59f), twin = "pictures-drawn")
 
+    @Test
+    fun mattesThatAreImagesOrGradients() = compare("shadedmattes", floatArrayOf(0f, 25f, 59f), twin = "shadedmattes-drawn")
+
     /** A red image of 40 by 40 in the corner of a stage of 80 by 40, on a layer that has [more]. */
     private fun red(more: String): BufferedImage {
         val red = BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB).apply { for (i in 0 until 16) setRGB(i % 4, i / 4, 0xFF0000) }

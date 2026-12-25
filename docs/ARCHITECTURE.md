@@ -1677,6 +1677,11 @@ price is a new tile whenever the path changes or moves by a part of a pixel.
 
 What no path can cut (an image, a font's letters) and what has to be cut as a whole is drawn
 into a layer, and a second layer with `BlendMode.Mask` over it keeps of it what that one covers.
+A matte that is more in one place than in another cannot be paths either: an image, a font's
+letters, a gradient, a layer with a shadow or a matte of its own. It is drawn as it is into that
+second layer, which `BlendMode` has four of: by opacity or by brightness, and each the other way
+round (`Cut`, `CutByBrightness`). Mattes of plain shapes stay paths, which are sharper and need no
+layer. The brightness is that of the finished layer, so shapes over each other count as they look.
 
 Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
 operations, because a stroke, a trim or a matte below them needs the merged outline, and because

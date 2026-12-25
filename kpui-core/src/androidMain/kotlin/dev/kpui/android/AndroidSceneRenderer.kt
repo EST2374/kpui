@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -708,7 +709,8 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Color -> AndroidBlendMode.COLOR
                 BlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
                 BlendMode.Add -> AndroidBlendMode.PLUS
-                BlendMode.Mask -> AndroidBlendMode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> AndroidBlendMode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> AndroidBlendMode.DST_OUT
             }
         } else {
             // What Android 9 and older have. Their "multiply" leaves nothing where only one of
@@ -719,12 +721,17 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Darken -> PorterDuff.Mode.DARKEN
                 BlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
                 BlendMode.Add -> PorterDuff.Mode.ADD
-                BlendMode.Mask -> PorterDuff.Mode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> PorterDuff.Mode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> PorterDuff.Mode.DST_OUT
                 else -> null
             }
             if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
         }
+        val byBrightness = blend == BlendMode.MaskByBrightness || blend == BlendMode.CutByBrightness
+        if (byBrightness) paint.colorFilter = brightnessAsAlpha
         target().saveLayer(null, paint)
+        // The filter sees colours without their alpha: over black, what is see-through is darker.
+        if (byBrightness) target().drawColor(android.graphics.Color.BLACK)
     }
 
     override fun popLayer() { target().restore() }
@@ -824,6 +831,11 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Black with as much alpha as a colour is bright, for [BlendMode.MaskByBrightness]. */
+        val brightnessAsAlpha = ColorMatrixColorFilter(
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.2126f, 0.7152f, 0.0722f, 0f, 0f),
+        )
+
         /** Farther than anything a window shows, for what has no edge. */
         const val FAR = 1e5f
 

@@ -552,6 +552,40 @@ class LottieTest {
         assertEquals(40f, paint.a)
     }
 
+    @Test
+    fun aMatteThatIsNoPlainShapeCutsAsItIsDrawn() {
+        fun gradient(opacity: String) = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},
+            "g":{"p":2,"k":{"k":[0,1,0,0, 1,0,0,1$opacity]}}}"""
+        val fading = gradient(", 0,1, 1,0")
+        fun cuts(matte: String, type: Int, extra: String = "") =
+            pushed(square(matte, ""","td":1$extra""") + "," + square(black, ""","tt":$type""", ind = 2)).map { it.second }
+        assertEquals(emptyList(), cuts(black, 1), "one colour cuts as a path")
+        assertEquals(emptyList(), cuts(gradient(""), 1), "and so does a gradient that is nowhere see-through")
+        val modes = listOf(BlendMode.Mask, BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness)
+        for ((i, mode) in modes.withIndex()) assertEquals(listOf(BlendMode.Normal, mode), cuts(fading, i + 1))
+        assertEquals(listOf(BlendMode.Normal, BlendMode.MaskByBrightness), cuts(gradient(""), 3))
+        // Two that are each other's matte: it ends.
+        assertTrue(cuts(fading, 1, ""","tt":1,"tp":2""").size < 40)
+    }
+
+    @Test
+    fun aMatteKeepsItsOwnColoursUnderTheEffectsOfWhatItCuts() {
+        val gradient = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},"g":{"p":2,"k":{"k":[0,1,1,1, 1,0,0,0]}}}"""
+        val fill = ""","ef":[${effect(21, "0", "0", "[1,0,0,1]", "0", "0", "0", "1")}]"""
+        val inner = square(gradient, ""","td":1""") + "," + square(black, ""","tt":3""", ind = 2)
+        val scene = Scene()
+        Lottie.parse(
+            """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[{"id":"in","layers":[$inner]}],"layers":[
+                {"ty":0,"ind":1,"refId":"in","w":100,"h":100,"ip":0,"op":30,"st":0,"ks":{}$fill}]}""",
+        ).paint(scene, 0f, 0f, 0f, 100f, 100f)
+        val colors = ArrayList<Color>()
+        scene.replay(object : SceneVisitor by Nothing {
+            override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) { colors.add(fill) }
+            override fun path(path: Path, x: Float, y: Float, paint: PathPaint) { colors.add(paint.gradient!!.stops[0].color) }
+        })
+        assertEquals(listOf(rgb(0xFF0000), Color.White), colors)
+    }
+
     /** What [shapes] draw as plain fills and strokes. */
     private fun drawn(shapes: String, frame: Float = 0f): List<DrawOp.Vector> = vectors(
         Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[{"ty":4,"ind":1,"ip":0,"op":30,"st":0,"ks":{},"shapes":[$shapes]}]}"""),

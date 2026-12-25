@@ -6,7 +6,8 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, merged paths, blend modes, effects, soft masks and shadows, also of images.
+the even-odd rule, merged paths, blend modes, effects, soft masks and shadows, also of images, and mattes
+that are images or gradients.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -741,22 +742,16 @@ def png(width, height, pixel):
     return "data:image/png;base64," + base64.b64encode(data).decode()
 
 
-def pictures(images=True):
-    """Images under effects: blurred, with shadows, in other colours, turned, larger and smaller than they are.
-
-    Skottie shows no images in a test, so it gets the same pictures drawn with shapes: images=False.
-    """
+def effect(kind, *values):
     still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+    return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
 
-    def effect(kind, *values):
-        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
 
-    def shadow(color=(0, 0, 0, 1), opacity=160, direction=135, distance=10, softness=12, only=0):
-        return effect(25, color, opacity, direction, distance, softness, only)
+PICTURE_SIZES = {"photo": (60, 40), "ring": (60, 60), "small": (30, 20)}
 
-    def blur(amount):
-        return effect(29, amount, 1, 0)
 
+def picture_assets(images):
+    """Three images. Skottie shows none in a test, so it gets the same pictures drawn with shapes: images=False."""
     # A photo's stand-in, which covers all of its box, and a ring with clear corners.
     def block(x, y):
         return 60 + 35 * x, 200 - 40 * y, 230 if (x + y) % 2 else 90
@@ -778,15 +773,32 @@ def pictures(images=True):
     assets = [drawing("photo", 60, 40, png(60, 40, photo) if images else blocks(6, 4)),
               drawing("ring", 60, 60, png(60, 60, ring) if images else round_shape),
               drawing("small", 30, 20, png(30, 20, photo) if images else blocks(3, 2))]
-    sizes = {"photo": (60, 40), "ring": (60, 60), "small": (30, 20)}
+    return assets
 
-    def tile(index, name, *efs, a=(30, 30), at=None, **more):
-        at = index - 1 if at is None else at
-        layer = {"ddd": 0, "ind": index, "ty": 2 if images else 0, "nm": f"tile {index}", "refId": name, "sr": 1, "ao": 0, "ip": 0,
-                 "op": 600, "st": 0, "bm": 0, "ks": layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), a=a, **more), "ef": list(efs)}
-        if not images:
-            layer["w"], layer["h"] = sizes[name]
-        return layer
+
+def picture_layer(images, index, name, at, efs=(), **more):
+    """One of picture_assets in the middle of the tile at."""
+    width, height = PICTURE_SIZES[name]
+    where = {"p": (50 + 100 * (at % 4), 50 + 100 * (at // 4)), "a": (width / 2, height / 2), **more}
+    layer = {"ddd": 0, "ind": index, "ty": 2 if images else 0, "nm": f"tile {index}", "refId": name, "sr": 1, "ao": 0, "ip": 0,
+             "op": 600, "st": 0, "bm": 0, "ks": layer_transform(**where)}
+    if efs:
+        layer["ef"] = list(efs)
+    if not images:
+        layer["w"], layer["h"] = width, height
+    return layer
+
+
+def pictures(images=True):
+    """Images under effects: blurred, with shadows, in other colours, turned, larger and smaller than they are."""
+    def shadow(color=(0, 0, 0, 1), opacity=160, direction=135, distance=10, softness=12, only=0):
+        return effect(25, color, opacity, direction, distance, softness, only)
+
+    def blur(amount):
+        return effect(29, amount, 1, 0)
+
+    def tile(index, name, *efs, a=(30, 30), **more):
+        return picture_layer(images, index, name, index - 1, efs, a=a, **more)
 
     flat = (30, 20)
     teal, navy, cream = (0.1, 0.6, 0.6, 1), (0.1, 0.12, 0.3, 1), (1, 0.95, 0.8, 1)
@@ -804,16 +816,63 @@ def pictures(images=True):
         tile(11, "ring", blur(6), effect(21, 0, 0, teal, 0, 0, 0, 0.6), s=(60, 60)),
         tile(12, "photo", shadow(softness=0, distance=6), a=flat, r=-20),
     ]
-    return comp("pictures" if images else "pictures-drawn", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets)
+    return comp("pictures" if images else "pictures-drawn", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=picture_assets(images))
 
 
 def pictures_drawn():
     return pictures(images=False)
 
 
+def shaded_mattes(images=True):
+    """Mattes that let more through in one place than in another: images, see-through ones too, and gradients."""
+    layers = []
+
+    def picture(name, size=130, **more):
+        return lambda index, at: picture_layer(images, index, name, at, s=(size, size), **more)
+
+    def shape(*items, **more):
+        return lambda index, at: shape_layer(index, f"tile {index}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    def tile(at, matte, shown, kind):
+        index = 2 * at + 1
+        layers.append({**matte(index, at), "td": 1})
+        layers.append({**shown(index + 1, at), "tt": kind})
+
+    def sliding(index, at):
+        layer = picture("ring")(index, at)
+        x, y = layer["ks"]["p"]["k"]
+        layer["ks"]["p"] = moving((0, [x - 20, y]), (59, [x + 20, y]))
+        return layer
+
+    grey = lambda *place, t=1: gradient("gf", fixed(*place[:2]), fixed(*place[2:]), [(0, 0, 0, 0), (1, 1, 1, 1)], t=t)
+    fading = group(box(0, 0, 80, 80), gradient("gf", fixed(-40, 0), fixed(40, 0), [(0, 1, 0, 0), (1, 0, 0, 1)], [(0, 0), (0.5, 1), (1, 0.2)]))
+    red = shape(group(box(0, 0, 90, 90), fill(0.85, 0.25, 0.2)))
+    two = shape(group(circle(-15, 0, 60), fill(0.2, 0.4, 0.9)),
+                group(box(0, 0, 90, 70), gradient("gf", fixed(-40, 0), fixed(40, 0), [(0, 1, 0.8, 0.2), (1, 0.1, 0.6, 0.4)])))
+    tile(0, picture("ring"), red, 1)
+    tile(1, picture("ring", r=20), two, 2)
+    tile(2, picture("photo"), red, 3)
+    tile(3, picture("photo"), two, 4)
+    tile(4, picture("ring", o=50), two, 1)
+    tile(5, sliding, picture("photo", 140), 1)
+    tile(6, shape(fading), red, 1)
+    tile(7, shape(fading), two, 2)
+    tile(8, shape(group(box(0, 0, 80, 80), grey(-40, 0, 40, 0))), red, 3)
+    tile(9, shape(group(circle(0, 0, 40), fill(0, 0, 0, o=50)), group(box(0, 0, 80, 80), grey(0, 0, 40, 0, t=2))), two, 4)
+    tile(10, shape(group(circle(-10, 0, 40), fill(1, 1, 1)), group(box(0, 0, 80, 80), grey(-40, 0, 40, 0))), picture("photo", 150), 3)
+    tile(11, picture("small", 150), red, 4)
+    name = "shadedmattes" if images else "shadedmattes-drawn"
+    return comp(name, 400, 300, layers + [solid(99, "#ffffff", 400, 300)], assets=picture_assets(images))
+
+
+def shaded_mattes_drawn():
+    return shaded_mattes(images=False)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows, pictures, pictures_drawn):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows, pictures, pictures_drawn,
+                 shaded_mattes, shaded_mattes_drawn):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

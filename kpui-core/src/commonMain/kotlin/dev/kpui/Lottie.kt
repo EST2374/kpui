@@ -33,8 +33,9 @@ import kotlin.math.tan
  * Not drawn: images that are not in the file itself, the other effects, layer styles, a blur in
  * one direction only, and the blend mode "hard mix", which lies over what is below it. Blurs
  * soften each shape by itself, with the colours of a gradient left as they are; a feather that is wider in one
- * direction is the mean of the two. Where shapes of different opacity make one mask or matte, it
- * lets everything through as the strongest of them does.
+ * direction is the mean of the two. Where shapes of different opacity make one mask, or a matte
+ * without an image, a gradient or a font's letters, it lets everything through as the strongest
+ * of them does.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
     /** The width of the animation's stage. */
@@ -481,7 +482,13 @@ internal class LottieLine(
  * [start]. [colors] holds [count] stops of an offset and three colours, and after them those of
  * the opacity, an offset and a value each, if it has any.
  */
-internal class LottieGradient(val radial: Boolean, val start: LottieProp, val end: LottieProp, val colors: LottieProp, val count: Int)
+internal class LottieGradient(val radial: Boolean, val start: LottieProp, val end: LottieProp, val colors: LottieProp, val count: Int) {
+    /** Whether it is see-through anywhere at [frame]. */
+    fun fades(frame: Float): Boolean {
+        val values = colors.at(frame)
+        return (4 * count + 1 until values.size step 2).any { values[it] < 0.999f }
+    }
+}
 
 /**
  * A mask of a layer: a path that adds to what shows of it, takes from it or bounds it. It is
@@ -1239,7 +1246,8 @@ private class LottiePainter(
         if (opacity <= 0f || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         var cut = emptyList<PathClip>()
-        if (layer.matte != null) {
+        val shaded = layer.matte?.let { matteLayer(comp, index, it) }?.takeIf { isShaded(it, frame, layer.matte.byBrightness) }
+        if (layer.matte != null && shaded == null) {
             val region = Region()
             opacity *= matte(comp, index, layer.matte, frame, base, region)
             if (region.isEmpty) return
@@ -1247,10 +1255,76 @@ private class LottiePainter(
         }
         if (layer.masks.isNotEmpty()) opacity *= strongest(layer.masks, frame)
         if (opacity <= 0f) return
-        if (opacity < 1f || layer.blend != BlendMode.Normal) {
-            grouped(opacity, layer.blend) { cutLayer(layer, frame, base, matrix, cut) }
-        } else {
-            cutLayer(layer, frame, base, matrix, cut)
+        val block = {
+            if (layer.matte != null && shaded != null) {
+                matted(comp, layer.matte, shaded, frame, base) { withEffects(layer, frame, base, matrix) }
+            } else {
+                cutLayer(layer, frame, base, matrix, cut)
+            }
+        }
+        if (opacity < 1f || layer.blend != BlendMode.Normal) grouped(opacity, layer.blend, block) else block()
+    }
+
+    /**
+     * Draws [block] and cuts it by [source] itself, drawn into a layer that is not seen: every
+     * pixel lets as much through as the matte has there, which no path can say of a picture.
+     */
+    private inline fun matted(comp: LottieComp, matte: LottieMatte, source: LottieLayer, frame: Float, base: Matrix2D, block: () -> Unit) {
+        if (!opens(2)) return
+        scene.pushLayer(1f)
+        deep++
+        block()
+        scene.pushLayer(
+            1f,
+            if (matte.byBrightness) {
+                if (matte.inverted) BlendMode.CutByBrightness else BlendMode.MaskByBrightness
+            } else {
+                if (matte.inverted) BlendMode.Cut else BlendMode.Mask
+            },
+        )
+        deep++
+        // The matte is as its file has it, whatever is done to the layer it cuts.
+        val outer = clips
+        val colors = tones
+        val within = shade
+        clips = emptyList()
+        tones = emptyList()
+        shade = false
+        if (frame >= source.inPoint && frame < source.outPoint) layer(comp, comp.layers.indexOf(source), frame, base)
+        clips = outer
+        tones = colors
+        shade = within
+        deep -= 2
+        scene.popLayer()
+        scene.popLayer()
+    }
+
+    private fun matteLayer(comp: LottieComp, index: Int, matte: LottieMatte): LottieLayer? =
+        if (matte.source >= 0) comp.byIndex[matte.source] else comp.layers.getOrNull(index - 1)
+
+    /**
+     * Whether a matte lets more through in one place of [layer] than in another beyond what its
+     * shapes say: an image, a font's letters or a gradient does, and a shadow or a matte of its
+     * own. Paths cut all others, sharper and for less.
+     */
+    private fun isShaded(layer: LottieLayer, frame: Float, byBrightness: Boolean): Boolean {
+        if (frame < layer.inPoint || frame >= layer.outPoint) return false
+        if (layer.matte != null || layer.shadows.isNotEmpty()) return true
+        return when (layer.type) {
+            SHAPE -> isShaded(layer.shapes, frame, byBrightness)
+            PRECOMP -> layer.comp?.let { inner ->
+                val innerFrame = innerFrame(layer, inner, frame)
+                inner.layers.any { !it.hidden && !it.isMatte && (--looks < 0 || isShaded(it, innerFrame, byBrightness)) }
+            } == true
+            else -> pictured(layer, frame)
+        }
+    }
+
+    private fun isShaded(items: List<LottieItem>, frame: Float, byBrightness: Boolean): Boolean = items.any { item ->
+        when (item) {
+            is LottieGroup -> isShaded(item.items, frame, byBrightness)
+            is LottiePaint -> item.gradient != null && (byBrightness || item.gradient.fades(frame))
+            else -> false
         }
     }
 
@@ -1649,7 +1723,7 @@ private class LottiePainter(
 
     /** Cuts [region] with the matte of the layer at [index] and returns the opacity it leaves. */
     private fun matte(comp: LottieComp, index: Int, matte: LottieMatte, frame: Float, base: Matrix2D, region: Region): Float {
-        val source = if (matte.source >= 0) comp.byIndex[matte.source] else comp.layers.getOrNull(index - 1)
+        val source = matteLayer(comp, index, matte)
         val shapes = ArrayList<MatteShape>()
         val own = Region()
         if (source != null) matteShapes(comp, source, frame, base, matte.byBrightness, 1f, shapes, own, 0)
@@ -1704,30 +1778,14 @@ private class LottiePainter(
                     matteShapes(inner, child, innerFrame, matrix, byBrightness, opacity, into, region, depth + 1)
                 }
             }
-            IMAGE -> layer.image?.let { into.add(MatteShape(rectangle(it.width, it.height, matrix), opacity)) }
-            else -> {
+            // Images and a font's letters are no shapes: they cut as they are drawn ([matted]).
+            SHAPE, SOLID, TEXT -> {
                 val paints = if (layer.type == TEXT) paints(layer, frame, matrix) else shapes(layer, frame, matrix, inPlace = true).paints
                 for (paint in paints.asReversed()) {
                     val alpha = opacity * paint.color.alpha / 255f
                     into.add(MatteShape(filled(paint), if (byBrightness) alpha * brightness(paint.color) else alpha))
                 }
-                if (layer.text != null) textBoxes(layer.text, frame, matrix, byBrightness, opacity, into)
             }
-        }
-    }
-
-    /** A system font gives no shapes to cut by: its letters let through the boxes they fill. */
-    private fun textBoxes(
-        text: LottieText, frame: Float, matrix: Matrix2D, byBrightness: Boolean, opacity: Float, into: ArrayList<MatteShape>,
-    ) {
-        val document = text.documentAt(frame) ?: return
-        val ascent = document.font.ascent / 100f * document.size
-        for (letter in text.letters(document, frame, ::width)) {
-            if (letter.letter.glyph != null || letter.letter.text.isBlank()) continue
-            val color = toned(letter.fill ?: letter.stroke ?: continue)
-            val alpha = opacity * color.alpha / 255f
-            val place = matrix.times(letter.matrix).times(Matrix2D.translate(0f, -ascent))
-            into.add(MatteShape(rectangle(letter.letter.advance, ascent * 1.25f, place), if (byBrightness) alpha * brightness(color) else alpha))
         }
     }
 

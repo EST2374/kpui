@@ -77,6 +77,8 @@ final enum class dev.kpui/BlendMode : kotlin/Enum<dev.kpui/BlendMode> { // dev.k
     enum entry Color // dev.kpui/BlendMode.Color|null[0]
     enum entry ColorBurn // dev.kpui/BlendMode.ColorBurn|null[0]
     enum entry ColorDodge // dev.kpui/BlendMode.ColorDodge|null[0]
+    enum entry Cut // dev.kpui/BlendMode.Cut|null[0]
+    enum entry CutByBrightness // dev.kpui/BlendMode.CutByBrightness|null[0]
     enum entry Darken // dev.kpui/BlendMode.Darken|null[0]
     enum entry Difference // dev.kpui/BlendMode.Difference|null[0]
     enum entry Exclusion // dev.kpui/BlendMode.Exclusion|null[0]
@@ -85,6 +87,7 @@ final enum class dev.kpui/BlendMode : kotlin/Enum<dev.kpui/BlendMode> { // dev.k
     enum entry Lighten // dev.kpui/BlendMode.Lighten|null[0]
     enum entry Luminosity // dev.kpui/BlendMode.Luminosity|null[0]
     enum entry Mask // dev.kpui/BlendMode.Mask|null[0]
+    enum entry MaskByBrightness // dev.kpui/BlendMode.MaskByBrightness|null[0]
     enum entry Multiply // dev.kpui/BlendMode.Multiply|null[0]
     enum entry Normal // dev.kpui/BlendMode.Normal|null[0]
     enum entry Overlay // dev.kpui/BlendMode.Overlay|null[0]
@@ -92,6 +95,8 @@ final enum class dev.kpui/BlendMode : kotlin/Enum<dev.kpui/BlendMode> { // dev.k
     enum entry Screen // dev.kpui/BlendMode.Screen|null[0]
     enum entry SoftLight // dev.kpui/BlendMode.SoftLight|null[0]
 
+    final val cuts // dev.kpui/BlendMode.cuts|{}cuts[0]
+        final fun <get-cuts>(): kotlin/Boolean // dev.kpui/BlendMode.cuts.<get-cuts>|<get-cuts>(){}[0]
     final val entries // dev.kpui/BlendMode.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/BlendMode> // dev.kpui/BlendMode.entries.<get-entries>|<get-entries>#static(){}[0]
 

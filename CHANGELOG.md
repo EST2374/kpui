@@ -10,6 +10,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a matte of a Lottie that is an image, a gradient or text in a system font cuts exactly
+  as it looks (roadmap K17), by its opacity or its brightness, no longer by the box around it.
+- `kpui-core`: `BlendMode.Cut`, `MaskByBrightness` and `CutByBrightness` join `BlendMode.Mask` as
+  layers that cut what is under them, on every renderer; `BlendMode.cuts` tells them from the
+  others. A `when` over all blend modes needs the new ones.
 - `kpui-core`: a blur of a Lottie's image that moves costs a fraction of what it did: the image is
   read once and blurred from kept smaller copies of itself, and a blur that comes back in a loop is
   not worked out again.
