@@ -169,7 +169,8 @@ not exist on the native desktop.</p>
 view that reads the class renders again when a resize crosses a breakpoint; views that read
 neither are reused through a resize. <code>windowActive()</code> says whether the window is the
 one the user works in; a view that reads it renders again when another window comes in front
-or this one comes back.</p>
+or this one comes back. <code>windowDensity()</code> is how many of the screen's pixels a logical
+one is, for what an app loads in pixels, a sharper map tile for instance.</p>
 <p><code>windowSize()</code> is all of the window; on a phone that includes the system's bars,
 which <code>surface { }</code> keeps the content clear of. <code>contentSize()</code> is what
 they and the keyboard leave, for what an app lays out by numbers: a map, a sheet half as high as

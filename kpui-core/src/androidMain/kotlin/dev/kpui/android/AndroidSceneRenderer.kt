@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -19,6 +20,7 @@ import android.os.Build
 import android.util.LongSparseArray
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.Finish
 import dev.kpui.FinishShader
@@ -58,6 +60,7 @@ class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var tintFilter: ColorFilter? = null
     private var tintColor = Color.Transparent
+    private val colorFilters = HashMap<ColorMatrix, ColorFilter>()
     private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -445,21 +448,42 @@ class AndroidSceneRenderer : SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     ) = picture(
         image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+        topLeft, topRight, bottomRight, bottomLeft, null as ColorFilter?,
     )
 
-    /** A transparent [tint] stands for the image's own colours. */
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, if (tint.isTransparent) null else tinting(tint),
+    )
+
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorMatrix,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, changing(filter),
+    )
+
+    private fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorFilter?,
     ) {
         val canvas = target()
         resetPaint()
         paint.color = 0xFF000000.toInt()
-        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
+        if (filter != null) paint.colorFilter = filter
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
@@ -479,6 +503,20 @@ class AndroidSceneRenderer : SceneVisitor {
             tintFilter = it
             tintColor = color
         }
+    }
+
+    /**
+     * The filter that changes a picture's colours by [matrix]. Kept, as a row of small pictures
+     * shows the same few in every frame; a slider leaves one behind with each step, so that not
+     * all are kept for ever.
+     */
+    private fun changing(matrix: ColorMatrix): ColorFilter {
+        colorFilters[matrix]?.let { return it }
+        if (colorFilters.size >= KEPT_COLOR_FILTERS) colorFilters.clear()
+        // Android adds the last column to channels that count to 255.
+        val m = matrix.toFloatArray()
+        for (row in 0 until 4) m[row * 5 + 4] *= 255f
+        return ColorMatrixColorFilter(m).also { colorFilters[matrix] = it }
     }
 
     override fun vector(
@@ -733,6 +771,9 @@ class AndroidSceneRenderer : SceneVisitor {
     private companion object {
         /** Farther than anything a window shows, for what has no edge. */
         const val FAR = 1e5f
+
+        /** How many colour filters are kept before all are let go. */
+        const val KEPT_COLOR_FILTERS = 32
 
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.

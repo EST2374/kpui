@@ -1304,7 +1304,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     asked for against the points the view shows it at, and keeps that out of its key. A test
     cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
     screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
-    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`. *Done in
+    part:* `ColorMatrix` with `colorFilter(matrix)` on every `img` and in a `canvas`, offsets in
+    0..1 everywhere, and `windowDensity()`. The map still draws each dark tile once and keeps it.
+    Open: `find` (point 101).
 154. **A container that takes taps hides everything inside it from screen readers (launcher).**
     The home screen has an `onClick` (a tap on a free place ends the edit mode), so kpui read it
     as one button and merged what is inside into its label; the apps, folders and clock inside

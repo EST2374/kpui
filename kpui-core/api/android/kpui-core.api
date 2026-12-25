@@ -84,6 +84,7 @@ public final class dev/kpui/AnimatedImageKt {
 public final class dev/kpui/AnimatedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/AnimatedImage;Z)V
 	public synthetic fun <init> (Ldev/kpui/AnimatedImage;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/AnimatedImg;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/AnimatedImg;
 	public final fun getAnimation ()Ldev/kpui/AnimatedImage;
 }
@@ -251,6 +252,31 @@ public final class dev/kpui/ColorKt {
 	public static final fun rgba (IIIF)I
 	public static final fun rgba (J)I
 	public static synthetic fun rgba$default (IIIFILjava/lang/Object;)I
+}
+
+public final class dev/kpui/ColorMatrix {
+	public static final field Companion Ldev/kpui/ColorMatrix$Companion;
+	public fun <init> ([F)V
+	public final fun apply-wZu6xdc (I)I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun fade (F)Ldev/kpui/ColorMatrix;
+	public final fun get (II)F
+	public fun hashCode ()I
+	public final fun then (Ldev/kpui/ColorMatrix;)Ldev/kpui/ColorMatrix;
+	public final fun toFloatArray ()[F
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/ColorMatrix$Companion {
+	public final fun brightness (F)Ldev/kpui/ColorMatrix;
+	public final fun contrast (F)Ldev/kpui/ColorMatrix;
+	public final fun getGrayscale ()Ldev/kpui/ColorMatrix;
+	public final fun getIdentity ()Ldev/kpui/ColorMatrix;
+	public final fun getInvert ()Ldev/kpui/ColorMatrix;
+	public final fun getSepia ()Ldev/kpui/ColorMatrix;
+	public final fun hue (F)Ldev/kpui/ColorMatrix;
+	public final fun saturation (F)Ldev/kpui/ColorMatrix;
+	public final fun warmth (F)Ldev/kpui/ColorMatrix;
 }
 
 public final class dev/kpui/CompositionEvent : dev/kpui/InputEvent {
@@ -459,8 +485,10 @@ public final class dev/kpui/DrawOp$Glyphs : dev/kpui/DrawOp {
 
 public final class dev/kpui/DrawOp$Picture : dev/kpui/DrawOp {
 	public fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Ldev/kpui/ColorMatrix;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Ldev/kpui/Rect;
+	public final fun getFilter ()Ldev/kpui/ColorMatrix;
 	public final fun getImage ()Ldev/kpui/Image;
 	public final fun getRadii ()Ldev/kpui/Corners;
 	public final fun getSource ()Ldev/kpui/Rect;
@@ -1049,6 +1077,7 @@ public final class dev/kpui/ImeText {
 
 public final class dev/kpui/Img : dev/kpui/Element, dev/kpui/Styled {
 	public fun <init> (Ldev/kpui/Image;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/Img;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/Img;
 	public final fun getImage ()Ldev/kpui/Image;
 	public fun getStyle ()Ldev/kpui/Style;
@@ -1295,6 +1324,7 @@ public final class dev/kpui/LiveRegion : java/lang/Enum {
 
 public final class dev/kpui/LoadedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/ImageRequest;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/LoadedImg;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/LoadedImg;
 	public final fun getRequest ()Ldev/kpui/ImageRequest;
 	public final fun placeholder (Ldev/kpui/ImageRequest;)Ldev/kpui/LoadedImg;
@@ -1730,6 +1760,7 @@ public final class dev/kpui/PaintScope {
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
 	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;)V
+	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/ColorMatrix;)V
 	public final fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;)Ldev/kpui/TextLayout;
 	public static synthetic fun layout$default (Ldev/kpui/PaintScope;Ljava/lang/String;Ldev/kpui/TextStyle;ILjava/lang/Object;)Ldev/kpui/TextLayout;
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
@@ -2249,6 +2280,7 @@ public final class dev/kpui/Scene {
 	public final fun line-CEF0BCc (FFFFIF)V
 	public final fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/ColorMatrix;)V
 	public final fun picture-fMo4Jxs (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;I)V
 	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
@@ -2306,6 +2338,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
@@ -2328,6 +2361,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
 	public static fun line-CEF0BCc (Ldev/kpui/SceneVisitor;FFFFIF)V
 	public static fun path (Ldev/kpui/SceneVisitor;Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
+	public static fun picture (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public static fun picture-4uBMfFY (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
@@ -3635,6 +3669,7 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 }
 
 public final class dev/kpui/WindowInfo {
+	public final fun getDensity ()F
 	public final fun getSize ()Ldev/kpui/Size;
 	public final fun getSizeClass ()Ldev/kpui/SizeClass;
 	public final fun isActive ()Z
@@ -3643,6 +3678,7 @@ public final class dev/kpui/WindowInfo {
 public final class dev/kpui/WindowInfoKt {
 	public static final fun contentSize ()Ldev/kpui/Size;
 	public static final fun windowActive ()Z
+	public static final fun windowDensity ()F
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
 }
@@ -3715,6 +3751,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V

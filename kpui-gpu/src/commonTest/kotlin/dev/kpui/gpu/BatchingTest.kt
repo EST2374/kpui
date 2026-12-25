@@ -2,6 +2,7 @@ package dev.kpui.gpu
 
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.Finish
 import dev.kpui.FontId
@@ -363,6 +364,19 @@ class BatchingTest {
         assertEquals("I2", commands())
         val at = ImageInstance.SIZE
         assertEquals(listOf(128 / 255f, 1f, 0f, 0f), (ImageInstance.OPACITY..ImageInstance.TINT + 2).map { d[at + it] })
+        // Nor is it with its colours changed: the matrix is in the instance, what it adds behind its rows.
+        batch {
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero, ColorMatrix(FloatArray(20) { it.toFloat() }))
+            picture(photo, Rect(60f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+        }
+        assertEquals("I2", commands())
+        val filter = frame.images.data
+        assertEquals(-2f, filter[ImageInstance.TINT])
+        assertEquals(
+            listOf(0f, 1f, 2f, 3f, 5f, 6f, 7f, 8f, 10f, 11f, 12f, 13f, 15f, 16f, 17f, 18f, 4f, 9f, 14f, 19f),
+            (0 until 20).map { filter[ImageInstance.FILTER + it] },
+        )
+        assertEquals(listOf(-1f, 0f), listOf(ImageInstance.TINT, ImageInstance.FILTER + 19).map { filter[at + it] })
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.kpui.gpu
 
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.DrawOp
 import dev.kpui.Edges
@@ -492,6 +493,21 @@ class PipelinesTest {
             popLayer()
         }
         assertEquals(0, tinted.skipped)
+        val filtered = check("filtered-images", 320, 200) {
+            // Its colours changed, over a ground that shows through where it is clear.
+            quad(Rect(0f, 0f, 160f, 200f), Corners.Zero, rgb(0xFFE08A))
+            picture(photo, Rect(10f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.Grayscale)
+            picture(photo, Rect(90.5f, 10.25f, 150f, 110f), Rect(0f, 0f, 64f, 48f), Corners.all(16f), ColorMatrix.Sepia)
+            picture(photo, Rect(250f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.hue(140f))
+            picture(photo, Rect(250f, 70f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.contrast(0.6f).then(ColorMatrix.warmth(1f)))
+            // The clear parts come out solid, and the solid ones clear.
+            val turned = ColorMatrix.Identity.toFloatArray().also { it[18] = -1f; it[19] = 1f; it[4] = 0.5f }
+            picture(photo, Rect(90f, 130f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.all(12f), ColorMatrix(turned))
+            pushLayer(0.5f)
+            picture(photo, Rect(10f, 130f, 64f, 48f), Rect(32f, 0f, 32f, 48f), Corners.all(6f), ColorMatrix.Invert)
+            popLayer()
+        }
+        assertEquals(0, filtered.skipped)
         // All of them one image: one draw call, but for the layer, whose opacity they take.
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(listOf(GpuFrame.DRAW_IMAGES), kinds.distinct())

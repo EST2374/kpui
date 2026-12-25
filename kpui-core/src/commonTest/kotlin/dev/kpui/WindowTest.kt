@@ -2962,6 +2962,18 @@ class WindowTest {
     }
 
     @Test
+    fun aViewCanReadHowDenseTheScreenIs() {
+        val densities = ArrayList<Float>()
+        val (window, _) = open(CountingView { div { densities.add(windowDensity()) } })
+        window.draw(300f, 200f, scale = 2f)
+        window.draw(300f, 200f, scale = 2f)
+        assertEquals(listOf(1f, 2f), densities)
+        assertEquals(2f, window.info.density)
+        assertEquals(1f, windowDensity(), "outside a window's frame")
+        window.dispose()
+    }
+
+    @Test
     fun aViewThatReadsTheSizeClassRendersOnlyWhenItChanges() {
         val classes = ArrayList<SizeClass>()
         val reader = CountingView { div { classes.add(windowSizeClass()) } }

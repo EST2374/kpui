@@ -2,6 +2,7 @@ package dev.kpui.gpu
 
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.Finish
 import dev.kpui.FinishLight
@@ -475,16 +476,38 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         ) = picture(
             image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent, null,
         )
 
-        /** A transparent [tint] stands for the image's own colours. */
         override fun picture(
             image: Image,
             x: Float, y: Float, width: Float, height: Float,
             sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
             tint: Color,
+        ) = picture(
+            image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+            topLeft, topRight, bottomRight, bottomLeft, tint, null,
+        )
+
+        override fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            filter: ColorMatrix,
+        ) = picture(
+            image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent, filter,
+        )
+
+        /** A transparent [tint] stands for the image's own colours, or what [filter] makes of them. */
+        private fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            tint: Color, filter: ColorMatrix?,
         ) {
             if (width <= 0f || height <= 0f || sourceWidth <= 0f || sourceHeight <= 0f) return
             val s = scale
@@ -509,12 +532,21 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             writeClip(d, at + ImageInstance.CLIP_RECT)
             if (tint.isTransparent) {
                 d[at + ImageInstance.OPACITY] = 1f
-                d[at + ImageInstance.TINT] = -1f; d[at + ImageInstance.TINT + 1] = 0f; d[at + ImageInstance.TINT + 2] = 0f
+                d[at + ImageInstance.TINT] = if (filter == null) -1f else -2f; d[at + ImageInstance.TINT + 1] = 0f; d[at + ImageInstance.TINT + 2] = 0f
             } else {
                 d[at + ImageInstance.OPACITY] = tint.alpha / 255f
                 d[at + ImageInstance.TINT] = tint.red / 255f
                 d[at + ImageInstance.TINT + 1] = tint.green / 255f
                 d[at + ImageInstance.TINT + 2] = tint.blue / 255f
+            }
+            val matrix = at + ImageInstance.FILTER
+            if (filter == null) {
+                d.fill(0f, matrix, matrix + 20)
+            } else {
+                for (row in 0 until 4) {
+                    for (column in 0 until 4) d[matrix + row * 4 + column] = filter[row, column]
+                    d[matrix + 16 + row] = filter[row, 4]
+                }
             }
         }
 

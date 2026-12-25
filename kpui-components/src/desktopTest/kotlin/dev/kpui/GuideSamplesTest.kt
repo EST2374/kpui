@@ -215,6 +215,16 @@ class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View(
     }
 }
 
+class PhotoLook(val photo: Image) : View() {
+    private var light by state(0f)
+
+    override fun render() = div {
+        col(); gap(2)
+        img(photo) { colorFilter(ColorMatrix.Sepia.fade(0.6f).then(ColorMatrix.brightness(light))) }
+        slider(light, -0.5f..0.5f) { light = it }
+    }
+}
+
 // --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
 
 class OrderCard : View() {
@@ -870,6 +880,20 @@ class GuideSamplesTest {
         window.click(48f, 48f)
         window.advance(100)
         assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
+        window.dispose()
+    }
+
+    @Test
+    fun thePhotoIsBrownedAndTheSliderLightensIt() {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(96, 96)
+        surface.canvas.clear(0xFF808080.toInt())
+        val window = HeadlessWindow(96, 140) { PhotoLook(Image(96, 96, surface.makeImageSnapshot())) }
+        fun colour() = Color(ImageIO.read(ByteArrayInputStream(window.renderPng())).getRGB(48, 48))
+        val look = ColorMatrix.Sepia.fade(0.6f)
+        assertEquals(look.apply(rgb(0x808080)), colour())
+        val slider = window.find { it.key != null && it.bounds.y >= 96f }.first().bounds
+        window.click(slider.x + slider.width - 1f, slider.y + slider.height / 2f)
+        assertTrue(colour().red > look.apply(rgb(0x808080)).red + 60, "${colour()}")
         window.dispose()
     }
 

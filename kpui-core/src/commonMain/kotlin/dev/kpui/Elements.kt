@@ -628,6 +628,7 @@ class Img(val image: Image) : Element(), Styled {
     private var fit = ObjectFit.Cover
     private var tint: Color? = null
     private var tintsAsText = false
+    private var filter: ColorMatrix? = null
 
     fun fit(value: ObjectFit): Img = apply { fit = value }
 
@@ -644,6 +645,14 @@ class Img(val image: Image) : Element(), Styled {
     /** [tint] with the colour of the text around it, as an [icon] has it. */
     fun tint(): Img = apply { tintsAsText = true }
 
+    /**
+     * Draws the image with its colours changed by [matrix], or as it is with `null`: a photo's
+     * filter or its brightness, a map's tiles in the dark. The renderer changes them as it
+     * draws, in every frame; the image keeps its pixels. A [tint] leaves no colours to change
+     * and wins over it.
+     */
+    fun colorFilter(matrix: ColorMatrix?): Img = apply { filter = matrix }
+
     override val kind: String get() = "img"
 
     override fun describe(into: MutableList<String>) {
@@ -652,6 +661,7 @@ class Img(val image: Image) : Element(), Styled {
         into.add("style=$style")
         into.add("fit=$fit")
         if (tintsAsText) into.add("tint=text") else tint?.let { into.add("tint=$it") }
+        filter?.let { into.add("colorFilter=$it") }
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
@@ -665,7 +675,7 @@ class Img(val image: Image) : Element(), Styled {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
-        paintImage(image, bounds, fit, null, cx, tint)
+        paintImage(image, bounds, fit, null, cx, tint, filter)
     }
 
 }
@@ -681,9 +691,18 @@ internal fun imageSize(w: Float, h: Float, knownW: Float?, knownH: Float?, avail
 
 /**
  * Draws [image] into [bounds] as [fit] says, with rounded corners: [radii], or the style's of
- * the drawn area when `null`. With a [tint] it is the image's shape in that colour.
+ * the drawn area when `null`. With a [tint] it is the image's shape in that colour, else its
+ * colours go through [filter] where there is one.
  */
-internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window, tint: Color? = null) {
+internal fun Element.paintImage(
+    image: Image,
+    bounds: Rect,
+    fit: ObjectFit,
+    radii: Corners?,
+    cx: Window,
+    tint: Color? = null,
+    filter: ColorMatrix? = null,
+) {
     if (image.width == 0 || image.height == 0) return
     val iw = image.width.toFloat()
     val ih = image.height.toFloat()
@@ -705,7 +724,11 @@ internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radi
         }
     }
     val corners = radii ?: (this as Styled).style.radii.clampTo(target.width, target.height)
-    if (tint == null) cx.scene.picture(image, target, source, corners) else cx.scene.picture(image, target, source, corners, tint)
+    when {
+        tint != null -> cx.scene.picture(image, target, source, corners, tint)
+        filter != null -> cx.scene.picture(image, target, source, corners, filter)
+        else -> cx.scene.picture(image, target, source, corners)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -901,10 +924,13 @@ class PaintScope internal constructor(
      * moved. What lies outside the canvas is drawn too; clip the element around it
      * (`overflowHidden()`) where that shows.
      */
-    fun image(image: Image, bounds: Rect) {
+    fun image(image: Image, bounds: Rect) = image(image, bounds, ColorMatrix.Identity)
+
+    /** [image] in [bounds] with its colours changed by [filter], as [Img.colorFilter] has it. */
+    fun image(image: Image, bounds: Rect, filter: ColorMatrix) {
         if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
         val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
-        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f), filter)
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {

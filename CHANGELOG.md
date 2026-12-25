@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `ColorMatrix` and `img(photo) { colorFilter(ColorMatrix.Sepia) }`, also for loaded and
+  animated pictures and in a `canvas`: a photo's filters and its sliders for light and colour,
+  drawn by every renderer without making new pixels. `Scene.picture` and `SceneVisitor.picture` take
+  one too.
+- `kpui-core`: `windowDensity()` beside `windowSize()`, how many of the screen's pixels a logical one
+  is, for what is loaded in pixels.
 - `kpui-core`: `Div.touchOutset(...)` lets an element take input around its box too, for a small
   icon or the gaps in a row of keys: a gap goes to the nearest, and a box beside it keeps its own.
 - `kpui-core`: `Placement.Fill` for a popover over the whole window; `kpui-components`: `page`, a

@@ -27,7 +27,7 @@ data class Breakpoints(val medium: Float = 600f, val expanded: Float = 840f) {
 /**
  * What a window tells the views it shows about itself, as state: a view that reads a property
  * in `render` renders again when, and only when, that property changes. Views get it with
- * [windowSize], [windowSizeClass] and [windowActive]; handlers through [Window.info].
+ * [windowSize], [windowSizeClass], [windowDensity] and [windowActive]; handlers through [Window.info].
  */
 class WindowInfo internal constructor() {
     // One entity each: a view depends on the entities whose state it read, so one that reads
@@ -35,6 +35,7 @@ class WindowInfo internal constructor() {
     private val sizeHolder = Holder(Size(0f, 0f))
     private val classHolder = Holder(SizeClass.Compact)
     private val activeHolder = Holder(true)
+    private val densityHolder = Holder(1f)
 
     /** The window's size in logical pixels. A view that reads it renders on every resize. */
     val size: Size get() = sizeHolder.value
@@ -51,16 +52,23 @@ class WindowInfo internal constructor() {
      */
     val isActive: Boolean get() = activeHolder.value
 
+    /**
+     * How many of the screen's pixels a logical one is ([Window.scale]). A view that reads it
+     * renders when the window comes to a screen with another one.
+     */
+    val density: Float get() = densityHolder.value
+
     internal fun update(active: Boolean) {
         activeHolder.value = active
     }
 
-    internal fun update(width: Float, height: Float, breakpoints: Breakpoints) {
+    internal fun update(width: Float, height: Float, density: Float, breakpoints: Breakpoints) {
+        densityHolder.value = density
         sizeHolder.value = Size(width, height)
         classHolder.value = breakpoints.classOf(width)
     }
 
-    internal fun owns(entity: Entity): Boolean = entity === sizeHolder || entity === classHolder
+    internal fun owns(entity: Entity): Boolean = entity === sizeHolder || entity === classHolder || entity === densityHolder
 
     private class Holder<T>(initial: T) : Entity() {
         var value: T by state(initial)
@@ -124,3 +132,14 @@ fun windowSizeClass(): SizeClass = currentInfo().sizeClass
  * instance; the view renders again when it changes. Outside a window's frame it is `true`.
  */
 fun windowActive(): Boolean = currentInfo().isActive
+
+/**
+ * How many of the screen's pixels a logical one is, in the window that is rendering the view: 1 on
+ * a plain desktop screen, 2 on a sharp one, about 3 on a phone. Lengths in kpui are logical and
+ * need no such factor. It is for what is made or fetched in pixels: whether a sharper map tile is
+ * worth loading, how large a picture to ask a server for.
+ *
+ * A view that reads it renders again when the window is moved to a screen with another density.
+ * Outside a window's frame it is 1.
+ */
+fun windowDensity(): Float = currentInfo().density

@@ -446,9 +446,28 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 return (top * (1f - wy) + low * wy) * k
             }
             val a = sample(3)
+            if (red < -1f) {
+                filtered(d, at + ImageInstance.FILTER, sample(0) / cover, sample(1) / cover, sample(2) / cover, a / cover, cover, target, pixel)
+                return@forPixels
+            }
             if (a <= 0f) return@forPixels
             if (red < 0f) blend(target, pixel, sample(0), sample(1), sample(2), a) else blend(target, pixel, red * a, green * a, blue * a, a)
         }
+    }
+
+    /**
+     * Blends a pixel of an image, [r], [g] and [b] multiplied with its alpha [a], after it went
+     * through the colour matrix at [m] of [d]: that is for plain colours, so the alpha is taken
+     * out before and put in again.
+     */
+    private fun filtered(d: FloatArray, m: Int, r: Float, g: Float, b: Float, a: Float, cover: Float, target: IntArray, pixel: Int) {
+        val plain = if (a > 0f) 1f / a else 0f
+        fun channel(row: Int): Float {
+            val at = m + 4 * row
+            return ((d[at] * r + d[at + 1] * g + d[at + 2] * b) * plain + d[at + 3] * a + d[m + 16 + row]).coerceIn(0f, 1f)
+        }
+        val alpha = channel(3) * cover
+        if (alpha > 0f) blend(target, pixel, channel(0) * alpha, channel(1) * alpha, channel(2) * alpha, alpha)
     }
 
     // -----------------------------------------------------------------------------------------

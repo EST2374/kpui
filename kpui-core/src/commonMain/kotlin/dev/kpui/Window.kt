@@ -1286,7 +1286,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val resized = width != this.width || height != this.height
         val rescaled = scale != this.scale
         if (resized) bounds = Rect(0f, 0f, width, height)
-        info.update(width, height, Kpui.breakpoints)
+        info.update(width, height, scale, Kpui.breakpoints)
         // Less room than before, by a smaller window or more system UI over it (the soft keyboard
         // opening): what has focus may have gone out of view, and comes back.
         val area = SystemAppearance.safeArea

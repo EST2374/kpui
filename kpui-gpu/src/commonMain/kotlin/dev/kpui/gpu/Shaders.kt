@@ -321,13 +321,14 @@ fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
-// and the colour of a tinted image, whose red is negative for one in its own colours.
+// Images: 11 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+// and the colour of a tinted image, whose red is -1 for one in its own colours and -2 for one
+// that goes through the colour matrix in the last five: four rows, then what is added.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
 fn image_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
-    let b = instances[i * 6u];
+    let b = instances[i * 11u];
     return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
 }
 
@@ -337,7 +338,7 @@ fn image_texel(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
 
 @fragment
 fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
-    let base = input.instance * 6u;
+    let base = input.instance * 11u;
     let p = input.position.xy;
     let b = instances[base];
     let source = instances[base + 1u];
@@ -357,8 +358,19 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    let color = mix(top, low, w.y) * cover;
+    let texel = mix(top, low, w.y);
     let tint = instances[base + 5u].yzw;
+    if (tint.x < -1.5) {
+        // The matrix is for plain colours: the alpha is taken out before and put in again.
+        let plain = vec4<f32>(select(vec3<f32>(0.0), texel.rgb / texel.a, texel.a > 0.0), texel.a);
+        let rows = vec4<f32>(
+            dot(instances[base + 6u], plain), dot(instances[base + 7u], plain),
+            dot(instances[base + 8u], plain), dot(instances[base + 9u], plain),
+        );
+        let changed = clamp(rows + instances[base + 10u], vec4<f32>(0.0), vec4<f32>(1.0));
+        return vec4<f32>(changed.rgb * changed.a, changed.a) * cover;
+    }
+    let color = texel * cover;
     return select(vec4<f32>(tint * color.a, color.a), color, tint.x < 0.0);
 }
 

@@ -145,6 +145,7 @@ public final class dev/kpui/gpu/ImageInstance {
 	public static final field BOUNDS I
 	public static final field CLIP_RADII I
 	public static final field CLIP_RECT I
+	public static final field FILTER I
 	public static final field INSTANCE Ldev/kpui/gpu/ImageInstance;
 	public static final field OPACITY I
 	public static final field RADII I
