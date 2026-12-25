@@ -100,6 +100,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = text
         saved = text
         folds = emptyList()
+        bookmarks = emptyList()
         selections = listOf(Selection(0))
         primaryIndex = 0
         undoStack.clear()
@@ -906,7 +907,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     private fun restore(text: Rope, selections: List<Selection>, primary: Int, fromOffset: Int) {
         val before = rope
         rope = text
-        moveFolds(before, null)
+        moveMarks(before, null)
         this.selections = selections
         primaryIndex = primary
         openFoldsAtSelections()
@@ -1128,7 +1129,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = applyEdits(rope, edits)
         selections = after
         composing = next
-        moveFolds(before, edits)
+        moveMarks(before, edits)
         version++
         onEdit?.invoke(before, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
@@ -1148,7 +1149,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = composeBefore
         selections = composeBeforeSelections
         primaryIndex = composeBeforePrimary
-        moveFolds(before, null)
+        moveMarks(before, null)
         version++
         onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
@@ -1208,7 +1209,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = applyEdits(rope, edits)
         composing = IntArray(ranges.size) { mapThrough(ranges[it], edits) }
         selections = moved
-        moveFolds(beforeRope, edits)
+        moveMarks(beforeRope, edits)
         version++
         onEdit?.invoke(beforeRope, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
@@ -1379,6 +1380,33 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         folds = emptyList()
         version++
         return true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bookmarks
+    // -----------------------------------------------------------------------------------------
+
+    /** The marked lines (IntelliJ's F11), sorted; they go along with what is written before them. */
+    var bookmarks: List<Int> = emptyList()
+        private set
+
+    /** Marks [line], or takes its mark away. */
+    fun toggleBookmark(line: Int) {
+        if (line !in 0 until rope.lineCount) return
+        bookmarks = if (line in bookmarks) bookmarks - line else (bookmarks + line).sorted()
+        version++
+    }
+
+    /** Marks the lines that [marks] mean in this text and no others; one that is gone keeps its number. */
+    fun setBookmarks(marks: List<Bookmark>) {
+        bookmarks = linesOf(marks, rope)
+        version++
+    }
+
+    // What belongs to places in the text goes along with a change made in [before].
+    private fun moveMarks(before: Rope, edits: List<Edit>?) {
+        moveFolds(before, edits)
+        if (bookmarks.isNotEmpty()) bookmarks = moveLines(bookmarks, before, rope, edits)
     }
 
     // Moves the folds along with [edits] made in [before] (null: the text was replaced at once,
@@ -1584,7 +1612,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val beforeSelections = selections
         val beforePrimary = primaryIndex
         rope = applyEdits(rope, changes)
-        moveFolds(before, changes)
+        moveMarks(before, changes)
         putSelections(after, primary)
         lastEditOffset = selections[primaryIndex].head
         lastEditTime = clock()

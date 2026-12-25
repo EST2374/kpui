@@ -3039,6 +3039,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
     for problems, completion, usages and renaming, also in a folder without a build file
     (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
+  - [x] Bookmarks: F11, or the menu of the code, marks the caret's line with a ribbon in the
+    gutter; Shift+F11 lists the marked lines of all files, open or not, by what they say.
+    A mark goes along with its line, also when the line is moved or another program changes
+    the file, and outlives a restart (`Bookmarks`, `IdeSession`). Pictures
+    `ide-bookmarks`, `ide-bookmarks-gutter`.
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

@@ -123,6 +123,8 @@ class CodeColors(
     val addedName: Color = rgb(0x22764A),
     /** The name of a new file that Git does not know. */
     val untrackedName: Color = rgb(0xA4502A),
+    /** The ribbon beside a marked line. */
+    val bookmark: Color = rgb(0x3B5A99),
 ) {
     /** The colour of the name of a file that differs from the last commit by [change]. */
     fun of(change: GitChange): Color = when (change) {
@@ -177,6 +179,7 @@ class CodeColors(
             fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
             added = rgb(0x4E8F64), changed = rgb(0x4B7DB5), removed = rgb(0x7D838C),
             changedName = rgb(0x7CB0E8), addedName = rgb(0x6CC894), untrackedName = rgb(0xE0946E),
+            bookmark = rgb(0xA3B4E8),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -772,6 +775,7 @@ class CodeView : View() {
             EditCommand.NextChange -> goToChange(forward = true)
             EditCommand.PreviousChange -> goToChange(forward = false)
             EditCommand.RollbackLines -> rollbackLines()
+            EditCommand.ToggleBookmark -> doc.toggleBookmark(doc.rope.lineOf(doc.primary.head))
         }
         refresh(reveal = true)
     }
@@ -977,6 +981,7 @@ class CodeView : View() {
         val semantic = semanticTokens
         val overlaid = Tokens()
         val changed = lineChanges()
+        val bookmarks = doc.bookmarks
         val open = conflicts()
         val here = conflictAtCaret()
         val runs = onRun
@@ -1032,6 +1037,11 @@ class CodeView : View() {
                         },
                     )
                     if (worst == Severity.Error.ordinal) semibold()
+                }
+                // What a fold hides is marked at its row, as a change is.
+                if (bookmarks.isNotEmpty()) {
+                    val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
+                    if (bookmarks.any { it in line..last }) bookmarkRibbon(this, authorsWidth, colors)
                 }
                 // The arrow that folds the block opening on the line, or opens the row's folds.
                 val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
@@ -2526,6 +2536,9 @@ class CodeView : View() {
                 edits(EditCommand.Reformat, mnemonic = 'f')
                 if (tokenizer.lineComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
+            separator()
+            val marked = document.rope.lineOf(document.primary.head) in document.bookmarks
+            edits(EditCommand.ToggleBookmark, if (marked) "Remove bookmark" else "Add bookmark", mnemonic = 'b')
             val run = onRun
             val place = if (run == null) null else runPlaceAtCaret()
             if (run != null && place != null) {
@@ -3820,6 +3833,16 @@ class CodeView : View() {
         }
     }
 
+    // The ribbon left of a marked line's number, where the run arrows leave room.
+    private fun bookmarkRibbon(row: Div, x: Float, colors: CodeColors) {
+        val ribbon = Canvas {
+            path(Path().moveTo(0f, 0f).lineTo(width, 0f).lineTo(width, height).lineTo(width / 2f, height - 3f).lineTo(0f, height).close(), fill = colors.bookmark)
+        }
+        ribbon.absolute(); ribbon.left((x + 2f).px); ribbon.top(((lineHeight - RIBBON_HEIGHT) / 2f).px)
+        ribbon.w(RIBBON_WIDTH.px); ribbon.h(RIBBON_HEIGHT.px)
+        row.add(ribbon)
+    }
+
     // The gutter's column of arrows: down where a block can fold, right where a row has folds.
     private fun foldMarker(row: Div, line: Int, foldable: Boolean, folded: Boolean, colors: CodeColors): Div {
         val marker = Div()
@@ -4017,6 +4040,9 @@ class CodeView : View() {
         // Between a line's number and the column of fold arrows, and that column's width.
         const val NUMBER_GAP = 4f
         const val FOLD_WIDTH = 14f
+
+        const val RIBBON_WIDTH = 7f
+        const val RIBBON_HEIGHT = 11f
 
         // The authors of the lines are smaller than the text, and long names cut off.
         const val AUTHOR_SIZE = 0.85f

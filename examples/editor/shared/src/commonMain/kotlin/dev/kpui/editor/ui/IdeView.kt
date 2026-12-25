@@ -2,7 +2,9 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
+import dev.kpui.editor.model.Bookmark
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.FileBookmark
 import dev.kpui.editor.model.CSharpCode
 import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.CsClass
@@ -233,6 +235,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var recentOpen: Boolean by state(false)
         private set
 
+    /** Whether the marked lines of the project are listed, to go to one (Shift+F11). */
+    var bookmarksOpen: Boolean by state(false)
+        private set
+
     /** Whether Go to Line (Ctrl+G) asks for a line. */
     var goToLineOpen: Boolean by state(false)
         private set
@@ -314,11 +320,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var everywhereQuery by state("")
     private var structureQuery by state("")
     private var recentQuery by state("")
+    private var bookmarkQuery by state("")
     private var lineQuery by state("")
 
     private val groupList = arrayListOf(OpenFiles())
     private val tabViews = arrayListOf(Tabs(0), Tabs(1))
     private val editors = HashMap<String, EditorView>()
+
+    // The marked lines of the files that have no editor; an open file's go along with its text.
+    private val closedBookmarks = HashMap<String, List<Bookmark>>()
     private val status = StatusBar()
     private var indexStale = true
 
@@ -761,7 +771,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val line = rope.lineOf(head)
             carets[path] = IdeSession.Caret(line, head - rope.lineStart(line))
         }
-        return IdeSession(root, paths, files.activePath, carets, runs)
+        return IdeSession(root, paths, files.activePath, carets, runs, bookmarks().groupBy({ it.path }, { it.mark }))
     }
 
     /** The undo histories of the open files that have one, by path, to [restore] after a restart. */
@@ -776,6 +786,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * and their undo [histories] where the files are still as they were.
      */
     fun restore(session: IdeSession, histories: Map<String, String> = emptyMap()) {
+        closedBookmarks.putAll(session.bookmarks)
         for (path in session.files) {
             open(path)
             histories[path]?.let { editors[path]?.restoreHistory(it) }
@@ -880,6 +891,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 tell(editor, path)
                 apply(settings, editor)
                 editor.open(path)
+                closedBookmarks.remove(path)?.let { editor.restoreBookmarks(it) }
             }
         }
         watchOpenFiles()
@@ -1060,6 +1072,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val files = groupList.getOrNull(group) ?: return
         val path = files.close(index) ?: return
         val editor = editors.remove(path)
+        editor?.bookmarks()?.takeIf { it.isNotEmpty() }?.let { closedBookmarks[path] = it }
         editor?.giveUp()
         editor?.disconnect()
         watchOpenFiles()
@@ -1244,6 +1257,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         watchOpenFiles()
         history.moved(from, to)
         recent.moved(from, to)
+        for (path in closedBookmarks.keys.toList()) {
+            PathText.moved(path, from, to)?.let { now -> closedBookmarks.remove(path)?.let { closedBookmarks[now] = it } }
+        }
         selected = selected?.let { PathText.moved(it, from, to) ?: it }
         tabsChanged++
         filesChanged { tree.moved(from, to) }
@@ -1262,6 +1278,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             history.forget(path)
             recent.remove(path)
+            closedBookmarks.keys.removeAll { it == path || PathText.isInside(it, path) }
             val parent = PathText.parent(path) ?: root
             selected = files.activePath ?: parent.takeIf { PathText.isInside(it, root) }
             tree.forget(path)
@@ -1455,6 +1472,38 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         goToFileOpen = false
         goToSymbolOpen = false
         paletteOpen = false
+    }
+
+    /** The marked lines of the project's files, open or not, file by file. */
+    fun bookmarks(): List<FileBookmark> {
+        val all = closedBookmarks + editors.mapValues { (_, editor) -> editor.bookmarks() }
+        return all.keys.sorted().flatMap { path -> all.getValue(path).map { FileBookmark(path, it) } }
+    }
+
+    /** Lists the marked lines, as Shift+F11 does. */
+    fun openBookmarks() {
+        bookmarkQuery = ""
+        bookmarksOpen = true
+        goToFileOpen = false
+        goToSymbolOpen = false
+        paletteOpen = false
+    }
+
+    /** Opens the file of [bookmark] and puts the caret on its line; a jump that Back returns from. */
+    fun goTo(bookmark: FileBookmark) {
+        currentPlace()?.let { history.jumped(it, Place(bookmark.path)) }
+        open(bookmark.path, record = false)
+        editors[bookmark.path]?.revealBookmark(bookmark.mark)
+    }
+
+    /** Takes the mark of [bookmark] away, as Delete does in the list. */
+    fun remove(bookmark: FileBookmark) {
+        val left = (editors[bookmark.path]?.bookmarks() ?: closedBookmarks[bookmark.path].orEmpty()) - bookmark.mark
+        val editor = editors[bookmark.path]
+        if (editor != null) editor.restoreBookmarks(left)
+        else if (left.isEmpty()) closedBookmarks.remove(bookmark.path)
+        else closedBookmarks[bookmark.path] = left
+        tabsChanged++
     }
 
     /** Asks for a line to go to in the file in front, as Ctrl+G does. */
@@ -1816,6 +1865,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
+            bookmarkList(this)
             goToLine(this)
             namePrompt(this)
             deleteDialog(this)
@@ -1843,6 +1893,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<EditAction> { activeEditor?.code?.edit(it.command) }
             onAction<GoToLine> { openGoToLine() }
             onAction<RecentFilesAction> { openRecent() }
+            onAction<ShowBookmarks> { openBookmarks() }
             onAction<NavigateBack> { goBack() }
             onAction<NavigateForward> { goForward() }
             onAction<LastEditLocation> { goToLastEdit() }
@@ -1969,6 +2020,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
+            bookmarkList(this)
             goToLine(this)
             namePrompt(this)
             deleteDialog(this)
@@ -2352,6 +2404,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(NavigateBack, mnemonic = 'b')
                 action(NavigateForward, mnemonic = 'w')
                 action(LastEditLocation)
+                separator()
+                action(EditAction(EditCommand.ToggleBookmark), mnemonic = 'k')
+                action(ShowBookmarks, label = "Bookmarks…", mnemonic = 'm')
                 separator()
                 action(GoToBracket)
                 action(EditAction(EditCommand.NextProblem), mnemonic = 'n')
@@ -3616,6 +3671,87 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         val folder = match.file.relative.dropLast(match.file.name.length).trimEnd('/')
                         if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); textSize(12.px); maxLines(1) }
                         onClick { pick(match) }
+                    }
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    /** The marked lines of all files, as IntelliJ's Shift+F11 lists them: what each says, and where it is. */
+    private fun bookmarkList(box: Div) {
+        val open = bookmarksOpen
+        val query = bookmarkQuery
+        box.popover(open, onClose = { bookmarksOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            tabsChanged
+            val prefix = root.trimEnd('/', '\\') + "/"
+            val all = if (open) bookmarks() else emptyList()
+            val shown = all.filter { it.mark.text.contains(query, ignoreCase = true) || it.path.removePrefix(prefix).contains(query, ignoreCase = true) }
+            val pick = { bookmark: FileBookmark ->
+                bookmarksOpen = false
+                goTo(bookmark)
+            }
+            id("bookmarks")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(620f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label("Bookmarks")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    else -> event.propagate()
+                }
+            }
+            text("Bookmarks") { px(6.px); pt(2.px); textSize(12.px); medium(); textColor(palette.textMuted) }
+            textField(query, "Text or file name", style = { id("bookmarkQuery"); onSubmit { shown.firstOrNull()?.let(pick) } }) { bookmarkQuery = it }
+            div {
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
+                if (shown.isEmpty()) {
+                    // How to make one, for who opens the empty list first.
+                    val key = keysOf(EditAction(EditCommand.ToggleBookmark))
+                    text(if (all.isNotEmpty()) "No matching bookmark" else if (phone || key.isEmpty()) "No line is marked yet. The menu of the code adds a bookmark" else "No line is marked yet. $key marks the line of the caret") {
+                        px(10.px); py(8.px); textColor(palette.textMuted)
+                    }
+                }
+                for ((i, bookmark) in shown.withIndex()) {
+                    val place = "${bookmark.path.removePrefix(prefix)}:${bookmark.mark.line + 1}"
+                    div {
+                        id("bookmark:$place")
+                        row(); itemsCenter(); gap(12.px); h(if (phone) 52.px else 30.px); pl(10.px); pr(4.px); rounded(4.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem); label("${bookmark.mark.text}, $place")
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        onKeyDown { event ->
+                            if (event.key != Keys.Delete) {
+                                event.propagate()
+                            } else {
+                                // The row goes, and the keys go on in the one that takes its place.
+                                if (i < shown.lastIndex) event.window.focusNext() else event.window.focusPrevious()
+                                remove(bookmark)
+                            }
+                        }
+                        div {
+                            if (phone) { col(); gap(2.px) } else { row(); itemsCenter(); gap(12.px) }
+                            flex1(); minW(0.px)
+                            text(bookmark.mark.text.ifEmpty { "Empty line" }) {
+                                if (!phone) flex1()
+                                minW(0.px); maxLines(1); fontFamily("monospace"); textSize(12.px)
+                                if (bookmark.mark.text.isEmpty()) textColor(palette.textMuted)
+                            }
+                            text(place.substringAfterLast('/')) { if (!phone) shrink0(); maxLines(1); textColor(palette.textMuted); textSize(12.px) }
+                        }
+                        iconButton(Icons.Close, "Remove bookmark") {
+                            size(if (phone) 44.px else 24.px); p(if (phone) 13.px else 5.px); textColor(palette.textMuted)
+                            // Down goes from row to row; Delete is this button's key.
+                            focusable(false)
+                            onClick { remove(bookmark) }
+                        }
+                        onClick { pick(bookmark) }
                     }
                 }
             }
