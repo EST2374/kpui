@@ -36,6 +36,9 @@ import kotlin.js.Promise
  * without a network once it was open with one ([keepForOffline]), and it can be installed
  * (`manifest.webmanifest`): then the system offers it for the files named there ([WebStart.followLaunches]).
  *
+ * `?repo=github.com/owner/name` in the address opens that public repository, only to be read, so
+ * that a page can link to it or to a file in it ([WebStart.openRepository]).
+ *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
  * on the CPU.
@@ -60,7 +63,9 @@ fun main() {
             bench.onProjectChange = { root -> setTitle(if (root == null) "kpui Editor" else "${PathText.name(root)} — kpui Editor") }
             bench.doubleShift = true
             bench.onOpenUrl = ::openAddress
-            bench.start(firstPlan(fs, bench, start))
+            val repository = askedRepository()
+            bench.start(if (repository == null) firstPlan(fs, bench, start) else StartPlan(null, emptyList(), emptyList(), emptyList()))
+            if (repository != null) start.openRepository(repository)
             start.followLaunches()
             followPage(bench)
             takeKeyboard()
@@ -158,6 +163,9 @@ private fun listen(onHide: () -> Unit, onShow: () -> Unit, holds: () -> Boolean,
 private fun scriptBase(): String = js(
     "(document.querySelector('script[src*=\"kpui-editor.js\"]')?.src || location.href).replace(/[^/]*([?#].*)?$/, '')",
 )
+
+/** The repository that the page's address asks for, or null. */
+private fun askedRepository(): String? = js("new URLSearchParams(location.search).get('repo') || null")
 
 private fun fetchJson(url: String): Promise<JsAny> = js("fetch(url).then(r => r.json())")
 
