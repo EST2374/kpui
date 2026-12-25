@@ -22,7 +22,7 @@ workaround in the example that hides the gap.
 - [x] H5 Home pages with an icon grid (ahead of I4)
 - [x] H6 Drag and drop (ahead of K1)
 - [x] H7 Folders · Depends on: H6
-- [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
+- [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
 - [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps in the drawer still open
@@ -310,7 +310,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   cells under it take no app, and apps that make room skip them. Saved as a `widgets clock:page:row`
   line; a layout from before puts it on the first page with two free rows. The settings choose
   its alignment (left or centred) and size.
-- **Done, but for resizing.** Android's own widgets: the edit bar's "Widgets" opens a picker
+- **Done.** Android's own widgets: the edit bar's "Widgets" opens a picker
   over `getInstalledProviders()` (icon, app, size in cells). A pick binds the widget with
   `bindAppWidgetIdIfAllowed`, else the system's `ACTION_APPWIDGET_BIND` dialog asks the user,
   then the widget's configuration activity runs if it has one; a "no" anywhere frees the id.
@@ -325,7 +325,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   weather and now-playing samples. Five cases in `LauncherTest`. Checked on the Pixel 8
   emulator: the bind dialog (cancelled), Clock's "Digital" with its configuration, Chrome's
   search bar, dragging, removing (the host's widget count drops), a tap that opens Chrome, a
-  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing.
+  swipe that starts on a widget, the drawer over it, and a restart.
 - **Narrow widgets (2026-12-18, the maintainer's wish for the small weather widget).** A widget
   that asks for fewer columns (`targetCellWidth`) takes only those: a 2×2 stands left, in the
   middle or right, where it is dragged, with apps in the cells beside it. Saved as
@@ -342,6 +342,13 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   widget still blocks: widgets do not push each other. `aClockOverAppsMovesThemAside` and
   `aWidgetWhereAPageIsFullOfAppsLandsNowhere` in `LauncherTest`, screenshot
   `launcher-widget-shove`.
+- **Resizing (2026-12-25).** In the edit mode a widget has a handle in the middle of each side.
+  Pulled, the side follows in whole cells, with a tick for each, and the apps and widgets it
+  meets make room as for a dragged one, while the finger is still down; where the page has no
+  room it stops before. The app decides which sides move and how small the widget gets
+  (`resizeMode`, `minResizeWidth` and `minResizeHeight`), and hears of its size once it has
+  settled. The clock keeps its rows: its size is a setting. Saved as before, by rows and
+  columns. Three cases in `LauncherTest`, screenshot `launcher-widget-resize`.
 - **"Remove page" asks first (2026-12-18).** The same question as for an app or a widget, with
   how many apps and widgets go with the page (`launcher-remove-page`).
 - **The dock stands apart (2026-12-18).** An app may be in the dock and on a page or in a

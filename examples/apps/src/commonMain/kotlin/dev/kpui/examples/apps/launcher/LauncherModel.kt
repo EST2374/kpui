@@ -474,6 +474,22 @@ data class WidgetSpot(
  */
 data class WidgetDrag(val id: String, val at: Point, val over: WidgetSpot?, val removing: Boolean = false)
 
+/** The side of a widget that the user pulls to give it another size. */
+enum class WidgetEdge { Left, Top, Right, Bottom }
+
+/**
+ * The widget [id] being resized by its [edge]: where it was ([from]) and what it covers now
+ * ([to]). It gets no smaller than [leastRows] by [leastCols] cells.
+ */
+data class WidgetResize(
+    val id: String,
+    val edge: WidgetEdge,
+    val from: WidgetSpot,
+    val to: WidgetSpot = from,
+    val leastRows: Int = 1,
+    val leastCols: Int = 1,
+)
+
 /** A page as a widget's landing leaves it: its [cells], and where the widgets it pushed aside go ([moved]). */
 class Arrangement(val cells: List<String?>, val moved: Map<String, WidgetSpot>)
 
@@ -829,6 +845,10 @@ class LauncherModel(
 
     /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
+        private set
+
+    /** The widget being resized in the edit mode, or `null`. */
+    var widgetResize by state<WidgetResize?>(null)
         private set
 
     /**
@@ -1214,9 +1234,9 @@ class LauncherModel(
         var shown = if (current == null || !movesHomeCopy) cells else withoutApp(cells, current.app.id)
         val over = current?.over as? DropSlot.Page
         if (over?.page == index) shown = place(shown, over.index, LANDING, blocked(index)) ?: shown
-        val dragged = widgetDrag?.id
+        val dragged = widgetDrag?.id ?: widgetResize?.id
         val onPage = shownWidgets(index).entries
-        val landing = widgetDrag?.over?.takeIf { it.page == index }
+        val landing = (widgetDrag?.over ?: widgetResize?.to)?.takeIf { it.page == index }
         // The apps and widgets where the widget would land are already moved aside, as for a dragged app.
         if (landing != null) shown = withWidget(landing, except = dragged)?.cells ?: shown
         return shown.mapIndexed { i, id ->
@@ -2066,9 +2086,13 @@ class LauncherModel(
 
     /**
      * The widgets of page [index] as the screen shows them: while a widget is dragged, without
-     * it, and the ones it pushes aside where they would go.
+     * it, one that is resized in its new size, and the ones it pushes aside where they would go.
      */
     fun shownWidgets(index: Int): Map<String, WidgetSpot> {
+        widgetResize?.takeIf { it.to.page == index }?.let { resize ->
+            val onPage = widgets.filterValues { it.page == index } + (resize.id to resize.to)
+            return onPage + withWidget(resize.to, except = resize.id)?.moved.orEmpty()
+        }
         val drag = widgetDrag
         val onPage = widgets.filter { (id, spot) -> spot.page == index && id != drag?.id }
         val landing = drag?.over?.takeIf { it.page == index } ?: return onPage
@@ -2096,6 +2120,53 @@ class LauncherModel(
         editing = true
         draggedOpenPage = -1
         widgetDrag = WidgetDrag(id, at, spot)
+    }
+
+    /** Takes widget [id] by its [edge], to give it another size of at least [leastRows] by [leastCols] cells. */
+    fun startWidgetResize(id: String, edge: WidgetEdge, leastRows: Int = 1, leastCols: Int = 1) {
+        val spot = widgets[id] ?: return
+        if (kids.active || !editing) return
+        widgetResize = WidgetResize(id, edge, spot, leastRows = leastRows.coerceIn(1, spot.rows), leastCols = leastCols.coerceIn(1, spot.cols))
+    }
+
+    /**
+     * The edge that [startWidgetResize] took is [cells] cells to the right of where it was, or
+     * below it (less than 0: to the left, or above). The widget takes that size, or the nearest
+     * one that the page has room for: apps and other widgets move aside as for a dragged one.
+     * Returns whether its size changed.
+     */
+    fun resizeWidget(cells: Int): Boolean {
+        val resize = widgetResize ?: return false
+        val from = resize.from
+        // Towards the size it had, which fits.
+        val step = if (cells > 0) -1 else 1
+        var by = cells
+        while (by != 0) {
+            val spot = resized(resize, by)
+            if (spot == from || withWidget(spot, except = resize.id) != null) break
+            by += step
+        }
+        val to = resized(resize, by)
+        if (to == resize.to) return false
+        widgetResize = resize.copy(to = to)
+        return true
+    }
+
+    /** What the widget of [resize] covers with its edge [by] cells further right or down, within the page and its least size. */
+    private fun resized(resize: WidgetResize, by: Int): WidgetSpot {
+        val from = resize.from
+        return when (resize.edge) {
+            WidgetEdge.Right -> from.copy(cols = (from.cols + by).coerceIn(resize.leastCols, grid.columns - from.col))
+            WidgetEdge.Bottom -> from.copy(rows = (from.rows + by).coerceIn(resize.leastRows, grid.rows - from.row))
+            WidgetEdge.Left -> {
+                val col = (from.col + by).coerceIn(0, from.col + from.cols - resize.leastCols)
+                from.copy(col = col, cols = from.col + from.cols - col)
+            }
+            WidgetEdge.Top -> {
+                val row = (from.row + by).coerceIn(0, from.row + from.rows - resize.leastRows)
+                from.copy(row = row, rows = from.row + from.rows - row)
+            }
+        }
     }
 
     /**
@@ -2285,6 +2356,14 @@ class LauncherModel(
 
     /** Lifts the finger: the app lands where [AppDrag.over] says, or goes back. */
     fun drop() {
+        widgetResize?.let { resize ->
+            widgetResize = null
+            val landed = withWidget(resize.to, except = resize.id)
+            if (resize.to == resize.from || landed == null) return
+            changeWidgets(widgets + landed.moved + (resize.id to resize.to))
+            changeLayout(dockIds, pages.mapIndexed { i, p -> if (i == resize.to.page) landed.cells else p })
+            return
+        }
         widgetDrag?.let { widget ->
             widgetDrag = null
             when {
@@ -2373,6 +2452,7 @@ class LauncherModel(
 
     /** Puts the dragged app back where it was, as back does. */
     fun cancelDrag() {
+        widgetResize = null
         if (drag == null && widgetDrag == null) return
         drag = null
         dragInDrawer = false

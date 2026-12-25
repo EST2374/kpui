@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -106,6 +107,13 @@ private const val FOLDER_TOP = 6
  */
 private const val WIDGET_INSET = 14f
 
+/** How far such a band stands from the sides of its cells. */
+private const val WIDGET_MARGIN = 10f
+
+/** The handles at a widget's sides in the edit mode: how long, and how far a finger may miss them. */
+private const val HANDLE = 28f
+private const val HANDLE_REACH = 14f
+
 /** How much of a home page's cell an icon of the usual size fills at most, from side to side. */
 private const val CELL_FILL = 0.72f
 
@@ -134,10 +142,13 @@ private const val DRAWER_ROW_LANDSCAPE = 84f
 private const val RESULT_ROW = 44f
 
 /** What a press on the launcher has turned into, once the finger moved. */
-private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, Ignored }
+private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, WidgetResize, Ignored }
 
 /** An app's or a folder's [icon] as a place to drop an app onto, in the [cell] whose apps make room beside it. */
 private class Onto(val icon: DropSlot, val cell: DropSlot)
+
+/** Where a widget was last shown ([spot]) and where it glides there from. */
+private class WidgetShown(val spot: WidgetSpot, var from: WidgetSpot)
 
 /**
  * A press in progress, kept in the view and not in state: nothing is drawn from it. The press
@@ -150,6 +161,9 @@ private class Press(
     val app: LauncherApp?,
     val source: DragSource?,
     val widget: String?,
+    /** The side of [widget] that the press took, and how large a cell is there. */
+    val edge: WidgetEdge?,
+    val cell: Size,
     val inDrawer: Boolean,
     /** Whether a long press here starts the edit mode: on the home screen, off any app or control. */
     val onFreePlace: Boolean,
@@ -163,6 +177,9 @@ private class Press(
     var last = start
     var longPressed = false
     var gesture = Gesture.None
+
+    /** How many cells the [edge] was moved. */
+    var edgeCells = 0
 
     /** How far sideways the finger was when it began to swipe: the page starts from there, without a jump. */
     var slop = 0f
@@ -275,6 +292,8 @@ class LauncherView(
     // last: an app, a widget, or a control whose long press means nothing.
     private var pressedApp: Pair<LauncherApp, DragSource>? = null
     private var pressedWidget: String? = null
+    private var pressedEdge: WidgetEdge? = null
+    private var pressedCell = Size(0f, 0f)
     private var pressedControl = false
     // The click that follows a drag or a swipe is not a tap (the window drops the one after a
     // long press).
@@ -298,10 +317,9 @@ class LauncherView(
     private val shownAt = HashMap<String, IntArray>()
     private val dockShownAt = HashMap<String, IntArray>()
     private val drawerShownAt = HashMap<String, IntArray>()
-    // The same for widgets: page, row and column as last shown, then the row and column they
-    // glide from, so that a widget another one pushes aside glides like an app (FEEDBACK.md,
-    // launcher: widgets jumped while apps glided).
-    private val widgetShownAt = HashMap<String, IntArray>()
+    // The same for widgets, so that one that another pushes aside, or that gets another size,
+    // glides like an app (FEEDBACK.md, launcher: widgets jumped while apps glided).
+    private val widgetShownAt = HashMap<String, WidgetShown>()
     // Counts the times the glides above ended and their old cells were forgotten: the icons are
     // built again then, without a glide, so that building them anew later starts none. An entity
     // of its own, read by the views that show icons: one of the launcher view's would build them
@@ -380,7 +398,7 @@ class LauncherView(
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
                 model.openFolder != null -> model.closeFolder()
-                model.drag != null || model.widgetDrag != null -> model.cancelDrag()
+                model.drag != null || model.widgetDrag != null || model.widgetResize != null -> model.cancelDrag()
                 model.drawerOpen -> model.closeDrawer()
                 model.editing -> model.stopEditing()
                 else -> model.guide.back()
@@ -1026,10 +1044,7 @@ class LauncherView(
             for (shown in arrayOf(shownAt, dockShownAt, drawerShownAt)) {
                 for (record in shown.values) record[2] = record[1]
             }
-            for (record in widgetShownAt.values) {
-                record[3] = record[1]
-                record[4] = record[2]
-            }
+            for (record in widgetShownAt.values) record.from = record.spot
             glidesEnded.count++
         }
     }
@@ -1132,42 +1147,46 @@ class LauncherView(
     /**
      * Widget [widgetId] at [spot] of page [page]: the clock or a hosted widget, in a box that
      * fills the place its parent gives it. When the widget stood elsewhere on the same page in
-     * the last frame (another widget pushed it aside), it glides over from there, as
-     * [shifting] moves an app; the offset is in parts of its own size, so it needs no
+     * the last frame (another widget pushed it aside, or it was given another size), it glides
+     * over from there, as [shifting] moves an app; the offset is in parts of its own size, so it needs no
      * measurement.
      */
     private fun ParentElement.placedWidget(widgetId: String, page: Int, spot: WidgetSpot, ink: Color) = div {
         // The dragged widget lands where the finger leaves it, not from where it started.
         model.widgetDrag?.let { widgetShownAt.remove(it.id) }
         var record = widgetShownAt[widgetId]
-        if (record == null || record[0] != page || record[1] != spot.row || record[2] != spot.col) {
-            val samePage = record != null && record[0] == page
-            val placed = intArrayOf(
-                page, spot.row, spot.col,
-                if (samePage) record!![1] else spot.row, if (samePage) record!![2] else spot.col,
-            )
-            widgetShownAt[widgetId] = placed
-            record = placed
-            if (placed[3] != spot.row || placed[4] != spot.col) forgetGlidesLater()
+        if (record == null || record.spot != spot) {
+            record = WidgetShown(spot, record?.spot?.takeIf { it.page == page } ?: spot)
+            widgetShownAt[widgetId] = record
+            if (record.from != spot) forgetGlidesLater()
         }
         // Read, so that the widgets are built again once the glides are over.
         glidesEnded.count
-        val dy = (record[3] - spot.row).toFloat() / spot.rows
-        val dx = (record[4] - spot.col).toFloat() / spot.cols
+        val from = record.from
+        var dLeft = (from.col - spot.col).toFloat() / spot.cols
+        var dTop = (from.row - spot.row).toFloat() / spot.rows
+        var dRight = (spot.col + spot.cols - from.col - from.cols).toFloat() / spot.cols
+        var dBottom = (spot.row + spot.rows - from.row - from.rows).toFloat() / spot.rows
+        if (from.rows != spot.rows || from.cols != spot.cols) {
+            // It grows into its new cells. The cells it gave up are the apps' at once: over them
+            // its native view would be hidden (K2).
+            dLeft = dLeft.coerceAtLeast(0f); dTop = dTop.coerceAtLeast(0f)
+            dRight = dRight.coerceAtLeast(0f); dBottom = dBottom.coerceAtLeast(0f)
+        }
         col(); relative(); minH(0.px)
         val inner = Div()
         inner.apply {
             // A new id for every move, so that the glide starts over from the old place.
-            id("at-${record[3]}-${record[4]}")
+            id("at-${from.row}-${from.col}-${from.rows}-${from.cols}")
             absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px); col()
-            if (dx != 0f || dy != 0f) {
+            if (dLeft != 0f || dTop != 0f || dRight != 0f || dBottom != 0f) {
                 animate(0f, SHIFT_MILLIS, Easing.EaseOut, from = 1f) { t ->
-                    left(Fraction(dx * t)); right(Fraction(-dx * t))
-                    top(Fraction(dy * t)); bottom(Fraction(-dy * t))
+                    left(Fraction(dLeft * t)); right(Fraction(dRight * t))
+                    top(Fraction(dTop * t)); bottom(Fraction(dBottom * t))
                 }
             }
         }
-        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId).flex1()
+        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId, page).flex1()
         add(inner)
     }
 
@@ -1195,15 +1214,19 @@ class LauncherView(
      * widget's name while its native view is hidden. A long press starts the edit mode, where it
      * is dragged and taken off like the clock.
      */
-    private fun ParentElement.hostedWidget(id: String) = div {
+    private fun ParentElement.hostedWidget(id: String, page: Int) = div {
         id("widget-$id")
         // The badge sits in this padding, at the corner, beside the widget and not over it: a
         // native view under kpui content is hidden as a whole.
         val inset = WIDGET_INSET
-        col(); relative(); minH(0.px); mx(10.px); p(inset.px)
+        col(); relative(); minH(0.px); mx(WIDGET_MARGIN.px); p(inset.px)
+        val spot = model.shownWidgets(page)[id]
         onMouseDown { event ->
             event.propagate()
             pressedWidget = id
+            if (spot != null) {
+                pressedCell = Size((event.bounds.width + 2 * WIDGET_MARGIN) / spot.cols, event.bounds.height / spot.rows)
+            }
         }
         if (model.drag != null) opacity(0.2f)
         rounded(24.px)
@@ -1220,6 +1243,14 @@ class LauncherView(
             if (info?.sample != null) widgetFace(info)
         }
         if (model.editing) {
+            if (info?.resizesWide != false) {
+                resizeHandle(id, WidgetEdge.Left)
+                resizeHandle(id, WidgetEdge.Right)
+            }
+            if (info?.resizesHigh != false) {
+                resizeHandle(id, WidgetEdge.Top)
+                resizeHandle(id, WidgetEdge.Bottom)
+            }
             val offset = (inset - 24f)
             removeBadge("remove-$id", info?.label ?: "Widget") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
                 .absolute().top(offset.px).left(offset.px)
@@ -1227,6 +1258,35 @@ class LauncherView(
                 cornerBadge("configure-$id", SlidersIcon, "Set up ${info.label}") { model.configureWidget(id) }
                     .absolute().top(offset.px).right(offset.px)
             }
+        }
+    }
+
+    /**
+     * In the edit mode: the handle in the middle of a widget's [edge], which gives it another
+     * size when it is pulled. It is drawn in the widget's padding, beside its native view; the
+     * place that takes the finger reaches further.
+     */
+    private fun ParentElement.resizeHandle(widget: String, edge: WidgetEdge) = div {
+        id("resize-${edge.name.lowercase()}-$widget")
+        val upright = edge == WidgetEdge.Left || edge == WidgetEdge.Right
+        val long = HANDLE + 2 * HANDLE_REACH
+        val wide = WIDGET_INSET + 2 * HANDLE_REACH
+        absolute(); col(); itemsCenter(); justifyCenter()
+        if (upright) {
+            top(Fraction(0.5f)); mt((-long / 2).px); w(wide.px); h(long.px); cursor(Cursor.ResizeHorizontal)
+            if (edge == WidgetEdge.Left) left((-HANDLE_REACH).px) else right((-HANDLE_REACH).px)
+        } else {
+            left(Fraction(0.5f)); ml((-long / 2).px); w(long.px); h(wide.px); cursor(Cursor.ResizeVertical)
+            if (edge == WidgetEdge.Top) top((-HANDLE_REACH).px) else bottom((-HANDLE_REACH).px)
+        }
+        onMouseDown { event ->
+            event.propagate()
+            pressedEdge = edge
+        }
+        val held = model.widgetResize?.let { it.id == widget && it.edge == edge } == true
+        div {
+            if (upright) { w(6.px); h(HANDLE.px) } else { w(HANDLE.px); h(6.px) }
+            roundedFull(); bg(if (held) LauncherColors.Accent else Color.White.withAlpha(0.95f)); border(1.px, Color.Black.withAlpha(0.3f))
         }
     }
 
@@ -2137,6 +2197,7 @@ class LauncherView(
     private fun forgetPressedElement() {
         pressedApp = null
         pressedWidget = null
+        pressedEdge = null
         pressedControl = false
     }
 
@@ -2144,6 +2205,7 @@ class LauncherView(
         swallowClick = false
         val app = pressedApp
         val widget = pressedWidget.takeIf { !model.drawerOpen }
+        val edge = pressedEdge
         val control = pressedControl
         forgetPressedElement()
         val p = Press(
@@ -2152,6 +2214,8 @@ class LauncherView(
             app = app?.first,
             source = app?.second,
             widget = widget.takeIf { app == null },
+            edge = edge.takeIf { app == null && model.editing },
+            cell = pressedCell,
             inDrawer = model.drawerOpen,
             onFreePlace = app == null && widget == null && !control && !model.drawerOpen && model.openFolder == null,
             arriving = model.arriving,
@@ -2208,6 +2272,17 @@ class LauncherView(
         model.startDrag(app, p.source ?: DragSource.Home, at)
     }
 
+    /** Takes [widget] by its [edge]: it gets no smaller than its app says it can be drawn, in cells of [cell]. */
+    private fun startResize(widget: String, edge: WidgetEdge, cell: Size) {
+        val info = model.widgetInfo(widget)
+        val around = 2 * WIDGET_INSET
+        model.startWidgetResize(
+            widget, edge,
+            leastRows = ceil(((info?.leastHeight ?: 0f) + around) / cell.height).toInt(),
+            leastCols = ceil(((info?.leastWidth ?: 0f) + around + 2 * WIDGET_MARGIN) / cell.width).toInt(),
+        )
+    }
+
     private fun movePress(at: Point) {
         val p = press ?: return
         p.last = at
@@ -2218,6 +2293,16 @@ class LauncherView(
             Gesture.Drag, Gesture.WidgetDrag -> {
                 model.dragTo(at)
                 followEdge(at)
+            }
+            Gesture.WidgetResize -> {
+                val sideways = p.edge == WidgetEdge.Left || p.edge == WidgetEdge.Right
+                val moved = if (sideways) dx / p.cell.width else dy / p.cell.height
+                // A little past the middle of a cell, so that a finger resting there does not
+                // have the widget change with every tremble.
+                if (abs(moved - p.edgeCells) > 0.6f) {
+                    p.edgeCells = kotlin.math.round(moved).toInt()
+                    if (model.resizeWidget(p.edgeCells)) p.window.performHaptic(Haptic.Tick)
+                }
             }
             Gesture.PageSwipe -> homeStrip.follow(dx - p.slop)
             Gesture.DrawerSwipe -> drawerStrip.follow(dx - p.slop)
@@ -2237,6 +2322,11 @@ class LauncherView(
                 when {
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
+                    p.widget != null && p.edge != null -> {
+                        p.window.holdPress()
+                        p.gesture = Gesture.WidgetResize
+                        startResize(p.widget, p.edge, p.cell)
+                    }
                     p.widget != null && (p.longPressed || model.editing) -> {
                         p.window.claimPress()
                         p.gesture = Gesture.WidgetDrag
@@ -2297,6 +2387,7 @@ class LauncherView(
                 model.drop()
                 if (lands) p.window.performHaptic(Haptic.Drop)
             }
+            Gesture.WidgetResize -> if (cancelled) model.cancelDrag() else model.drop()
             Gesture.PageSwipe -> {
                 val before = model.page
                 val page = if (cancelled) before else pageAfter(before, homeStrip.count, dx, velocityX)
