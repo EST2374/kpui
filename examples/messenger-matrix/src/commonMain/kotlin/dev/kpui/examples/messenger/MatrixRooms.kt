@@ -268,10 +268,15 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     unread = if (reading.unreadKnown) reading.unread else maxOf(reading.unread, unreadThere.value[id] ?: 0),
                     typing = now.typing, muted = now.muted, group = !room.isDirect, people = others, older = older,
                     private = room.encrypted,
+                    closed = if (room.isDirect) others.firstOrNull()?.takeIf { isGone(UserId(it.address)) }?.let { "${it.firstName} is not in this chat any more" } else null,
                 ),
                 log.last, reading.at,
             )
         }
+
+        /** Whether [user] said no, left, or deleted their account. */
+        private suspend fun isGone(user: UserId): Boolean =
+            client.user.getById(id, user).first()?.event?.content?.membership.let { it == Membership.LEAVE || it == Membership.BAN }
 
         /** Adds what came after the log's end, up to [last]. */
         private suspend fun catchUp(last: EventId) {
@@ -384,6 +389,38 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             if (lock.withLock { log.first?.eventId } != before || !hasOlder) changes.update { it + 1 }
         }
 
+        /**
+         * The chat with everything the server has of it. It is read apart from [log], which holds
+         * only as much as somebody looked at.
+         */
+        suspend fun whole(): Chat {
+            val chat = (rooms.value[id] as? Row.Open)?.chat ?: throw NotReached()
+            // Else some of those who wrote have no name but their address.
+            withTimeoutOrNull(ANSWER) { client.user.loadMembers(id, wait = true) }
+            val all = ChatLog()
+            var next = client.room.getById(id).first()?.lastEventId
+            while (next != null) {
+                val page = ArrayList<TimelineEvent>()
+                while (next != null && page.size < PAGE) {
+                    val event = filled(next)
+                    page += event
+                    next = event.previousEventId
+                }
+                for (event in opened(page)) all.addFirst(event)
+            }
+            val names = all.senders.associateWith { person(it) }
+            return chat.copy(messages = all.read(me, chat.group, emptyMap(), emptyList()) { names[it] ?: stranger(it) }.messages, older = false)
+        }
+
+        /** The event [id], and the one before it is here too, if the server has any. */
+        private suspend fun filled(id: EventId): TimelineEvent {
+            val event = event(id) ?: throw NotReached()
+            if (event.gap?.hasGapBefore != true || event.isFirst) return event
+            if (client.syncState.value == SyncState.ERROR) throw NotReached()
+            withTimeoutOrNull(PATIENT_ANSWER) { client.room.fillTimelineGaps(this@Kept.id, id, PAGE.toLong()) } ?: throw NotReached()
+            return event(id)?.takeIf { it.previousEventId != null || it.gap?.hasGapBefore != true } ?: throw NotReached()
+        }
+
         suspend fun reaction(message: EventId, emoji: String?) = lock.withLock { log.reaction(message, me, emoji) }
 
         // -------------------------------------------------------------------------------------
@@ -453,6 +490,8 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     // -----------------------------------------------------------------------------------------
 
     suspend fun loadOlder(chatId: String) = kept.value[RoomId(chatId)]?.loadOlder() ?: Unit
+
+    suspend fun whole(chatId: String): Chat = (kept.value[RoomId(chatId)] ?: throw NotReached()).whole()
 
     fun send(chatId: String, message: NewMessage) {
         if (message.text.isBlank()) return
@@ -565,7 +604,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     }
 
     suspend fun chatWith(person: Person): String {
-        val there = rooms.value.entries.firstOrNull { (_, row) -> row is Row.Open && !row.chat.group && row.chat.people.singleOrNull()?.address == person.address }
+        val there = rooms.value.entries.firstOrNull { (_, row) -> row is Row.Open && !row.chat.group && row.chat.closed == null && row.chat.people.singleOrNull()?.address == person.address }
         if (there != null) return there.key.full
         val user = UserId(person.address)
         val id = client.api.room.createRoom(invite = setOf(user), isDirect = true, preset = CreateRoom.Request.Preset.TRUSTED_PRIVATE, initialState = LOCKED).getOrThrow()
@@ -612,6 +651,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
         /** How long the user waits for an answer before the app says that there is none. */
         val ANSWER = 20.seconds
+
+        /** The same for what runs for minutes anyway and can be cancelled: a phone fresh from another app is slow at first. */
+        val PATIENT_ANSWER = 60.seconds
         val TYPING = 30.seconds
 
         /** How long new messages may take to be opened before the chat shows them without. */

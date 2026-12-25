@@ -151,7 +151,7 @@ sealed interface ChatPage {
     /** Where the user is signed in. */
     data object Devices : ChatPage
 
-    /** The server the messages go through. */
+    /** The server the messages go through, and who else hears of the user. */
     data object Server : ChatPage
 
     /** How messages reach the user while the app is closed. */

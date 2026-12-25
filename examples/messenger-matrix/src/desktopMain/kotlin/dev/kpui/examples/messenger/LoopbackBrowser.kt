@@ -35,17 +35,19 @@ class LoopbackBrowser(private val open: (address: String) -> Unit) : SignInBrows
         }
         server.start()
         try {
-            withContext(Dispatchers.IO) {
-                try {
-                    open(page(address))
-                } catch (e: UnsupportedOperationException) {
-                    throw IOException("No browser opens here", e)
-                }
-            }
+            show(page(address))
             // The browser may still be reading the page when the port closes.
             return back.await().also { delay(300) }
         } finally {
             server.stop(0)
+        }
+    }
+
+    override suspend fun show(address: String) = withContext(Dispatchers.IO) {
+        try {
+            open(address)
+        } catch (e: UnsupportedOperationException) {
+            throw IOException("No browser opens here", e)
         }
     }
 

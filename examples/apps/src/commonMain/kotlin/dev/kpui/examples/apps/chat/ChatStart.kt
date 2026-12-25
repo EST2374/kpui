@@ -105,6 +105,7 @@ internal class StartView(private val model: ChatModel) : View() {
                     id("new-key-password"); password(); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
                 }) { password = it }
             }
+            if (model.asksInBrowser) text(ASKED_IN_BROWSER) { size(15.px); lineHeight(1.4f) }
             problem()
             div {
                 row(); justifyEnd(); gap(8.px)

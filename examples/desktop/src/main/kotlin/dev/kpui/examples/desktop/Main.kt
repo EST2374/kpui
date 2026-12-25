@@ -116,13 +116,15 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         "chat" -> run {
             // The made-up chats, or with `--matrix` the user's own on a server. Nothing on the screen offers
             // those yet: too much of an app for people to write in is still missing (MESSENGER-ROADMAP).
-            val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel()
+            val account = backend()
+            val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel(place = account.savePlace)
             else dev.kpui.examples.apps.chat.ChatModel(
                 dev.kpui.examples.messenger.MatrixChats(
-                    SystemDates, backend(), dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
+                    SystemDates, account, dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
                     store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
                 ),
                 dev.kpui.Kpui.settings("chat"),
+                place = account.savePlace,
             )
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }

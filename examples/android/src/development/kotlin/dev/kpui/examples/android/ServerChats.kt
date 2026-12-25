@@ -56,7 +56,8 @@ internal class ServerChats private constructor(private val context: Context) {
             throw IOException("No browser opens here", e)
         }
     }
-    private val chats = MatrixChats(AndroidDates(context), phoneBackend(context), browser, store = AndroidChatStore(context))
+    private val account = phoneBackend(context)
+    private val chats = MatrixChats(AndroidDates(context), account, browser, store = AndroidChatStore(context))
     private val settings = Kpui.settings(SETTINGS)
     val notifier = ChatNotifier(
         chats, AndroidNotifications(context, smallIcon = R.drawable.ic_new_message) { Intent(context, ServerChatActivity::class.java) }, settings,
@@ -80,7 +81,7 @@ internal class ServerChats private constructor(private val context: Context) {
     private val tells get() = alerts.state.value.way.let { it != null && it != AlertWay.Off }
 
     /** A model for the screen. The chats stay when it goes. */
-    fun model() = ChatModel(object : ChatBackend by chats { override fun close() {} }, settings, alerts)
+    fun model() = ChatModel(object : ChatBackend by chats { override fun close() {} }, settings, alerts, account.savePlace)
 
     // -----------------------------------------------------------------------------------------
     // Who needs what is new as it comes

@@ -8,9 +8,11 @@ import dev.kpui.backend.HttpResponse
 import dev.kpui.backend.HttpTransport
 import dev.kpui.backend.MemoryVault
 import dev.kpui.backend.TokenVault
+import dev.kpui.examples.apps.chat.AboutServer
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import dev.kpui.examples.apps.chat.FakeChatBackend
+import dev.kpui.examples.apps.chat.NeedsPassword
 import dev.kpui.examples.apps.chat.NoAccount
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -22,6 +24,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -304,6 +307,8 @@ class MatrixChatsTest {
                 pages += page("http://127.0.0.1:4000/abc")
                 return "http://127.0.0.1:4000/abc$answer"
             }
+
+            override suspend fun show(address: String) = Unit
         }
         val chats = chats(engine { homeserver(it) }, browser = browser)
         val server = chats.findServer("chat.example")
@@ -314,6 +319,116 @@ class MatrixChatsTest {
         chats.signInWithBrowser(server)
         assertTrue(chats.state.value.signedIn)
         assertEquals("https://chat.example/_matrix/client/v3/login/sso/redirect?redirectUrl=http%3A%2F%2F127.0.0.1%3A4000%2Fabc", pages.last())
+    }
+
+    /** A homeserver that wants to know that it is the user first, in one of [ways]; [saysYes] once its page is through. */
+    private suspend fun MockRequestHandleScope.careful(request: HttpRequestData, vararg ways: String, saysYes: () -> Boolean = { false }): HttpResponseData? {
+        val path = request.url.encodedPath
+        if (path != "/_matrix/client/v3/devices/D2" && path != "/_matrix/client/v3/account/deactivate") return homeserver(request)
+        val body = request.body.toByteArray().decodeToString()
+        val proven = "\"m.login.password\"" in body && "\"right\"" in body || "\"session\":\"S1\"" in body && saysYes()
+        if (proven) return json(if (path.endsWith("deactivate")) """{"id_server_unbind_result":"success"}""" else "{}")
+        val flows = ways.joinToString(",") { """{"stages":["$it"]}""" }
+        return json("""{"flows":[$flows],"params":{},"session":"S1"}""", HttpStatusCode.Unauthorized)
+    }
+
+    private suspend fun MatrixChats.phone() = withTimeout(5_000) { state.first { it.devices.isNotEmpty() } }.devices.single()
+
+    private fun signedIn() = MemoryVault(mapOf(MatrixChats.SESSION to session().write()))
+
+    @Test
+    fun anotherDeviceIsSignedOutWithThePassword() = runBlocking {
+        val chats = chats(engine { careful(it, "m.login.password") }, vault = signedIn())
+        val phone = chats.phone()
+        assertFailsWith<NeedsPassword> { chats.signOutDevice(phone) }
+        assertEquals("The password is wrong.", problemOf { chats.signOutDevice(phone, "wrong") })
+        assertEquals(listOf(phone), chats.state.value.devices)
+        chats.signOutDevice(phone, "right")
+        assertEquals(emptyList(), chats.state.value.devices)
+        assertTrue(chats.state.value.signedIn)
+    }
+
+    @Test
+    fun theKpuiAccountProvesItWithoutAQuestion() = runBlocking {
+        var through = false
+        val chats = chats(engine {
+            when (it.url.encodedPath) {
+                "/_matrix/client/v3/auth/m.login.sso/fallback/web" ->
+                    respond("""<a href="/_matrix/client/v3/login/sso/redirect/kpui?redirectUrl=uiaa:S1&amp;x=1">Continue</a>""")
+                "/_matrix/client/v3/login/sso/redirect/kpui" -> respond(
+                    "", HttpStatusCode.Found,
+                    headersOf(HttpHeaders.Location to listOf("https://kpui.example/oidc/authorize?client_id=m&state=s"), HttpHeaders.SetCookie to listOf("sso=c00kie")),
+                )
+                "/callback" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://chat.example/done")).also { through = true }
+                else -> careful(it, "m.login.sso") { through }
+            }
+        }, kpui().signedIn(), signedIn())
+        chats.signOutDevice(chats.phone())
+        assertEquals(emptyList(), chats.state.value.devices)
+        assertTrue(asked.any { "redirectUrl=uiaa" in it.line && "&x=1" in it.line }, "the link is read as a browser reads it")
+        assertTrue(asked.none { "kpui-token" in it.line + it.bearer + it.body }, "the chat server never sees it")
+        assertEquals(listOf("chat.example", "example.org", "kpui.example"), chats.state.value.contacted.map { it.server })
+    }
+
+    @Test
+    fun anotherServersPageIsShownInTheBrowser() = runBlocking {
+        val shown = ArrayList<String>()
+        var through = false
+        val browser = object : SignInBrowser {
+            override suspend fun visit(page: (returnTo: String) -> String): String = error("nobody signs in")
+            override suspend fun show(address: String) {
+                shown += address
+                through = true
+            }
+        }
+        // Signed in to a kpui account, but its chat server is another one.
+        val chats = chats(engine { careful(it, "m.login.sso") { through } }, kpui(chat = false).signedIn(), signedIn(), browser)
+        val phone = chats.phone()
+        val asks = async { chats.state.first { it.asksInBrowser } }
+        withTimeout(10_000) { chats.signOutDevice(phone) }
+        asks.await()
+        assertFalse(chats.state.value.asksInBrowser)
+        assertEquals(emptyList(), chats.state.value.devices)
+        assertEquals(1, shown.size)
+        assertTrue(shown.single().startsWith("https://chat.example/_matrix/client/v3/auth/m.login.sso/fallback/web?session=S1"), shown.single())
+    }
+
+    @Test
+    fun aWayTheAppDoesNotKnowIsSaid() = runBlocking {
+        val chats = chats(engine { careful(it, "m.login.recaptcha") }, vault = signedIn())
+        assertEquals(
+            "Your server wants to know that it is you, in a way this app can't. Do it in your account on the server's own page.",
+            problemOf { chats.signOutDevice(chats.phone()) },
+        )
+    }
+
+    @Test
+    fun aDeletedAccountLeavesNothingBehind() = runBlocking {
+        val vault = signedIn()
+        val chats = chats(engine { careful(it, "m.login.password") }, vault = vault)
+        chats.phone()
+        assertFailsWith<NeedsPassword> { chats.deleteAccount() }
+        assertTrue(chats.state.value.signedIn)
+        chats.deleteAccount("right")
+        val state = chats.state.value
+        assertFalse(state.signedIn)
+        assertEquals("Your account on example.org is deleted.", state.signedOutBecause)
+        assertEquals(emptyMap(), vault.saved)
+        assertTrue("\"erase\":true" in asked.last { "/deactivate" in it.line }.body)
+    }
+
+    @Test
+    fun whoRunsTheServerIsAskedAtItsName() = runBlocking {
+        val chats = chats(engine {
+            if (it.url.toString() == "https://example.org/.well-known/matrix/support")
+                json("""{"contacts":[{"email_address":"help@example.org","role":"m.role.admin"},{"matrix_id":"@admin:example.org","role":"m.role.security"}],"support_page":"javascript:alert(1)"}""")
+            else homeserver(it)
+        }, vault = signedIn())
+        chats.phone()
+        assertEquals(AboutServer(listOf("help@example.org", "@admin:example.org")), chats.aboutServer(), "only a web page is one")
+        val silent = chats(engine { homeserver(it) }, vault = signedIn())
+        silent.phone()
+        assertEquals(AboutServer(), silent.aboutServer())
     }
 
     @Test

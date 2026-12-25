@@ -23,11 +23,14 @@ import dev.kpui.backend.SecretsVault
 import dev.kpui.backend.SignedOutException
 import dev.kpui.backend.TokenVault
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.chat.AboutServer
+import dev.kpui.examples.apps.chat.Chat
 import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatDevice
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import dev.kpui.examples.apps.chat.ChatState
+import dev.kpui.examples.apps.chat.Contacted
 import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
@@ -119,8 +122,7 @@ class MatrixChats(
     // counts. Offline everything stays as it was.
     private suspend fun refresh(of: MatrixSession) {
         try {
-            val devices = matrix.otherDevices(of).map { ChatDevice(it.deviceId, it.displayName ?: "A device without a name", lastUsed(it.lastSeenTs)) }
-            if (session?.token == of.token) held.update { it.copy(devices = devices) }
+            devices(of)
             val name = matrix.name(of)
             // Not over one the user chose meanwhile.
             if (session?.token == of.token) keepName(of, name)
@@ -130,6 +132,19 @@ class MatrixChats(
             if (session?.token == of.token && e.isRefused()) ended()
         }
     }
+
+    private suspend fun devices(of: MatrixSession) {
+        val devices = matrix.otherDevices(of).map { ChatDevice(it.deviceId, it.displayName ?: "A device without a name", lastUsed(it.lastSeenTs)) }
+        if (session?.token == of.token) held.update { it.copy(devices = devices) }
+    }
+
+    /** Whom this device talks to for [of]: whatever is asked in here goes to one of them, and nowhere else. */
+    private fun contacted(of: MatrixSession): List<Contacted> = listOfNotNull(
+        Contacted(Url(of.address).host, "Your chat server. Everything you do here goes through it."),
+        MatrixServer.address(of.server)?.let { Contacted(Url(it).host, "Where the name of your chat server leads. It says how to reach it, and who runs it.") },
+        of.pushes?.let { Contacted(Url(it).host, "Wakes this device when a message is there. It learns that, but not from whom or what it says.") },
+        account.takeIf { it.signedIn }?.let { Contacted(Url(it.server).host, "Your kpui account. It tells the chat server who you are when you sign in.") },
+    ).distinctBy { it.server }
 
     private suspend fun keepName(of: MatrixSession, name: String) {
         val now = session?.takeIf { it.token == of.token && it.name != name } ?: return
@@ -156,6 +171,7 @@ class MatrixChats(
             chatsKnown = false,
             // They come with C7 and C13.
             sendsMore = false,
+            contacted = contacted(session),
         )
         follow(session)
     }
@@ -230,7 +246,7 @@ class MatrixChats(
     private suspend fun follow(of: MatrixSession, client: MatrixClient) = coroutineScope {
         val now = MatrixRooms(client, this)
         val change = { change: (ChatState) -> ChatState -> if (session?.token == of.token) held.update(change) }
-        val keys = MatrixKeys(client, this, now, KeyVault(of), change)
+        val keys = MatrixKeys(client, this, now, KeyVault(of), proof(of), change)
         now.listen()
         // Whoever sees a chat can write in it.
         withContext(Kpui.uiDispatcher) {
@@ -387,7 +403,9 @@ class MatrixChats(
                 matrix.push(of, endpoint, gateway, deviceName)
             }
             of.pushes?.let { matrix.stopPush(of, it) }
-            session = (session?.takeIf { it.token == of.token } ?: return@withLock).copy(pushes = endpoint)
+            val now = (session?.takeIf { it.token == of.token } ?: return@withLock).copy(pushes = endpoint)
+            session = now
+            held.update { it.copy(contacted = contacted(now)) }
             write()
         }
     }
@@ -410,6 +428,8 @@ class MatrixChats(
 
     // The server no longer knows the session: another device ended it, or the server's owner.
     private suspend fun ended(because: String? = null) {
+        // The server signs out an account that is being deleted before it says that it is.
+        if (deleting) return
         val server = session?.server ?: return
         session = null
         held.value = ChatState(signedOutBecause = because ?: "$server signed this device out. Sign in again to see your chats.")
@@ -498,6 +518,68 @@ class MatrixChats(
         }
     }
 
+    override suspend fun loadDevices() = asking { session?.let { devices(it) } ?: Unit }
+
+    override suspend fun signOutDevice(device: ChatDevice, password: String?) = asking {
+        val of = session ?: return@asking
+        matrix.signOut(of, device.id, proof(of), password)
+        if (session?.token == of.token) held.update { it.copy(devices = it.devices - device) }
+    }
+
+    override suspend fun deleteAccount(password: String?) = asking {
+        val of = session ?: return@asking
+        deleting = true
+        try {
+            matrix.delete(of, proof(of), password)
+            withContext(NonCancellable) {
+                session = null
+                held.value = ChatState(signedOutBecause = "Your account on ${of.server} is deleted.")
+                // Where the store for secrets is locked an old session stays, and the server refuses it.
+                runCatching { vault.delete(SESSION) }
+                unfollow()
+                forget()
+            }
+        } finally {
+            deleting = false
+        }
+    }
+
+    // While the user's account is being deleted. The news of it can come from two sides.
+    private var deleting = false
+
+    override suspend fun aboutServer(): AboutServer = asking {
+        val of = session ?: return@asking AboutServer()
+        // The kpui account can have come or gone since the sign-in.
+        held.update { it.copy(contacted = contacted(of)) }
+        val says = matrix.support(of) ?: return@asking AboutServer()
+        AboutServer(
+            contacts = says.contacts.flatMap { listOfNotNull(it.emailAddress, it.userId?.full) }.distinct(),
+            page = says.supportPage?.takeIf { it.startsWith("https://") },
+        )
+    }
+
+    /** Tells the server of [of] that it is the user: by their kpui account, their password, or in the browser. */
+    private fun proof(of: MatrixSession) = MatrixProof(
+        of.userId, browser,
+        quietly = { page ->
+            // Whoever came with a kpui account has no password at the chat server, and no browser
+            // knows them: their kpui server signs in only a device that has its token.
+            fromAccount(of) && matrix.confirmThrough(of.address, page) { question ->
+                account.authorized { api, token -> api.authorize(token, Url(question).encodedQuery) }
+            }
+        },
+        inBrowser = { asks -> held.update { it.copy(asksInBrowser = asks) } },
+    )
+
+    // Whether the chat server is the one that belongs to the kpui account of this device.
+    private suspend fun fromAccount(of: MatrixSession): Boolean = account.signedIn && try {
+        account.authorized { api, token -> api.chatConfig(token) }.let { MatrixServer.address(it.homeserver) == of.address }
+    } catch (_: ProblemException) {
+        false
+    } catch (_: SignedOutException) {
+        false
+    }
+
     override suspend fun rename(name: String) = asking {
         val of = session ?: return@asking
         matrix.rename(of, name)
@@ -542,6 +624,7 @@ class MatrixChats(
     }
 
     override suspend fun loadOlder(chatId: String) = inRooms { loadOlder(chatId) }
+    override suspend fun wholeChat(chatId: String): Chat = inRooms { withContext(Dispatchers.Default) { whole(chatId) } }
     override suspend fun edit(chatId: String, messageId: String, text: String) = inRooms { edit(chatId, messageId, text) }
     override suspend fun delete(chatId: String, messageId: String) = inRooms { delete(chatId, messageId) }
     override suspend fun react(chatId: String, messageId: String, emoji: String) = inRooms { react(chatId, messageId, emoji) }
@@ -556,9 +639,6 @@ class MatrixChats(
     // Nothing on the screen leads to these: there are no polls (C13) and no contacts to ask along (C9).
     override suspend fun vote(chatId: String, messageId: String, option: Int) = notYet()
     override suspend fun invite(person: Person) = notYet()
-
-    // The server wants the password or the browser once more for this (C10).
-    override suspend fun signOutDevice(device: ChatDevice) = notYet()
 
     private fun notYet(): Nothing = throw ChatProblem("This does not work here yet.")
 

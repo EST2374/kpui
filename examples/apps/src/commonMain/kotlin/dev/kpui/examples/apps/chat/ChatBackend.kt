@@ -80,6 +80,10 @@ interface ChatBackend {
      */
     suspend fun loadOlder(chatId: String) = Unit
 
+    /** The chat with every message that is left of it, also what is not in [state]. In a long one that takes a while. */
+    suspend fun wholeChat(chatId: String): Chat =
+        state.value.chats.firstOrNull { it.id == chatId } ?: throw ChatProblem("This chat is gone.")
+
     /** Tells the chat that the user is writing in it, or stopped. */
     fun setTyping(chatId: String, typing: Boolean)
 
@@ -139,8 +143,21 @@ interface ChatBackend {
     /** Changes the name others see. */
     suspend fun rename(name: String)
 
-    /** Signs out another device of the user's. */
-    suspend fun signOutDevice(device: ChatDevice)
+    /** Asks again on which devices the user is signed in; one can have come since the start. */
+    suspend fun loadDevices() = Unit
+
+    /**
+     * Signs out another device of the user's. Like [deleteAccount] it throws [NeedsPassword]
+     * where the server wants the [password] of the account for it; a server that asks on a page of
+     * its own does so in the browser, and [ChatState.asksInBrowser] is set until the user is through.
+     */
+    suspend fun signOutDevice(device: ChatDevice, password: String? = null)
+
+    /** Deletes the user's account on the server and everything here. Nobody can bring it back. */
+    suspend fun deleteAccount(password: String? = null)
+
+    /** What is known of whoever runs the server. */
+    suspend fun aboutServer(): AboutServer = AboutServer()
 
     /** Stops what still runs. The session stays, for the next start. */
     fun close()
@@ -188,6 +205,10 @@ data class ChatState(
     val waitsFor: String? = null,
     /** Whether pictures, voice messages and polls can be sent, besides words. */
     val sendsMore: Boolean = true,
+    /** Everybody this device talks to for the chats. */
+    val contacted: List<Contacted> = emptyList(),
+    /** Whether the server asks the user in their browser if it is them. */
+    val asksInBrowser: Boolean = false,
     /** Why the server ended the session, in words for the user, until they sign in again. */
     val signedOutBecause: String? = null,
 )
@@ -202,6 +223,17 @@ data class ChatServer(
     val password: Boolean,
     /** Whether it signs people in on a page of its own, and the app can open that here. */
     val browser: Boolean,
+)
+
+/** Somebody this device talks to: what their [server] is called, and [why], in words. */
+data class Contacted(val server: String, val why: String)
+
+/** Whoever runs the user's server, as far as the server says. */
+data class AboutServer(
+    /** Where they can be reached: mail addresses, and people on the server. */
+    val contacts: List<String> = emptyList(),
+    /** Their page for questions. */
+    val page: String? = null,
 )
 
 /** Another device the user is signed in on, and when that was last used, in words. */

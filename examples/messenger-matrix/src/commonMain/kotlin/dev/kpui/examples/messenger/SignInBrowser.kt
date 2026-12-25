@@ -15,6 +15,9 @@ interface SignInBrowser {
      * gives up. Throws an `IOException` when no browser opens.
      */
     suspend fun visit(page: (returnTo: String) -> String): String
+
+    /** Opens [address], from which nothing leads back. Throws an `IOException` when no browser opens. */
+    suspend fun show(address: String)
 }
 
 /**
@@ -40,6 +43,8 @@ class AppLinkBrowser(private val scheme: String, private val open: (address: Str
             if (waiting === visit) waiting = null
         }
     }
+
+    override suspend fun show(address: String) = open(address)
 
     /** Whether somebody waited for [address]. */
     fun cameBack(address: String): Boolean {

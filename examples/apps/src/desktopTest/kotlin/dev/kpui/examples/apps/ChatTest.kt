@@ -1,12 +1,16 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import dev.kpui.backend.Json
+import dev.kpui.backend.SavePlace
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.AlertState
 import dev.kpui.examples.apps.chat.AlertWay
 import dev.kpui.examples.apps.chat.Chat
 import dev.kpui.examples.apps.chat.ChatAlerts
 import dev.kpui.examples.apps.chat.ChatBackend
+import dev.kpui.examples.apps.chat.ChatDevice
+import dev.kpui.examples.apps.chat.ChatExport
 import dev.kpui.examples.apps.chat.ChatFilter
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
@@ -19,12 +23,19 @@ import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
+import dev.kpui.examples.apps.chat.NeedsPassword
 import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.Reaction
 import dev.kpui.examples.apps.chat.dayLabel
 import dev.kpui.examples.apps.chat.listTime
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.zip.ZipInputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -873,6 +884,253 @@ class ChatTest {
         window.click("new-key-go")
         window.renderPng()
         assertTrue(fresh.keepingKey, "the new key has to be kept like the first one")
+    }
+
+    /** A server that wants the password "right" before it signs a device out or deletes the account. */
+    private class Careful(private val inside: FakeChatBackend = FakeChatBackend()) : ChatBackend by inside {
+        private fun prove(password: String?) {
+            if (password == null) throw NeedsPassword()
+            if (password != "right") throw ChatProblem("The password is wrong.")
+        }
+
+        override suspend fun signOutDevice(device: ChatDevice, password: String?) {
+            prove(password)
+            inside.signOutDevice(device, password)
+        }
+
+        override suspend fun deleteAccount(password: String?) {
+            prove(password)
+            inside.deleteAccount(password)
+        }
+    }
+
+    private fun HeadlessWindow.tap(id: String) {
+        click(id)
+        renderPng()
+    }
+
+    @Test
+    fun aServerThatAsksForThePasswordGetsItBeforeADeviceIsSignedOut() {
+        val careful = ChatModel(Careful())
+        val window = open { ChatView(careful) }
+        careful.show(ChatTab.You)
+        careful.open(ChatPage.Devices)
+        window.renderPng()
+        window.tap("sign-out-computer")
+        assertTrue(window.shows("Sign out Computer?"))
+        window.click("proof-password")
+        window.window.textInput("wrong")
+        window.renderPng()
+        window.tap("proof-go")
+        assertTrue(window.shows("The password is wrong."))
+        assertEquals(1, careful.devices.size)
+        window.click("proof-password")
+        window.window.textInput("right")
+        window.renderPng()
+        window.tap("proof-go")
+        assertEquals(emptyList(), careful.devices)
+        assertNull(careful.asksPassword)
+        assertTrue(window.shows("Computer is signed out"))
+    }
+
+    @Test
+    fun whoeverGivesUpProvingKeepsTheDevice() {
+        val careful = ChatModel(Careful())
+        val window = open { ChatView(careful) }
+        careful.show(ChatTab.You)
+        careful.open(ChatPage.Devices)
+        window.renderPng()
+        window.tap("sign-out-computer")
+        window.tap("proof-cancel")
+        assertNull(careful.asksPassword)
+        assertEquals(1, careful.devices.size)
+    }
+
+    @Test
+    fun aServerThatAsksInTheBrowserCanBeGivenUp() {
+        val asks = object : ChatBackend by FakeChatBackend() {
+            private val inside = FakeChatBackend().state.value
+            override val state = MutableStateFlow(inside)
+            override suspend fun signOutDevice(device: ChatDevice, password: String?) {
+                state.update { it.copy(asksInBrowser = true) }
+                try {
+                    awaitCancellation()
+                } finally {
+                    state.update { it.copy(asksInBrowser = false) }
+                }
+            }
+        }
+        val model = ChatModel(asks)
+        val window = open { ChatView(model) }
+        model.show(ChatTab.You)
+        model.open(ChatPage.Devices)
+        window.renderPng()
+        window.tap("sign-out-computer")
+        assertTrue(window.shows("Your server asks for that in your browser."))
+        window.tap("proof-cancel")
+        window.renderPng()
+        assertFalse(model.asksInBrowser)
+        assertFalse(model.proving, "the next question is asked again")
+    }
+
+    @Test
+    fun anAccountIsDeletedOnlyAfterTwoQuestions() {
+        val careful = ChatModel(Careful())
+        val window = open { ChatView(careful) }
+        careful.show(ChatTab.You)
+        window.renderPng()
+        window.window.scroll(195f, 600f, 0f, 2_000f)
+        window.renderPng()
+        window.tap("delete-account")
+        assertTrue(window.shows("Delete your account?"))
+        window.tap("confirm-no")
+        assertTrue(careful.signedIn)
+        window.tap("delete-account")
+        window.tap("confirm-yes")
+        assertTrue(careful.signedIn, "the server has not said yes")
+        window.click("proof-password")
+        window.window.textInput("right")
+        window.renderPng()
+        window.tap("proof-go")
+        assertFalse(careful.signedIn)
+        assertTrue(window.shows("Your account on chat.example is deleted."))
+    }
+
+    @Test
+    fun signingOutSaysWhatWasNotSentYet() {
+        val held = FakeChatBackend().state.value
+        val waits = Message("w1", "Later", mine = true, at = 0, state = MessageState.Sending)
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() {
+            override val state = MutableStateFlow(held.copy(chats = held.chats.mapIndexed { i, chat -> if (i == 0) chat.copy(messages = chat.messages + waits) else chat }))
+        })
+        val window = open { ChatView(model) }
+        model.show(ChatTab.You)
+        window.renderPng()
+        window.window.scroll(195f, 600f, 0f, 2_000f)
+        window.renderPng()
+        window.tap("sign-out")
+        assertTrue(window.shows("A message that was not"))
+    }
+
+    @Test
+    fun theServersPageSaysWhoRunsItAndWhoElseIsAsked() {
+        val window = open()
+        model.show(ChatTab.You)
+        window.renderPng()
+        window.tap("server")
+        assertTrue(window.shows("hello@chat.example"))
+        assertTrue(window.shows("Your chat server."))
+        assertTrue(window.shows("Nobody else."))
+        window.click("copy-hello@chat.example")
+        assertEquals("hello@chat.example", window.window.clipboardText)
+    }
+
+    /** Keeps the files in memory; [room] is how many bytes there are for one. */
+    private class Folder(private val room: Int = Int.MAX_VALUE) : SavePlace {
+        val files = HashMap<String, ByteArray>()
+
+        override suspend fun save(window: Window, name: String, write: suspend (OutputStream) -> Unit): Boolean {
+            val out = object : ByteArrayOutputStream() {
+                override fun write(b: ByteArray, off: Int, len: Int) = if (size() + len > room) throw IOException("full") else super.write(b, off, len)
+            }
+            write(out)
+            files[name] = out.toByteArray()
+            return true
+        }
+    }
+
+    private fun HeadlessWindow.export(model: ChatModel) {
+        model.show(ChatTab.You)
+        renderPng()
+        window.scroll(195f, 600f, 0f, 300f)
+        renderPng()
+        tap("export")
+        assertTrue(shows("Whoever has the file can"))
+        tap("export-yes")
+        // The file is written on another thread.
+        val end = System.nanoTime() + 5_000_000_000
+        while (model.exported != null || model.said == null) {
+            check(System.nanoTime() < end) { "the file is never done" }
+            Thread.sleep(5)
+            renderPng()
+        }
+    }
+
+    @Test
+    fun allChatsGoIntoOneFile() {
+        val folder = Folder()
+        val model = ChatModel(place = folder)
+        val window = open { ChatView(model) }
+        window.export(model)
+        assertEquals("Your chats are in the file", model.said)
+        val (name, bytes) = folder.files.entries.single()
+        assertTrue(Regex("chats-2026-\\d\\d-\\d\\d\\.zip").matches(name), name)
+        val entries = HashMap<String, String>()
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) entries[(zip.nextEntry ?: break).name] = zip.readBytes().decodeToString()
+        }
+        assertEquals(model.chats.flatMap { listOf("${it.name}.txt", "data/${it.name}.json") }.toSet(), entries.keys)
+        for (chat in model.chats) for (message in chat.messages) {
+            if (message.text.isNotEmpty() && !message.deleted) assertTrue(message.text.lines().first() in entries.getValue("${chat.name}.txt"), message.text)
+        }
+    }
+
+    @Test
+    fun aFileWithoutRoomIsSaid() {
+        val folder = Folder(room = 100)
+        val model = ChatModel(place = folder)
+        open { ChatView(model) }.export(model)
+        assertEquals("The file could not be written. Is there enough room for it?", model.said)
+        assertEquals(emptyMap(), folder.files)
+    }
+
+    @Test
+    fun aChatIsAFileToRead() {
+        val dates = SampleDates()
+        val me = Person("Anna", 0f, "@anna:example.org")
+        val maya = Person("Maya", 90f, "@maya:example.org")
+        val day = dates.day(dates.now()) * SampleDates.DAY
+        val chat = Chat(
+            "1", "Maya", 90f, people = listOf(maya),
+            messages = listOf(
+                Message("a", "Hi\nthere", mine = false, at = day - SampleDates.DAY + 34_200_000, sender = maya, reactions = listOf(Reaction("👍", 2))),
+                Message("b", "Yes", mine = true, at = day + 36_000_000, replyTo = "a", edited = true),
+            ),
+        )
+        val export = ChatExport(me, dates)
+        assertEquals(
+            """
+            |Maya
+            |
+            |Saturday, 5 December 2026
+            |
+            | 9:30  Maya: Hi
+            |       there  👍 2
+            |
+            |Sunday, 6 December 2026
+            |
+            |10:00  You: (to “Hi there”) Yes (changed)
+            |
+            """.trimMargin(),
+            export.text(chat),
+        )
+        val data = Json.parse(export.json(chat)) as Map<*, *>
+        val second = (data["messages"] as List<*>).last() as Map<*, *>
+        assertEquals("2026-12-06T10:00:00.000Z", second["at"])
+        assertEquals("@anna:example.org", second["from"])
+        assertEquals("a", second["answers"])
+        assertFalse("deleted" in second)
+    }
+
+    @Test
+    fun everyChatHasAFileNameOfItsOwn() {
+        val taken = HashSet<String>()
+        assertEquals("A_B_ C", ChatExport.fileName("A/B: C", taken))
+        assertEquals("Maya", ChatExport.fileName("Maya", taken))
+        assertEquals("maya 2", ChatExport.fileName("maya", taken))
+        assertEquals("Chat", ChatExport.fileName("..", taken))
+        assertEquals("Chat 2", ChatExport.fileName(" ", taken))
+        assertEquals("_.._secrets", ChatExport.fileName("/../secrets", taken))
     }
 
     @Test

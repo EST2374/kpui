@@ -8,6 +8,7 @@ import de.connect2x.trixnity.clientserverapi.model.authentication.IdentifierType
 import de.connect2x.trixnity.clientserverapi.model.authentication.Login
 import de.connect2x.trixnity.clientserverapi.model.authentication.LoginType
 import de.connect2x.trixnity.clientserverapi.model.device.Device
+import de.connect2x.trixnity.clientserverapi.model.discovery.GetSupport
 import de.connect2x.trixnity.clientserverapi.model.push.PusherData
 import de.connect2x.trixnity.clientserverapi.model.push.SetPushers
 import de.connect2x.trixnity.core.ErrorResponse
@@ -34,6 +35,7 @@ import io.ktor.http.Url
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
@@ -101,15 +103,33 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
      * address it leads back to. Returns the word for [enter].
      */
     suspend fun wordThrough(address: String, provider: String, returnTo: String, agree: suspend (question: String) -> String): String =
-        HttpClient(engine) { limits(); followRedirects = false; expectSuccess = false }.use { http ->
-            val question = http.get(signInPage(address, provider, returnTo))
-            // The homeserver knows by it that who comes back is who left.
-            val cookies = question.headers.getAll(HttpHeaders.SetCookie).orEmpty().map { it.substringBefore(';') }
-            val back = agree(question.target())
-            if (origin(back) != origin(address)) throw ChatProblem("The sign-in led to another server than ${Url(address).host}, so it was stopped.")
-            val answer = http.get(back) { if (cookies.isNotEmpty()) header(HttpHeaders.Cookie, cookies.joinToString("; ")) }
-            wordIn(answer.target(), returnTo)
-        }
+        plain { http -> wordIn(through(http, address, signInPage(address, provider, returnTo), agree), returnTo) }
+
+    /**
+     * Answers [page], on which the homeserver at [address] asks in a browser once more who the
+     * user is, the way [wordThrough] signs in. `false` when the page sends nobody to another server.
+     */
+    suspend fun confirmThrough(address: String, page: String, agree: suspend (question: String) -> String): Boolean = plain { http ->
+        val link = LINK_TO_PROVIDER.find(http.get(page).bodyAsText())?.groupValues?.get(1)?.replace("&amp;", "&") ?: return@plain false
+        val start = if (link.startsWith("/")) origin(address) + link else link
+        if (origin(start) != origin(address)) return@plain false
+        through(http, address, start, agree)
+        true
+    }
+
+    // Begins at [start] on the homeserver, lets [agree] answer what it asks the other server, and returns where it leads then.
+    private suspend fun through(http: HttpClient, address: String, start: String, agree: suspend (question: String) -> String): String {
+        val question = http.get(start)
+        // The homeserver knows by it that who comes back is who left.
+        val cookies = question.headers.getAll(HttpHeaders.SetCookie).orEmpty().map { it.substringBefore(';') }
+        val back = agree(question.target())
+        if (origin(back) != origin(address)) throw ChatProblem("The sign-in led to another server than ${Url(address).host}, so it was stopped.")
+        return http.get(back) { if (cookies.isNotEmpty()) header(HttpHeaders.Cookie, cookies.joinToString("; ")) }.target()
+    }
+
+    // For what is not Matrix's API: nothing is followed that this class has not looked at.
+    private suspend fun <T> plain(block: suspend (HttpClient) -> T): T =
+        HttpClient(engine) { limits(); followRedirects = false; expectSuccess = false }.use { block(it) }
 
     /** The word in the address a sign-in page led to, which has to be [returnTo]. */
     fun wordIn(address: String, returnTo: String): String =
@@ -131,6 +151,30 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         api.device.getDevices().getOrThrow().filter { it.deviceId != session.deviceId }
     }
 
+    /** Signs out the device [deviceId] of the user's; the server has [proof] say that it is them. */
+    suspend fun signOut(session: MatrixSession, deviceId: String, proof: MatrixProof, password: String?) = open(session) { api ->
+        proof.give(api.device.deleteDevice(deviceId).getOrThrow(), password)
+    }
+
+    /** Deletes the user's account for good, and asks the server to forget what they wrote as well. */
+    suspend fun delete(session: MatrixSession, proof: MatrixProof, password: String?) {
+        open(session) { api -> proof.give(api.authentication.deactivateAccount(erase = true).getOrThrow(), password) }
+    }
+
+    /**
+     * Who runs the server, as it says itself at the name people know it by. Few say it, and one
+     * that can't be reached there says nothing either.
+     */
+    suspend fun support(session: MatrixSession): GetSupport.Response? = address(session.server)?.let { home ->
+        try {
+            open(home) { it.discovery.getSupport().getOrThrow() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Whether the server knows keys of this device already, which no other store than the one they were made in can go on with. */
     suspend fun hasKeys(session: MatrixSession): Boolean = open(session) { api ->
         val user = UserId(session.userId)
@@ -146,10 +190,7 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         if ("://" !in endpoint) return null
         val server = endpoint.substringBefore("://") + "://" + endpoint.substringAfter("://").takeWhile { it != '/' && it != '?' }
         val gateway = (address(server) ?: return null) + "/_matrix/push/v1/notify"
-        val answer = HttpClient(engine) { limits(); followRedirects = false; expectSuccess = false }.use { http ->
-            val got = http.get(gateway)
-            if (got.status.isSuccess()) got.bodyAsText() else return null
-        }
+        val answer = plain { http -> http.get(gateway).let { if (it.status.isSuccess()) it.bodyAsText() else null } } ?: return null
         val says = runCatching { Json.parseObject(answer)["unifiedpush"] as? Map<*, *> }.getOrNull()
         return gateway.takeIf { says?.get("gateway") == "matrix" }
     }
@@ -198,6 +239,9 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
 
         /** What the server calls this app where it pushes to it. */
         private const val APP = "dev.kpui.chat"
+
+        /** The way on from a server's page to the one that knows the user, as Tuwunel writes it. */
+        private val LINK_TO_PROVIDER = Regex("href=[\"']([^\"']*/_matrix/client/[^\"']*/login/sso/redirect[^\"']*)[\"']")
 
         private const val NOT_IN = "The server did not let you in. Try again."
         private const val NO_WAY_ON = "The chat server did not take your kpui account."
