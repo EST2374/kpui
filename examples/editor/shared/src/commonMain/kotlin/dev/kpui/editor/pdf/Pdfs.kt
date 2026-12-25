@@ -8,8 +8,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** The size of a page in points, of which an inch has 72. */
-class PdfPage(val width: Float, val height: Float)
+/** The size of a page in points, of which an inch has 72. One that [isTurned] was written lying on its side. */
+class PdfPage(val width: Float, val height: Float, internal val isTurned: Boolean = false)
 
 /** A PDF file that was opened. */
 interface PdfDocument : AutoCloseable {
@@ -85,11 +85,13 @@ class PopplerPdfs(private val converters: Converters) : Pdfs {
             // What lies beside the page would be cut off, and the picture smaller than asked for.
             val wide = max((pages[page].width * width / part.width).roundToInt(), x + width)
             val high = max((pages[page].height * height / part.height).roundToInt(), y + height)
+            // The two sizes are asked for by the page's sides as it was written, the part by those it shows.
+            val isTurned = pages[page].isTurned
             val drawn = room.withPermit {
                 converters.run(
                     "pdftoppm",
                     listOf(
-                        "-q", "-png", "-cropbox", "-f", number, "-l", number, "-scale-to-x", "$wide", "-scale-to-y", "$high",
+                        "-q", "-png", "-cropbox", "-f", number, "-l", number, "-scale-to-x", "${if (isTurned) high else wide}", "-scale-to-y", "${if (isTurned) wide else high}",
                         "-x", "$x", "-y", "$y", "-W", "$width", "-H", "$height", "-",
                     ),
                     bytes, complaints = false,
@@ -121,7 +123,7 @@ class PopplerPdfs(private val converters: Converters) : Pdfs {
                     // One of no size still has its place among the others.
                     out.add(PdfPage(width.coerceIn(1f, 1e5f), height.coerceIn(1f, 1e5f)))
                 } else if (out.isNotEmpty() && TURN.find(line)?.groupValues?.get(2)?.toIntOrNull()?.let { it % 180 == 90 } == true) {
-                    out.add(out.removeAt(out.size - 1).let { PdfPage(it.height, it.width) })
+                    out.add(out.removeAt(out.size - 1).let { PdfPage(it.height, it.width, isTurned = true) })
                 }
             }
             return out

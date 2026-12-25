@@ -41,11 +41,11 @@ class PdfsTest {
     fun theProgramSaysHowLargeThePagesAre() = runTest {
         val started = ArrayList<Started>()
         val document = poppler(started) { program -> if (program == "pdfinfo") Printed(true, info.encodeToByteArray()) else Printed(false, ByteArray(0)) }.open(ByteArray(9))
-        // The second is printed lying on its side, and a page of no width still counts.
+        // The second is printed as it was before it was turned, and a page of no width still counts.
         assertEquals(listOf(595.276f to 841.89f, 841.89f to 595.276f, 1f to 100f), document.pages.map { it.width to it.height })
         fun asked(from: String) = started.last().arguments.dropWhile { it != from }
         assertNull(document.draw(1, Rect(0f, 0f, 841.89f, 595.276f), 842, 596))
-        assertEquals(listOf("-f", "2", "-l", "2", "-scale-to-x", "842", "-scale-to-y", "596", "-x", "0", "-y", "0", "-W", "842", "-H", "596", "-"), asked("-f"))
+        assertEquals(listOf("-f", "2", "-l", "2", "-scale-to-x", "596", "-scale-to-y", "842", "-x", "0", "-y", "0", "-W", "842", "-H", "596", "-"), asked("-f"))
         // A part of one that is three times as large, at its lower right corner.
         document.draw(0, Rect(500f, 800f, 95.276f, 41.89f), 286, 126)
         assertEquals(listOf("-scale-to-x", "1787", "-scale-to-y", "2532", "-x", "1501", "-y", "2406", "-W", "286", "-H", "126", "-"), asked("-scale-to-x"))
