@@ -1054,7 +1054,9 @@ included. The other elements that had the press hear `onPressCancel`, as when a 
 a pager around it does not take the release for a flick, and a finger's drag leaves focus where
 it is. `canScroll` walks the same elements, so an element that drags wins over the lists
 around it and a list over the draggable panel it is in. An `onMouseDown` further in that
-consumed the press keeps it from the elements around, as a slider in a draggable page does.
+consumed the press keeps it from the elements around, as a slider in a draggable page does with
+the mouse. For a finger the slider is an element with a horizontal `onDrag` instead: it leaves the
+press alone until it knows whether the finger scrolls the page.
 `onDragAfterLongPress` is the same drag begun by the long press's time instead of the slop: it
 stands where `onLongPress` would, so a list scrolls until the finger has rested; a mouse, which
 has no long press, begins it like any drag.

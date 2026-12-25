@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a finger that scrolls a page and happens to start on a `slider` leaves its
+  value as it is. The slider took the value under the finger as soon as it came down. It now
+  waits until the finger moves to the side or lifts; the mouse still picks where it is pressed.
+  The new `onChangeEnd` of a slider is called once the pointer lets go or a key was pressed. An
+  element around the slider no longer hears `onMouseUp` after a finger's drag; use this instead.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

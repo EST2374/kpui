@@ -315,6 +315,62 @@ class ComponentsTest {
     }
 
     @Test
+    fun aFingerThatScrollsOverASliderLeavesItsValue() {
+        val page = object : View() {
+            var level by state(0.25f)
+            var ends = 0
+            override fun render(): Element = div().sizeFull().overflowYScroll().id("page")
+                .child(div().h(100))
+                .child(slider(level, style = { id("level"); w(200.px) }, onChangeEnd = { ends++ }) { level = it })
+                .child(div().h(900).id("below"))
+        }
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { page }
+        try {
+            var time = 0L
+            fun touch(vararg points: Point) {
+                val w = phone.window
+                w.touchDown(0, points[0].x, points[0].y, time)
+                for (point in points.drop(1)) {
+                    time += 16
+                    phone.advance(16)
+                    w.touchMove(0, point.x, point.y, time)
+                    phone.renderFrame()
+                }
+                // Held still at the end, so that nothing is flung.
+                time += 200
+                phone.advance(200)
+                w.touchUp(0, points.last().x, points.last().y, time)
+                time += 1000
+                phone.advance(1000)
+                phone.renderFrame()
+            }
+            phone.renderFrame()
+            val slider = phone.boundsOf("level")
+            val y = slider.center.y
+            val far = slider.right - 20f
+            touch(Point(far, y), Point(far, y - 5f), Point(far, y - 30f), Point(far, y - 60f))
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
+            assertTrue(phone.boundsOf("level").y < slider.y, "the page scrolled")
+            // A tap picks, and so does a finger that moves to the side, wherever it goes then.
+            val now = phone.boundsOf("level").center.y
+            touch(Point(slider.center.x, now))
+            assertEquals(0.5f, page.level, 0.01f)
+            assertEquals(1, page.ends)
+            touch(Point(slider.center.x, now), Point(slider.center.x + 20f, now), Point(slider.right + 40f, now + 50f))
+            assertEquals(1f, page.level)
+            assertEquals(2, page.ends)
+            phone.window.keyDown(Keys.Home)
+            phone.renderFrame()
+            assertEquals(0f, page.level)
+            assertEquals(3, page.ends)
+            assertEquals(now, phone.boundsOf("level").center.y)
+        } finally {
+            phone.dispose()
+        }
+    }
+
+    @Test
     fun sliderFollowsClickDragAndKeys() {
         // The thumb is 16 px wide and stays on the track, so its middle covers all but 8 px
         // at either end: the middle of the slider is the middle of the range.
