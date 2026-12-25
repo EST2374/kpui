@@ -2226,6 +2226,12 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   from a change, or after a line that was missed. The arrow and back return to the route as it
   was, without asking for it again. Not during a journey, whose map follows the phone. A case
   in `RoutesTest`, screenshot `maps-route-stop`.
+- **A train is listed once.** One that crosses a border is in the timetables of each country it
+  runs through, and Transitous reads them all: Vienna's main station listed the REX 2540 to
+  Bratislava as the Slovak "RRR 2540" as well, Salzburg the EN 414 three times. Rows with the
+  same planned minute and the same number of the railway are one now (`SameTrain.kt`); the one
+  that knows whether the train is late stays, with the name people look for. Found on an
+  Android 11 emulator with the real server. A case in `DeparturesTest`.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name

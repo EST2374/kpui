@@ -516,8 +516,9 @@ class Transitous(
                 val at = stop(entry["place"]) ?: return@mapNotNull null
                 // A line that ends here only arrives.
                 val time = at.departure ?: return@mapNotNull null
+                val mode = LegMode.of(entry["mode"] as? String)
                 Departure(
-                    mode = LegMode.of(entry["mode"] as? String),
+                    mode = mode,
                     line = lineOf(entry),
                     headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
                     stop = at.name,
@@ -528,11 +529,12 @@ class Transitous(
                     cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
                     alerts = at.alerts,
                     trip = text(entry["tripId"]),
+                    number = trainNumber(mode, text(entry["tripShortName"])),
                     lineColor = color(entry["routeColor"]),
                     lineText = color(entry["routeTextColor"]),
                 )
             }
-            return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
+            return DepartureBoard(eachTrainOnce(departures).sortedBy { it.time }, text(answer["nextPageCursor"]))
         }
 
         // What the signs at the platform call a line. That is MOTIS's name for display: the short
