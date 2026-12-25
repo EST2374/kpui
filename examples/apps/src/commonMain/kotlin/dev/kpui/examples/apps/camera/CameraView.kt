@@ -47,6 +47,7 @@ object CameraIcons {
     const val LightOff = "M9 3h6v4l-1.5 2.5V21h-3V9.5L9 7zM4 4l16 16"
     const val Exposure = "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"
     const val Play = "M9 7v10l8-5z"
+    const val Pause = "M9 6v12M15 6v12"
 }
 
 /**
@@ -249,14 +250,19 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    /** The video's length while it is recorded, with a red dot, as on every camera. */
+    /**
+     * The video's length while it is recorded, with a red dot, as on every camera; held, it says
+     * so, and with an end set by the app that asked, that stands beside it.
+     */
     private fun Div.recordingTime() {
-        val seconds = model.recordedSeconds
-        val time = "${pad(seconds / 3600)}:${pad(seconds / 60 % 60)}:${pad(seconds % 60)}".removePrefix("00:")
+        val held = model.paused
+        val most = model.limits.seconds
         div {
             id("recording"); row(); itemsCenter(); gap(8.px); px(14.px); py(6.px); roundedFull(); bg(Shade)
-            div { size(10.px); roundedFull(); bg(Record) }
-            text(time) { size(16.px); weight(FontWeight.Medium); color(White) }
+            if (held) icon(CameraIcons.Pause) { size(14.px); stroke(3f); color(White) } else div { size(10.px); roundedFull(); bg(Record) }
+            text(clock(model.recordedSeconds)) { size(16.px); weight(FontWeight.Medium); color(White) }
+            if (most != null) text("of ${clock(most)}") { size(14.px); color(Dim) }
+            if (held) text("Paused") { size(14.px); color(Dim) }
         }
     }
 
@@ -349,6 +355,14 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     private fun Div.controls(info: CameraInfo?) {
         div {
             row(); itemsCenter(); justifyBetween(); h(CONTROLS.px); flexNone(); px(32.px)
+            // While filming, the gallery and the other camera would end the video: their places
+            // hold what one wants then.
+            if (model.recording) {
+                snapButton()
+                shutterButton()
+                pauseButton()
+                return@div
+            }
             val last = model.last
             div {
                 id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Chip); cursorPointer(); relative()
@@ -370,10 +384,38 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             div {
                 id("switch-camera"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
                 role(Role.Button); label("Switch camera")
-                if (info?.hasOtherSide != true || model.recording) opacity(0.3f) else onClick { model.switchSide() }
+                if (info?.hasOtherSide != true) opacity(0.3f) else onClick { model.switchSide() }
                 active { bg(White.withAlpha(0.25f)) }
                 icon(CameraIcons.Switch) { size(26.px); stroke(1.8f); color(White) }
             }
+        }
+    }
+
+    /** A photo while the video goes on; an empty place where the camera cannot. */
+    private fun Div.snapButton() {
+        div {
+            size(56.px); flexNone()
+            if (!model.canSnap) return@div
+            id("snap"); roundedFull(); row(); center(); border(3.px, White); cursorPointer()
+            role(Role.Button); label("Take a photo while recording")
+            onClick { model.snap() }
+            div {
+                size(42.px); roundedFull(); bg(if (model.snapping) White.withAlpha(0.5f) else White)
+                active { size(36.px) }
+            }
+        }
+    }
+
+    /** Holds the video, or goes on with it. */
+    private fun Div.pauseButton() {
+        val held = model.paused
+        div {
+            id("pause-video"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
+            role(Role.Button); label(if (held) "Resume recording" else "Pause recording")
+            onClick { model.togglePause() }
+            active { bg(White.withAlpha(0.25f)) }
+            // Going on is recording again: the dot of a camera, not the arrow that plays.
+            if (held) div { size(22.px); roundedFull(); bg(Record) } else icon(CameraIcons.Pause) { size(28.px); stroke(3.5f); color(White) }
         }
     }
 
@@ -472,6 +514,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         const val FLICK = 600f
 
         fun pad(value: Int) = if (value < 10) "0$value" else "$value"
+
+        /** A video's length: "01:05", with hours only once there are any. */
+        fun clock(seconds: Int) = "${pad(seconds / 3600)}:${pad(seconds / 60 % 60)}:${pad(seconds % 60)}".removePrefix("00:")
 
         /** An exposure as the slider writes it: "+0.7", "-1.3". */
         fun exposureLabel(ev: Float): String {

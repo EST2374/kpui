@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.camera.CameraInfo
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraState
 import dev.kpui.examples.apps.camera.CameraView
@@ -12,6 +13,8 @@ import dev.kpui.examples.apps.camera.SampleCamera
 import dev.kpui.examples.apps.camera.CodeAction
 import dev.kpui.examples.apps.camera.ScannedCode
 import dev.kpui.examples.apps.camera.SelfTimer
+import dev.kpui.examples.apps.camera.Shot
+import dev.kpui.examples.apps.camera.VideoLimits
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -44,9 +47,11 @@ class CameraTest {
         settings: SettingsStore = SettingsStore.inMemory(),
         request: Boolean = false,
         startIn: CaptureMode = CaptureMode.Photo,
+        limits: VideoLimits = VideoLimits(),
     ): Pair<HeadlessWindow, CameraModel> {
-        val model = CameraModel(camera, settings, request = request, startIn = startIn)
-        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CameraView(model) }
+        val clock = VirtualClock()
+        val model = CameraModel(camera, settings, request = request, startIn = startIn, limits = limits, now = { clock.nowMillis })
+        val window = HeadlessWindow(390, 800, clock = clock) { CameraView(model) }
         host = window
         model.resume()
         window.renderFrame()
@@ -423,6 +428,145 @@ class CameraTest {
         model.shutter()
         window.renderFrame()
         assertFalse(window.screenKeptOn)
+    }
+
+    @Test
+    fun aHeldVideoStandsStillAndGoesOn() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        window.advance(5400)
+        window.renderFrame()
+        window.click("pause-video")
+        assertTrue(model.paused)
+        assertEquals("hold", camera.calls.last())
+        window.advance(60_000)
+        window.renderFrame()
+        assertTrue(window.shows("00:05"), "nothing goes into the video meanwhile")
+        assertTrue(window.shows("Paused"))
+        assertTrue(window.screenKeptOn)
+
+        window.click("pause-video")
+        assertFalse(model.paused)
+        assertEquals("go on", camera.calls.last())
+        window.advance(500)
+        assertEquals(5, model.recordedSeconds)
+        window.advance(100)
+        assertEquals(6, model.recordedSeconds, "the part of a second before the pause counts")
+
+        // Ended while held, it is kept, and the next video starts running.
+        window.renderFrame()
+        window.click("pause-video")
+        window.click("shutter")
+        assertEquals("stop", camera.calls.last())
+        assertEquals("sample:video/1", model.last?.uri)
+        assertFalse(model.paused)
+        model.shutter()
+        assertTrue(model.recording)
+        window.advance(2000)
+        assertEquals(2, model.recordedSeconds)
+    }
+
+    @Test
+    fun aVideoThatCannotBeHeldRunsOn() {
+        val camera = SampleCamera().apply { canPause = false }
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        model.togglePause()
+        window.advance(3000)
+        window.renderFrame()
+        assertFalse(model.paused)
+        assertEquals(3, model.recordedSeconds)
+    }
+
+    @Test
+    fun aPhotoWhileFilmingLeavesTheVideoRunning() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        camera.answerAtOnce = false
+        window.advance(2000)
+        window.renderFrame()
+        window.click("snap")
+        assertEquals("capture Off silent", camera.calls.last(), "the video would hold the shutter's sound")
+        assertTrue(model.snapping)
+        window.click("snap")
+        assertEquals(1, camera.calls.count { it.startsWith("capture") }, "one at a time")
+        camera.finishCapture()
+        assertFalse(model.snapping)
+        assertEquals("sample:photo/1", model.last?.uri)
+        window.advance(1000)
+        assertTrue(model.recording)
+        assertEquals(3, model.recordedSeconds)
+
+        // One that fails says so, and the video goes on too.
+        window.renderFrame()
+        window.click("snap")
+        camera.fail(video = false)
+        window.renderFrame()
+        assertTrue(window.shows("Could not take the photo"))
+        assertTrue(model.recording)
+
+        // A photo that is ready only after the video ended still comes, and the camera waits.
+        window.click("snap")
+        window.click("shutter")
+        model.switchMode(CaptureMode.Photo)
+        assertEquals(CaptureMode.Video, model.mode)
+        assertEquals("sample:video/1", model.last?.uri)
+        camera.finishCapture()
+        assertEquals("sample:photo/2", model.last?.uri)
+        model.switchMode(CaptureMode.Photo)
+        assertEquals(CaptureMode.Photo, model.mode)
+    }
+
+    @Test
+    fun aCameraWithoutPhotosWhileFilmingShowsNoButtonForThem() {
+        val camera = SampleCamera(CameraInfo(hasOtherSide = true, hasFlash = true, minZoom = 1f, maxZoom = 4f))
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        window.renderFrame()
+        assertTrue(window.find { it.key == "snap" }.isEmpty())
+        model.snap()
+        assertEquals("record", camera.calls.last())
+    }
+
+    @Test
+    fun anotherAppsVideoEndsAtItsLength() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, request = true, startIn = CaptureMode.Video, limits = VideoLimits(seconds = 10))
+        window.click("shutter")
+        window.advance(4000)
+        window.renderFrame()
+        assertTrue(window.shows("of 00:10"))
+        // The time it is held does not count.
+        window.click("pause-video")
+        window.advance(20_000)
+        window.click("pause-video")
+        window.advance(5900)
+        assertTrue(model.recording)
+        window.advance(100)
+        assertFalse(model.recording)
+        assertEquals(1, camera.calls.count { it == "stop" })
+        window.renderFrame()
+        assertTrue(window.shows("Video, 0:10"))
+        assertTrue(window.shows("Use video"))
+    }
+
+    @Test
+    fun aVideoThatEndsByItselfAtItsSizeIsShown() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, request = true, startIn = CaptureMode.Video, limits = VideoLimits(bytes = 300_000))
+        model.shutter()
+        window.advance(3000)
+        model.captured(Shot("sample:video/1", null, video = true))
+        assertFalse(model.recording)
+        window.advance(3000)
+        window.renderFrame()
+        assertTrue(window.shows("Video, 0:03"))
     }
 
     @Test
