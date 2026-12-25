@@ -216,12 +216,16 @@ def bench(name):
         model.add(box((0, y, z), (1.42, 0.04, 0.098), 0.014, 2, Matrix.Rotation(math.radians(tilt), 4, "X")), plank)
     for y, z, tilt in ((0.6, -0.125, 14), (0.725, -0.16, 17), (0.85, -0.205, 22)):
         model.add(box((0, y, z), (1.42, 0.098, 0.035), 0.013, 2, Matrix.Rotation(math.radians(tilt), 4, "X")), plank)
+    # The iron keeps a finger's width from the wood all along: behind the back's slats, under the
+    # seat's, and the armrest comes down before the seat and not through it.
     for x in (-0.56, 0.56):
-        model.add(tube([(x, 0, 0.27), (x, 0.03, 0.235), (x, 0.24, 0.2), (x, 0.4, 0.21), (x, 0.415, 0.08), (x, 0.4, -0.06), (x, 0.55, -0.14), (x, 0.92, -0.25)],
+        model.add(tube([(x, 0, 0.27), (x, 0.03, 0.235), (x, 0.24, 0.2), (x, 0.38, 0.21), (x, 0.395, 0.08), (x, 0.38, -0.085), (x, 0.55, -0.165),
+                        # In short pieces behind the slats: a long triangle there is sorted before them by its middle.
+                        (x, 0.64, -0.192), (x, 0.73, -0.219), (x, 0.82, -0.245), (x, 0.92, -0.275)],
                        0.02, segments=6), IRON)
-        model.add(tube([(x, 0, -0.28), (x, 0.2, -0.2), (x, 0.42, -0.08)], 0.02, segments=6), IRON)
-        # The armrest, rolled up at its end.
-        model.add(tube([(x, 0.62, -0.15), (x, 0.66, 0.02), (x, 0.65, 0.17), (x, 0.6, 0.235), (x, 0.55, 0.21), (x, 0.42, 0.2)], 0.018, segments=6), IRON)
+        model.add(tube([(x, 0, -0.28), (x, 0.2, -0.2), (x, 0.385, -0.09)], 0.02, segments=6), IRON)
+        # The armrest, rolled up at its end; it begins before the back's lowest slat.
+        model.add(tube([(x, 0.635, -0.095), (x, 0.66, 0.02), (x, 0.65, 0.2), (x, 0.6, 0.285), (x, 0.54, 0.285), (x, 0.4, 0.275), (x, 0.375, 0.22)], 0.018, segments=6), IRON)
     return model.shade(strength=0.65, reach=0.3)
 
 
@@ -250,12 +254,17 @@ def path(name):
     model = Model(name)
     bend = lambda x: 0.9 + 0.12 * math.sin(x * 0.5)
     rows = [[(x * 0.5, 0.012, bend(x * 0.5) + z) for x in range(-32, 33)] for z in (0.42, -0.42)]
-    model.add(sheet(rows), lambda p, n: mix(rgb(0xE6D3B8), rgb(0xD5BFA6), 0.5 + 0.5 * noise.noise(Vector(p) * 1.7)))
+    # Sand between grey stone: lighter, the evening sun makes one white band of way and kerb.
+    model.add(sheet(rows), lambda p, n: mix(rgb(0xDCC8A8), rgb(0xCFBA98), 0.5 + 0.5 * noise.noise(Vector(p) * 1.7)))
     for side in (-0.45, 0.45):
         for k in range(-40, 41):
             x = k * 0.4
-            tone = mix(rgb(0xEFE8DD), rgb(0xCFC8C4), pick.random())
-            model.add(seen(box((x, 0.02, bend(x) + side), (0.375, 0.05, 0.08))), tone, smooth=False)
+            tone = mix(rgb(0xD6D2CC), rgb(0xC8C4BE), pick.random())
+            stone = box((x, 0.02, side), (0.375, 0.05, 0.08))
+            for v in stone.verts:
+                # Each stone turns with the way, so the row is one line and not a stair.
+                v.co.y -= bend(v.co.x)
+            model.add(seen(stone), tone, smooth=False)
     return model
 
 
