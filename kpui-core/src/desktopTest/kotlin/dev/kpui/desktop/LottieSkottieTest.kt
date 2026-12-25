@@ -154,6 +154,29 @@ class LottieSkottieTest {
     @Test
     fun blursInOneDirection() = compare("smears", floatArrayOf(0f, 25f, 59f), twin = "smears-drawn")
 
+    @Test
+    fun layerStyles() = compare("styles", floatArrayOf(0f, 25f, 59f), twin = "styles-drawn")
+
+    /** Skottie draws no strokes around a layer: what is where on each of the sample's tiles, at a stroke of 5 or 12. */
+    @Test
+    fun outlinesGoAroundEverythingALayerHolds() {
+        val picture = kpui(Lottie.parse(File("src/desktopTest/resources/lottie/outlines.json").readText()), 59f)
+        val (page, white, red, blue, green) = listOf(0x8F9DB0, 0xFFFFFF, 0xE8574F, 0x407DD6, 0x4FA37A)
+        val tiles = mapOf(
+            // Two shapes have one outline, twelve wide, round at the corners.
+            "shapes" to listOf(Triple(12, 42, white), Triple(8, 42, page), Triple(40, 42, red), Triple(70, 60, blue), Triple(91, 57, white), Triple(91, 30, page)),
+            "hole" to listOf(Triple(117, 50, white), Triple(125, 50, red), Triple(135, 50, white), Triple(150, 50, page)),
+            "mask" to listOf(Triple(320, 150, white), Triple(330, 150, blue), Triple(342, 150, white), Triple(350, 150, page), Triple(312, 112, page)),
+            "image" to listOf(Triple(110, 120, blue), Triple(102, 150, page), Triple(106, 116, page)),
+            "box of a composition" to listOf(Triple(19, 242, white), Triple(62, 262, white), Triple(68, 262, page), Triple(50, 278, white)),
+        )
+        for ((name, places) in tiles) for ((x, y, color) in places) {
+            assertTrue(near(picture.getRGB(x, y), color), "$name: ${(picture.getRGB(x, y) and 0xFFFFFF).toString(16)} at $x, $y, not ${color.toString(16)}")
+        }
+    }
+
+    private fun near(a: Int, b: Int) = listOf(0, 8, 16).all { abs(((a shr it) and 0xFF) - ((b shr it) and 0xFF)) <= 3 }
+
     /** A red image of 40 by 40 in the corner of a stage of 80 by 40, on a layer that has [more]. */
     private fun red(more: String): BufferedImage {
         val red = BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB).apply { for (i in 0 until 16) setRGB(i % 4, i / 4, 0xFF0000) }

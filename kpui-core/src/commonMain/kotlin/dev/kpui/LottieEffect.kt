@@ -105,4 +105,4 @@ internal class LottieShadow(
 }
 
 /** The sigma of a blur for 1 of an effect's softness or blurriness. */
-private const val SIGMA = 0.3f
+internal const val SIGMA = 0.3f

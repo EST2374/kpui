@@ -55,6 +55,27 @@ class LottiePictureTest {
     }
 
     @Test
+    fun whatAnImageCoversGrowsToAllSides() {
+        // Two dots, so that both find their own way to what is near them.
+        val image = image(30, 20) { x, y -> if (x == 5 && y == 10 || x == 24 && y == 4) 0xFF3366CC.toInt() else 0 }
+        for ((scaleX, scaleY) in listOf(1f to 1f, 2f to 1f, 1f to 3f)) {
+            val picture = image.changed(emptyList(), 0f, 0f, scaleX, scaleY, grows = 6f) { true }!!
+            val pixels = imagePixels(picture.image)!!
+            for (y in 0 until picture.image.height) for (x in 0 until picture.image.width) {
+                val px = picture.left + x
+                val py = picture.top + y
+                fun far(dotX: Int, dotY: Int) = sqrt((px - dotX) * (px - dotX) * scaleX * scaleX + (py - dotY) * (py - dotY) * scaleY * scaleY)
+                val far = minOf(far(5, 10), far(24, 4))
+                val alpha = pixels[y * picture.image.width + x] ushr 24
+                if (far <= 6f) assertEquals(255, alpha, "$px, $py at $scaleX, $scaleY")
+                if (far >= 6f + scaleX) assertEquals(0, alpha, "$px, $py at $scaleX, $scaleY")
+            }
+            // Nothing is cut off at the picture's edge.
+            assertTrue(picture.left <= 5f - 6f / scaleX && picture.top <= 4f - 6f / scaleY, "${picture.left}, ${picture.top}")
+        }
+    }
+
+    @Test
     fun aBlurInOneDirectionLeavesTheOtherAsItIs() {
         val image = image(60, 40) { x, y -> if (x < 30 || y < 20) 0xFF3366CC.toInt() else 0 }
         fun rows(picture: LottiePicture) = (0 until picture.image.height).map { y ->

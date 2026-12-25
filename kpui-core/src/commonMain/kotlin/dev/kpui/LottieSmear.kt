@@ -27,9 +27,10 @@ internal data class Smear(val x: Float, val y: Float) {
 /**
  * How a picture is blurred: by [sigma] to all sides, and by [smear] along its line as well. One
  * Gaussian after another is a Gaussian again, whose variances add up, so any number of them is one.
+ * Before that it is grown by [grows] to all sides, as the styles of a layer ask for.
  */
-internal data class Softness(val sigma: Float, val smear: Smear?) {
-    fun and(sigma: Float) = if (sigma == 0f) this else Softness(sqrt(this.sigma * this.sigma + sigma * sigma), smear)
+internal data class Softness(val sigma: Float, val smear: Smear?, val grows: Float = 0f) {
+    fun and(sigma: Float) = if (sigma == 0f) this else copy(sigma = sqrt(this.sigma * this.sigma + sigma * sigma))
 
     fun and(other: Smear): Softness {
         if (smear == null) return if (other.x == 0f && other.y == 0f) this else copy(smear = other)
@@ -41,7 +42,7 @@ internal data class Softness(val sigma: Float, val smear: Smear?) {
         val less = max(0f, (xx + yy) / 2f - apart)
         val angle = atan2(2f * xy, xx - yy) / 2f
         val more = sqrt(2f * apart)
-        return Softness(sqrt(sigma * sigma + less), if (more < 0.05f) null else Smear(more * cos(angle), more * sin(angle)))
+        return copy(sigma = sqrt(sigma * sigma + less), smear = if (more < 0.05f) null else Smear(more * cos(angle), more * sin(angle)))
     }
 
     companion object {

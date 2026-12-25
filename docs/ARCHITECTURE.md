@@ -1731,6 +1731,17 @@ desktop. A smear that is aslant is worked out as if it were not and drawn in a t
 gradient is cut by the smeared shape, and what lies outside the smear, a matte say, cuts the picture
 in a layer as it cuts an image. The picture is kept with the shape's paint while that rests.
 
+Layer styles (`LottieStyle`) are made of what the layer shows with its effects, each of the layer
+alone and not of the other styles, in the page's lengths. A drop shadow and an outer glow are the
+layer in one colour beneath it, as the effect's shadow is. A stroke is that too, not blurred but
+grown: `Softness.grows` says by how much, and everything the layer holds grows by it on its own, a
+path by the outline of a stroke as wide on each side, a mask and the box of a composition with it, a
+hole the other way, an image by the distance of each pixel to the nearest covered one, a font's
+letters as copies in rings around their place. The spread of a shadow grows it as well before the
+rest of its size blurs it, as in Photoshop; Skottie makes the blur steeper instead. A shadow or a
+glow inside a layer is its colour everywhere, in a layer of the scene that is cut by the blurred
+layer and then by the layer itself.
+
 What a frame has in common with the one before is not worked out again either. `LottieRests` knows
 from the keyframes when nothing in a layer's shapes changes, and as long as that lasts and the layer
 is turned, sized and coloured as before, its paths are the ones already made, drawn somewhere else

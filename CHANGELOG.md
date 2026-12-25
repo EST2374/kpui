@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: the layer styles of a Lottie are drawn (roadmap K17): Drop Shadow, Inner Shadow,
+  Outer Glow, Inner Glow, Color Overlay and Stroke, on shapes, images, text and compositions. Such
+  a layer was drawn without them.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

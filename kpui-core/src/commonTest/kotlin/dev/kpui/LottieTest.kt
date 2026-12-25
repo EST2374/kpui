@@ -483,6 +483,42 @@ class LottieTest {
         assertEquals(0, ops(square(black, extra = shadow(opacity = 255))).filterIsInstance<DrawOp.PushLayer>().size)
     }
 
+    private fun styled(vararg styles: String) = ""","sy":[${styles.joinToString(",")}]"""
+
+    @Test
+    fun theStylesOfALayerLieUnderAndOverItInTheirOrder() {
+        val red = """"c":{"k":[1,0,0,1]},"o":{"k":100}"""
+        val shadow = """{"ty":1,$red,"a":{"k":180},"d":{"k":7},"s":{"k":10}}"""
+        val glow = """{"ty":3,$red,"s":{"k":20},"ch":{"k":25}}"""
+        val stroke = """{"ty":0,"c":{"k":[0,0,1,1]},"s":{"k":5}}"""
+        val all = ops(square(black, extra = styled(stroke, glow, shadow)))
+        assertEquals(0, all.count { it is DrawOp.PushLayer })
+        val drawn = all.filterIsInstance<DrawOp.Vector>()
+        assertEquals(listOf<Color?>(rgb(0xFF0000), rgb(0xFF0000), rgb(0x0000FF), Color.Black), drawn.map { it.fill })
+        // The light comes from the left, so the shadow falls to the right. A quarter of the glow is the shape grown.
+        for ((at, place) in listOf(37f, 25f, 25f, 30f).withIndex()) assertEquals(place, left(drawn[at].path), 0.02f, "$at")
+        for ((at, blur) in listOf(6f, 9f, 0f, 0f).withIndex()) assertEquals(blur, drawn[at].path.blur, 0.01f, "$at")
+        // In the page's pixels, whatever the layer's own size is.
+        val large = square(black, extra = styled(stroke)).replace(""""ks":{}""", """"ks":{"s":{"k":[200,200]}}""")
+        assertEquals(60f - 5f, left(ops(large).filterIsInstance<DrawOp.Vector>().first().path), 0.02f)
+        assertEquals(1, ops(square(black, extra = styled("""{"ty":5,$red}""", """{"ty":1}"""))).filterIsInstance<DrawOp.Vector>().size)
+    }
+
+    @Test
+    fun aStyleInsideALayerIsCutOutOfItsColourAndThenByIt() {
+        val glow = """{"ty":4,"c":{"k":[1,0,0,1]},"o":{"k":50},"s":{"k":10}"""
+        fun layers(style: String, more: String = "") = ops(square(black, extra = styled(style) + more)).filterIsInstance<DrawOp.PushLayer>()
+        val edge = layers("$glow}")
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Cut, BlendMode.Mask), edge.map { it.blend })
+        assertEquals(listOf(0.5f, 1f, 1f), edge.map { it.opacity })
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask, BlendMode.Mask), layers("$glow,\"sr\":{\"k\":2}}").map { it.blend })
+        // Its shadow has nothing inside.
+        val shadow = ""","ef":[${effect(25, "[0,0,0,1]", "255", "90", "10", "5", "1")}]"""
+        assertEquals(edge.size, layers("$glow}", shadow).size)
+        val colors = ops(square(black, extra = styled("""{"ty":7,"c":{"k":[1,1,1,1]},"so":{"k":100}}"""))).filterIsInstance<DrawOp.Vector>()
+        assertEquals(listOf<Color?>(Color.White), colors.map { it.fill })
+    }
+
     @Test
     fun aBlurIsMeasuredWhereAfterEffectsMeasuresIt() {
         fun blur(layer: String, size: Float = 1f) = ops(layer, size).filterIsInstance<DrawOp.Vector>().single().path.blur

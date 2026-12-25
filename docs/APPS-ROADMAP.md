@@ -443,7 +443,9 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Mattes that are images, gradients or a font's letters cut exactly as they look, by opacity or
     by brightness (`BlendMode.Cut`, `MaskByBrightness`, `CutByBrightness`; 0.12 %).
     A Gaussian Blur that goes level or upright only is drawn too (`LottieSmearTest`; 0.0 %).
-    *Not yet:* the other effects, layer styles, expressions.
+    So are the layer styles Drop Shadow, Inner Shadow, Outer Glow and Inner Glow (0.03 %), and
+    Stroke and Color Overlay, which the Skottie of the tests does not know.
+    *Not yet:* the other effects, bevels, satin and gradient overlays, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A

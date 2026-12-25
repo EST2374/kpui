@@ -1,5 +1,6 @@
 package dev.kpui
 
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -32,15 +33,25 @@ internal class LottieImage(val width: Float, val height: Float, private val deco
     private val copies = LinkedHashMap<Look, LottiePicture>()
     private var copied = 0
 
+    // What the image covers, grown to all sides: the last one that was asked for.
+    private var grown: Grown? = null
+
     /**
      * The image as [tones] change its colours and blurred by [across] and [down] of its own
-     * pixels, each of which is [scaleX] by [scaleY] pixels of the screen. `null` if its colours
-     * cannot be read back, or if [pay] refuses what a copy costs, a number that grows with its size.
+     * pixels, each of which is [scaleX] by [scaleY] pixels of the screen. With [grows], in pixels
+     * of the screen, it is what the image covers and as much around that, black before [tones].
+     * `null` if its colours cannot be read back, or if [pay] refuses what a copy costs, a number
+     * that grows with its size.
      */
     fun changed(
-        tones: List<LottieEffect.Tone>, across: Float, down: Float, scaleX: Float, scaleY: Float, pay: (Int) -> Boolean,
+        tones: List<LottieEffect.Tone>, across: Float, down: Float, scaleX: Float, scaleY: Float, grows: Float = 0f, pay: (Int) -> Boolean,
     ): LottiePicture? {
         val image = image ?: return null
+        if (grows > 0f) {
+            val wide = grown(image, grows / scaleX, scaleX / scaleY, pay) ?: return null
+            val picture = wide.image.changed(tones, across, down, scaleX, scaleY, pay = pay) ?: return null
+            return LottiePicture(picture.image, picture.left - wide.reach, picture.top - wide.reach, picture.width, picture.height)
+        }
         val softX = rounded(across)
         val softY = rounded(down)
         val soft = softX > 0f || softY > 0f
@@ -68,6 +79,17 @@ internal class LottieImage(val width: Float, val height: Float, private val deco
         // A layer and its shadow at least, however large they are.
         while (copied > KEPT_PIXELS && copies.size > 2) copies.remove(copies.keys.first())?.let { copied -= it.image.width * it.image.height }
         return copy
+    }
+
+    private fun grown(image: Image, by: Float, squeezed: Float, pay: (Int) -> Boolean): Grown? {
+        grown?.takeIf { it.by == by && it.squeezed == squeezed }?.let { return it }
+        val colors = pixels ?: return null
+        val reach = ceil(by * max(1f, squeezed)).toInt() + 1
+        val width = image.width + 2 * reach
+        val height = image.height + 2 * reach
+        if (width.toLong() * height > MOST_PIXELS || !pay((8L * width * height / 1000).toInt())) return null
+        val wide = imageOfPixels(width, height, grown(colors, image.width, image.height, by, squeezed, reach))
+        return Grown(by, squeezed, reach, LottieImage(width.toFloat(), height.toFloat()) { wide }).also { grown = it }
     }
 
     private fun sized(grain: Grain, colors: IntArray, image: Image, tones: List<LottieEffect.Tone>): Pixels {
@@ -100,6 +122,9 @@ internal class LottieImage(val width: Float, val height: Float, private val deco
     }.also { if (it.argb.size <= MOST_CELLS) sizes[grain] = it }
 
     private data class Look(val tones: List<LottieEffect.Tone>, val across: Float, val down: Float, val grain: Grain)
+
+    /** With [reach] pixels more on each side than the image it was made of. */
+    private class Grown(val by: Float, val squeezed: Float, val reach: Int, val image: LottieImage)
 
     private companion object {
         /** Pixels of all copies together, four bytes each. */
@@ -141,6 +166,65 @@ internal fun premultiplied(c: Int): Int {
 
 private fun recolored(pixels: IntArray, width: Int, height: Int, tones: List<LottieEffect.Tone>) =
     LottiePicture(imageOfPixels(width, height, premultiplied(pixels, tones)), 0f, 0f, width.toFloat(), height.toFloat())
+
+/**
+ * What [from] covers, [width] pixels wide and [height] high, and all that is no further than
+ * [by] from it, in black and with [reach] pixels more on each side. Up and down a pixel counts
+ * [squeezed] times less than across.
+ */
+private fun grown(from: IntArray, width: Int, height: Int, by: Float, squeezed: Float, reach: Int): IntArray {
+    val across = width + 2 * reach
+    val down = height + 2 * reach
+    val out = IntArray(across * down)
+    // How far the next covered pixel is in the same column, squared; then the nearest of those
+    // of the whole row, which is the lowest of as many parabolas ("Distance Transforms of
+    // Sampled Functions", Felzenszwalb and Huttenlocher).
+    val far = FloatArray(across * down)
+    for (x in 0 until across) {
+        for (way in 0..1) {
+            var steps = Float.POSITIVE_INFINITY
+            for (i in 0 until down) {
+                val y = if (way == 0) i else down - 1 - i
+                val inside = x - reach in 0 until width && y - reach in 0 until height && from[(y - reach) * width + x - reach] ushr 24 >= 128
+                steps = if (inside) 0f else steps + 1f / squeezed
+                val at = y * across + x
+                far[at] = if (way == 0) steps * steps else min(far[at], steps * steps)
+            }
+        }
+    }
+    val lowest = IntArray(across)
+    val begins = FloatArray(across + 1)
+    for (y in 0 until down) {
+        val row = y * across
+        var count = 0
+        for (x in 0 until across) {
+            val height2 = far[row + x]
+            if (height2 == Float.POSITIVE_INFINITY) continue
+            var start = Float.NEGATIVE_INFINITY
+            while (count > 0) {
+                val other = lowest[count - 1]
+                start = (height2 + x.toFloat() * x - far[row + other] - other.toFloat() * other) / (2f * (x - other))
+                if (start > begins[count - 1]) break
+                count--
+                start = Float.NEGATIVE_INFINITY
+            }
+            lowest[count] = x
+            begins[count] = start
+            count++
+        }
+        if (count == 0) continue
+        var nearest = 0
+        for (x in 0 until across) {
+            while (nearest + 1 < count && begins[nearest + 1] <= x) nearest++
+            val steps = (x - lowest[nearest]).toFloat()
+            val covered = by + 1f - sqrt(steps * steps + far[row + lowest[nearest]])
+            val inside = x - reach in 0 until width && y - reach in 0 until height
+            val own = if (inside) from[(y - reach) * width + x - reach] ushr 24 else 0
+            out[row + x] = max(own, (covered.coerceIn(0f, 1f) * 255f + 0.5f).toInt()) shl 24
+        }
+    }
+    return out
+}
 
 /**
  * [from], [across] pixels wide and [down] high, at half its size: [timesX] by [timesY] of what
