@@ -1073,6 +1073,35 @@ class MapsTest {
     }
 
     @Test
+    fun aSavedPlaceHasItsSignOnTheMap() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val museum = SampleTown.places.first { it.name == "Canvas Museum" }
+        model.savedPlaces.save(museum, PlaceTag.Work)
+        window.settle()
+        val sign = window.window.boundsOf(window.key("saved-sign-"))
+        near(model.camera.screenX(museum.point) + 195.0, sign.center.x.toDouble(), 1.0)
+        // A finger that comes down on it moves the map, and opens nothing.
+        val before = model.camera
+        window.drag(sign.center.x, sign.center.y, sign.center.x - 60f, sign.center.y)
+        window.advance(2_000)
+        window.settle()
+        assertTrue(model.camera.x > before.x)
+        assertNull(model.place)
+        val moved = window.window.boundsOf(window.key("saved-sign-"))
+        window.click(moved.center.x, moved.center.y)
+        window.settle()
+        assertEquals("Canvas Museum", model.place?.name)
+        // Now the marker stands there.
+        assertEquals(emptyList(), window.find { it.key.toString().startsWith("saved-sign-") })
+        model.closePlace()
+        model.zoomBy(-7f)
+        window.settle()
+        assertEquals(emptyList(), window.find { it.key.toString().startsWith("saved-sign-") }, "too far out to tell home from work")
+        window.loaded()
+    }
+
+    @Test
     fun aNewHomeKeepsTheOldOneAmongTheOthers() {
         val places = SavedPlaces(SettingsStore.inMemory())
         val (first, second) = SampleTown.places.take(2)
