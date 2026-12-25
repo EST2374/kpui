@@ -266,6 +266,18 @@ class SwipeTest {
     }
 
     @Test
+    fun aWordOfTheOtherLanguageIsDrawnToo() {
+        model.wordLists = mapOf(KeyboardLanguage.German to list, KeyboardLanguage.English to WordList(listOf("wit" to 110, "the" to 222, "are" to 200, "house" to 170, "out" to 190)))
+        val field = started()
+        for (word in listOf("das", "ist", "the", "wir")) swipe(word)
+        assertEquals("das ist the wir", field.value, "\"wir\" and not \"wit\": German is written")
+        model.bothLanguages = false
+        val alone = started()
+        swipe("the")
+        assertTrue(alone.value != "the", alone.value)
+    }
+
+    @Test
     fun aWordCanBePickedWhileTheFingerDraws() {
         val field = started()
         tap("key-u"); tap("key-n"); tap("key-d")

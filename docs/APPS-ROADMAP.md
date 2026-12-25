@@ -2867,6 +2867,19 @@ among what replaces Samsung's apps; this builds it.
 - **Long words in the strip** (2026-12-24, sprint 7; found on the emulator). "zusammengefasst" ran over its neighbour's place
   and the edge of the screen. A word too long for its third is written smaller, down to 11 px; of one that is too long
   even so ("Zusammengehörigkeitsgefühl") the middle goes, since such words are told apart by their ends.
+- **Two languages at once** (2026-12-25, sprint 8). Whoever writes German on a phone writes English there as well, and
+  the German list took it for slips: "could" became "Gould", "night" "nicht". Now the words of both lists count, whatever the
+  letters. Which language is written is told by the last words before the caret (`leaning`), and its list is the one that
+  offers, corrects and is drawn from; a word of the other one counts there as 45 steps rarer than its own list says
+  (`STRANGE`), which is enough to be kept as it was typed and to be found where nothing of the first is as near. Simulated
+  with 30 messages in each language and 20 mixed ones: of an English message typed on the German keys with thumbs that
+  scatter by 9 px, 2.5 % of the words come out wrong instead of 25.5 (none instead of 10 % typed without a slip), as many as on the
+  English keys (2.4); German ones stay at 2.9 (2.8), mixed ones go from 8.7 to 4.8. Of 4,000 words drawn from a German
+  dictionary 123 are changed instead of 121. An English word drawn in one stroke among German ones is found 87 times of 100
+  instead of 22, and German ones as often as before. Looking for a stroke takes a quarter longer on the desktop, the words for the
+  strip twice as long (0.7 ms), both away from the key itself. Words of the other language are not kept as the user's own. A switch in the
+  settings turns it off; it is off from the start only where both the phone and the keyboard are English.
+  The second list takes 5 MB on an Android 12 emulator. `TwoLanguagesTest`. Not tried on a phone.
 
 ### W11 · Log viewer and database client
 

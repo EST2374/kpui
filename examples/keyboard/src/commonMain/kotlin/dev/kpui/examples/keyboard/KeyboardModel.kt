@@ -174,7 +174,7 @@ class KeyboardModel(
     private val loadWords: (KeyboardLanguage) -> WordList? = { null },
     private val background: CoroutineDispatcher = Dispatchers.Default,
     private val loadEmoji: () -> EmojiList? = { null },
-    phoneLanguage: KeyboardLanguage = KeyboardLanguage.German,
+    private val phoneLanguage: KeyboardLanguage = KeyboardLanguage.German,
 ) : Entity() {
     /**
      * Where text goes; set by the host for each field ([start]). The keyboard remembers what it
@@ -215,8 +215,29 @@ class KeyboardModel(
         set(value) {
             if (value == language) return
             languageName = value.name
+            loadLanguages()
             suggest()
         }
+
+    private var otherToo: String by saved(BOTH_LANGUAGES, "", settings)
+
+    /**
+     * Whether words of the other language are words here too, whatever the letters' language:
+     * they are not corrected into others, and where the last words were the other language's its
+     * words are the ones offered. Until it is chosen, on for everyone but who has both the phone
+     * and the keyboard in English, and may well know no other language.
+     */
+    var bothLanguages: Boolean
+        get() = otherToo.toBooleanStrictOrNull() ?: (language != KeyboardLanguage.English || phoneLanguage != KeyboardLanguage.English)
+        set(value) {
+            otherToo = value.toString()
+            loadLanguages()
+            suggest()
+        }
+
+    /** The language whose words count beside those of the [language], or `null`. */
+    private val otherLanguage: KeyboardLanguage?
+        get() = if (bothLanguages) KeyboardLanguage.entries.first { it != language } else null
 
     /** The shape and the colour of the keys. */
     val look: KeyboardLook = KeyboardLook(settings)
@@ -479,19 +500,38 @@ class KeyboardModel(
     private val slips = OwnSlips(settings)
     private val frequencies = OwnFrequencies(settings)
 
-    // The language's list as usual as its words are with the user, of which list and of how many
-    // changes to [frequencies] it was made.
-    private var raised: WordList? = null
-    private var raisedOf: WordList? = null
-    private var raisedAt = 0
+    // A list as usual as its words are with the user, of which list and of how many changes to
+    // [frequencies] it was made.
+    private class Raised(val list: WordList, val of: WordList, val changes: Int)
+
+    private val raised = HashMap<KeyboardLanguage, Raised>()
     private var raising: Job? = null
 
-    /** The words of the [language], as usual as they are with the user where that is known. */
-    private val usersWords: WordList?
-        get() {
-            val list = wordLists[language] ?: return null
-            return raised.takeIf { raisedOf === list } ?: list
-        }
+    /** The words of [language], as usual as they are with the user where that is known. */
+    private fun wordsOf(language: KeyboardLanguage): WordList? {
+        val list = wordLists[language] ?: return null
+        return raised[language]?.takeIf { it.of === list }?.list ?: list
+    }
+
+    /** The [language] a text is written in with its [list], and the list of the other one, if that counts too. */
+    private class Spoken(val language: KeyboardLanguage, val list: WordList, val other: WordList?) {
+        /** How usual [word] is that may be the other language's, or -1. */
+        fun elsewhere(word: String): Int = maxOf((other?.usualAs(word) ?: -1) - STRANGE, -1)
+    }
+
+    /** What is written up to the caret, without the last [count] characters, and in which language. */
+    private fun spoken(count: Int): Spoken? {
+        val list = wordsOf(language) ?: return null
+        val otherLanguage = otherLanguage
+        val other = otherLanguage?.let(::wordsOf) ?: return Spoken(language, list, null)
+        val text = target?.textBefore(SPOKEN_LOOKBACK + count)?.dropLast(count).orEmpty()
+        return if (leaning(text, list, other) > LEANS) Spoken(otherLanguage, other, list) else Spoken(language, list, other)
+    }
+
+    /** The language that is written which has [word], or `null` where none does. */
+    private fun listWith(word: String): WordList? =
+        listOfNotNull(language, otherLanguage).firstNotNullOfOrNull { language -> wordLists[language]?.takeIf { it.frequency(word) >= 0 } }
+
     private val thumbs = ThumbPlaces(settings)
     private val layouts = HashMap<KeyboardLanguage, KeyNeighbours>()
 
@@ -615,8 +655,10 @@ class KeyboardModel(
         emojiQuery = null
         emojiTones = null
         noSuggestions()
-        if (field.corrects && language !in wordLists) load(language)
-        if (field.corrects) raise(now = true)
+        if (field.corrects) {
+            loadLanguages()
+            raise(now = true)
+        }
         copied = null
         pasteRow = false
         copiedChanged()
@@ -1197,9 +1239,8 @@ class KeyboardModel(
             if (stroke.count == seen) continue
             seen = stroke.count
             val from = press.from ?: return
-            val list = usersWords ?: return
             val text = target?.textBefore(CONTEXT_LOOKBACK) ?: return
-            val look = lookFor(press, from, list, text.dropLast(press.typed.length))
+            val look = lookFor(press, from, text.dropLast(press.typed.length)) ?: return
             val meant = withContext(background) { look.words() }
             if (swiping != pointer) return
             suggestionsShown = offered(meant, press.shift).map { Suggestion(it) }
@@ -1210,23 +1251,32 @@ class KeyboardModel(
     /** What the stroke is compared with: all of it is there once, so that another thread can do it. */
     private class Look(
         private val costs: SwipeCosts,
-        private val list: WordList,
+        private val spoken: Spoken,
         private val learned: WordList,
         private val next: List<String>,
         private val refused: Set<String>,
     ) {
         /** The words the stroke may mean, the likeliest first. */
-        fun words(): List<Swiped> = (list.swiped(costs, SWIPED) + learned.swiped(costs, SWIPED))
-            .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
-            .sortedBy { it.word.lowercase() in refused }
+        fun words(): List<Swiped> {
+            val own = spoken.list.swiped(costs, SWIPED)
+            // The other language's only where they are near enough to be offered beside these.
+            val less = STRANGE * SwipeCosts.USED
+            val under = own.firstOrNull()?.let { it.score + WordList.SWIPED_APART - less } ?: SwipeCosts.NEVER
+            val others = spoken.other?.swiped(costs, SWIPED, under).orEmpty().map { it.copy(score = it.score + less) }
+            return (own + learned.swiped(costs, SWIPED) + others)
+                .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
+                .sortedBy { it.word.lowercase() in refused }
+                .distinctBy { it.word }
+        }
     }
 
     /** The stroke of [press] as it is now, which began at [from], after [text]. */
-    private fun lookFor(press: Press, from: Landing, list: WordList, text: String): Look {
+    private fun lookFor(press: Press, from: Landing, text: String): Look? {
+        val spoken = spoken(press.typed.length) ?: return null
         // What the user writes after the word before is likelier than its letters alone say.
         val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
         val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
-        return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), list, learned.list(), next, refused)
+        return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), spoken, learned.list(), next, refused)
     }
 
     /** The first of the words [meant] as [capital] writes them. */
@@ -1250,11 +1300,10 @@ class KeyboardModel(
         val from = press.from ?: return
         press.from = null
         val target = target ?: return
-        val list = usersWords ?: return
         // The app may have ended the word under the finger.
         if (press.typed.isEmpty() || !composing.endsWith(press.typed)) return
         val text = target.textBefore(CONTEXT_LOOKBACK).dropLast(press.typed.length)
-        val meant = lookFor(press, from, list, text).words()
+        val meant = lookFor(press, from, text)?.words() ?: return
         if (meant.isEmpty()) {
             suggest()
             return
@@ -1415,7 +1464,7 @@ class KeyboardModel(
             learnPair(word)
             if (teaches) {
                 takenBack?.let { learnSlip(it, word) }
-                if (word.length == composing.length && wordLists[language].let { it != null && it.frequency(word) >= 0 }) {
+                if (word.length == composing.length && listWith(word) != null) {
                     neighbours.learn(word, word, landings)
                 }
             }
@@ -1462,18 +1511,17 @@ class KeyboardModel(
         val most = if (a.length < 6) WordList.MAX_COST else WordList.MAX_COST * 1.5f
         // The same letters in another order are always one ("nchit").
         if (a.toList().sorted() != b.toList().sorted() && neighbours.distance(a, b, most) > most) return
-        val list = wordLists[language] ?: return
-        slips.record(a, if (list.frequency(b) >= 0) list.spelled(b) else meant)
+        if (language !in wordLists) return
+        slips.record(a, listWith(b)?.spelled(b) ?: meant)
         // Typed before without being put right, it was taken for a word of the user's.
         learned.doubt(typed.letters)
         frequencies.doubt(typed.letters)
-        if (list.frequency(a) < 0 && !learned.knows(typed.letters)) nextWords.forget(a)
+        if (listWith(a) == null && !learned.knows(typed.letters)) nextWords.forget(a)
     }
 
     private fun learn(word: String, times: Int) {
         if (!field.learns || !field.corrects) return
-        val list = wordLists[language]
-        if (list != null && list.frequency(word) >= 0) {
+        if (listWith(word) != null) {
             frequencies.record(word, times)
             raise()
             return
@@ -1520,8 +1568,7 @@ class KeyboardModel(
         learned.clear()
         frequencies.clear()
         raising?.cancel()
-        raised = null
-        raisedOf = null
+        raised.clear()
         nextWords.clear()
         slips.clear()
         thumbs.clear()
@@ -1714,7 +1761,7 @@ class KeyboardModel(
             // the space, and the place is a word's until then.
             (suggestionsShown.firstOrNull { it.corrects }?.word ?: composing).takeIf { it.length >= EMOJI_WHILE_TYPED }
         }
-        val meant = EmojiWords.of(word ?: return null, language) ?: return null
+        val meant = EmojiWords.of(word ?: return null, spoken(composing.length)?.language ?: language) ?: return null
         needEmoji()
         return emoji?.find(meant)
     }
@@ -1725,8 +1772,7 @@ class KeyboardModel(
             return
         }
         val typed = composing
-        val list = usersWords
-        if (list == null && field.corrects) load(language)
+        if (field.corrects) loadLanguages()
         if (field.corrects && typed.isEmpty()) {
             // After a word and a space: what the user wrote after it before; nothing of it in a
             // field that asked not to learn, which shows no history either.
@@ -1735,12 +1781,16 @@ class KeyboardModel(
             if (next != suggestionsShown) suggestionsShown = next
             return
         }
-        if (!field.corrects || typed.isEmpty() || list == null || fragment) {
+        val spoken = if (!field.corrects || typed.isEmpty() || fragment) null else spoken(typed.length)
+        if (spoken == null) {
             if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
             return
         }
         val neighbours = neighbours
-        val known = list.frequency(typed) >= 0 || learned.knows(typed)
+        val list = spoken.list
+        // How usual it is as a word of the other language, which it may be though this one is written.
+        val elsewhere = spoken.elsewhere(typed)
+        val known = list.frequency(typed) >= 0 || elsewhere >= 0 || learned.knows(typed)
         val offered = ArrayList<Suggestion>(3)
         fun offer(word: String, corrects: Boolean = false, isTyped: Boolean = false) {
             val shown = if (isTyped) word else casedLike(typed, word)
@@ -1757,11 +1807,15 @@ class KeyboardModel(
             // usual word too: that is only offered the other.
             val own = if (learnsSlips && !open) slips.meant(typed) else null
             val slip = own?.takeIf { it.sure && !list.isUsual(typed) }
-            val better = slip?.meant ?: if (known && !open) list.capitalFor(typed) ?: list.withApostrophe(typed) else null
-            val corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
-            val correction = if (open || better != null) null else list.correction(typed, corrections)
+            val home = if (elsewhere > list.frequency(typed)) spoken.other ?: list else list
+            val better = slip?.meant ?: if (known && !open) home.capitalFor(typed) ?: home.withApostrophe(typed) else null
+            var corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
+            // The first word of a message, or one between the others, may be the other language's with a slip in it.
+            val strange = if (known || typed.length < 2) null else spoken.other?.corrections(typed, neighbours, 2, landings)
+            if (strange != null) corrections = (corrections + strange.map { it.copy(frequency = it.frequency - STRANGE) }).sortedBy { it.score }
+            val correction = if (open || better != null) null else list.correction(typed, corrections, elsewhere)
             // Or two words, the space bar between them missed.
-            val split = if (known || open) null else list.split(typed, neighbours, LoneWords.of(language), landings)
+            val split = if (known || open) null else list.split(typed, neighbours, LoneWords.of(spoken.language), landings)
             // Two words that are likelier than any one: offered, where a space may not make them.
             val two = split != null && (correction == null || split.score < correction.score)
             val best = better ?: if (two) split.words.takeIf { split.sure } else correction?.word
@@ -1792,6 +1846,7 @@ class KeyboardModel(
         // The word that is meant, whether it was typed with a slip or is not all typed yet: what
         // is likelier first.
         for (words in listOf(learned.list(), list)) words.goingOn(typed, neighbours, 3, landings).mapTo(likely) { it.word to it.score + WordList.BEGUN }
+        spoken.other?.goingOn(typed, neighbours, 3, landings)?.mapTo(likely) { it.word to it.score + WordList.BEGUN + STRANGE }
         likely.sortBy { it.second }
         for ((word) in likely) offer(word)
         suggestionsShown = offered
@@ -1839,27 +1894,38 @@ class KeyboardModel(
     }
 
     /**
-     * Makes [usersWords] of what the user wrote so far, away from the UI thread, where enough has
-     * changed since the last time or [at once][now].
+     * Makes the lists as usual as the user's words are, of what was written so far, away from the
+     * UI thread, where enough has changed since the last time or [at once][now].
      */
     private fun raise(now: Boolean = false) {
-        val list = wordLists[language] ?: return
-        val same = raisedOf === list
+        val own = wordLists[language] ?: return
+        val lists = listOfNotNull(language, otherLanguage).mapNotNull { language -> wordLists[language]?.let { language to it } }
+        val same = lists.all { (language, list) -> raised[language]?.of === list }
         val changes = frequencies.changes
-        if (same && changes == raisedAt) return
-        if (!now && (same && changes - raisedAt < RAISE_AFTER || raising?.isActive == true)) return
+        val at = raised[language]?.changes ?: 0
+        if (same && changes == at) return
+        if (!now && (same && changes - at < RAISE_AFTER || raising?.isActive == true)) return
         raising?.cancel()
         val counts = frequencies.all()
         raising = launch {
-            val made = withContext(background) { list.raised(counts) }
-            raised = made
-            raisedOf = list
-            raisedAt = changes
+            for ((language, list) in lists) {
+                val made = withContext(background) {
+                    // "die" is no English word used often because a German one is.
+                    list.raised(if (list === own) counts else counts.filter { own.frequency(it.key) < 0 })
+                }
+                raised[language] = Raised(made, list, changes)
+            }
         }
     }
 
+    /** Has the lists of the languages written here read, where they are not yet. */
+    private fun loadLanguages() {
+        load(language)
+        otherLanguage?.let(::load)
+    }
+
     private fun load(language: KeyboardLanguage) {
-        if (!loading.add(language)) return
+        if (language in wordLists || !loading.add(language)) return
         launch {
             val list = withContext(background) { loadWords(language)?.plus(EverydayWords.of(language))?.also { it.prepareSwipes() } } ?: return@launch
             wordLists = wordLists + (language to list)
@@ -1996,6 +2062,7 @@ class KeyboardModel(
 
     private companion object {
         const val LANGUAGE = "keyboard.language"
+        const val BOTH_LANGUAGES = "keyboard.bothLanguages"
         const val ROW_HEIGHT = "keyboard.rowHeight"
         const val AUTO_CORRECT = "keyboard.autoCorrect"
         const val LEARN_SLIPS = "keyboard.learnSlips"

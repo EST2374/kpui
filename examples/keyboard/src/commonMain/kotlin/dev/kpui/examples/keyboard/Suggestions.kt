@@ -112,6 +112,15 @@ class WordList private constructor(
         return if (index < 0) -1 else frequencyAt(index)
     }
 
+    /**
+     * How usual [typed] is as it was typed, or -1: an abbreviation typed small is hardly it ("sas"
+     * was meant as "das").
+     */
+    internal fun usualAs(typed: String): Int {
+        val index = find(typed.lowercase())
+        return if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
+    }
+
     /** Whether [word] is one of the most usual, which are never taken for a slip. */
     fun isUsual(word: String): Boolean {
         val index = find(word.lowercase())
@@ -352,10 +361,10 @@ class WordList private constructor(
     /**
      * The likeliest words to have been drawn in one stroke, best first and [limit] at most, by
      * what the stroke [costs] for each and how often it is used. Those far less likely than the
-     * best are left out.
+     * best are left out, and so are those that score [under] or more, which are not even looked at closely.
      */
-    internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
-        val best = Best(limit)
+    internal fun swiped(costs: SwipeCosts, limit: Int, under: Float = SwipeCosts.NEVER): List<Swiped> {
+        val best = Best(limit, under)
         // The user's own first, as they are the likeliest; they are found again among the others,
         // as usual as those are with everyone, and count once.
         own?.swiped(costs, best, OFTEN[0] - 1)
@@ -369,14 +378,14 @@ class WordList private constructor(
     }
 
     // The best words found for a stroke so far, best first.
-    private class Best(val limit: Int) {
+    private class Best(val limit: Int, private val under: Float) {
         private val lists = arrayOfNulls<WordList>(limit)
         private val places = IntArray(limit)
         private val scores = FloatArray(limit)
         private var found = 0
 
         /** The score a word must stay under to be among them. */
-        val most: Float get() = if (found == 0) SwipeCosts.NEVER else min(scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
+        val most: Float get() = if (found == 0) under else minOf(under, scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
 
         fun add(list: WordList, index: Int, score: Float) {
             var at = if (found < limit) found++ else limit - 1
@@ -432,11 +441,11 @@ class WordList private constructor(
      * others ("Schneeregen"). A usual word is changed only into one of the hundred that are in every
      * other sentence, where the finger was all but on another key ("det" for "der", "yo" for "to"),
      * and never one that is common itself ("mir" for "mit").
+     *
+     * [elsewhere] is how usual [typed] is in another language that may be meant, or -1.
      */
-    fun correction(typed: String, corrections: List<Correction>): Correction? {
-        // An abbreviation typed small is hardly it: "sas" was meant as "das".
-        val index = find(typed.lowercase())
-        val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
+    fun correction(typed: String, corrections: List<Correction>, elsewhere: Int = -1): Correction? {
+        val own = maxOf(usualAs(typed), elsewhere)
         // One that is never offered (a frequency of 0) was meant so by whoever typed it.
         if (own == 0 || own >= COMMON) return null
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
@@ -718,7 +727,7 @@ class WordList private constructor(
         private const val LONE_FREQUENCY = 110
 
         // How much more than the best word for a stroke one may cost, to be offered beside it.
-        private const val SWIPED_APART = 5f
+        internal const val SWIPED_APART = 5f
 
         // How usual words are that are gone through together for a stroke, from the first of
         // these numbers to the second, and so on; and how short a list is that goes without.

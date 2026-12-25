@@ -65,6 +65,10 @@ class KeyboardSettingsView(
                 toggle("correct", "Correct words", "A space puts the word meant in place of a mistyped one.", model.autoCorrect) {
                     model.autoCorrect = it
                 }
+                val other = KeyboardLanguage.entries.first { it != model.language }.name
+                toggle("both-languages", "$other words too", "They stay as you type them, and are offered while you write $other.", model.bothLanguages) {
+                    model.bothLanguages = it
+                }
                 toggle("swipes", "Swipe words", "Go over a word's letters without lifting the finger.", model.swipes) {
                     model.swipes = it
                 }
