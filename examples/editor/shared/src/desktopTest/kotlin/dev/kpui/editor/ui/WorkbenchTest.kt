@@ -480,7 +480,7 @@ class WorkbenchTest {
         // As in a browser, which hands over files and says no paths.
         bench.takeDropped = { bench.openDropped(listOf("$kpui/src/Util.kt")) }
         val window = open(bench)
-        assertTrue(window.window.shows("A folder or a file dragged here from the file manager opens too."))
+        assertTrue(window.window.shows("A folder or a file dragged here opens too."))
         val file = PickedFile("Util.kt", null) { ByteArray(0) }
         window.dropFiles("startScreen", files = listOf(file))
         settle(window)
