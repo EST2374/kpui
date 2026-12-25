@@ -374,7 +374,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /**
      * Takes the files and folders that are dragged out of a file manager and let go anywhere
-     * over the IDE; `null` takes none. The [Workbench] opens them.
+     * over the IDE, by their paths, none in a browser; `null` takes nothing. The [Workbench] opens them.
      */
     var onDropFiles: ((List<String>) -> Unit)? by state(null)
 

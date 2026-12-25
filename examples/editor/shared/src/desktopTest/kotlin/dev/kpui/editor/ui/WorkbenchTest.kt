@@ -472,6 +472,26 @@ class WorkbenchTest {
     }
 
     @Test
+    fun aDropWithoutPathsIsForTheProgramToFindThem() {
+        val fs = disk()
+        val bench = bench(fs)
+        bench.opensFiles = false
+        // As in a browser, which hands over files and says no paths.
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/Util.kt")) }
+        val window = open(bench)
+        assertTrue(window.window.shows("A folder or a file dragged here from the file manager opens too."))
+        val file = PickedFile("Util.kt", null) { ByteArray(0) }
+        window.dropFiles("startScreen", files = listOf(file))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt"), bench.ide?.files?.paths)
+
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/App.kt")) }
+        assertTrue(window.window.dropFiles(700f, 300f, emptyList(), files = listOf(file)))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), bench.ide?.files?.paths)
+    }
+
+    @Test
     fun filesDroppedOnTheIdeOpenInTabsAndAFolderBecomesTheProject() {
         val fs = disk()
         val bench = bench(fs)

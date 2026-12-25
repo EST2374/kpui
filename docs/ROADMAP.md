@@ -3262,7 +3262,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] In the browser: `examples/editor/web` is the same IDE as a web page, published under
     `/editor/`. Its projects are folders of the computer, read and written in place in browsers
     based on Chromium (the File System API; the page asks once and remembers the folder), and
-    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. The
+    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. A
+    folder or files dropped onto the page open the same two ways. The
     first visit opens a small sample project. Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
     Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
     language servers, which need a program beside the page; Safari, which nobody has checked.

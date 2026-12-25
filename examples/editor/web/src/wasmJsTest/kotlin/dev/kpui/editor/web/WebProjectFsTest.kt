@@ -105,6 +105,57 @@ class WebProjectFsTest {
     }
 
     @Test
+    fun aDroppedFolderIsCopiedWhereThePageCannotHaveIt() = runTest {
+        project()
+        val fs = droppedOn(disk = false)
+        var copies = 0
+        drop(folderEntry())
+        assertEquals(listOf("/work"), fs.takeDropped { copies++ })
+        assertEquals(1, copies)
+        assertEquals(listOf("src", ".gitignore"), fs.names("/work"), "without .git, and with the files beside it")
+        assertEquals("fun a() {}", fs.read("/work/src/a.kt"))
+        assertEquals(emptyList(), fs.takeDropped { copies++ }, "it was taken")
+
+        // Files go into one folder, each beside an older one of its name.
+        repeat(2) { drop(fileEntry("a.kt", "one"), fileEntry("b", "two")) }
+        assertEquals(listOf("/Dropped files/a.kt", "/Dropped files/b"), fs.takeDropped { copies++ })
+        fs.write("/Dropped files/a.kt", "changed")
+        val later = droppedOn(disk = false)
+        drop(fileEntry("a.kt", "new"))
+        assertEquals(listOf("/Dropped files/a 2.kt"), later.takeDropped { copies++ })
+        assertEquals("changed new", later.read("/Dropped files/a.kt") + " " + later.read("/Dropped files/a 2.kt"))
+    }
+
+    @Test
+    fun whatIsDroppedFromTheDiskStaysThere() = runTest {
+        // The browser's own storage stands in for the disk: its folders answer alike.
+        val (own, _) = project()
+        own.create("disk", mapOf("src/a.kt" to "a", "other/a.kt" to "b"))
+        val place = valueIn(browserFiles().storage().await<JsAny>())
+        val fs = droppedOn(disk = true)
+        fun noCopy(): Nothing = error("nothing is copied")
+        suspend fun drop(vararg paths: String) = run { drop(*Array(paths.size) { handleAt(place, paths[it]).await<JsAny>() }); fs.takeDropped(::noCopy) }
+
+        // Files that belong to no project here are a folder of their own, and are written where they are.
+        assertEquals(listOf("/Dropped files/a.kt", "/Dropped files/a 2.kt"), drop("disk/src/a.kt", "disk/other/a.kt"))
+        assertEquals(listOf("/Dropped files/a 2.kt"), drop("disk/other/a.kt"))
+        assertEquals(listOf("a 2.kt", "a.kt"), fs.names("/Dropped files"))
+        assertEquals(false, fs.isFolder("/Dropped files/a.kt"))
+        fs.write("/Dropped files/a 2.kt", "changed")
+        assertEquals("changed", own.read("/disk/other/a.kt"))
+        assertFailsWith<BrowserFilesException> { fs.createFile("/Dropped files/new.kt") }
+        assertFailsWith<BrowserFilesException> { fs.delete("/Dropped files/a.kt") }
+        assertEquals("a", own.read("/disk/src/a.kt"))
+
+        // A folder is a project, once; then its files are found in it.
+        val folder = drop("disk/src/a.kt", "disk/other").single()
+        assertEquals("changed", fs.read("$folder/a.kt"))
+        assertEquals(listOf(folder), drop("disk/other"))
+        assertEquals(listOf("$folder/a.kt"), drop("disk/other/a.kt"))
+        fs.drop(folder)
+    }
+
+    @Test
     fun theSampleIsWhole() = runTest {
         val (fs, _) = project()
         val root = fs.create(SampleProject.NAME, SampleProject.files)
@@ -112,6 +163,83 @@ class WebProjectFsTest {
         assertTrue(SampleProject.FRONT in SampleProject.files)
     }
 }
+
+/** The page's files at a visit of a browser that gives folders of the [disk], or none. */
+private suspend fun droppedOn(disk: Boolean): WebProjectFs {
+    val before = withPicker(disk)
+    val fs = WebProjectFs()
+    putBack(before)
+    fs.load()
+    fs.followDrops()
+    return fs
+}
+
+private fun withPicker(there: Boolean): JsAny = js(
+    """(() => {
+        const before = [window, DataTransferItem.prototype].map((of, i) => [of, ['showDirectoryPicker', 'getAsFileSystemHandle'][i]])
+            .map(([of, name]) => [of, name, Object.getOwnPropertyDescriptor(of, name)]);
+        for (const [of, name] of before) {
+            delete of[name];
+            if (there) Object.defineProperty(of, name, { value: () => {}, configurable: true });
+        }
+        return before;
+    })()""",
+)
+
+private fun putBack(before: JsAny) {
+    js("{ for (const [of, name, was] of before) { delete of[name]; if (was) Object.defineProperty(of, name, was); } }")
+}
+
+/** Lets go of [items], entries of a drop or handles, over the page. */
+private fun drop(vararg items: JsAny) {
+    val list = noItems()
+    for (item in items) add(list, item)
+    letGo(list)
+}
+
+private fun noItems(): JsAny = js("[]")
+
+private fun add(list: JsAny, item: JsAny) { js("list.push(item)") }
+
+private fun letGo(items: JsAny) {
+    js(
+        """{
+            const event = new Event('drop');
+            event.dataTransfer = { items: items.map(it => ({
+                kind: 'file',
+                getAsFile: () => it.content || new File([], it.name),
+                webkitGetAsEntry: () => it.kind ? null : it,
+                getAsFileSystemHandle: async () => it,
+            })) };
+            window.dispatchEvent(event);
+        }""",
+    )
+}
+
+private fun fileEntry(name: String, text: String): JsAny = js(
+    "({ name, isDirectory: false, content: new File([text], name), file(done) { done(this.content); } })",
+)
+
+/** A folder `work` as a drop's entry, which tells what is in it one at a time. */
+private fun folderEntry(): JsAny = js(
+    """(() => {
+        const file = (name, text) => ({ name, isDirectory: false, file: done => done(new File([text], name)) });
+        const folder = (name, ...inside) => ({ name, isDirectory: true, createReader: () => {
+            const left = [...inside];
+            return { readEntries: done => setTimeout(() => done(left.splice(0, 1))) };
+        } });
+        return folder('work', file('.gitignore', 'build'), folder('.git', file('HEAD', '')), folder('src', file('a.kt', 'fun a() {}')));
+    })()""",
+)
+
+private fun handleAt(place: JsAny, path: String): Promise<JsAny> = js(
+    """(async () => {
+        const names = path.split('/'), name = names.pop();
+        let folder = place;
+        for (const part of names) folder = await folder.getDirectoryHandle(part);
+        return name.includes('.') ? folder.getFileHandle(name) : folder.getDirectoryHandle(name);
+    })()""",
+)
 
 private fun valueIn(answer: JsAny): JsAny = js("answer.value")
 

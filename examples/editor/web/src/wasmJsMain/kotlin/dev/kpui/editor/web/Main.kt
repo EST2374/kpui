@@ -50,7 +50,8 @@ fun main() {
             val fs = WebProjectFs()
             fs.load()
             val store = PageStore(Kpui.settings("editor"))
-            val bench = Workbench(fs, store = store)
+            // A file's project is the folder the page was given, the first part of its path: as if each had a `.git`.
+            val bench = Workbench(fs, store = store, exists = { path -> path.count { it == '/' } == 2 && path.endsWith("/.git") })
             val start = WebStart(fs, bench)
             BrowserWindow.open("kpui-editor", fonts) { bench }
             bench.onProjectChange = { root -> setTitle(if (root == null) "kpui Editor" else "${PathText.name(root)} — kpui Editor") }
@@ -70,6 +71,8 @@ fun main() {
 
 // The project of last time where it opens without a question; the sample for who is here for the first time.
 private suspend fun firstPlan(fs: WebProjectFs, bench: Workbench, start: WebStart): StartPlan {
+    // Files of the disk that were dropped one by one are the page's for one visit.
+    for (path in bench.recent.paths.toList()) if (fs.isFolder(path) == null) bench.forget(path)
     val last = bench.recent.paths.firstOrNull()
     if (last != null) return StartPlan(last.takeIf { fs.isReady(it) }, emptyList(), emptyList(), emptyList())
     if (fs.projects.isNotEmpty() || fs.noStorage != null) return StartPlan(null, emptyList(), emptyList(), emptyList())

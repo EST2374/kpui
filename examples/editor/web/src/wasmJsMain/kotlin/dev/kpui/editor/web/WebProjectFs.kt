@@ -26,6 +26,10 @@ internal class WebProject(val root: String, val inBrowser: Boolean)
  * - A project in the browser's own storage ([create], [copyIn]), which every browser has and no
  *   other program sees: the sample, and a copy of a folder where the page cannot be given the
  *   folder itself. [download] is the way out of it.
+ *
+ * What is dropped onto the page ([takeDropped]) comes in the same two ways. A file that is in none
+ * of the folders goes into one for such files, `/Dropped files`: a list of files of the disk, for
+ * this visit, or the copies in the browser.
  */
 internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : ProjectFs {
     private class Folder(val handle: JsAny, val inBrowser: Boolean)
@@ -33,6 +37,9 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
     // By their first and only part.
     private val folders = LinkedHashMap<String, Folder>()
     private var storage: JsAny? = null
+
+    // The folder of the files that were dropped one by one, once there is one.
+    private var dropped: String? = null
 
     /** The projects there are. */
     val projects: List<WebProject> get() = folders.map { (name, folder) -> WebProject("/$name", folder.inBrowser) }
@@ -72,7 +79,10 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
 
     /** Asks the user for a folder of the disk; the project's path, or null when none was chosen. */
     suspend fun pick(): String? {
-        val handle = files.pick().value() ?: return null
+        return addDisk(files.pick().value() ?: return null)
+    }
+
+    private suspend fun addDisk(handle: JsAny): String {
         for ((name, folder) in folders) {
             if (!folder.inBrowser && files.same(folder.handle, handle).flag()) return "/$name"
         }
@@ -90,16 +100,67 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
     suspend fun copyIn(begins: () -> Unit): String? {
         val chosen = files.pickCopy().value() ?: return null
         begins()
+        return addCopy(nameOf(chosen), filesOf(chosen))
+    }
+
+    private suspend fun addCopy(wanted: String, copied: JsAny): String {
         val place = place()
-        val name = freeName(nameOf(chosen))
+        val name = freeName(wanted)
         try {
-            files.writeCopy(place, name, filesOf(chosen)).value()
+            files.writeCopy(place, name, copied).value()
         } catch (failure: BrowserFilesException) {
             withContext(NonCancellable) { runCatching { files.remove(place, name).value() } }
-            throw BrowserFilesException("Cannot copy ${nameOf(chosen)}: ${failure.message}")
+            throw BrowserFilesException("Cannot copy $wanted: ${failure.message}")
         }
         folders[name] = Folder(handleIn(place, name).await<JsAny>(), inBrowser = true)
         return "/$name"
+    }
+
+    /** Has [takeDropped] know what is let go over the page from now on. */
+    fun followDrops() = files.followDrops()
+
+    /**
+     * The paths of what was let go over the page last: of the first folder, which is a project now,
+     * or else of the files. [copies] is called where they are copied into the browser.
+     */
+    suspend fun takeDropped(copies: () -> Unit): List<String> {
+        val all = elements(files.dropped().value()!!)
+        val first = all.firstOrNull() ?: return emptyList()
+        if (all.any { givenHandle(it) == null }) copies()
+        if (isFolder(first)) return listOf(givenHandle(first)?.let { addDisk(it) } ?: addCopy(nameOf(first), filesOf(first)))
+        return all.map { file -> givenHandle(file)?.let { fileOfDisk(it) } ?: copyOfFile(nameOf(file), filesOf(file)) }
+    }
+
+    /** The path of a file of the disk: in the project it belongs to, where that is known here. */
+    private suspend fun fileOfDisk(handle: JsAny): String {
+        for ((name, folder) in folders) {
+            if (folder.inBrowser) continue
+            val inside = files.within(folder.handle, handle).value() ?: continue
+            if (files.permission(folder.handle, ask = true).text() != "granted") continue
+            return "/$name/${asText(inside)}"
+        }
+        val name = dropped?.takeIf { it in folders } ?: freeName(DROPPED).also {
+            folders[it] = Folder(files.looseFiles(), inBrowser = false)
+            dropped = it
+        }
+        return "/$name/${files.putLoose(folders.getValue(name).handle, handle).text()}"
+    }
+
+    private suspend fun copyOfFile(wanted: String, copied: JsAny): String {
+        val place = place()
+        // An earlier visit may have made it.
+        val folder = listOf(dropped, DROPPED).firstOrNull { folders[it]?.inBrowser == true } ?: freeName(DROPPED)
+        dropped = folder
+        // Beside an older copy of its name, in which something may have been written since.
+        val taken = if (folder in folders) elements(files.list(place, folder).value()!!).map(::nameOf) else emptyList()
+        val base = PathText.name(wanted)
+        val ending = base.lastIndexOf('.').takeIf { it > 0 } ?: base.length
+        val name = generateSequence(1) { it + 1 }
+            .map { if (it == 1) base else "${base.take(ending)} $it${base.drop(ending)}" }
+            .first { free -> taken.none { it.equals(free, ignoreCase = true) } }
+        files.writeCopy(place, folder, renamed(copied, name)).value()
+        folders[folder] = Folder(handleIn(place, folder).await<JsAny>(), inBrowser = true)
+        return "/$folder/$name"
     }
 
     /** Makes a project in the browser with the files [texts], by their paths in it. */
@@ -266,6 +327,8 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
     }
 
     private companion object {
+        const val DROPPED = "Dropped files"
+
         /** What the promise brought, or a [BrowserFilesException] that says what went wrong in the words the other programs' files use. */
         suspend fun Promise<JsAny>.value(): JsAny? {
             val answer = await<JsAny>()
@@ -273,7 +336,7 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
             throw BrowserFilesException(
                 when (error) {
                     "NotFoundError" -> "it is not there"
-                    "NotAllowedError" -> "the browser was not allowed to use this folder"
+                    "NotAllowedError" -> "the browser was not allowed to use it"
                     "SecurityError" -> "the browser does not let the page use files here"
                     "NoModificationAllowedError" -> "another page or program is writing to it"
                     "QuotaExceededError" -> "there is no room left for it"
@@ -313,6 +376,11 @@ private fun isFolder(entry: JsAny): Boolean = js("entry.folder")
 private fun handleOf(entry: JsAny): JsAny = js("entry.handle")
 
 private fun filesOf(chosen: JsAny): JsAny = js("chosen.files")
+
+private fun givenHandle(dropped: JsAny): JsAny? = js("dropped.handle || null")
+
+/** The one file of [copied] under another [name]. */
+private fun renamed(copied: JsAny, name: String): JsAny = js("[{ path: name, file: copied[0].file }]")
 
 private fun handleIn(folder: JsAny, name: String): Promise<JsAny> = js("folder.getDirectoryHandle(name)")
 
