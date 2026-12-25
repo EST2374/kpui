@@ -363,9 +363,9 @@ internal class PageView(private val model: ChatModel) : View() {
         lead("Every device here can read your messages. Sign out what you no longer use.")
         sheetOfRows {
             settingRow(ChatIcons.Phone, "This device", "In use now", "this-device")
-            for ((name, line) in model.devices) {
-                settingRow(ChatIcons.Computer, name, line, "device-$name") {
-                    button("Sign out") { id("sign-out-$name"); h(44.px); onClick { model.signOutDevice(name) } }
+            for (device in model.devices) {
+                settingRow(ChatIcons.Computer, device.name, device.lastUsed, "device-${device.id}") {
+                    button("Sign out") { id("sign-out-${device.id}"); h(44.px); onClick { model.signOutDevice(device) } }
                 }
             }
         }
@@ -374,7 +374,7 @@ internal class PageView(private val model: ChatModel) : View() {
     private fun Div.server() {
         lead("Your messages go through this server and wait there until everyone has them. It can't read them.")
         sheetOfRows {
-            settingRow(ChatIcons.Server, "chat.example", "Runs at your home", "server-name")
+            settingRow(ChatIcons.Server, model.server, "Runs at your home", "server-name")
             settingRow(AppIcons.Lock, "What it knows", "Who writes with whom, and when. Not what.", "server-knows")
         }
     }

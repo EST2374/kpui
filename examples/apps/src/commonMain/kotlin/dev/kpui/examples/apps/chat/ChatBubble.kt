@@ -8,13 +8,13 @@ internal class BubbleActions(
     /** A long press or a right click, with where the bubble is in the window. */
     val menu: (Message, Rect) -> Unit,
     /** A tap on a quote, which leads to the message it quotes. */
-    val jump: (Int, Window) -> Unit,
+    val jump: (String, Window) -> Unit,
     /** A tap on a picture. */
     val view: (Message) -> Unit,
     /** The words a search looks for, marked in the text. */
     val marks: String = "",
     /** The message a jump led to. */
-    val found: Int? = null,
+    val found: String? = null,
 )
 
 /**
@@ -43,7 +43,7 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
             row(); itemsCenter(); gap(8.px); py(8.px); px(PAD.px)
             icon(AppIcons.Declined) { size(16.px); stroke(1.8f); flexNone(); color(meta) }
             text(message.summary) { size(15.px); color(meta); italic() }
-            text(message.time) { size(11.px); color(meta); flexNone() }
+            text(model.dates.time(message.at)) { size(11.px); color(meta); flexNone() }
         }
         return@div
     }
@@ -63,12 +63,13 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
     }
     val quoted = message.replyTo?.let { id -> chat.messages.firstOrNull { it.id == id } }
     if (quoted != null) quote(chat, quoted, if (mine) colors.mineQuote else colors.theirsQuote, actions)
+    val time = model.dates.time(message.at)
     val headed = head || message.forwarded || quoted != null
     when {
-        message.picture != null -> pictureBody(message, message.picture, meta, headed, first, actions)
-        message.voice != null -> voiceBody(model, message, message.voice, meta, colors, actions != null)
-        message.poll != null -> pollBody(model, chat, message, message.poll, meta, actions != null)
-        else -> div { textBody(message, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
+        message.picture != null -> pictureBody(message, time, message.picture, meta, headed, first, actions)
+        message.voice != null -> voiceBody(model, message, time, message.voice, meta, colors, actions != null)
+        message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, actions != null)
+        else -> div { textBody(message, time, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
     }
 }
 
@@ -91,7 +92,7 @@ internal fun Chat.author(message: Message): String = when {
 }
 
 /** The words, with the time at the end of their last line. */
-private fun Div.textBody(message: Message, meta: Color, top: Float, marks: String) {
+private fun Div.textBody(message: Message, time: String, meta: Color, top: Float, marks: String) {
     relative(); px(PAD.px); pt(top.px); pb(8.px)
     text(message.text) {
         size(15.px); lineHeight(1.36f)
@@ -105,25 +106,25 @@ private fun Div.textBody(message: Message, meta: Color, top: Float, marks: Strin
         }
         // Room for the time after the last word: a space where the line may break, and then
         // spaces that stay together. If they don't fit, they make the line the time stands on.
-        append(" " + NO_BREAK.repeat(metaWidth(message)))
+        append(" " + NO_BREAK.repeat(metaWidth(message, time)))
     }
-    div { absolute(); right(PAD.px); bottom(7.px); time(message, meta) }
+    div { absolute(); right(PAD.px); bottom(7.px); time(message, time, meta) }
 }
 
 /** How many no-break spaces of the text are as wide as the time, the ticks and a gap before them. */
-private fun metaWidth(message: Message): Int {
-    val pixels = 8f + message.time.length * 6.4f + (if (message.edited) 38f else 0f) + (if (message.mine) 19f else 0f)
+private fun metaWidth(message: Message, time: String): Int {
+    val pixels = 8f + time.length * 6.4f + (if (message.edited) 38f else 0f) + (if (message.mine) 19f else 0f)
     return (pixels / 4.1f).toInt() + 1
 }
 
 /** The time, "Edited", and the ticks on the user's own messages. */
-private fun Div.time(message: Message, meta: Color) {
+private fun Div.time(message: Message, time: String, meta: Color) {
     row(); itemsCenter(); gap(3.px); flexNone()
-    text(if (message.edited) "Edited ${message.time}" else message.time) { size(11.px); color(meta) }
+    text(if (message.edited) "Edited $time" else time) { size(11.px); color(meta) }
     if (message.mine) ticks(message, sent = meta, read = meta)
 }
 
-private fun Div.pictureBody(message: Message, picture: SamplePicture, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?) {
+private fun Div.pictureBody(message: Message, time: String, picture: SamplePicture, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?) {
     div {
         id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h((PICTURE_WIDTH * 0.6f).px); overflowHidden()
         bubbleCorners(message.mine, first || headed, BUBBLE_ROUND.toFloat(), inset = 4f)
@@ -136,14 +137,14 @@ private fun Div.pictureBody(message: Message, picture: SamplePicture, meta: Colo
         if (message.text.isEmpty()) {
             div {
                 absolute(); right(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))
-                time(message, Color.White)
+                time(message, time, Color.White)
             }
         }
     }
-    if (message.text.isNotEmpty()) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, meta, 2f, actions?.marks.orEmpty()) }
+    if (message.text.isNotEmpty()) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, time, meta, 2f, actions?.marks.orEmpty()) }
 }
 
-private fun Div.voiceBody(model: ChatModel, message: Message, seconds: Int, meta: Color, colors: ChatColors, live: Boolean) = div {
+private fun Div.voiceBody(model: ChatModel, message: Message, time: String, seconds: Int, meta: Color, colors: ChatColors, live: Boolean) = div {
     row(); itemsCenter(); gap(10.px); pl(8.px); pr(PAD.px); py(8.px)
     val accent = theme.palette.accent
     val plays = model.playing == message.id
@@ -161,11 +162,12 @@ private fun Div.voiceBody(model: ChatModel, message: Message, seconds: Int, meta
     div {
         col(); gap(3.px)
         val wave = if (message.mine) colors.mineWave else colors.theirsWave
+        val seed = message.id.fold(0) { sum, char -> sum * 10 + (char - '0') }
         canvas({ w(WAVE_WIDTH.px); h(26.px) }) {
             val step = width / WAVE_BARS
             val done = if (plays) played / (seconds * 1_000f) * WAVE_BARS else 0f
             for (i in 0 until WAVE_BARS) {
-                val bar = 4f + loudness(message.id, i) * (height - 4f)
+                val bar = 4f + loudness(seed, i) * (height - 4f)
                 val x = step * i + step / 2f
                 line(x, (height - bar) / 2f + 1f, x, (height + bar) / 2f - 1f, if (!plays || i < done) accent.takeIf { plays } ?: wave else wave, 2.4f)
             }
@@ -174,7 +176,7 @@ private fun Div.voiceBody(model: ChatModel, message: Message, seconds: Int, meta
             row(); itemsCenter(); gap(8.px)
             text(clock(if (plays) played / 1_000 else seconds)) { size(11.px); color(meta) }
             spacer()
-            div { time(message, meta) }
+            div { time(message, time, meta) }
         }
     }
 }
@@ -187,7 +189,7 @@ private fun loudness(seed: Int, index: Int): Float {
     return (0.25f + 0.75f * noise / 255f) * word
 }
 
-private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, poll: Poll, meta: Color, live: Boolean) = div {
+private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, time: String, poll: Poll, meta: Color, live: Boolean) = div {
     val palette = theme.palette
     col(); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); px(PAD.px); pt(6.px); pb(8.px)
     text(poll.question) { size(15.px); weight(FontWeight.Medium) }
@@ -212,7 +214,7 @@ private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, poll: P
             }
         }
     }
-    div { row(); justifyEnd(); time(message, meta) }
+    div { row(); justifyEnd(); time(message, time, meta) }
 }
 
 /** The reactions under a bubble; the user's own is ringed. */
@@ -229,6 +231,17 @@ internal fun ParentElement.reactions(model: ChatModel, chat: Chat, message: Mess
             text("${reaction.count}") { size(12.px); color(if (reaction.mine) theme.palette.accent else theme.palette.textMuted); weight(FontWeight.Medium) }
         }
     }
+}
+
+/** Under a message that did not get through: what happened, and a tap that tries again. */
+internal fun ParentElement.notSent(model: ChatModel, chat: Chat, message: Message) = div {
+    id("retry-${message.id}"); row(); itemsCenter(); gap(5.px); h(44.px); px(10.px); flexNone(); inside(12f)
+    role(Role.Button); cursorPointer(); focusable(); keepFocus()
+    hover { bg(theme.palette.text.withAlpha(0.05f)) }
+    active { bg(theme.palette.text.withAlpha(0.10f)) }
+    onClick { model.retry(chat.id, message.id) }
+    text("Not sent.") { size(13.px); color(theme.palette.danger) }
+    text("Try again") { size(13.px); weight(FontWeight.Medium); color(theme.palette.danger) }
 }
 
 internal const val BUBBLE_ROUND = 18

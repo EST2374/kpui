@@ -22,7 +22,7 @@ in the example.
 
 ## Status
 
-- [ ] C1 A backend behind the chat
+- [x] C1 A backend behind the chat
 - [ ] C2 Signing in to a homeserver · Depends on: C1
 - [ ] C3 Rooms and the timeline · Depends on: C2
 - [ ] C4 End-to-end encryption and verified devices · Depends on: C3
@@ -68,8 +68,8 @@ that only the people in a chat can read it, which is only true from then on.
   (C2, C4). "Bring old chats along" is ROADMAP's X3.
 - **The words are plain**: no "homeserver", "room", "verify" or "encryption" on a screen.
 
-`ChatTest` drives all of it. What is made up is in `Chats.kt`, and `ChatModel`'s functions are the
-places where C1's `ChatBackend` goes.
+`ChatTest` drives all of it. What is made up is in `FakeChatBackend.kt`; the rest of the app knows
+only the interface `ChatBackend`.
 
 ## Decisions that hold for every item
 
@@ -143,16 +143,23 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 
 ### C1 · A backend behind the chat
 
-- `ChatBackend` in `examples/apps`: the chats as a `StateFlow`, the timeline of one chat,
-  `send`, `markRead`, `setTyping`, `loadOlder`, and events for incoming messages. The model
-  reads from it and keeps only what the view needs (selection, drafts, search).
-- `Message` and `Chat` get string ids (Matrix event and room ids), a timestamp instead of a
+- `ChatBackend` in `examples/apps`: everything a server knows as one `StateFlow` (`ChatState`: the
+  account, the chats with what of them is on the device, invites, people, devices), and a function
+  for each thing the user can do. `ChatModel` reads from it and keeps only what the view needs
+  (selection, drafts, search). A function that suspends throws a `ChatProblem` with words for the
+  user when the server refuses; `send` never does, the message's state says what became of it.
+- `Message` and `Chat` have string ids (Matrix event and room ids), a timestamp instead of a
   formatted time, a sender, and a state (sending, sent, read, failed). The view formats times
-  and days from the timestamp in the user's time zone.
-- `FakeChatBackend` holds today's sample chats and canned replies, on the model's virtual clock.
-  The screenshots stay the same.
-- Tests: `AppsTest` keeps passing unchanged in what it checks. New cases cover a message that
-  fails to send and is retried, and messages that arrive in a chat that is not open.
+  and days with the backend's `Dates`: the device's clock and time zone, or the samples' own.
+- A message that did not get through says so under its bubble and is sent again with a tap, or
+  dropped from its menu.
+- `FakeChatBackend` holds the sample chats and canned replies, on the window's virtual clock.
+  The screenshots did not change by a pixel.
+- Not in it yet: loading older messages and events for what arrives. They come with the items
+  that show and use them (C3 and C8).
+- `AppsTest` checks what it did before. New cases in `ChatTest`: a message that fails and is
+  retried or dropped, messages that arrive in a closed and in the open chat, typing told to
+  others only when that is on, a refusal.
 
 ### C2 · Signing in to a homeserver
 
@@ -171,7 +178,8 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 - The chat list shows the user's rooms: direct chats with the other person's name and avatar,
   groups with theirs, sorted by the last event, with unread counts. Invites appear at the top.
 - The timeline shows text messages, day separators, the sender in groups, and read receipts as
-  the ticks the view already has. Older messages load when scrolling up (V2).
+  the ticks the view already has. Older messages load when scrolling up (V2; `ChatBackend` needs a
+  function for it).
 - Typing notifications both ways, and read receipts sent when a message is seen.
 - Sync uses Simplified Sliding Sync where the server offers it, so the list appears fast on a
   phone with many rooms.

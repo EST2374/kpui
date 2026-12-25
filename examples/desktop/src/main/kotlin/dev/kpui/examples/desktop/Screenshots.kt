@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
@@ -588,31 +589,42 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
-    val phone = ChatModel().apply { select(1) }
+    val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
     val searching = ChatModel().apply { search = "ta" }
     shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
     // The rest of the messenger, on a phone: each page as the user first sees it.
     fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, act: (HeadlessWindow, ChatModel) -> Unit) {
-        val model = ChatModel(signedIn = signedIn)
+        val model = ChatModel(FakeChatBackend(signedIn))
         shot(name, 390, 844, mode, { ChatView(model, chatThemes(it)) }) { window ->
             act(window, model)
             window.renderPng()
         }
     }
-    phone("chat-phone-group") { _, model -> model.select(2) }
+    phone("chat-phone-group") { _, model -> model.select("2") }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
-        model.select(1)
+        model.select("1")
         window.renderPng()
-        val bubble = window.boundsOf(6).center
+        val bubble = window.boundsOf("6").center
         window.window.mouseDown(bubble.x, bubble.y, MouseButton.Right)
         window.window.mouseUp(bubble.x, bubble.y, MouseButton.Right)
+    }
+    // Without a connection: one message on its way, one that did not get through.
+    val offline = ChatModel(FakeChatBackend().apply { offline = true })
+    shot("chat-phone-unsent", 390, 844, ThemeMode.Light, { ChatView(offline, chatThemes(it)) }) { window ->
+        offline.select("1")
+        for (words in listOf("I'm at the parking lot", "Where are you?")) {
+            window.advance(1_000)
+            offline.setDraft("1", words)
+            offline.send("1")
+        }
+        window.renderPng()
     }
     phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
     phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
     phone("chat-phone-info") { _, model ->
-        model.select(2)
+        model.select("2")
         model.open(ChatPage.Info)
     }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
