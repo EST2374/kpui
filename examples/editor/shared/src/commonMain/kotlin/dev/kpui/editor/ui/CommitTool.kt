@@ -121,6 +121,10 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     private var unsolved: Set<String> by state(emptySet())
     private var looking: Job? = null
     private var aborting: Boolean by state(false)
+    private var forcing: Boolean by state(false)
+
+    // Git takes a merge or a commit of a rebase as a whole, and does nothing else before it has it.
+    private val GitStatus.waits: Boolean get() = merging || rebasing != null
     private val field = FocusHandle()
     private val list = FocusHandle()
 
@@ -132,7 +136,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     fun isTicked(path: String): Boolean {
         val now = status ?: return false
         // Git commits a merge as a whole; only what it does not know can stay out.
-        if (now.merging && now.changes[path] != GitChange.Untracked) return true
+        if (now.waits && now.changes[path] != GitChange.Untracked) return true
         return chosen[path] ?: (now.changes[path] != GitChange.Untracked)
     }
 
@@ -185,7 +189,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         status = now
         val paths = now?.changes?.keys.orEmpty()
         chosen = chosen.filterKeys { it in paths }
-        parted = if (now?.merging == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
+        parted = if (now?.waits == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
         val path = shown
         if (path != null) show(path.takeIf { it in paths })
         looking?.cancel()
@@ -306,8 +310,28 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         fs.isFolder(path) == false && fs.read(path).lineSequence().any { it.startsWith("<<<<<<< ") }
     }
 
+    /** Goes on with the rebase that waits, with the files as they are now. */
+    fun continueRebase() {
+        val now = status
+        if (busy || now?.rebasing == null) return
+        done = null
+        work {
+            val paths = ticked
+            (saveAll() ?: marked(paths, now) ?: git.continueRebase(root, paths, now).also { onPulled() })?.let { against ->
+                val then = git.files(root)
+                // The files of the next commit say where it is in conflict; everything of this one is in.
+                if (then?.rebasing == null || GitChange.Conflicted !in then.changes.values || then.commit == now.commit && then.rebasing == now.rebasing) return@work against
+                done = "The next commit is in conflict"
+                return@work null
+            }
+            val then = git.files(root)
+            done = if (then?.rebasing == null) "Rebased ${then?.branch}" else null
+            null
+        }
+    }
+
     private suspend fun marked(paths: List<String>, now: GitStatus): String? {
-        val open = unsolved(now).filter { it in paths || now.merging }
+        val open = unsolved(now).filter { it in paths || now.waits }
         return if (open.isEmpty()) null else "Still in conflict: " + open.joinToString { PathText.name(it) }
     }
 
@@ -321,6 +345,11 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
+    /** Asks whether the push may replace what is on the remote, which is this branch as it was once. */
+    internal fun askToReplace() {
+        forcing = true
+    }
+
     /** Pushes, pulls or fetches without a terminal. */
     fun exchange(what: GitExchange) {
         if (busy) return
@@ -331,6 +360,10 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 done = "Nothing to push"
                 return@work null
             }
+            if (what == GitExchange.Push && before?.push?.isForced == true) {
+                askToReplace()
+                return@work null
+            }
             val unsaved = if (what == GitExchange.Pull) saveAll() else null
             if (unsaved != null) return@work unsaved
             val against = git.exchange(root, what)
@@ -338,8 +371,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             if (what == GitExchange.Pull) onPulled()
             val now = git.files(root)
             // What to do about it stands over the files.
-            if (against != null) return@work against.takeIf { now?.merging != true || before?.merging == true }
+            if (against != null) return@work against.takeIf { now?.waits != true || before?.waits == true }
             done = when (what) {
+                GitExchange.ForcePush -> "Replaced what was on ${now?.upstream}"
                 GitExchange.Push -> "Pushed to ${now?.upstream ?: before?.remote.orEmpty()}"
                 GitExchange.Pull -> if (now?.commit == before?.commit) "Nothing new on ${now?.upstream}" else "Pulled from ${now?.upstream}"
                 GitExchange.Fetch -> if (now == null || now.behind == 0) "Nothing new" else commits(now.behind) + " to pull"
@@ -348,14 +382,15 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
-    /** Gives up the merge that waits, with what was solved of it. */
-    fun abortMerge() {
+    /** Gives up the merge or the rebase that waits, with what was solved of it. */
+    fun abort() {
         if (busy) return
+        val rebases = status?.rebasing != null
         done = null
         work {
-            (saveAll() ?: git.abortMerge(root))?.let { return@work it }
-            message = ""
-            done = "Gave up the merge"
+            (saveAll() ?: if (rebases) git.abortRebase(root) else git.abortMerge(root))?.let { return@work it }
+            if (!rebases) message = ""
+            done = if (rebases) "Gave up the rebase" else "Gave up the merge"
             onPulled()
             null
         }
@@ -387,6 +422,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     override fun render(): Element {
         val palette = theme.palette
         val now = status
+        val rebase = now?.rebasing
         val problem = refused
         val result = done
         // On a phone it fills the screen, and a finger needs more room than a pointer.
@@ -397,12 +433,12 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             onKeyDown { event -> if (event.key == Keys.Escape) onClose() else event.propagate() }
             div {
                 row(); itemsCenter(); gap(8.px); h(if (phone) 52.px else 32.px); pl(12.px); pr(6.px); shrink0()
-                text(if (now?.merging == true) "Commit merge" else "Commit") { medium(); shrink0(); if (phone) textSize(16.px) }
-                text(now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
+                text(if (rebase != null) "Rebase, commit ${rebase.step} of ${rebase.count}" else if (now?.merging == true) "Commit merge" else "Commit") { medium(); shrink0(); if (phone) textSize(16.px) }
+                text(if (rebase != null) "onto ${rebase.onto}" else now?.let { "to ${it.branch}" }.orEmpty()) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); flex1(); minW(0.px) }
                 button("×", ButtonVariant.Ghost) { id("closeCommit"); label("Close"); if (phone) { size(44.px); textSize(20.px) } else h(24.px); onClick { onClose() } }
             }
             val conflicts = unsolved.size
-            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Open ${if (conflicts == 1) "it" else "each"} and keep what is right, then commit.") {
+            if (conflicts > 0) text("${if (conflicts == 1) "1 file is" else "$conflicts files are"} in conflict. Open ${if (conflicts == 1) "it" else "each"} and keep what is right, then ${if (rebase != null) "continue" else "commit"}.") {
                 px(12.px); pb(6.px); shrink0(); textColor(CodeColors.forTheme(theme).warning); textSize(12.px)
             }
             when {
@@ -412,13 +448,14 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             }
             div {
                 col(); gap(8.px); p(10.px); shrink0(); borderT(1.px); borderColor(palette.border)
-                textArea(message, "Commit message", minLines = 3, style = {
+                // The commits of a rebase keep their messages.
+                if (rebase == null) textArea(message, "Commit message", minLines = 3, style = {
                     id("commitMessage"); trackFocus(field); wFull(); maxH(if (phone) 120.px else 180.px); onSubmit { commit() }
                 }) { message = it }
-                if (now?.commit != null && !now.merging) {
+                if (now?.commit != null && !now.waits) {
                     checkbox(amend, "Change the last commit", style = { id("amend") }) { changeAmend(it) }
                     if (amend && now.upstream != null && now.ahead == 0) {
-                        text("It is on ${now.upstream} already: a push would then be refused.") { textColor(CodeColors.forTheme(theme).warning); textSize(12.px) }
+                        text("It is on ${now.upstream} already: the next push then has to replace it there.") { textColor(CodeColors.forTheme(theme).warning); textSize(12.px) }
                     }
                 }
                 if (problem != null) div {
@@ -429,13 +466,17 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 div {
                     row(); itemsCenter(); gap(8.px); wrap()
                     val count = ticked.size
-                    button(if (busy) "Working…" else if (count == 0 || now?.merging == true) "Commit" else "Commit $count", ButtonVariant.Primary) {
+                    if (rebase != null) button(if (busy) "Working…" else "Continue", ButtonVariant.Primary) {
+                        id("continueRebase"); enabled(!busy); if (phone) h(44.px)
+                        tooltip("Make this commit with the files as they are, and go on with the next one")
+                        onClick { continueRebase() }
+                    } else button(if (busy) "Working…" else if (count == 0 || now?.merging == true) "Commit" else "Commit $count", ButtonVariant.Primary) {
                         id("commit"); enabled(!busy && now != null); if (phone) h(44.px)
                         label(if (count == 1) "Commit 1 file" else "Commit $count files")
                         tooltip("Commit (Ctrl+Enter in the message)")
                         onClick { commit() }
                     }
-                    if (now?.merging == true) button("Abort merge…") {
+                    if (now?.waits == true) button(if (rebase != null) "Abort rebase…" else "Abort merge…") {
                         id("abortMerge"); enabled(!busy); if (phone) h(44.px); onClick { aborting = true }
                     }
                     val push = now?.push
@@ -443,10 +484,11 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                     if (push != null) button(push.name) {
                         id("push"); enabled(!busy); if (phone) h(44.px)
                         tooltip(if (run == null) push.command else "${push.command}, in the terminal")
-                        onClick { if (run == null) exchange(GitExchange.Push) else run(push.command) }
+                        onClick { if (push.isForced) askToReplace() else if (run == null) exchange(GitExchange.Push) else run(push.command) }
                     }
-                    // Git takes in nothing more before the merge that waits is committed.
-                    if (now != null && now.behind > 0 && !now.merging) button("Pull ${commits(now.behind)}") {
+                    // Git takes in nothing more before the merge that waits is committed; and what this
+                    // branch had before it was rebased is nothing to take in at all.
+                    if (now != null && now.behind > 0 && !now.waits && !now.replaces) button("Pull ${commits(now.behind)}") {
                         id("pull"); enabled(!busy); if (phone) h(44.px)
                         tooltip("What ${now.upstream} has and this branch does not")
                         onClick { if (run == null) exchange(GitExchange.Pull) else run("git pull") }
@@ -455,6 +497,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             }
             rollbackDialog(this)
             abortDialog(this)
+            forceDialog(this)
         }
     }
 
@@ -497,7 +540,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 val all = some && paths.all { isTicked(it) && !isParted(it) }
                 val name = group?.name ?: relative(row.key as String)
                 val part = if (group == null) parted[row.key]?.let { "${it.all.size - it.starts.size} of ${it.all.size} changes" } else null
-                checkbox(all, enabled = !now.merging || group?.new ?: (now.changes[row.key] == GitChange.Untracked), style = {
+                checkbox(all, enabled = !now.waits || group?.new ?: (now.changes[row.key] == GitChange.Untracked), style = {
                     id("tick"); label("Commit $name" + if (part == null) "" else ", $part"); shrink0()
                     // Neither all nor nothing.
                     if (some && !all) div { absolute(); left(4.px); top(50.percent); mt((-1).px); w(8.px); h(2.px); bg(palette.accent) }
@@ -554,17 +597,46 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
-    private fun abortDialog(box: Div) = box.dialog(aborting, onClose = { aborting = false }, title = "Give up the merge?") {
-        id("abort"); w(420.px); maxW(90.percent)
-        text("The files are again as they were before it. What you solved of its conflicts is lost.") { textColor(theme.palette.textMuted) }
-        div {
-            row(); gap(8.px); justifyEnd()
-            button("Cancel") { id("abortCancel"); onClick { aborting = false } }
-            button("Abort merge", ButtonVariant.Danger) {
-                id("abortYes"); autoFocus()
-                onClick {
-                    aborting = false
-                    abortMerge()
+    private fun abortDialog(box: Div) {
+        val what = if (status?.rebasing != null) "rebase" else "merge"
+        box.dialog(aborting, onClose = { aborting = false }, title = "Give up the $what?") {
+            id("abort"); w(420.px); maxW(90.percent)
+            text("The files are again as they were before it. What you solved of its conflicts is lost.") { textColor(theme.palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("abortCancel"); onClick { aborting = false } }
+                button("Abort $what", ButtonVariant.Danger) {
+                    id("abortYes"); autoFocus()
+                    onClick {
+                        aborting = false
+                        abort()
+                    }
+                }
+            }
+        }
+    }
+
+    // What a push does that replaces something, and only to commits that were in this branch.
+    private fun forceDialog(box: Div) {
+        val now = status
+        val push = now?.push?.takeIf { it.isForced }
+        box.dialog(forcing && push != null, onClose = { forcing = false }, title = "Replace ${now?.upstream}?") {
+            if (push == null) return@dialog
+            val run = inTerminal
+            id("force"); w(420.px); maxW(90.percent)
+            text(
+                "It has this branch as it was before you rebased it or changed its last commit. The push puts ${commits(now.ahead)} from here in the place of ${commits(now.behind)} there. " +
+                    "If somebody else pushed to it since, Git refuses.",
+            ) { textColor(theme.palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("forceCancel"); autoFocus(); onClick { forcing = false } }
+                button("Force push", ButtonVariant.Danger) {
+                    id("forceYes")
+                    onClick {
+                        forcing = false
+                        if (run == null) exchange(GitExchange.ForcePush) else run(push.command)
+                    }
                 }
             }
         }

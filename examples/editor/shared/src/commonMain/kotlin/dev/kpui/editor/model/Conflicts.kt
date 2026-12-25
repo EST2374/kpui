@@ -8,7 +8,7 @@ enum class ConflictSide {
     /** The lines of the branch that comes in. */
     Theirs,
 
-    /** The former, and the latter after them. */
+    /** Both, in the order they stand in. */
     Both,
 }
 
@@ -18,30 +18,35 @@ enum class ConflictSide {
  * the first mark are mine, those after [middleLine] theirs, and between [baseLine], where Git was
  * asked to write that too (`-1` where not), and the middle stands what both changed. [mine] and
  * [theirs] are what the marks call the two: a branch, "HEAD", or a commit.
+ *
+ * In a rebase ([isRebased]) Git has the two the other way round, since it stands on the other branch
+ * and takes in one of my commits after another: mine are the lines after the middle then.
  */
 class Conflict internal constructor(
     val fromLine: Int, val toLine: Int, val baseLine: Int, val middleLine: Int,
-    val start: Int, val end: Int, val mine: String, val theirs: String,
-    private val mineText: String, private val theirText: String,
+    val start: Int, val end: Int, firstName: String, secondName: String,
+    private val firstText: String, private val secondText: String, val isRebased: Boolean = false,
 ) {
+    val mine: String = if (isRebased) secondName else firstName
+    val theirs: String = if (isRebased) firstName else secondName
+
     /** The text that [side] leaves in the place of all of it. */
     fun keep(side: ConflictSide): String = when (side) {
-        ConflictSide.Mine -> mineText
-        ConflictSide.Theirs -> theirText
-        ConflictSide.Both -> mineText + theirText
+        ConflictSide.Both -> firstText + secondText
+        else -> if ((side == ConflictSide.Mine) != isRebased) firstText else secondText
     }
 
     /** Whose the line [line] is; `null` for a mark, for what both changed, and outside of it. */
     fun sideOf(line: Int): ConflictSide? = when {
         line <= fromLine || line >= toLine - 1 || line == middleLine -> null
-        line > middleLine -> ConflictSide.Theirs
-        baseLine < 0 || line < baseLine -> ConflictSide.Mine
+        line > middleLine -> if (isRebased) ConflictSide.Mine else ConflictSide.Theirs
+        baseLine < 0 || line < baseLine -> if (isRebased) ConflictSide.Theirs else ConflictSide.Mine
         else -> null
     }
 
     companion object {
-        /** The conflicts in [text], from the top; marks that do not belong together are text. */
-        fun allIn(text: String): List<Conflict> {
+        /** The conflicts in [text], from the top, of a merge or a rebase ([isRebased]); marks that do not belong together are text. */
+        fun allIn(text: String, isRebased: Boolean = false): List<Conflict> {
             var at = markAt(text, "<<<<<<<", 0)
             if (at < 0) return emptyList()
             val out = ArrayList<Conflict>()
@@ -49,7 +54,7 @@ class Conflict internal constructor(
             var counted = 0
             while (at >= 0) {
                 while (counted < at) if (text[counted++] == '\n') line++
-                val found = read(text, at, line)
+                val found = read(text, at, line, isRebased)
                 if (found != null) out += found
                 at = markAt(text, "<<<<<<<", found?.end ?: (at + 1))
             }
@@ -57,7 +62,7 @@ class Conflict internal constructor(
         }
 
         // The conflict whose first mark is at [start], or null where another begins or the text ends before it does.
-        private fun read(text: String, start: Int, fromLine: Int): Conflict? {
+        private fun read(text: String, start: Int, fromLine: Int, isRebased: Boolean): Conflict? {
             var line = fromLine
             var at = start
             var base = -1
@@ -80,7 +85,7 @@ class Conflict internal constructor(
                         if (middle < 0) return null
                         return Conflict(
                             fromLine, line + 1, baseLine, middleLine, start, next, nameAt(text, start), nameAt(text, at),
-                            text.substring(after(text, start), if (base < 0) middle else base), text.substring(after(text, middle), at),
+                            text.substring(after(text, start), if (base < 0) middle else base), text.substring(after(text, middle), at), isRebased,
                         )
                     }
                 }

@@ -24,6 +24,17 @@ class ConflictsTest {
         assertEquals(8 to 12, second.fromLine to second.toLine)
     }
 
+    // There Git puts the other branch first, since it is what my commits are put on.
+    @Test
+    fun mineComesSecondInARebase() {
+        val (first, second) = Conflict.allIn(two, isRebased = true)
+        assertEquals("fix/total" to "HEAD", first.mine to first.theirs)
+        assertEquals("theirs\n" to "mine 1\nmine 2\n", first.keep(ConflictSide.Mine) to first.keep(ConflictSide.Theirs))
+        assertEquals("mine 1\nmine 2\ntheirs\n", first.keep(ConflictSide.Both), "both stay in the order of the text")
+        assertEquals(listOf(ConflictSide.Theirs, ConflictSide.Theirs, ConflictSide.Mine), listOf(2, 3, 5).map { first.sideOf(it) })
+        assertEquals("new\n" to "", second.keep(ConflictSide.Mine) to second.keep(ConflictSide.Theirs))
+    }
+
     @Test
     fun knowsWhatBothChangedAndWindowsBreaks() {
         val one = Conflict.allIn("<<<<<<< ours\r\nx\r\n||||||| 1a2b3c4\r\nold\r\n=======\r\ny\r\n>>>>>>> theirs").single()

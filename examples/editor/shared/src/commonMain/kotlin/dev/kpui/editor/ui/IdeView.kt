@@ -575,7 +575,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (shells == null) return exchange(GitExchange.Push)
         launch {
             val push = git.files(root)?.push
-            if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
+            if (push?.isForced == true) {
+                // Not without a word about what it replaces.
+                openCommit()
+                commits?.askToReplace()
+            } else if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
         }
     }
 
@@ -687,6 +691,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private suspend fun compare(path: String, git: Git, status: GitStatus?) {
         val editor = editors[path] ?: return
         editor.code.inConflict = status?.of(path) == GitChange.Conflicted
+        editor.code.inRebase = status?.rebasing != null
         editor.onSolved = if (git.commits) { { openCommit() } } else null
         // Read again only for another commit, or another name in it.
         val version = if (status?.commit == null || !PathText.isInside(path, root)) null
@@ -4018,7 +4023,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                             onClick { openBranches() }
                         }
                         icon(BRANCH_ICON) { size(13.px); shrink0(); stroke(2f); color(palette.textMuted) }
-                        text(status.branch) { maxLines(1); ellipsis() }
+                        text(status.branch) { maxLines(1); ellipsis(); minW(0.px) }
+                        status.rebasing?.let { text("rebasing ${it.step} of ${it.count}") { shrink0(); color(CodeColors.forTheme(theme).warning) } }
                     }
                 }
                 if (editor != null) {

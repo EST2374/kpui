@@ -6,6 +6,7 @@ import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitRebase
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.LspException
@@ -43,6 +44,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
                 // It takes in everything, which is not what was ticked if the phone does not know of it.
                 if (status.merging != (params["merging"].asBoolean() == true)) return "A merge was started or ended on the computer meanwhile. Look at the files again."
+                if (status.rebasing != null) return "A rebase was started on the computer meanwhile. Look at the files again."
                 val parts = params["parts"].asObject().orEmpty().entries.associate { (file, text) -> below(file) to (text.asString() ?: throw invalid("No text")) }
                 // The parts were made from this commit's text, which need not be the last one any more.
                 val seen = if (parts.isEmpty()) status else status.copy(commit = id(params["commit"]))
@@ -53,17 +55,27 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 git.rollback(root, below(path), status)
             }
             "gitBranches" -> git.branches(root).map { GitMessages.write(it) }
-            "gitSwitch", "gitMerge", "gitRenameBranch", "gitDeleteBranch" -> {
+            "gitSwitch", "gitMerge", "gitRebase", "gitRenameBranch", "gitDeleteBranch" -> {
                 val branch = branch(git, params) ?: return "There is no branch ${text(params, "name")} any more"
                 when (method) {
                     "gitSwitch" -> git.switch(root, branch)
                     "gitMerge" -> git.merge(root, branch)
+                    "gitRebase" -> git.rebase(root, branch)
                     "gitRenameBranch" -> text(params, "to").let { refusedName(it) ?: git.renameBranch(root, branch, it) }
                     else -> git.deleteBranch(root, branch)
                 }
             }
             "gitOnlyOn" -> branch(git, params)?.let { git.onlyOn(root, it) } ?: 0
+            "gitReplacedBy" -> branch(git, params)?.let { git.replacedBy(root, it) } ?: 0
             "gitAbortMerge" -> git.abortMerge(root)
+            "gitAbortRebase" -> git.abortRebase(root)
+            "gitContinueRebase" -> {
+                val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
+                val status = ask(git, all = true) ?: return NO_REPOSITORY
+                // The files that were looked at are those of one commit, and it takes all of them.
+                if (status.rebasing?.step != params["step"].asInt()) return "The rebase went on or ended on the computer meanwhile. Look at the files again."
+                git.continueRebase(root, paths, status)
+            }
             "gitCreateBranch" -> text(params, "name").let { refusedName(it) ?: git.createBranch(root, it) }
             "gitExchange" -> {
                 val what = GitExchange.entries.firstOrNull { it.name == params["what"].asString() } ?: throw invalid("Unknown exchange")
@@ -146,6 +158,15 @@ internal class RemoteGit(
 
     override suspend fun abortMerge(root: String): String? = change("gitAbortMerge", mapOf("path" to root))
 
+    override suspend fun rebase(root: String, branch: GitBranch): String? = change("gitRebase", named(root, branch))
+
+    override suspend fun replacedBy(root: String, branch: GitBranch): Int = request("gitReplacedBy", named(root, branch)).asInt() ?: 0
+
+    override suspend fun continueRebase(root: String, paths: List<String>, status: GitStatus): String? =
+        change("gitContinueRebase", mapOf("path" to root, "paths" to paths, "step" to status.rebasing?.step))
+
+    override suspend fun abortRebase(root: String): String? = change("gitAbortRebase", mapOf("path" to root))
+
     override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         change("gitRenameBranch", named(root, branch) + ("to" to name))
 
@@ -192,6 +213,7 @@ internal object GitMessages {
         "changes" to status.changes.mapValues { it.value.name }, "renamedFrom" to status.renamedFrom,
         "upstream" to status.upstream, "ahead" to status.ahead, "behind" to status.behind,
         "remote" to status.remote, "merging" to status.merging,
+        "rebasing" to status.rebasing?.let { mapOf("onto" to it.onto, "step" to it.step, "count" to it.count) }, "replaces" to status.replaces,
     )
 
     fun status(message: Any?): GitStatus? {
@@ -204,6 +226,8 @@ internal object GitMessages {
             status["branch"].asString().orEmpty(), status["commit"].asString(), status["folder"].asString().orEmpty(), changes, renamed,
             status["upstream"].asString(), status["ahead"].asInt() ?: 0, status["behind"].asInt() ?: 0,
             status["remote"].asString(), status["merging"].asBoolean() == true,
+            status["rebasing"].asObject()?.let { GitRebase(it["onto"].asString().orEmpty(), it["step"].asInt() ?: 1, it["count"].asInt() ?: 1) },
+            status["replaces"].asBoolean() == true,
         )
     }
 

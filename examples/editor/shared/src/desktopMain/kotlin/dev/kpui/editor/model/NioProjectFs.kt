@@ -160,7 +160,10 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } }) { call ->
+    override val git: Git = GitProgram(
+        remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } },
+        read = { path -> if (isFolder(path) == false) read(path) else null },
+    ) { call ->
         withContext(Dispatchers.IO) {
             try {
                 val builder = ProcessBuilder(listOf("git") + call.arguments)

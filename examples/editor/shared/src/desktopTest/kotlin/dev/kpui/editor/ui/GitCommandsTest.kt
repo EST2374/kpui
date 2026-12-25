@@ -9,6 +9,7 @@ import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitRebase
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
@@ -145,6 +146,44 @@ class GitCommandsTest {
             return null
         }
 
+        // Onto one branch it goes through, onto the other two of three commits are in conflict.
+        override suspend fun rebase(root: String, branch: GitBranch): String? {
+            against?.let { return it }
+            asked += "rebase ${branch.name}"
+            if (branch.name != "fix/cart-total") {
+                status = status.copy(commit = "c9", ahead = 3, behind = 2, replaces = true)
+                return null
+            }
+            beforeMerge = disk.contents.getValue(cart)
+            stopAt(1)
+            return "error: could not apply c1"
+        }
+
+        private fun stopAt(step: Int) {
+            disk.contents[cart] = "package shop\n\nclass Cart {\n<<<<<<< HEAD\n    val items = LinkedHashSet<Item>()\n=======\n    val items = ArrayList<Item>($step)\n>>>>>>> c1d2e3f (Step $step)\n}\n"
+            status = status.copy(commit = "r$step", rebasing = GitRebase("fix/cart-total", step, 3), changes = mapOf(cart to GitChange.Conflicted, notes to GitChange.Untracked))
+        }
+
+        override suspend fun replacedBy(root: String, branch: GitBranch): Int = if (branch.name == "main") 2 else 0
+
+        override suspend fun continueRebase(root: String, paths: List<String>, status: GitStatus): String? {
+            against?.let { return it }
+            asked += "continue with ${paths.map { it.substringAfterLast('/') }}"
+            if (status.rebasing!!.step == 1) {
+                stopAt(3)
+                return "error: could not apply c3"
+            }
+            this.status = status.copy(commit = "r4", rebasing = null, changes = mapOf(notes to GitChange.Untracked))
+            return null
+        }
+
+        override suspend fun abortRebase(root: String): String? {
+            asked += "abort the rebase"
+            disk.contents[cart] = beforeMerge
+            status = status.copy(commit = "c1", rebasing = null, changes = mapOf(cart to GitChange.Modified))
+            return null
+        }
+
         override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? {
             against?.let { return it }
             all = all.map { if (it == branch) it.copy(name = name) else it }
@@ -176,6 +215,7 @@ class GitCommandsTest {
             against?.let { return it }
             asked += what.name
             status = when (what) {
+                GitExchange.ForcePush -> status.copy(ahead = 0, behind = 0, replaces = false)
                 GitExchange.Push -> status.copy(ahead = 0, upstream = status.upstream ?: "${status.remote}/${status.branch}")
                 GitExchange.Pull -> status.copy(behind = 0, commit = "c2")
                 GitExchange.Fetch -> status.copy(behind = 2)
@@ -432,7 +472,7 @@ class GitCommandsTest {
         val tool = ide.commits!!
         window.clickText("Change the last commit")
         until(window, "its message") { tool.message == "Last one" }
-        val warning = "It is on origin/feat/discount already: a push would then be refused."
+        val warning = "It is on origin/feat/discount already: the next push then has to replace it there."
         assertNotNull(window.window.semantics().find(warning))
         window.clickText("Change the last commit")
         assertEquals("", tool.message, "it goes as it came")
@@ -526,12 +566,12 @@ class GitCommandsTest {
         }
         // The current branch can only get another name, one of a remote only be taken in.
         more("feat/discount")
-        assertTrue(window.shows("Rename…") && !window.shows("Delete") && !window.shows("Go to this branch"))
+        assertTrue(window.shows("Rename…") && window.find { it.key == "delete" }.isEmpty() && !window.shows("Go to this branch"))
         window.window.keyDown(Keys.Escape)
         window.renderFrame()
         assertTrue(picker.isOpen && picker.chosen == null, "back to the list")
         more("origin/feat/coupons")
-        assertTrue(window.shows("Merge into feat/discount") && !window.shows("Rename…") && !window.shows("Delete"))
+        assertTrue(window.shows("Merge into feat/discount") && !window.shows("Rename…") && window.find { it.key == "delete" }.isEmpty())
         window.click("merge")
         until(window, "the answer") { window.shows("origin/feat/coupons has nothing new") }
 
@@ -601,6 +641,139 @@ class GitCommandsTest {
         assertEquals(listOf("merge fix/cart-total", "abort"), git.asked)
         assertEquals("", ide.commits!!.message)
         assertTrue(window.find { it.key == "abortMerge" }.isEmpty())
+    }
+
+    @Test
+    fun aRebaseOfWhatIsPushedAsksAndThePushAfterItReplaces() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        picker.commands(picker.branches.first { it.name == "main" })
+        window.renderFrame()
+        assertTrue(window.shows("Rebase feat/discount onto main"))
+        window.click("rebase")
+        until(window, "the question") { window.find { it.key == "rebaseYes" }.isNotEmpty() }
+        assertEquals(emptyList(), git.asked)
+        window.click("rebaseYes")
+        until(window, "the rebase") { git.asked.isNotEmpty() && window.find { it.key == "rebaseYes" }.isEmpty() }
+        assertEquals(listOf("rebase main"), git.asked)
+        picker.close()
+        pass(window, 300)
+
+        // The push shows what it does first, from the key as from the button; there is nothing to pull.
+        ide.pushCommits()
+        until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+        assertTrue(window.find { it.key == "pull" }.isEmpty())
+        window.press(Keys.Enter)
+        pass(window, 300)
+        assertEquals(listOf("rebase main"), git.asked, "Enter is no yes")
+        window.click("push")
+        pass(window, 300)
+        window.click("forceYes")
+        until(window, "the push") { git.asked.size == 2 && window.find { it.key == "push" }.isEmpty() }
+        assertEquals(listOf("rebase main", "ForcePush"), git.asked)
+    }
+
+    @Test
+    fun theTerminalForcesAPushOnlyAfterTheQuestion() {
+        git.status = git.status.copy(ahead = 1, behind = 1, replaces = true)
+        val shells = FakeShells()
+        val (ide, window) = open(shells = shells, commit = false)
+        ide.pushCommits()
+        until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+        assertEquals(emptyList(), shells.commands)
+        pass(window, 300)
+        window.click("forceYes")
+        until(window, "the push") { shells.commands.isNotEmpty() }
+        assertEquals(listOf<String?>("git push --force-with-lease --force-if-includes"), shells.commands)
+    }
+
+    @Test
+    fun aRebaseThatStopsGoesOnCommitByCommit() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        picker.rebase(GitBranch("fix/cart-total"))
+        until(window, "the first stop") { ide.commitOpen && window.shows("Rebase, commit 1 of 3") && window.shows("1 file is in conflict.") }
+        assertFalse(picker.isOpen)
+        assertTrue(window.shows("rebasing 1 of 3"), "in the bar at the foot")
+        assertTrue(window.find { it.key == "commitMessage" || it.key == "commit" || it.key == "push" }.isEmpty())
+        picker.open()
+        picker.merge(GitBranch("main"))
+        until(window, "the refusal") { picker.refused?.startsWith("A rebase waits") == true }
+        picker.close()
+        pass(window, 300)
+        window.click("continueRebase")
+        until(window, "the marks") { window.shows("Still in conflict: Cart.kt") }
+
+        // Mine is what my commit has, though Git writes it as what comes in.
+        ide.open(cart)
+        until(window, "the conflict") { window.shows("1 conflict") }
+        val code = ide.editorOf(cart)!!.code
+        code.goToConflict()
+        window.renderFrame()
+        window.click("keepMine")
+        assertEquals("package shop\n\nclass Cart {\n    val items = ArrayList<Item>(1)\n}\n", code.rope.toString())
+        window.renderFrame()
+        // What is not saved yet goes in as well.
+        window.click("continueRebase")
+        until(window, "the next stop") { window.shows("Rebase, commit 3 of 3") }
+        until(window, "its text in the editor") { "ArrayList<Item>(3)" in code.rope.toString() }
+        code.goToConflict()
+        code.resolveConflict(ConflictSide.Theirs)
+        assertTrue("LinkedHashSet" in code.rope.toString() && "ArrayList" !in code.rope.toString())
+        window.renderFrame()
+        window.click("continueRebase")
+        until(window, "the end") { git.status.rebasing == null && window.find { it.key == "commitMessage" }.isNotEmpty() }
+        assertEquals(listOf("rebase fix/cart-total", "continue with [Cart.kt]", "continue with [Cart.kt]"), git.asked)
+    }
+
+    @Test
+    fun aRebaseCanBeGivenUp() {
+        val (ide, window) = open(commit = false)
+        val before = disk.contents[cart]
+        ide.openBranches()
+        ide.branches!!.rebase(GitBranch("fix/cart-total"))
+        until(window, "the stop") { ide.commitOpen && window.shows("1 file is in conflict.") }
+        ide.commits!!.message = "typed before"
+        window.click("abortMerge")
+        pass(window, 300)
+        window.click("abortYes")
+        until(window, "the end") { window.shows("Gave up the rebase") }
+        assertEquals(listOf("rebase fix/cart-total", "abort the rebase"), git.asked)
+        assertEquals("typed before", ide.commits!!.message)
+        assertEquals(before, disk.contents[cart])
+    }
+
+    @Test
+    fun deletingOnTheRemoteAlwaysAsks() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        fun asked() = window.find { it.key == "deleteYes" }.isNotEmpty()
+        picker.commands(picker.branches.first { it.name == "origin/feat/coupons" })
+        window.renderFrame()
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteCancel")
+        window.renderFrame()
+        assertTrue(git.all.any { it.name == "origin/feat/coupons" })
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteYes")
+        until(window, "the deletion") { window.shows("Deleted origin/feat/coupons") }
+        // The one that a branch here is pushed to, which the list does not name; not one it only started at.
+        picker.commands(GitBranch("feat/discount", isCurrent = true, upstream = "origin/feat/discount"))
+        window.renderFrame()
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteYes")
+        until(window, "the deletion") { window.shows("Deleted origin/feat/discount") }
+        picker.commands(GitBranch("feat/new", upstream = "origin/main"))
+        window.renderFrame()
+        assertTrue(window.find { it.key == "deleteThere" }.isEmpty())
     }
 
     @Test
@@ -1120,6 +1293,20 @@ class GitCommandsTest {
             pass(window, 300)
             window.screenshot(File(out, "conflicts-$name.png"))
             runBlocking { git.abortMerge(root) }
+            ide.closeCommit()
+            ide.branches!!.rebase(GitBranch("fix/cart-total"))
+            until(window, "the rebase") { ide.commitOpen && window.shows("Rebase, commit 1 of 3") && window.shows("1 file is in conflict.") }
+            until(window, "the bar") { ide.editorOf(cart)!!.code.conflicts().size == 1 }
+            window.click("nextConflict")
+            pass(window, 300)
+            window.screenshot(File(out, "rebase-$name.png"))
+            runBlocking { git.abortRebase(root) }
+            git.status = git.status.copy(ahead = 3, behind = 2, replaces = true)
+            ide.pushCommits()
+            until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+            pass(window, 600)
+            window.screenshot(File(out, "force-push-$name.png"))
+            git.status = git.status.copy(ahead = 1, behind = 0, replaces = false)
         }
     }
 }

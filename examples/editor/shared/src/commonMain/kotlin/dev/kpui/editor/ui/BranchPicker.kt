@@ -5,13 +5,14 @@ import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
+import dev.kpui.editor.model.GitStatus
 import kotlinx.coroutines.CancellationException
 
 /**
  * The branches of the project at [root], to go to one by a few letters of its name or to make
  * one with the name that was typed, as the list behind IntelliJ's branch widget does
- * (Ctrl+Shift+B). What else can be done with a branch (merge it into the current one, rename
- * it, delete it) stands behind the dots of its line, or the right arrow key. What Git has
+ * (Ctrl+Shift+B). What else can be done with a branch (merge it into the current one, rebase the
+ * current one onto it, rename it, delete it, here or on its remote) stands behind the dots of its line, or the right arrow key. What Git has
  * against it is said in the list, which stays open then.
  */
 class BranchPicker internal constructor(private val git: Git, private val root: String) : View() {
@@ -48,13 +49,16 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     /** Called when the project is on another branch, or its files are others. */
     internal var onChanged: () -> Unit = {}
 
-    /** Called when a merge stopped at files that both branches changed. */
+    /** Called when a merge or a rebase stopped at files that both branches changed. */
     internal var onConflict: () -> Unit = {}
 
-    // The new name for [chosen] while it is typed, and how many commits would go with it once that was asked.
+    // The new name for [chosen] while it is typed, and what has to be answered before a command is done.
     private var newBranchName: String? by state(null)
-    private var losing: Int? by state(null)
+    private var question: Question? by state(null)
     private val field = FocusHandle()
+
+    // Said yes to, [act] does it; [key] names the command that asks.
+    private class Question(val key: String, val text: String, val yes: String, val act: () -> Unit)
 
     private class Match(val branch: GitBranch, val positions: IntArray)
 
@@ -129,14 +133,14 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     private fun leave() {
         chosen = null
         newBranchName = null
-        losing = null
+        question = null
     }
 
     /** Merges [branch] into the current one; one that stops at a conflict goes on where the commit is made. */
     fun merge(branch: GitBranch) = work {
         val before = git.files(root)
         // Git would say the same in more words, and the merge that waits is not this one.
-        if (before?.merging == true) return@work "A merge waits to be committed already"
+        waiting(before)?.let { return@work it }
         val against = save() ?: git.merge(root, branch)
         val now = git.files(root)
         if (against != null && now?.merging == true) {
@@ -148,6 +152,37 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         listAgain(if (now?.commit == before?.commit) "${branch.name} has nothing new" else "Merged ${branch.name} into ${now?.branch}")
     }
 
+    private fun waiting(status: GitStatus?): String? = when {
+        status?.merging == true -> "A merge waits to be committed already"
+        status?.rebasing != null -> "A rebase waits for its next commit already"
+        else -> null
+    }
+
+    /**
+     * Puts the commits of the current branch on top of [branch]; asks first where some of them are
+     * pushed already, and does it then when [sure]. One that stops at a conflict goes on where the
+     * commits are made.
+     */
+    fun rebase(branch: GitBranch, sure: Boolean = false): Unit = work {
+        val before = git.files(root)
+        waiting(before)?.let { return@work it }
+        val pushed = if (sure) 0 else git.replacedBy(root, branch)
+        if (pushed > 0) {
+            val (are, they) = if (pushed == 1) "1 commit of ${before?.branch} is" to "It" else "$pushed commits of ${before?.branch} are" to "They"
+            question = Question("rebase", "$are on ${before?.upstream} already. $they will be replaced by new ones, and the next push has to replace them there, too.", "Rebase anyway") { rebase(branch, sure = true) }
+            return@work null
+        }
+        val against = save() ?: git.rebase(root, branch)
+        val now = git.files(root)
+        if (against != null && now?.rebasing != null) {
+            close()
+            onConflict()
+            return@work null
+        }
+        if (against != null) return@work against
+        listAgain(if (now?.commit == before?.commit) "${now?.branch} is on top of ${branch.name} already" else "Put ${now?.branch} on top of ${branch.name}")
+    }
+
     /** Gives [branch] the name [name]. */
     fun rename(branch: GitBranch, name: String) = work {
         val now = name.trim().replace(' ', '-')
@@ -155,11 +190,16 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         git.renameBranch(root, branch, now) ?: listAgain("${branch.name} is $now now")
     }
 
-    /** Deletes [branch]; asks first where commits would be lost with it, and does it then when [sure]. */
-    fun delete(branch: GitBranch, sure: Boolean = false) = work {
+    /**
+     * Deletes [branch]; asks first where commits would be lost with it, and always for one that a
+     * remote has, which others may work with. Does it then when [sure].
+     */
+    fun delete(branch: GitBranch, sure: Boolean = false): Unit = work {
         val lost = if (sure) 0 else git.onlyOn(root, branch)
-        if (lost > 0) {
-            losing = lost
+        if (!sure && (branch.isRemote || lost > 0)) {
+            val gone = if (lost == 0) null else "${if (lost == 1) "1 commit is" else "$lost commits are"} on no other branch, and lost with this one."
+            val all = if (branch.isRemote) "${branch.name} goes away for everybody who works with it." else null
+            question = Question("delete", listOfNotNull(all, gone).joinToString(" "), if (gone == null) "Delete" else "Delete anyway") { delete(branch, sure = true) }
             return@work null
         }
         git.deleteBranch(root, branch) ?: listAgain("Deleted ${branch.name}")
@@ -285,7 +325,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         val palette = theme.palette
         val working = busy
         val typed = newBranchName
-        val lost = losing
+        val asked = question
         val high = if (phone) 44.px else 30.px
         if (typed != null) {
             box.textField(typed, "New name", style = { id("branchName"); autoFocus(); onSubmit { rename(branch, newBranchName.orEmpty()) } }) { newBranchName = it }
@@ -297,13 +337,13 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
             }
             return
         }
-        if (lost != null) {
+        if (asked != null) {
             // Enter on "Delete" that is held a little long must not answer this too.
-            box.text("${if (lost == 1) "1 commit is" else "$lost commits are"} on no other branch, and lost with this one.") { px(6.px); py(4.px) }
+            box.text(asked.text) { px(6.px); py(4.px) }
             box.div {
                 row(); gap(8.px); justifyEnd(); p(4.px)
-                button("Cancel") { id("deleteCancel"); h(high); autoFocus(); onClick { losing = null } }
-                button("Delete anyway", ButtonVariant.Danger) { id("deleteYes"); h(high); enabled(!working); onClick { delete(branch, sure = true) } }
+                button("Cancel") { id("${asked.key}Cancel"); h(high); autoFocus(); onClick { question = null } }
+                button(asked.yes, ButtonVariant.Danger) { id("${asked.key}Yes"); h(high); enabled(!working); onClick { asked.act() } }
             }
             return
         }
@@ -314,10 +354,14 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
             command("goTo", "Go to this branch", first = true) { choose(branch) }
             // A commit without a branch can take one in as well, and has no name.
             command("merge", "Merge into ${current ?: "the current commit"}") { merge(branch) }
+            if (current != null) command("rebase", "Rebase $current onto ${branch.name}") { rebase(branch) }
         }
-        // One that a remote has is not this computer's to change.
         if (!branch.isRemote) command("rename", "Rename…", first = branch.isCurrent) { newBranchName = branch.name }
         if (!branch.isRemote && !branch.isCurrent) command("delete", "Delete") { delete(branch) }
+        // The list has no line for a branch of a remote that one here follows. A new branch that was
+        // started at "origin/main" follows that one too, but it is not its own.
+        val there = if (branch.isRemote) branch else branch.upstream?.takeIf { it.endsWith("/" + branch.name) }?.let { GitBranch(it, isRemote = true) }
+        if (there != null) command("deleteThere", "Delete ${there.name}…") { delete(there) }
     }
 
     private fun line(list: Div, key: String, name: String, first: Boolean, phone: Boolean, enabled: Boolean, press: () -> Unit, more: (() -> Unit)? = null, focused: Boolean = false, cells: Div.() -> Unit) {
@@ -337,7 +381,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                 pr(if (phone) 0.px else 4.px)
                 onKeyDown { event -> if (event.key == Keys.Right) more() else event.propagate() }
                 button("⋯", ButtonVariant.Ghost) {
-                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rename, delete")
+                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rebase, rename, delete")
                     if (phone) size(44.px) else { w(28.px); h(24.px) }
                     shrink0(); enabled(enabled); onClick { more() }
                     // The arrow keys go from branch to branch; the one to the right does the same as this.

@@ -81,6 +81,32 @@ interface Git {
     suspend fun abortMerge(root: String): String? =
         throw UnsupportedOperationException("Nothing can be merged here")
 
+    /**
+     * Puts the commits that only the current branch has on top of [branch], one after another, as
+     * if it had started there: the same changes in new commits. Nothing happens where it is on top
+     * of it already. Returns what Git said against it, or `null`. Where a commit changed the same
+     * lines as [branch] the files say so and the rest waits ([GitStatus.rebasing]) for
+     * [continueRebase], or [abortRebase].
+     */
+    suspend fun rebase(root: String, branch: GitBranch): String? =
+        throw UnsupportedOperationException("Nothing can be rebased here")
+
+    /** How many commits of the current branch a [rebase] onto [branch] replaces that are pushed already. */
+    suspend fun replacedBy(root: String, branch: GitBranch): Int = 0
+
+    /**
+     * Goes on with the rebase that waits, with the files as they are now: all that Git knows of
+     * [status], and the new files among [paths]. A commit that has nothing left in it is left out.
+     * Returns what Git said against it, or `null` when the rebase is done; where the next commit is
+     * in conflict it waits again.
+     */
+    suspend fun continueRebase(root: String, paths: List<String>, status: GitStatus): String? =
+        throw UnsupportedOperationException("Nothing can be rebased here")
+
+    /** Gives up the rebase that waits: the branch and the files are as they were before it. Returns what Git said against it, or `null`. */
+    suspend fun abortRebase(root: String): String? =
+        throw UnsupportedOperationException("Nothing can be rebased here")
+
     /** Gives [branch], one that is here, the name [name]; what it is pushed to keeps its own. Returns what Git said against it, or `null`. */
     suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         throw UnsupportedOperationException("Branches cannot be renamed here")
@@ -88,7 +114,11 @@ interface Git {
     /** How many commits only [branch] has, and no other branch here or on a remote and no tag: they are lost with it. */
     suspend fun onlyOn(root: String, branch: GitBranch): Int = 0
 
-    /** Deletes [branch], one that is here, with what is only on it ([onlyOn]). Returns what Git said against it, or `null`. */
+    /**
+     * Deletes [branch] with what is only on it ([onlyOn]); one that a remote has is deleted there,
+     * for everyone, unless somebody pushed to it since it was fetched. Returns what Git said against
+     * it, or `null`.
+     */
     suspend fun deleteBranch(root: String, branch: GitBranch): String? =
         throw UnsupportedOperationException("Branches cannot be deleted here")
 
@@ -129,6 +159,12 @@ interface Git {
 enum class GitExchange {
     /** Sends the branch's commits there; a branch that is not there yet is made and followed. */
     Push,
+
+    /**
+     * Puts the branch in the place of what is there ([GitStatus.replaces]); refused where somebody
+     * else pushed something that was never in this branch.
+     */
+    ForcePush,
 
     /** Takes over the commits that are there, merged with those that are only here. */
     Pull,
@@ -213,6 +249,14 @@ data class GitStatus(
     val remote: String? = null,
     /** Whether a merge waits to be committed; only known from [Git.files]. */
     val merging: Boolean = false,
+    /** How far the rebase is that waits, or `null`; [branch] is then the one that is rebased. */
+    val rebasing: GitRebase? = null,
+    /**
+     * Whether what [upstream] has and this branch has not was in it once, as after a rebase or
+     * another text for the last commit: a pull would bring it all a second time. Only known from
+     * [Git.files].
+     */
+    val replaces: Boolean = false,
 ) {
     /** How the file or folder at [path] differs from the last commit, or `null` when it does not. */
     fun of(path: String): GitChange? {
@@ -232,7 +276,8 @@ data class GitStatus(
      */
     val push: GitPush?
         get() = when {
-            commit == null -> null
+            commit == null || rebasing != null -> null
+            replaces -> GitPush("Force push…", "git push --force-with-lease --force-if-includes", isForced = true)
             upstream != null -> if (ahead == 0) null else GitPush(if (ahead == 1) "Push 1 commit" else "Push $ahead commits", "git push")
             // A commit without a branch has no name to be pushed to.
             remote == null || branch == commit.take(8) -> null
@@ -298,8 +343,11 @@ data class GitStatus(
     }
 }
 
-/** A push: its [name] for a button, and the [command] for a shell. */
-class GitPush(val name: String, val command: String)
+/** A rebase that waits at the commit [step] of [count], [onto] a branch, or a commit where none is there any more. */
+data class GitRebase(val onto: String, val step: Int, val count: Int)
+
+/** A push: its [name] for a button, the [command] for a shell, and whether it [isForced], which replaces what is there. */
+class GitPush(val name: String, val command: String, val isForced: Boolean = false)
 
 /** How a run of `git` ended: whether it [succeeded], and what it [printed]. */
 class GitAnswer(val succeeded: Boolean, val printed: String)
@@ -316,15 +364,34 @@ class GitCall(
 /**
  * [Git] through the `git` program: [run] starts it and gives its answer, or `null` when it is not
  * installed. [remove] deletes a file for good, if there is one: Git's work on a part of a file
- * leaves one behind.
+ * leaves one behind. [read] is the text of a file, or `null` where there is none.
  */
-class GitProgram(private val remove: suspend (path: String) -> Unit, private val run: suspend (GitCall) -> GitAnswer?) : Git {
+class GitProgram(private val remove: suspend (path: String) -> Unit, private val read: suspend (path: String) -> String? = { null }, private val run: suspend (GitCall) -> GitAnswer?) : Git {
     override suspend fun status(root: String): GitStatus? = status(root, "normal")
 
     private suspend fun status(root: String, newFiles: String): GitStatus? {
         val (prefix, folder) = git(root, "rev-parse", "--show-prefix", "--absolute-git-dir")?.split('\n') ?: return null
         val printed = git(root, "status", "--porcelain=v2", "--branch", "--untracked-files=$newFiles", "-z", "--", ".") ?: return null
-        return GitStatus.parse(printed, root, prefix, folder)
+        val status = GitStatus.parse(printed, root, prefix, folder) ?: return null
+        // Only without a branch checked out can one be in a rebase.
+        return if (status.commit != null && status.branch == status.commit.take(8)) rebased(root, status) else status
+    }
+
+    // What `git status` tells people about a rebase, but no program: Git keeps it in files.
+    private suspend fun rebased(root: String, status: GitStatus): GitStatus {
+        // The second is where a pull was told to use `--apply`.
+        for ((folder, step, count) in listOf(Triple("rebase-merge", "msgnum", "end"), Triple("rebase-apply", "next", "last"))) {
+            suspend fun said(name: String): String? = read(PathText.child(PathText.child(status.folder, folder), name))?.trim()
+            val head = said("head-name") ?: continue
+            val onto = said("onto").orEmpty()
+            val name = git(root, "for-each-ref", "--points-at=$onto", "--format=%(refname)", "refs/heads", "refs/remotes")?.lines()?.firstOrNull { it.isNotEmpty() }
+            return status.copy(
+                // "detached HEAD" where it had no name before either.
+                branch = if (head.startsWith(HEADS)) head.removePrefix(HEADS) else status.branch,
+                rebasing = GitRebase(name?.removePrefix(HEADS)?.removePrefix(REMOTES) ?: onto.take(8), said(step)?.toIntOrNull() ?: 1, said(count)?.toIntOrNull() ?: 1),
+            )
+        }
+        return status
     }
 
     override suspend fun committed(path: String, status: GitStatus): String? {
@@ -339,11 +406,18 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
     override suspend fun files(root: String): GitStatus? {
         val status = status(root, "all") ?: return null
-        val remotes = git(root, "remote").orEmpty().lines().filter { it.isNotEmpty() }
+        val remotes = remotes(root)
         return status.copy(
             remote = remotes.firstOrNull { it == "origin" } ?: remotes.firstOrNull(),
             merging = git(root, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") != null,
+            replaces = status.ahead > 0 && status.behind > 0 && wasHere(root, status.branch),
         )
+    }
+
+    // Whether the branch was once where the one it is pushed to is now.
+    private suspend fun wasHere(root: String, branch: String): Boolean {
+        val there = git(root, "rev-parse", "--quiet", "--verify", "@{upstream}")?.trim() ?: return false
+        return git(root, "reflog", "show", "--format=%H", HEADS + branch, "--").orEmpty().lineSequence().any { it == there }
     }
 
     override suspend fun commit(
@@ -447,26 +521,75 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         val message = (if (branch.isRemote) "Merge remote-tracking branch '" else "Merge branch '") + branch.name + "'" +
             // As Git writes it itself: where else would it go.
             if (into == null || into == "main" || into == "master") "" else " into $into"
-        return refusal(root, "merge", "--quiet", "--message=$message", (if (branch.isRemote) REMOTES else HEADS) + branch.name)
+        return refusal(root, "merge", "--quiet", "--message=$message", full(branch))
     }
 
+    private fun full(branch: GitBranch): String = (if (branch.isRemote) REMOTES else HEADS) + branch.name
+
     override suspend fun abortMerge(root: String): String? = refusal(root, "merge", "--abort")
+
+    override suspend fun rebase(root: String, branch: GitBranch): String? {
+        // Git would still take the merges out of a branch that is where it should be.
+        if (isBelow(root, branch)) return null
+        return refusal(root, "rebase", "--quiet", "--merge", "--no-autostash", full(branch), environment = NO_EDITOR)
+    }
+
+    override suspend fun replacedBy(root: String, branch: GitBranch): Int {
+        if (isBelow(root, branch)) return 0
+        suspend fun without(vararg others: String): Int? = git(root, "rev-list", "--count", "HEAD", "--not", *others)?.trim()?.toIntOrNull()
+        val moved = without(full(branch)) ?: return 0
+        // Nothing where the branch is pushed nowhere.
+        return moved - (without(full(branch), "@{upstream}") ?: return 0)
+    }
+
+    private suspend fun isBelow(root: String, branch: GitBranch): Boolean = git(root, "merge-base", "--is-ancestor", full(branch), "HEAD") != null
+
+    override suspend fun continueRebase(root: String, paths: List<String>, status: GitStatus): String? {
+        refusal(root, "add", "--update")?.let { return it }
+        val untold = paths.filter { status.changes[it] == GitChange.Untracked || status.changes[it] == GitChange.Conflicted }
+        if (untold.isNotEmpty()) refusal(root, "add", "--", *untold.map { spec(root, it) }.toTypedArray())?.let { return it }
+        return refusal(root, "rebase", "--continue", environment = NO_EDITOR)
+    }
+
+    override suspend fun abortRebase(root: String): String? = refusal(root, "rebase", "--abort")
 
     override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         refusal(root, "branch", "--move", "--", branch.name, name)
 
-    override suspend fun onlyOn(root: String, branch: GitBranch): Int =
-        git(root, "rev-list", "--count", HEADS + branch.name, "--not", "--exclude=" + branch.name, "--branches", "--remotes", "--tags")?.trim()?.toIntOrNull() ?: 0
+    override suspend fun onlyOn(root: String, branch: GitBranch): Int {
+        // What is left out is left out of the next kind alone.
+        val others = if (branch.isRemote) arrayOf("--branches", "--exclude=" + branch.name, "--remotes") else arrayOf("--exclude=" + branch.name, "--branches", "--remotes")
+        return git(root, "rev-list", "--count", full(branch), "--not", *others, "--tags")?.trim()?.toIntOrNull() ?: 0
+    }
 
-    override suspend fun deleteBranch(root: String, branch: GitBranch): String? =
-        refusal(root, "branch", "--quiet", "--delete", "--force", "--", branch.name)
+    override suspend fun deleteBranch(root: String, branch: GitBranch): String? {
+        if (!branch.isRemote) return refusal(root, "branch", "--quiet", "--delete", "--force", "--", branch.name)
+        // A remote's name may have a slash in it as well.
+        val remote = remotes(root).filter { branch.name.startsWith("$it/") }.maxByOrNull { it.length } ?: return "There is no remote for ${branch.name}"
+        val there = HEADS + branch.name.substring(remote.length + 1)
+        val seen = git(root, "rev-parse", "--quiet", "--verify", full(branch))?.trim() ?: return null
+        val silent = silent(root)
+        val said = refusal(root, *silent, "push", "--quiet", "--force-with-lease=$there:$seen", remote, ":$there") ?: return null
+        // Deleted there already: then only what is known of it here is left.
+        val left = git(root, *silent, "ls-remote", "--heads", remote, there)
+        return if (left != null && left.isBlank()) refusal(root, "branch", "--quiet", "--delete", "--remotes", "--", branch.name) else lockedOut(said)
+    }
+
+    private suspend fun remotes(root: String): List<String> = git(root, "remote").orEmpty().lines().filter { it.isNotEmpty() }
+
+    // Nobody could answer: neither where ssh asks nor where Git does itself. A helper that
+    // keeps the passwords comes before the program that is named here to give an empty one.
+    private suspend fun silent(root: String): Array<String> {
+        val ssh = git(root, "config", "core.sshCommand")?.trim().orEmpty().ifEmpty { "ssh" }
+        return arrayOf("-c", "core.askPass=true", "-c", "core.sshCommand=$ssh -o BatchMode=yes")
+    }
+
+    private fun lockedOut(said: String): String =
+        if (LOCKED_OUT.any { it in said }) "$said\n\nGit may want a password, which only a terminal on that computer can ask for." else said
 
     override suspend fun exchange(root: String, what: GitExchange): String? {
         val status = files(root) ?: return "The project is in no Git repository"
-        // Nobody could answer: neither where ssh asks nor where Git does itself. A helper that
-        // keeps the passwords comes before the program that is named here to give an empty one.
-        val ssh = git(root, "config", "core.sshCommand")?.trim().orEmpty().ifEmpty { "ssh" }
-        val silent = arrayOf("-c", "core.askPass=true", "-c", "core.sshCommand=$ssh -o BatchMode=yes")
+        val silent = silent(root)
         val said = when (what) {
             GitExchange.Push -> {
                 val remote = status.remote
@@ -474,10 +597,11 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
                 else if (remote == null) "The repository has no remote to push to"
                 else refusal(root, *silent, "push", "--quiet", "--set-upstream", remote, "HEAD")
             }
+            GitExchange.ForcePush -> refusal(root, *silent, "push", "--quiet", "--force-with-lease", "--force-if-includes")
             GitExchange.Pull -> refusal(root, *silent, "pull", "--quiet", "--no-edit")
             GitExchange.Fetch -> refusal(root, *silent, "fetch", "--quiet")
         }
-        return if (said != null && LOCKED_OUT.any { it in said }) "$said\n\nGit may want a password, which only a terminal on that computer can ask for." else said
+        return said?.let { lockedOut(it) }
     }
 
     override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> {
@@ -594,6 +718,9 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         // Takes no lock to read, so that a commit made at the same moment does not fail on the
         // editor, and starts no file watcher that the repository's settings name.
         private val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
+
+        // The messages of the commits stay as they are: nobody could write in an editor that Git opens.
+        private val NO_EDITOR = mapOf("GIT_EDITOR" to "true", "GIT_SEQUENCE_EDITOR" to "true")
 
         // Id, parents, author, age, names, subject, body.
         private const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"

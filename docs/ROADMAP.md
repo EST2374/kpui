@@ -3255,7 +3255,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
     the current one, rename or delete it; where commits are on no other branch, it says how many
     are lost first. A merge that stops at a conflict goes on where the commit is made, or is
-    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+    given up there. The current branch can also be rebased onto another one: at a conflict the
+    commit's panel says at which commit it stands and goes on or gives up, and mine is what the
+    own commit has, though Git writes it as what comes in. Commits that are pushed already are
+    asked about first; the push after it replaces what is there, only after a question and only
+    where nobody else pushed since (`--force-with-lease --force-if-includes`). A branch on the
+    remote can be deleted there, always after a question. Not done: choosing, joining and
+    reordering commits (`rebase --interactive`). Pictures `branches-*`, `rebase-*`, `force-push-*`.
   - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
     Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
     text goes from one place to the next and keeps mine, theirs or both of the one at the caret

@@ -150,6 +150,105 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     checkExchange(git, root, ::run)
     checkLog(git, root, ::run)
     checkMerges(git, root, ::run)
+    checkRebase(git, fs, root, ::run)
+    checkRemoteBranches(git, root, ::run)
+}
+
+// A rebase that goes through, one that stops twice, one that is given up; and the push after it.
+private suspend fun checkRebase(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    suspend fun subjects() = git.log(root, 10).map { it.subject }
+    val base = GitBranch("base")
+    run("git remote add origin .git/far && git checkout -q -f -B base && git clean -q -f -d && printf '1\n2\n3\n' > Lines.kt && git add . && git commit -q -m base")
+    run("git checkout -q -b fix/lines && echo a > A.kt && git add . && git commit -q -m a && echo b > B.kt && git add . && git commit -q -m b")
+    assertNull(git.rebase(root, base), "it is there already")
+    assertEquals(listOf("b", "a", "base"), subjects().take(3))
+    assertNull(git.exchange(root, GitExchange.Push))
+    assertEquals(0, git.replacedBy(root, base), "nothing would move")
+    run("git checkout -q base && echo c > C.kt && git add . && git commit -q -m c && git checkout -q fix/lines")
+    assertEquals(2, git.replacedBy(root, base))
+
+    // What is not committed keeps Git from it, and stays.
+    run("echo mine > A.kt")
+    assertEquals(true, git.rebase(root, base)?.contains("unstaged"))
+    assertNull(now().rebasing)
+    run("test \"$(cat A.kt)\" = mine && git checkout -q -- A.kt")
+    // A tag of the same name is not what is meant.
+    run("git tag base base~1")
+    assertNull(git.rebase(root, base))
+    assertEquals(listOf("b", "a", "c", "base"), subjects().take(4))
+    // What is pushed is this branch as it was: it is replaced, not pulled.
+    assertEquals(listOf(3, 2, true), now().let { listOf(it.ahead, it.behind, it.replaces) })
+    assertEquals(true, now().push?.isForced)
+    assertEquals(true, git.exchange(root, GitExchange.Push)?.contains("rejected"))
+    assertNull(git.exchange(root, GitExchange.ForcePush))
+    assertEquals(listOf(0, 0, false), now().let { listOf(it.ahead, it.behind, it.replaces) })
+    // Another message for the last commit is the same case; what somebody else pushed is not.
+    run("git commit -q --amend -m b2")
+    assertEquals(true, now().replaces)
+    val say = "git -C .git/third -c user.name=O -c user.email=o@example.org"
+    run("git clone -q -b fix/lines .git/far .git/third && $say commit -q --allow-empty -m theirs && $say push -q")
+    assertEquals(true, git.exchange(root, GitExchange.ForcePush)?.contains("rejected"), "not fetched")
+    assertNull(git.exchange(root, GitExchange.Fetch))
+    assertEquals(false, now().replaces)
+    assertEquals(true, git.exchange(root, GitExchange.ForcePush)?.contains("rejected"), "fetched, but never in this branch")
+
+    // Two of three commits meet other text; a project may be a folder of the repository.
+    run("git tag -d base && git checkout -q -b fix/three base && printf '1\nmine\n3\n' > Lines.kt && git commit -q -a -m one && mkdir -p sub && echo x > sub/X.kt && git add . && git commit -q -m two")
+    run("printf '1\nmine, better\n3\n' > Lines.kt && git commit -q -a -m three && git checkout -q base && printf '1\ntheirs\n3\n' > Lines.kt && git commit -q -a -m other && git checkout -q fix/three")
+    assertEquals(true, git.rebase(root, base)?.contains("Lines.kt"))
+    val first = now()
+    assertEquals(Triple("fix/three", GitRebase("base", 1, 3), false), Triple(first.branch, first.rebasing, first.merging))
+    assertEquals(GitRebase("base", 1, 3), git.status("$root/sub".takeIf { fs.isFolder(it) == true } ?: root)!!.rebasing, "the quick look knows it as well")
+    assertNull(first.push)
+    assertEquals(GitChange.Conflicted, first.of("$root/Lines.kt"))
+    val conflict = Conflict.allIn(fs.read("$root/Lines.kt"), isRebased = true).single()
+    assertEquals("mine\n" to "theirs\n", conflict.keep(ConflictSide.Mine) to conflict.keep(ConflictSide.Theirs))
+    fs.write("$root/Lines.kt", "1\nboth\n3\n")
+    fs.write("$root/New.kt", "new\n")
+    fs.write("$root/Loose.kt", "loose\n")
+    assertEquals(true, git.continueRebase(root, listOf("$root/Lines.kt", "$root/New.kt"), now())?.contains("Lines.kt"))
+    assertEquals(GitRebase("base", 3, 3), now().rebasing)
+    assertEquals(mapOf("$root/Lines.kt" to GitChange.Conflicted, "$root/Loose.kt" to GitChange.Untracked), now().changes)
+    // Nothing is left of this one, which then is no commit.
+    fs.write("$root/Lines.kt", "1\nboth\n3\n")
+    assertNull(git.continueRebase(root, listOf("$root/Lines.kt"), now()))
+    assertNull(now().rebasing)
+    assertEquals("fix/three" to listOf("two", "one", "other"), now().branch to subjects().take(3))
+    run("test -e New.kt && test -e sub/X.kt && rm Loose.kt")
+
+    run("git checkout -q base && printf '1\nagain\n3\n' > Lines.kt && git commit -q -a -m again && git checkout -q fix/three")
+    assertEquals(true, git.rebase(root, base)?.contains("Lines.kt"))
+    assertNull(git.abortRebase(root))
+    assertEquals(Triple("fix/three", null, emptyMap()), now().let { Triple(it.branch, it.rebasing, it.changes) })
+    assertEquals(listOf("two", "one", "other"), subjects().take(3))
+}
+
+// Deleting on the remote what is deleted for everybody.
+private suspend fun checkRemoteBranches(git: Git, root: String, run: (command: String) -> Unit) {
+    suspend fun remote() = git.branches(root).filter { it.isRemote }.map { it.name }.toSet()
+    // A remote whose name starts as another one's.
+    run("git init -q --bare .git/far2 && git remote add origin/two .git/far2 && git checkout -q -b gone/one && git commit -q --allow-empty -m only")
+    run("git push -q origin gone/one gone/one:gone/two gone/one:gone/three && git push -q origin/two gone/one && git checkout -q base && git branch -q -D gone/one")
+    val one = GitBranch("origin/gone/one", isRemote = true)
+    assertEquals(0, git.onlyOn(root, one), "the others have it as well")
+    assertNull(git.deleteBranch(root, one))
+    assertEquals(false, one.name in remote())
+    run("test -z \"$(git ls-remote origin refs/heads/gone/one)\" && test -n \"$(git ls-remote origin/two refs/heads/gone/one)\"")
+    assertNull(git.deleteBranch(root, GitBranch("origin/two/gone/one", isRemote = true)))
+    run("test -z \"$(git ls-remote origin/two refs/heads/gone/one)\"")
+    // Deleted there by somebody else meanwhile: then it only goes here.
+    val two = GitBranch("origin/gone/two", isRemote = true)
+    run("git -C .git/far update-ref -d refs/heads/gone/two")
+    assertNull(git.deleteBranch(root, two))
+    assertEquals(false, two.name in remote())
+    // Somebody pushed to it since: it stays.
+    val three = GitBranch("origin/gone/three", isRemote = true)
+    assertEquals(1, git.onlyOn(root, three))
+    run("git -C .git/far update-ref refs/heads/gone/three refs/heads/fix/lines")
+    assertEquals(true, git.deleteBranch(root, three)?.contains("gone/three"))
+    assertEquals(true, three.name in remote())
+    run("test -n \"$(git ls-remote origin refs/heads/gone/three)\"")
 }
 
 // Push, pull and fetch without a terminal, with a second clone whose user works on the same branch.

@@ -284,7 +284,10 @@ object PosixProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { unlink(path) } }) { call ->
+    override val git: Git = GitProgram(
+        remove = { path -> withContext(Dispatchers.IO) { unlink(path) } },
+        read = { path -> if (isFolder(path) == false) read(path) else null },
+    ) { call ->
         withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(it, call) } }
     }
 

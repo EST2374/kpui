@@ -307,18 +307,23 @@ class CodeView : View() {
      */
     var inConflict: Boolean by state(false)
 
+    /** Whether it was a rebase that found the conflicts: Git writes my lines after the others' then. */
+    var inRebase: Boolean by state(false)
+
     // The conflicts, found once per text.
     private var conflicts: List<Conflict> = emptyList()
     private var conflictsFor: Rope? = null
+    private var conflictsOfRebase = false
 
     /** The conflicts that are left in the text, from the top; none unless [inConflict]. */
     fun conflicts(): List<Conflict> {
         track()
         val text = document.rope
         if (!inConflict || text.length > MAX_COMPARED) return emptyList()
-        if (conflictsFor !== text) {
-            conflicts = Conflict.allIn(text.toString())
+        if (conflictsFor !== text || conflictsOfRebase != inRebase) {
+            conflicts = Conflict.allIn(text.toString(), inRebase)
             conflictsFor = text
+            conflictsOfRebase = inRebase
         }
         return conflicts
     }

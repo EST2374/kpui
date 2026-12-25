@@ -186,12 +186,36 @@ class RemoteProjectTest {
         assertTrue(answer { far.merge(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
         assertTrue(answer { far.files(root) }!!.merging)
         assertNull(answer { far.abortMerge(root) })
+        // A rebase the same way, commit by commit.
+        assertEquals(3, same("replaced commits") { it.replacedBy(root, GitBranch("side")) })
+        val before = answer { far.files(root) }!!
+        assertTrue(answer { far.rebase(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
+        val stopped = same("the rebase") { it.files(root) }!!
+        assertEquals("side" to "main", stopped.rebasing?.onto to stopped.branch)
+        assertTrue(answer { far.commit(root, listOf(app), before, "no commit") }.orEmpty().startsWith("A rebase was started"))
+        assertTrue(answer { far.continueRebase(root, listOf(app), before) }.orEmpty().startsWith("The rebase went on"))
+        assertNull(answer { far.abortRebase(root) })
+        assertEquals(before, answer { near.files(root) })
+        answer { far.rebase(root, GitBranch("side")) }
+        val stops = ArrayList<Int>()
+        while (true) {
+            stops += (answer { far.files(root) }!!.rebasing ?: break).step
+            File(app).writeText("both, ${stops.size}\n")
+            answer { far.continueRebase(root, listOf(app), answer { far.files(root) }!!) }
+        }
+        assertTrue(stops.size > 1 && stops == stops.sorted().distinct(), "$stops")
+        assertNull(same("after it") { it.files(root) }!!.rebasing)
+        run("git reset -q --hard ${before.commit}")
         assertEquals(1, same("lost commits") { it.onlyOn(root, GitBranch("side")) })
         assertEquals("'-D' is not a valid branch name", answer { far.renameBranch(root, GitBranch("side"), "-D") })
         assertNull(answer { far.renameBranch(root, GitBranch("side"), "aside") })
         assertEquals("There is no branch side any more", answer { far.deleteBranch(root, GitBranch("side")) })
         assertNull(answer { far.deleteBranch(root, GitBranch("aside")) })
         assertEquals(setOf("main", "feat/phone", "origin/main"), answer { near.branches(root) }.map { it.name }.toSet())
+        // What is on the remote goes away there.
+        run("git push -q origin feat/phone")
+        assertNull(answer { far.deleteBranch(root, GitBranch("origin/feat/phone", isRemote = true)) })
+        assertEquals(setOf("main", "feat/phone", "origin/main"), same("the branches left") { it.branches(root) }.map { it.name }.toSet())
         project.close()
     }
 

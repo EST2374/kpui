@@ -694,7 +694,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 },
             ) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px); if (all.isNotEmpty()) textColor(colors.warning) }
             if (all.isEmpty()) {
-                if (done != null) act("commitMerge", "Commit merge…", "Show what the merge commits") { done() }
+                if (done != null) act("commitMerge", if (code.inRebase) "Continue rebase…" else "Commit merge…", if (code.inRebase) "Show what the commit has now" else "Show what the merge commits") { done() }
                 return@div
             }
             act("previousConflict", "↑", "Previous conflict") { code.goToConflict(forward = false) }
@@ -704,9 +704,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 if (color != null) div { size(8.px); shrink0(); rounded(2.px); bg(color) }
                 act(key, if (phone) name else "Keep ${name.lowercase()}", says, enabled = here != null) { code.resolveConflict(side) }
             }
-            side("keepMine", "Mine", "Keep the lines of this branch" + here?.mine?.takeIf { it != "HEAD" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
-            side("keepTheirs", "Theirs", "Keep the lines that come in" + here?.theirs?.takeIf { it.isNotEmpty() }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
-            side("keepBoth", "Both", "Keep both, mine first", null, ConflictSide.Both)
+            side("keepMine", "Mine", (if (code.inRebase) "Keep the lines of your commit" else "Keep the lines of this branch") + here?.mine?.takeIf { it != "HEAD" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
+            side("keepTheirs", "Theirs", (if (code.inRebase) "Keep the lines of what is below your commit" else "Keep the lines that come in") + here?.theirs?.takeIf { it.isNotEmpty() && it != "HEAD" }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
+            side("keepBoth", "Both", if (code.inRebase) "Keep both, theirs first" else "Keep both, mine first", null, ConflictSide.Both)
         }
     }
 
