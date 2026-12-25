@@ -357,10 +357,23 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun toggleWidget(which: DesktopWidget) {
         desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
+        if (desktop.isEmpty()) arranging = false
         saveDesktop()
     }
 
-    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (which in desktop) desktop = desktop + (which to to) }
+    /** Whether the widgets can be moved now; else the pointer goes over them without a grip on them. */
+    var arranging by state(false)
+        private set
+
+    /** Lets the widgets be moved, or fixes them where they are. */
+    fun arrangeWidgets(now: Boolean) {
+        if (now == arranging || now && desktop.isEmpty()) return
+        // The panel's surface would take the pointer.
+        if (now) close()
+        arranging = now
+    }
+
+    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (arranging && which in desktop) desktop = desktop + (which to to) }
 
     fun saveDesktop() = system.save("desktop", desktop.entries.joinToString(" ") { "${it.key.name}:${it.value.first}:${it.value.second}" })
 

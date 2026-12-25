@@ -27,7 +27,8 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;
   letting go takes the one chosen. Shift goes back, Escape leaves everything as it was.
 - **Dock** (off at first): the applications kept there and those that run, along the lower edge.
-- **Desktop:** a clock, the weather and what plays on the wallpaper, dragged where they should be.
+- **Desktop:** a clock, the weather and what plays on the wallpaper. They stay where they are until
+  "Arrange widgets" (in the settings, or with a right click on one) lets them be dragged; "Done" ends that.
 - **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
   or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
 - **Notifications** come up in a corner, with their buttons, and stay in the history. The settings say

@@ -44,7 +44,11 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         box("Desktop") {
             switchRow("dock switch", "Dock", model.dock) { model.toggleDock() }
             for (widget in DesktopWidget.entries) switchRow("widget ${widget.name}", widget.label, widget in model.desktop) { model.toggleWidget(widget) }
-            muted("Widgets lie on the wallpaper; drag them where they should be.")
+            if (model.desktop.isNotEmpty()) div {
+                row(); itemsCenter(); gap(10.px)
+                muted(if (model.arranging) "Drag them on a workspace without windows." else "They stay where they are until you arrange them.") { flex1(); minW(0.px) }
+                button(if (model.arranging) "Done" else "Arrange widgets") { id("arrange"); flexNone(); onClick { model.arrangeWidgets(!model.arranging) } }
+            }
         }
     }
 

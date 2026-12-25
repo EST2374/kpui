@@ -138,26 +138,75 @@ class DesktopTest {
     }
 
     @Test
-    fun widgetsLieOnTheDesktopWhereTheyAreDragged() {
+    fun widgetsAreDraggedOnlyWhileTheyAreArranged() {
         for (widget in DesktopWidget.entries) model.toggleWidget(widget)
         val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
         window.picture("desktop-dark")
         val before = window.boundsOf("desktop-Weather")
-        window.window.apply {
-            mouseMove(before.x + 20f, before.y + 20f)
-            mouseDown(before.x + 20f, before.y + 20f)
-            mouseMove(before.x + 120f, before.y + 80f)
-            mouseUp(before.x + 120f, before.y + 80f)
+        fun drag() {
+            window.window.apply {
+                mouseMove(before.x + 20f, before.y + 20f)
+                mouseDown(before.x + 20f, before.y + 20f)
+                mouseMove(before.x + 120f, before.y + 80f)
+                mouseUp(before.x + 120f, before.y + 80f)
+            }
+            window.render()
         }
-        window.render()
+        val saved = system.saved["desktop"]
+        drag()
+        assertEquals(before, window.boundsOf("desktop-Weather"))
+        assertEquals(saved, system.saved["desktop"])
+
+        model.toggle(Panel.Settings)
+        model.arrangeWidgets(true)
+        // The panel would be in the way.
+        assertNull(model.panel)
+        window.picture("desktop-arranging")
+        drag()
         val after = window.boundsOf("desktop-Weather")
         assertTrue(abs(after.x - before.x - 100f) < 1.5f && abs(after.y - before.y - 60f) < 1.5f, "$before to $after")
         assertTrue("Weather:0.6" in system.saved.getValue("desktop"))
+        window.click("arranged")
+        assertFalse(model.arranging)
         // It cannot get lost beyond the edge.
         assertEquals(0.95f to 0.08f, moved(0.5f to 0.5f, 5_000f, -5_000f, 1000f, 600f))
         model.toggleWidget(DesktopWidget.Weather)
         window.render()
         assertFalse(window.shows("Vienna"))
+        window.dispose()
+    }
+
+    @Test
+    fun aWidgetsMenuLetsThemBeArranged() {
+        model.media = null
+        for (widget in listOf(DesktopWidget.Clock, DesktopWidget.Media)) model.toggleWidget(widget)
+        val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
+        window.render()
+        assertFalse(window.shows("What plays"))
+        fun menu() {
+            val clock = window.boundsOf("desktop-Clock")
+            window.window.apply {
+                mouseMove(clock.x + 200f, clock.y + 60f)
+                mouseDown(clock.x + 200f, clock.y + 60f, MouseButton.Right)
+                mouseUp(clock.x + 200f, clock.y + 60f, MouseButton.Right)
+            }
+            window.picture("desktop-menu")
+        }
+        menu()
+        window.clickText("Arrange widgets")
+        window.render()
+        assertTrue(model.arranging)
+        // What has nothing to show now can be put somewhere too.
+        assertTrue(window.shows("What plays"))
+        model.arrangeWidgets(false)
+        window.render()
+        menu()
+        window.clickText("Hide")
+        assertEquals(setOf(DesktopWidget.Media), model.desktop.keys)
+        model.arrangeWidgets(true)
+        // Without a widget there is nothing to arrange, and nothing to end it with.
+        model.toggleWidget(DesktopWidget.Media)
+        assertFalse(model.arranging)
         window.dispose()
     }
 

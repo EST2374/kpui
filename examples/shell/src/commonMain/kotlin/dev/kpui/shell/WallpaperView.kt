@@ -8,6 +8,8 @@ import kotlinx.coroutines.delay
 class WallpaperView(private val model: ShellModel, private val look: Themes, private val screen: String = "", private val widgets: Boolean = false) : View() {
     /** Where a widget was taken hold of, and where it was then. */
     private var held: Pair<Point, Pair<Float, Float>>? = null
+    /** The widget whose menu is open. */
+    private var menu by state<DesktopWidget?>(null)
 
     /** A background: a picture, or the drops without one. */
     private class Ground(val picture: Wallpaper?)
@@ -52,7 +54,21 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
                 background(last)
             }
         }
-        if (widgets) for ((widget, at) in model.desktop) widget(widget, at)
+        if (!widgets) return@themed
+        for ((widget, at) in model.desktop) widget(widget, at)
+        if (model.arranging) arranging()
+    }
+
+    /** What the mode is, and the way out of it; between the places the widgets have at first. */
+    private fun Div.arranging() = div {
+        val palette = theme.palette
+        absolute(); left(0.px); right(0.px); top((windowSize().height * 0.62f).px); row(); justifyCenter()
+        div {
+            id("arranging"); row(); itemsCenter(); gap(14.px); pl(18.px); pr(8.px); py(8.px); drop(18f)
+            bg(palette.window); border(1.px, palette.border); textColor(palette.text); textSize(14.px)
+            text("Drag the widgets where they should be")
+            button("Done", ButtonVariant.Primary) { id("arranged"); onClick { model.arrangeWidgets(false) } }
+        }
     }
 
     private fun Div.background(which: Ground) {
@@ -83,20 +99,36 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         }
         val media = model.media
         val weather = model.weather
-        // Nothing to show is nothing at all, not an empty box.
-        if (which == DesktopWidget.Media && media == null || which == DesktopWidget.Weather && weather == null) return
+        val arranging = model.arranging
+        // Nothing to show is nothing at all, not an empty box; but its place can be chosen.
+        val empty = which == DesktopWidget.Media && media == null || which == DesktopWidget.Weather && weather == null
+        if (empty && !arranging) return
         div {
             val palette = theme.palette
-            id("desktop-${which.name}"); absolute(); w(width.px); h(height.px); cursor(Cursor.Grab)
+            id("desktop-${which.name}"); absolute(); w(width.px); h(height.px)
             left((at.first * screen.width - width / 2).px); top((at.second * screen.height - height / 2).px)
             textColor(palette.text); textSize(14.px)
-            onMouseDown { held = it.position to at }
-            onMouseMove { event ->
-                val (from, was) = held ?: return@onMouseMove
-                if (event.isDragging) model.move(which, moved(was, event.position.x - from.x, event.position.y - from.y, screen.width, screen.height))
+            if (arranging) {
+                cursor(Cursor.Grab); shadow(palette.accent, blur = 0.px, spread = 2.px); drop(20f)
+                onMouseDown { held = it.position to at }
+                onMouseMove { event ->
+                    val (from, was) = held ?: return@onMouseMove
+                    if (event.isDragging) model.move(which, moved(was, event.position.x - from.x, event.position.y - from.y, screen.width, screen.height))
+                }
+                onMouseUp { if (held != null) { held = null; model.saveDesktop() } }
+                onPressCancel { held = null }
+            } else {
+                held = null
+                onContextMenu { menu = which }
+                menu(menu == which, { menu = null }, Placement.BelowCenter) {
+                    item("Arrange widgets") { menu = null; model.arrangeWidgets(true) }
+                    item("Hide") { menu = null; model.toggleWidget(which) }
+                }
             }
-            onMouseUp { if (held != null) { held = null; model.saveDesktop() } }
-            onPressCancel { held = null }
+            if (empty) {
+                row(); center(); bg(palette.window.withAlpha(0.85f)); text(which.label)
+                return@div
+            }
             if (which == DesktopWidget.Clock) {
                 val now = model.clock
                 col(); itemsCenter(); justifyCenter()
