@@ -3187,8 +3187,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     folded one opens when the mouse rests on it, and what was let go is asked about first.
     Nothing is replaced on the way. In the phone's own folders it rests on
     `DocumentsContract.moveDocument`, which was not tried on a phone. Pictures `move-*`.
-    Not done: several at once, the tree does not scroll by itself at its edges, and code that
-    names the moved file is not changed with it.
+    Not done: several at once, and the tree does not scroll by itself at its edges.
+  - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
+    Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
+    other files change with it, what was seen without an import gets one, and what is in the
+    same package now loses it; `#include`s follow a header. Open files change in their editor
+    (one step to undo), the others on disk, and the status bar says how many. A tick turns it
+    off. It looks at names, not types. Tried on this repository: with `Color.kt` and
+    `Geometry.kt` of kpui-core, `Rope.kt` and three packages in other places it still compiled.
+    Not done: C# namespaces, TypeScript and Python, class names in quotes, manifests and build files.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held

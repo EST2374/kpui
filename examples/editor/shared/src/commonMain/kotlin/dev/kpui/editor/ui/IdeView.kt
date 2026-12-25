@@ -50,6 +50,8 @@ import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.CodeFile
+import dev.kpui.editor.model.MovedCode
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
@@ -1175,6 +1177,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var nameText by state("")
     private var nameProblem: String? by state(null)
 
+    // Whether packages, imports and includes change with a new name.
+    private var nameFollows by state(true)
+
     // Whether the disk is being asked, so that a second Enter does not do it twice.
     private var changingFiles = false
 
@@ -1235,9 +1240,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 indexStale = false
             }
         }
+        it.hasCode = ::hasCode
         it.move = { path, folder, make ->
             if (make) fs.createFolder(folder)
-            rename(path, PathText.child(folder, PathText.name(path)))
+            rename(path, PathText.child(folder, PathText.name(path)), code = it.follows)
         }
         mover = it
     }
@@ -1286,7 +1292,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 FilePrompt.Rename -> {
                     val path = FileNames.path(PathText.parent(asked.at) ?: root, typed)
-                    if (path != asked.at) rename(asked.at, path)
+                    if (path != asked.at) rename(asked.at, path, code = nameFollows)
                     naming = null
                 }
             }
@@ -1301,8 +1307,79 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         while (paths.any { path -> editors[path]?.let { it.isSaving || it.loading } == true }) delay(FILES_WAIT_MILLIS)
     }
 
-    // The tabs go along with what is renamed, with their unsaved changes and undo history.
-    private suspend fun rename(from: String, to: String) {
+    // Whether other files may name what is at [path]: a file of a language with imports, or a folder with one in it.
+    private fun hasCode(path: String): Boolean =
+        MovedCode.reads(PathText.name(path)) || index.files.any { PathText.isInside(it.path, path) && MovedCode.reads(it.name) }
+
+    private fun isPackaged(path: String): Boolean = path.endsWith(".kt") || path.endsWith(".java")
+
+    // Held while the code follows a move: the next one starts from what the files say after it.
+    private val codeFollows = Mutex()
+
+    // What became of the code after a move, for a moment in the status bar.
+    private var codeNote: String? by state(null)
+    private var forgetsNote: Job? = null
+
+    private fun note(text: String, stays: Boolean = false) {
+        forgetsNote?.cancel()
+        codeNote = text
+        forgetsNote = if (stays) null else launch {
+            delay(NOTE_MILLIS)
+            codeNote = null
+        }
+    }
+
+    // Changes the packages, imports and includes that the way of [from] to [to] means, in the
+    // files that are open and in those that are not. The files are there already.
+    private suspend fun followCode(from: String, to: String) = codeFollows.withLock {
+        index.scan()
+        indexStale = false
+        indexed++
+        if (!hasCode(to)) return@withLock
+        note("Changing packages and imports…", stays = true)
+        fun before(path: String): String = PathText.moved(path, to, from) ?: path
+        fun open(path: String): EditorView? = editors[path]?.takeIf { it.path == path && !it.loading && it.picture == null }
+        val sources = index.files.filter { MovedCode.reads(it.name) }
+        val texts = sources.mapNotNull { file ->
+            textOf(file.path)?.let { CodeFile(before(file.path), it) }
+        }
+        val moved = withContext(Dispatchers.Default) { MovedCode.of(texts, from, to) }
+        if (moved.isEmpty) {
+            codeNote = null
+            return@withLock
+        }
+        val wanted = withContext(Dispatchers.Default) { texts.filter { moved.changes(it.path, it.rope).isNotEmpty() } }
+        var changed = 0
+        var refused: String? = null
+        for (file in wanted) {
+            val path = PathText.moved(file.path, from, to) ?: file.path
+            try {
+                val editor = open(path)
+                if (editor != null) {
+                    editor.code.change(moved.changes(file.path, editor.code.document.rope))
+                } else {
+                    // Read again: it may have changed since, and what is written is the whole file.
+                    var rope = Rope.of(fs.read(path))
+                    for (change in moved.changes(file.path, rope).reversed()) rope = rope.replace(change.start, change.end, change.text)
+                    fs.write(path, rope.toString())
+                }
+                changed++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = "${PathText.name(path)}: ${failure.message}"
+            }
+        }
+        symbolsStale = true
+        tabsChanged++
+        note(if (refused != null) "Could not change every import. $refused" else if (changed == 0) "No import had to change" else "Changed packages and imports in ${count(changed, "file")}")
+    }
+
+    // The tabs go along with what is renamed, with their unsaved changes and undo history, and
+    // with [code] what other files say of it.
+    private suspend fun rename(from: String, to: String, code: Boolean) {
+        // A move before this one is still being followed.
+        codeFollows.withLock { }
         val open = openBelow(from)
         settled(open)
         fs.rename(from, to)
@@ -1325,6 +1402,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tabsChanged++
         filesChanged { tree.moved(from, to) }
         followGit()
+        // In the same folder a Kotlin or Java file is in the same package.
+        val means = PathText.parent(from) != PathText.parent(to) || !isPackaged(from)
+        if (code && means) launch {
+            try {
+                followCode(from, to)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                note("The imports could not be changed: ${failure.message}")
+            }
+        }
     }
 
     /** Deletes what [deleting] asks about and closes its tabs; the question stays where the disk refuses, and says why. */
@@ -3897,6 +3985,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Where it goes, since the tree's selection is easily another than one thinks.
             val folder = if (asked.kind == FilePrompt.Rename) PathText.parent(asked.at) ?: root else asked.at
             val inside = if (PathText.isInside(folder, root)) rootName + folder.substring(root.trimEnd('/', '\\').length) else rootName
+            // A Kotlin or Java file's own name means nothing to its package; a folder's and a header's do.
+            if (asked.kind == FilePrompt.Rename && hasCode(asked.at) && !isPackaged(asked.at)) {
+                checkbox(nameFollows, "Change packages and imports to match", style = { id("nameFollows"); keepFocus(); py(2.px) }) { nameFollows = it }
+            }
             text(wrong ?: "In $inside") { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
         }.motion(theme.motion.dialog)
     }
@@ -4084,6 +4176,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 textSize(12.px); textColor(palette.textMuted)
                 text(relative ?: rootName) { ellipsis() }
                 if (failure != null) text(failure) { color(palette.danger); ellipsis() }
+                codeNote?.let { text(it) { ellipsis(); minW(0.px) } }
                 if (editor != null && editor.changedOnDisk) {
                     choice(this, "keepMine", "Keep mine") { editor.save() }
                     choice(this, "loadFromDisk", "Load from disk") { editor.reload() }
@@ -4190,6 +4283,9 @@ enum class BottomTool { Problems, Usages, Find, Log, Terminal }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
+
+// How long the status bar says what became of the imports.
+private const val NOTE_MILLIS = 8000L
 
 // How long a file another program writes must rest before it is read.
 private const val WATCH_DELAY = 150L

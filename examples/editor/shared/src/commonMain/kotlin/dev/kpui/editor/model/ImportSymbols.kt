@@ -74,6 +74,27 @@ object ImportSymbols {
         }
     }
 
+    /** A name declared at the top of a Kotlin or Java file; one that [isExtension] is used after a dot, one that [isInternal] in its module alone. */
+    internal class TopName(val name: String, val isExtension: Boolean = false, val isInternal: Boolean = false)
+
+    /**
+     * What the Kotlin or Java file at [path] declares at its top and its package can see: unlike
+     * [scan] with the extensions and without asking for a package, and with the class that
+     * Java sees a Kotlin file's functions in.
+     */
+    internal fun declaredAtTop(path: String, rope: Rope): List<TopName> {
+        if (path.endsWith(".java")) return java(rope).map { TopName(it.name) }
+        val code = Imports.blank(rope, KotlinTokenizer) { it == TokenKind.Comment || it == TokenKind.String || it == TokenKind.Template }
+        val out = ArrayList<TopName>()
+        forTopLevelLines(code) { line ->
+            val m = KOTLIN_DECLARATION.find(line) ?: return@forTopLevelLines
+            val modifiers = m.groupValues[1].split(Regex("\\s+"))
+            if ("private" !in modifiers) out += TopName(m.groupValues[4], m.groupValues[3].isNotEmpty(), "internal" in modifiers)
+        }
+        if (path.endsWith(".kt")) out += TopName(PathText.name(path).removeSuffix(".kt").replaceFirstChar { it.uppercaseChar() } + "Kt")
+        return out
+    }
+
     /** The namespaces of the `global using` lines of a C# file. */
     fun globalUsings(rope: Rope): Set<String> =
         GLOBAL_USING.findAll(Imports.blank(rope, CSharpTokenizer) { it == TokenKind.Comment }).map { it.groupValues[1] }.toSet()
@@ -148,7 +169,8 @@ object ImportSymbols {
         return out.map { ImportSymbol(it, path, language) }
     }
 
-    // Calls [each] with every line that starts outside any braces.
+    // Calls [each] with every line that starts outside any braces and parentheses: a class may
+    // have its properties in lines of their own there.
     private fun forTopLevelLines(code: String, each: (String) -> Unit) {
         var depth = 0
         var lineStart = 0
@@ -161,8 +183,8 @@ object ImportSymbols {
                 continue
             }
             when (code[i]) {
-                '{' -> depth++
-                '}' -> depth = maxOf(0, depth - 1)
+                '{', '(' -> depth++
+                '}', ')' -> depth = maxOf(0, depth - 1)
             }
         }
     }

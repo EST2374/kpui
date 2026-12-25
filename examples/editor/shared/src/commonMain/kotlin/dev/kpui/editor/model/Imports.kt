@@ -85,6 +85,53 @@ object Imports {
     /** The package (Kotlin, Java) or namespace (C#) the file declares, or null. */
     fun ownerOf(rope: Rope, language: ImportLanguage): String? = header(rope, language).owner
 
+    /** Where the line with the package or namespace is, its line break included, or null. */
+    internal fun ownerLine(rope: Rope, language: ImportLanguage): IntRange? = header(rope, language).ownerLine
+
+    /** Where a package's line goes in a file that has none: before the imports, or before the first line of code. */
+    internal fun top(rope: Rope, language: ImportLanguage): Int = header(rope, language).let { it.imports.firstOrNull()?.start ?: it.insertAt }
+
+    /** The line that says a file of Kotlin or Java is in the package [name]. */
+    internal fun packageLine(language: ImportLanguage, name: String): String = if (language == ImportLanguage.Java) "package $name;" else "package $name"
+
+    /**
+     * The names that the code of [rope] uses under its header and does not declare itself, for
+     * [Uses.has]. One that it declares somewhere counts where it can mean another one all the
+     * same: where it is called, and as the name of a type, which a class in here may have for
+     * something inside it.
+     */
+    internal fun uses(rope: Rope, language: ImportLanguage): Uses {
+        val code = blanked(rope, language, header(rope, language))
+        val declared = declaredNames(code)
+        val plain = HashSet<String>()
+        val members = HashSet<String>()
+        for (match in WORD.findAll(code)) {
+            val at = match.range.first
+            if (at > 0 && code[at - 1].isLetterOrDigit()) continue
+            var p = at - 1
+            // A call may go on in the next line: `list\n    .sorted()`; a `::` is no member's dot.
+            while (p >= 0 && code[p].isWhitespace()) p--
+            val afterDot = p >= 0 && code[p] == '.'
+            val name = match.value
+            when {
+                afterDot -> members += name
+                name !in declared -> plain += name
+                name[0].isUpperCase() || nextChar(code, match.range.last + 1) == '(' -> if (wordBefore(code, p) !in DECLARING) plain += name
+            }
+        }
+        return Uses(plain, members, code)
+    }
+
+    /** What [uses] found: names on their own, and names after a dot. */
+    internal class Uses(private val plain: Set<String>, private val members: Set<String>, private val code: String) {
+        /**
+         * Whether [name] is used on its own or, with [member], after a dot, where an extension
+         * is; or where the sign stands that calls it without its name (`a[b]` for `get`).
+         */
+        fun has(name: String, member: Boolean): Boolean =
+            name in plain || member && (name in members || name in KOTLIN_OPERATORS && OPERATOR_SIGNS[name].let { it == null || it in code })
+    }
+
     /** The text that imports [target]: `import a.B`, `using A;`, `#include <a>`. */
     fun lineFor(language: ImportLanguage, target: String): String = when (language) {
         ImportLanguage.Kotlin -> "import $target"
@@ -338,6 +385,7 @@ object Imports {
 
     // The word that ends at [end] of [code], inclusive.
     private fun wordBefore(code: String, end: Int): String {
+        if (end < 0) return ""
         var start = end
         while (start > 0 && (code[start - 1].isLetterOrDigit() || code[start - 1] == '_')) start--
         return code.substring(start, end + 1)
@@ -704,6 +752,7 @@ object Imports {
     // An enum's body: Kotlin's and C++'s `enum class` may have parentheses before it, C's `enum` in a function's head has not.
     // No further than a head reaches: each "enum" of a file that opens no body would look to its end.
     private val ENUM = Regex("""\benum\s+(?:class|struct)\b[^{;]{0,1000}\{|\benum\b[^{;()]{0,1000}\{""")
+    private val DECLARING = setOf("fun", "class", "interface", "object", "typealias", "enum", "record")
     private val VARIANCE = setOf("in", "out", "reified")
     private val STD_OBJECTS = setOf("cout", "cin", "cerr", "clog", "endl", "nullopt")
     private const val ATTRIBUTE_SCAN = 400
@@ -721,6 +770,13 @@ object Imports {
     private val KOTLIN_DEFAULT_PACKAGES = setOf(
         "kotlin", "kotlin.annotation", "kotlin.collections", "kotlin.comparisons", "kotlin.io",
         "kotlin.ranges", "kotlin.sequences", "kotlin.text", "kotlin.jvm", "java.lang",
+    )
+
+    // What calls some of [KOTLIN_OPERATORS]; the others are taken as called.
+    private val OPERATOR_SIGNS = mapOf(
+        "get" to "[", "set" to "[", "getValue" to " by ", "setValue" to " by ", "provideDelegate" to " by ", "iterator" to "for (", "next" to "for (", "hasNext" to "for (",
+        "contains" to " in ", "rangeTo" to "..", "rangeUntil" to "..<", "times" to "*", "div" to "/", "rem" to "%", "inc" to "++", "dec" to "--",
+        "component1" to "(", "plusAssign" to "+=", "minusAssign" to "-=", "timesAssign" to "*=", "divAssign" to "/=", "remAssign" to "%=",
     )
 
     // Names Kotlin uses without writing them (`by`, `+`, destructuring), which an import may bring.

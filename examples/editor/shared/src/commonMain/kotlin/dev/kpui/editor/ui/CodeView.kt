@@ -1840,6 +1840,9 @@ class CodeView : View() {
         ImportLanguage.C, ImportLanguage.Cpp -> true
     }
 
+    /** Makes [changes] that the file did not ask for itself, such as the imports after another file moved, as one step for its undo. */
+    internal fun change(changes: List<TextChange>) = applyChanges(changes)
+
     // Makes [changes] to the imports. What the caret is on stays where it is on screen, as in
     // IntelliJ: the view scrolls by the lines that came or went above it. The completion list
     // and a template's stops, which are places in the text, move with it.

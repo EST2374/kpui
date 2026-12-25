@@ -41,6 +41,12 @@ class FileMover internal constructor(private val index: FileIndex, private val n
     /** Moves what is at a path into a folder, which is made first where it is not there. */
     internal var move: suspend (path: String, folder: String, make: Boolean) -> Unit = { _, _, _ -> }
 
+    /** Whether what moves is code that other files name, so that [follows] is asked. */
+    internal var hasCode: (path: String) -> Boolean = { false }
+
+    /** Whether packages, imports and includes change with it. */
+    var follows: Boolean by state(true)
+
     private var listing by state(false)
     private var busy = false
 
@@ -130,6 +136,8 @@ class FileMover internal constructor(private val index: FileIndex, private val n
         val typed = query
         val against = refused
         val waits = listing
+        val code = path != null && !waits && hasCode(path)
+        val along = follows
         val phone = windowSizeClass() == SizeClass.Compact
         val name = path?.let { PathText.name(it) }.orEmpty()
         return div {
@@ -168,12 +176,14 @@ class FileMover internal constructor(private val index: FileIndex, private val n
                         text(new) { medium(); maxLines(1); ellipsis(); minW(0.px) }
                     }
                 }
+                if (code) followsBox(this, along) { px(6.px); py(4.px); minH(if (phone) 44.px else 0.px) }
             }.motion(theme.motion.dialog)
             dialog(path != null && target != null, onClose = { close() }, title = "Move $name?") {
                 if (target == null) return@dialog
                 val palette = theme.palette
                 id("moveFile")
                 text(if (target == index.root) "It will go to ${nameOf()} itself." else "It will go to ${target.substring(index.root.trimEnd('/', '\\').length + 1)}.")
+                if (code) followsBox(this, along) {}
                 if (against != null) text(against) { textColor(palette.danger) }
                 div {
                     row(); gap(8.px); justifyEnd(); wrap()
@@ -182,6 +192,11 @@ class FileMover internal constructor(private val index: FileIndex, private val n
                 }
             }
         }
+    }
+
+    private fun followsBox(box: Div, on: Boolean, style: Div.() -> Unit) {
+        // A click leaves the focus where Enter moves the file.
+        box.checkbox(on, "Change packages and imports to match", style = { id("moveFollows"); keepFocus(); style() }) { follows = it }
     }
 
     private fun line(list: Div, key: String, name: String, first: Boolean, phone: Boolean, press: () -> Unit, cells: Div.() -> Unit) {

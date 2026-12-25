@@ -252,6 +252,87 @@ class FileMoverTest {
         assertTrue("$src/ui/README.md" in fs.contents)
     }
 
+    private val kotlin = "$src/main/kotlin/app"
+
+    private fun code() {
+        fs.contents["$kotlin/Main.kt"] = "package app\n\nimport app.model.User\n\nfun main() = println(User())\n"
+        fs.contents["$kotlin/Page.kt"] = "package app\n\nimport app.model.User\n\nclass Page(val user: User)\n"
+        fs.contents["$kotlin/model/User.kt"] = "package app.model\n\nclass User\n"
+    }
+
+    // The code follows in the background: until its note is there.
+    private fun followed(window: HeadlessWindow, note: String) {
+        repeat(100) { if (!window.shows(note)) settle(window, 2) }
+        assertTrue(window.shows(note), "$note, ${fs.contents}")
+    }
+
+    @Test
+    fun packagesAndImportsFollowInFilesThatAreOpenAndNot() {
+        code()
+        val (ide, window) = open()
+        ide.open("$kotlin/Main.kt")
+        settle(window)
+        val editor = ide.activeEditor!!
+        editor.code.focus.focus()
+        window.type("// ")
+        ide.select("$kotlin/model/User.kt")
+        ide.openMoveFile()
+        settle(window)
+        window.type("src/main/kotlin/app/people")
+        assertTrue(window.shows("Change packages and imports to match"))
+        window.press("newFolder")
+        followed(window, "Changed packages and imports in 3 files")
+        assertEquals("package app.people\n\nclass User\n", fs.contents["$kotlin/people/User.kt"])
+        assertEquals("package app\n\nimport app.people.User\n\nclass Page(val user: User)\n", fs.contents["$kotlin/Page.kt"])
+        assertEquals("// package app\n\nimport app.people.User\n\nfun main() = println(User())\n", editor.code.document.rope.toString())
+        editor.code.focus.focus()
+        window.key("z", Modifiers(control = true))
+        assertTrue("import app.model.User" in editor.code.document.rope.toString(), "one step to undo")
+    }
+
+    @Test
+    fun withoutTheTickNothingButTheFileMoves() {
+        code()
+        val (ide, window) = open()
+        ide.select("$kotlin/model/User.kt")
+        ide.openMoveFile()
+        settle(window)
+        window.press("moveFollows")
+        window.type("src/main/kotlin/app")
+        window.key(Keys.Enter)
+        settle(window, 40)
+        assertEquals("package app.model\n\nclass User\n", fs.contents["$kotlin/User.kt"])
+        assertTrue("import app.model.User" in fs.contents.getValue("$kotlin/Page.kt"))
+    }
+
+    @Test
+    fun aFoldersNewNameIsThePackages() {
+        code()
+        val (ide, window) = open()
+        ide.openGoToFile()
+        settle(window)
+        window.key(Keys.Escape)
+        ide.select("$kotlin/model")
+        ide.openRenameFile()
+        settle(window)
+        assertTrue(window.shows("Change packages and imports to match"))
+        window.type("data")
+        window.key(Keys.Enter)
+        followed(window, "Changed packages and imports in 3 files")
+        assertEquals("package app.data\n\nclass User\n", fs.contents["$kotlin/data/User.kt"])
+        assertTrue("import app.data.User" in fs.contents.getValue("$kotlin/Main.kt"))
+        // The next move starts from there.
+        ide.select("$kotlin/data/User.kt")
+        ide.openMoveFile()
+        settle(window)
+        window.type("src/main/kotlin/app")
+        window.key(Keys.Enter)
+        followed(window, "Changed packages and imports in 3 files")
+        repeat(20) { settle(window, 2) }
+        assertEquals("package app\n\nclass User\n", fs.contents["$kotlin/User.kt"])
+        assertEquals("package app\n\nfun main() = println(User())\n", fs.contents["$kotlin/Main.kt"])
+    }
+
     @Test
     fun aFingerScrollsTheTreeAndPullsNothing() {
         val (ide, window) = open(height = 200)
