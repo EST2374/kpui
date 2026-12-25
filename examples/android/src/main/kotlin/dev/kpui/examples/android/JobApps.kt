@@ -13,7 +13,6 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
-import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import dev.kpui.Image
@@ -62,7 +61,7 @@ internal class JobApps(
         val pkg = when (job) {
             AppJob.Home -> packages.resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
             AppJob.Phone -> context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
-            AppJob.Messages -> Telephony.Sms.getDefaultSmsPackage(context)
+            AppJob.Messages -> smsApp(context)
             AppJob.Keyboard -> return Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
                 ?.let { ComponentName.unflattenFromString(it)?.flattenToString() }
             else -> null
