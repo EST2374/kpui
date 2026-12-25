@@ -235,7 +235,7 @@ class PdfTest {
         model.search("LIST")
         window.settle()
         assertEquals(emptyList<String>(), sample.searched, "the document is read a moment after the last key")
-        assertTrue(window.shows("..."))
+        assertTrue(window.shows("…"))
         window.advance(PdfModel.SEARCH_DELAY_MILLIS + 10)
         window.renderFrame()
         assertEquals(listOf("LIST"), sample.searched)

@@ -571,7 +571,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 onClick { model.back() }
                 icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
             }
-            textField(model.query, placeholder = "Search", style = {
+            // What can be searched by stands in the field, where the eye is, not in a line under it.
+            val by = if (model.townNames) "Album, month, year, place or file name" else "Album, month, year or file name"
+            textField(model.query, placeholder = by, style = {
                 includeComposition(); id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
                 border(0.px, Color.Transparent)
                 autoFocus()
@@ -633,10 +635,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             block = { id("places"); flex1() }) { index ->
             if (index == 0) {
                 col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
-                text(if (model.townNames) "Search by album, month, year, place or file name." else "Search by album, month, year or file name.") {
-                    size(13.px); color(palette.textMuted)
-                }
-                if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.Medium) }
+                if (places.isNotEmpty() || status != null) text("Places") { size(17.px); weight(FontWeight.Medium) }
                 if (status != null) text(status) { size(13.px); color(palette.textMuted) }
                 // Once there is something to name, and always while it is on, to turn it off.
                 if (model.canNameTowns && (places.isNotEmpty() || model.townNames)) townNamesSwitch()

@@ -665,7 +665,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     add("Kind" to if (shown.folder) "Folder" else kindName(shown))
                     if (shown.folder) {
                         val size = model.detailsSize
-                        add("Contains" to if (size == null) "Counting..." else "${size.files} ${if (size.files == 1) "file" else "files"}, ${formatSize(size.bytes)}")
+                        add("Contains" to if (size == null) "Counting…" else "${size.files} ${if (size.files == 1) "file" else "files"}, ${formatSize(size.bytes)}")
                     } else {
                         add("Size" to "${formatSize(shown.size)} (${grouped(shown.size)} bytes)")
                     }

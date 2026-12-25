@@ -105,7 +105,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
             )
             PdfStatus.Opening -> div {
                 id("opening"); col(); flex1(); center()
-                text("Opening...") { color(theme.palette.textMuted) }
+                text("Opening…") { color(theme.palette.textMuted) }
             }
             is PdfStatus.Locked -> locked(status)
             is PdfStatus.Failed -> notice("This document cannot be opened", status.reason)
@@ -347,7 +347,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
         val matches = model.matches
         val counted = when {
             model.query.isBlank() -> ""
-            matches == null -> "..."
+            matches == null -> "…"
             matches.isEmpty() -> "None"
             else -> "${model.found + 1} of ${matches.size}"
         }
