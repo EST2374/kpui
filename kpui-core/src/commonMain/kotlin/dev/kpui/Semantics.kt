@@ -29,7 +29,11 @@ enum class Role {
     Dialog,
     List,
     ScrollView,
-    /** A run of text, as a loose `text(...)` becomes. */
+    /**
+     * A run of text, as a loose `text(...)` becomes. An element that is given this role is read
+     * as text and nothing else: what takes clicks inside it, such as each character of a formula,
+     * is not read on its own.
+     */
     Text,
     /** A tree of [TreeItem]s, as a project's files. */
     Tree,
@@ -363,6 +367,9 @@ internal class SemanticsBuilder(private val window: Window) {
     private val roots = ArrayList<Int>()
     private val label = StringBuilder()
 
+    /** The controls met while the texts of the element they are in went into [label]. */
+    private val inside = ArrayList<Div>()
+
     fun build(root: Element, popovers: List<Div>): SemanticsTree {
         walk(root, 0f, 0f, parent = null, merging = false, visible = window.windowBounds)
         for (box in popovers) visitNode(box, parent = null)
@@ -378,7 +385,7 @@ internal class SemanticsBuilder(private val window: Window) {
     /**
      * Walks [element], whose parent's content starts at ([x], [y]): texts go into [label] when
      * [merging], else become nodes under [parent]; elements that are nodes of their own become
-     * children of [parent].
+     * children of [parent], or, when [merging], wait in [inside] if they take input.
      */
     private fun walk(element: Element, x: Float, y: Float, parent: SemanticsNode?, merging: Boolean, visible: Rect) {
         when (element) {
@@ -394,6 +401,7 @@ internal class SemanticsBuilder(private val window: Window) {
                 if (merging) {
                     if (label.isNotEmpty()) label.append(' ')
                     label.append(content.trim())
+                    element.links?.let(inside::addAll)
                     return
                 }
                 val node = element.node
@@ -417,6 +425,10 @@ internal class SemanticsBuilder(private val window: Window) {
                 if (!element.isLaidOut || element.node.style.display == Display.None) return
                 if (element.isSemanticNode) {
                     if (merging) {
+                        if (element.isControl) {
+                            inside.add(element)
+                            return
+                        }
                         // Text that only shows is part of a label, as a text is, in a button or a list row,
                         // and so is the label of something that only shows, as a badge's "3 unread".
                         val named = element.semantics?.label?.takeIf {
@@ -426,6 +438,14 @@ internal class SemanticsBuilder(private val window: Window) {
                         if (!shown.isNullOrBlank()) {
                             if (label.isNotEmpty()) label.append(' ')
                             label.append(shown.trim())
+                        }
+                        if (element.semantics?.role != Role.Text) {
+                            // Its texts are not read, but what takes input in it is still to be found.
+                            val read = label.length
+                            val left = x + element.node.x
+                            val top = y + element.node.y
+                            for (child in element.children) walk(child, left, top, parent, merging = true, visible)
+                            label.setLength(read)
                         }
                         return
                     }
@@ -447,13 +467,21 @@ internal class SemanticsBuilder(private val window: Window) {
         }
     }
 
-    /** Makes a node of [element], which has semantics or takes input, if it was painted. */
-    private fun visitNode(element: Div, parent: SemanticsNode?) {
+    /**
+     * Makes a node of [element], which has semantics or takes input, if it was painted.
+     *
+     * A role that is read as one thing takes the texts inside it as its label, but not what takes
+     * input there: a tab's close button or a list row's switch comes after it, as a node beside
+     * it, since a button cannot hold another for every screen reader. [within] is then the label
+     * of what it is in. It names a control that shows whether it is on and has no words, as the
+     * switch of a settings row; one that shows nothing either (a checkbox's box) is left out.
+     */
+    private fun visitNode(element: Div, parent: SemanticsNode?, within: String? = null) {
         val elementId = element.idOrNull ?: return
         val box = window.hitboxBounds(elementId) ?: return
         val visible = window.visibleHitboxBounds(elementId) ?: Rect.Zero
         val props = element.semantics
-        val role = props?.role ?: element.impliedRole
+        var role = props?.role ?: element.impliedRole
         val actions = HashSet<AccessibilityAction>()
         if (element.clickHandler != null || props?.handler(AccessibilityAction.Default) != null) actions.add(AccessibilityAction.Default)
         val scroll = if (element.scrollsY || element.scrollsX) window.scrollStateOf(elementId) else null
@@ -464,14 +492,27 @@ internal class SemanticsBuilder(private val window: Window) {
         props?.actions?.forEach { actions.add(it.first) }
         if (element.endsPointerChain) actions.add(AccessibilityAction.Dismiss)
 
-        val merges = role.merges
         label.setLength(0)
+        inside.clear()
         val childX = box.x - (scroll?.scrollX ?: 0f)
         val childY = box.y - (scroll?.scrollY ?: 0f)
-        if (merges) {
+        if (role.merges) {
             for (child in element.children) walk(child, childX, childY, null, merging = true, visible = visible)
         }
-        val text = props?.label ?: (if (merges) label.toString() else "")
+        // Copied: a control can hold others.
+        var controls: List<Div> = if (inside.isEmpty() || role == Role.Text) emptyList() else ArrayList(inside)
+        var text = props?.label ?: label.toString()
+        if (controls.isNotEmpty() && text.isEmpty() && props?.role == null && element.clickHandler != null && element !is TextInput) {
+            // It takes clicks, but all it has to say is in the controls inside: not a button but
+            // what is around them, as the page behind a card that closes when clicked beside it.
+            role = Role.None
+            controls = emptyList()
+        }
+        if (within != null && text.isEmpty() && role.merges && element !is TextInput && props?.valueText == null) {
+            if (props?.checked != null || props?.range != null) text = within
+            else if (props?.text == null && controls.isEmpty()) return
+        }
+        val merges = role.merges
         val input = element as? TextInput
         val drawn = if (input == null) props?.text?.invoke(AccessibilityTextScope(window, box.width, box.height)) else null
         val node = SemanticsNode(
@@ -498,6 +539,7 @@ internal class SemanticsBuilder(private val window: Window) {
             liveRegion = props?.live,
         )
         attach(node, parent)
+        for (control in controls) visitNode(control, parent, within = text)
         if (!merges) {
             for (child in element.children) walk(child, childX, childY, node, merging = false, visible = visible)
             if (node.focused && (role == Role.List || role == Role.Tree || role == Role.TabList)) passFocusToSelected(node)

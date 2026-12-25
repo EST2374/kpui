@@ -211,9 +211,9 @@ class PlaceIndex(private val file: File? = null) {
  * file name ("IMG_20").
  */
 class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
-    // The words of each item, built once per list of media and places: " camera december 2026 6 dec ".
+    // The words of each item, built once per list of media and what is known of them: " camera december 2026 6 dec ".
     private var wordsFor: List<MediaItem>? = null
-    private var wordsPlaces: Any? = null
+    private var wordsKnown: Any? = null
     private var words: Array<String> = emptyArray()
     private val dayWords = HashMap<Long, String>()
 
@@ -221,14 +221,17 @@ class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
     fun tokens(query: String): List<String> =
         query.lowercase().split(' ', ',', '\t').filter { it.isNotEmpty() }
 
-    /** The media of [media] that [query] finds, in their order; [placeOf] names an item's place. */
-    fun find(media: List<MediaItem>, query: String, places: Any?, placeOf: (MediaItem) -> String?): List<MediaItem> {
+    /**
+     * The media of [media] that [query] finds, in their order; [namesOf] gives an item's place
+     * and own albums in words, the same ones as long as [known] is the same object.
+     */
+    fun find(media: List<MediaItem>, query: String, known: Any?, namesOf: (MediaItem) -> String?): List<MediaItem> {
         val tokens = tokens(query)
         if (tokens.isEmpty()) return emptyList()
-        if (wordsFor !== media || wordsPlaces !== places) {
-            words = Array(media.size) { wordsOf(media[it], placeOf(media[it])) }
+        if (wordsFor !== media || wordsKnown !== known) {
+            words = Array(media.size) { wordsOf(media[it], namesOf(media[it])) }
             wordsFor = media
-            wordsPlaces = places
+            wordsKnown = known
         }
         val found = ArrayList<MediaItem>()
         for (i in media.indices) {
@@ -247,12 +250,12 @@ class MediaSearch(private val dates: dev.kpui.examples.apps.Dates) {
         return tokens.isNotEmpty() && tokens.all { words.contains(" $it") }
     }
 
-    private fun wordsOf(item: MediaItem, place: String?): String {
+    private fun wordsOf(item: MediaItem, names: String?): String {
         val s = StringBuilder(" ")
         s.append(item.bucket.ifEmpty { "Other" }.lowercase()).append(' ')
         if (item.favorite) s.append("favourites favorites ")
         if (item.video) s.append("videos ")
-        if (place != null) s.append(place.lowercase().replace(',', ' ')).append(' ')
+        if (names != null) s.append(names.lowercase().replace(',', ' ')).append(' ')
         val day = dates.day(item.taken)
         s.append(dayWords.getOrPut(day) { " " + (dates.month(day) + " " + dates.shortDate(day)).lowercase().replace('.', ' ') + " " })
         return s.toString()

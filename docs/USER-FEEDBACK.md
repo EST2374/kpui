@@ -27,6 +27,11 @@ Rules that hold for all three:
 - **A report is never lost on the way.** When the service does not answer or says no, the form
   stays as written, says why in one line, and its button becomes "Send by e-mail". When no mail
   app takes the mail, the form shows the address to write to and a button that copies the text.
+- **No insults.** A report with an insult, a slur or a swear word in it (German and English) stays
+  in the form, whichever of the three ways it would go: the form names the word and sends nothing
+  until it is gone. "Dumm", "blöd" or "terrible" are opinions and pass. The list is `Insults.kt`,
+  what it must let through is in `InsultsTest`. It is a reminder on the sender's device: somebody
+  who writes the mail by hand or calls the service without the app is not held up by it.
 - **No token in the app.** The app cannot create issues itself; the service does that with its
   own key (see below), and a mail needs none.
 - With the service, a sender who wants an answer can leave an e-mail address in a field of its

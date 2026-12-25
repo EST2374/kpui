@@ -51,7 +51,8 @@ class LauncherKidsTest {
     private fun setUp(model: LauncherModel, window: HeadlessWindow) {
         model.openSettings()
         window.renderPng()
-        window.clickText("Set up…")
+        window.scrollSettingsTo("kids-setup-open")
+        window.click("kids-setup-open")
         window.renderPng()
         assertTrue(model.kids.setupOpen)
         assertFalse(window.shows("Choose PIN"), "no PIN before an app is picked")

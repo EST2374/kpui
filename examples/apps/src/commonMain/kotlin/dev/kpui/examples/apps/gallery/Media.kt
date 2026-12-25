@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.gallery
 
+import dev.kpui.AnimatedImage
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
@@ -216,6 +217,8 @@ class CappedPicture(
         if (image == null) onFailed(key)
         return image
     }
+
+    override suspend fun loadAnimation(): AnimatedImage? = picture.loadAnimation()
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */

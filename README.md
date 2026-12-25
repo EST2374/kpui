@@ -6,7 +6,8 @@ Compose. One code base runs on the desktop (Linux, Windows, macOS) and on Androi
 plain Android projects that do not use Kotlin Multiplatform.
 
 Project site: [est2374.github.io/kpui](https://est2374.github.io/kpui/), with
-[guides](https://est2374.github.io/kpui/docs/) and the [API reference](https://est2374.github.io/kpui/api/).
+[guides](https://est2374.github.io/kpui/docs/), the [API reference](https://est2374.github.io/kpui/api/) and
+the [example apps to try in the browser](https://est2374.github.io/kpui/try/).
 
 | Desktop, light | Desktop, dark | Android |
 | --- | --- | --- |

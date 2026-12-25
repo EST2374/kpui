@@ -2,6 +2,7 @@ package dev.kpui.android
 
 import android.annotation.TargetApi
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -16,6 +17,8 @@ import android.util.LongSparseArray
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.Finish
+import dev.kpui.FinishShader
 import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
@@ -23,10 +26,14 @@ import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Scene
 import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -605,6 +612,67 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private val vertexPaint = Paint().apply { color = Color.White.argb }
+    private val picturePaint = Paint().apply { color = Color.White.argb; isFilterBitmap = true }
+    private val pictureShaders = WeakHashMap<TrianglePicture, BitmapShader>()
+
+    private fun same(a: Finish?, b: Finish?): Boolean = if (a == null || b == null) a === b else FinishShader.together(a, b)
+
+    // The [FinishDrawing]s of what is drawn with a finish, by the arrays it comes in: one 3D
+    // scene has one or two. Android before 13 does not know the class.
+    private val finishes = WeakHashMap<TrianglePictures, Any>()
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
+        // Before Android 10 a hardware canvas draws no vertices, and each triangle takes one colour.
+        if (pictures == null || (Build.VERSION.SDK_INT < 29 && target().isHardwareAccelerated)) return triangles(xy, colors, count, x, y)
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        // Drawn in order, those that follow each other with the same picture and finish at once.
+        val light = if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated) pictures.finishLight else null
+        var from = 0
+        while (from < count) {
+            val picture = pictures.pictures[from]
+            var to = from + 1
+            val finish = if (light != null) pictures.finishes[from] else null
+            while (to < count && pictures.pictures[to] === picture && (light == null || same(finish, pictures.finishes[to]))) to++
+            val numbers = (to - from) * 6
+            if (finish != null && Build.VERSION.SDK_INT >= 33) {
+                val drawn = finishes.getOrPut(pictures) { FinishDrawing { pictureShaders.getOrPut(it) { shaderOf(it) } } } as FinishDrawing
+                picturePaint.shader = drawn.shader(finish, picture, pictures, count)
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
+                )
+            } else if (picture == null) {
+                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+            } else {
+                picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
+                picturePaint.isFilterBitmap = picture.smooth
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, pictures.light, from * 3, null, 0, 0, picturePaint,
+                )
+            }
+            from = to
+        }
+        picturePaint.shader = null
+        canvas.restore()
+    }
+
+    /** [picture] one unit wide and high, as its places count, and smaller copies of it for when it is far away. */
+    private fun shaderOf(picture: TrianglePicture): BitmapShader {
+        val bitmap = picture.image.platformImage as Bitmap
+        if (picture.smooth) bitmap.setHasMipMap(true)
+        return BitmapShader(bitmap, tileOf(picture.repeatX), tileOf(picture.repeatY)).apply {
+            setLocalMatrix(Matrix().apply { setScale(1f / bitmap.width, 1f / bitmap.height) })
+            // Read by a finish's program there is no paint that says it.
+            if (Build.VERSION.SDK_INT >= 33) filterMode = if (picture.smooth) BitmapShader.FILTER_MODE_LINEAR else BitmapShader.FILTER_MODE_NEAREST
+        }
+    }
+
+    private fun tileOf(repeat: PictureRepeat): Shader.TileMode = when (repeat) {
+        PictureRepeat.Clamp -> Shader.TileMode.CLAMP
+        PictureRepeat.Repeat -> Shader.TileMode.REPEAT
+        PictureRepeat.Mirror -> Shader.TileMode.MIRROR
+    }
 
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return

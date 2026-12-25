@@ -344,14 +344,16 @@ for flex children, and the missing sentences in the KDoc of `animate`, `Platform
 
 ## For C2's bookkeeping
 
-Fixed in the framework, still to be marked *Done* in FEEDBACK.md. A few are fixed in the part
-that held the app back, not in every wish of the text (30, 134 and 208 among them):
+Fixed in the framework and marked *Done* in FEEDBACK.md after this checkpoint, on 2026-12-23. A
+few are fixed in the part that held the app back, not in every wish of the text; their mark says
+what is still open (30, 102, 134 and 208 among them):
 
 launcher 4, launcher 5, launcher 10, launcher 14, 1, 4, 10, 6, 8, 12, 75, 101, 46, 56, 66, 81,
 155, 13 (second), 16, 19, 24, 30, 39, 65, 84, 98, 102, 108, 134, 140, 178, 208, 206
 
-Fixed on branches that were not merged on 2026-12-22: 213 (`fix/swing-dialog-scale`) and 220
-(`fix/android-focus-before-window`). 218 is being worked on (`perf/scene3d-still-order`).
+Fixed on branches that were not merged on 2026-12-22, and are now: 213
+(`fix/swing-dialog-scale`; choosing a folder and a dialog of kpui's own are still open), 218
+(`perf/scene3d-still-order`) and 220 (`fix/android-focus-before-window`).
 
 Not kpui's to fix, or solved by the app: 5, 11, 45, 63, 72, 90, 169, 201.
 
@@ -360,4 +362,4 @@ Notes on what made something easy, with nothing to do:
 launcher 21, 23, 29, 34, 37, 42, 47, 54, 59, 64, 68, 71, 77, 82, 86, 89, 93, 96, 97, 103, 120,
 132, 138, 142
 
-FEEDBACK.md itself is unchanged by this checkpoint.
+The counts above are those of the checkpoint, before the marks.

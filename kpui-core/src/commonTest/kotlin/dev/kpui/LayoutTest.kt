@@ -60,6 +60,20 @@ class LayoutTest {
     }
 
     @Test
+    fun aWeightSharesTheRoomWhateverIsInside() {
+        val root = div {
+            row()
+            div { flex1(); div { w(300.px) } }
+            div { flexWeight(3f) }
+        }
+        val styles = root.children.map { (it as Div).style }
+        val a = box(box { width = 300.px }) { grow = styles[0].grow; shrink = styles[0].shrink; basis = styles[0].basis; minWidth = 0.px }
+        val b = box { grow = styles[1].grow; shrink = styles[1].shrink; basis = styles[1].basis }
+        Layout.compute(box(a, b) { display = Display.Flex }, 400f, 100f)
+        assertEquals(listOf(100f, 300f), listOf(a.width, b.width))
+    }
+
+    @Test
     fun fixedSizesShrinkProportionallyWhenTheyOverflow() {
         val a = box { width = 200.px }
         val b = box { width = 100.px }

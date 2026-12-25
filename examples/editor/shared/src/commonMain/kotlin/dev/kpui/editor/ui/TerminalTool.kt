@@ -1,0 +1,155 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.Shell
+import dev.kpui.editor.model.Shells
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/**
+ * The terminals of a project, one a tab, that the [IdeView] shows under the editors
+ * (Alt+F12): each runs the user's shell, from [shells], in the project's folder [root] or in
+ * the one it was opened for. They go on while the tool window is hidden, and end with the
+ * project. All keys are the shell's, except those bound for [IdeKeys.TERMINAL].
+ */
+class TerminalTool(private val shells: Shells, private val root: String) : View() {
+    /** A tab: its [name] and the [terminal] in it. */
+    class Tab internal constructor(val name: String, val terminal: Terminal) {
+        internal val focus = FocusHandle()
+        internal var shell: Shell? = null
+    }
+
+    /** The tabs, in the order they were opened. */
+    var tabs: List<Tab> by state(emptyList())
+        private set
+
+    /** Which of them shows. */
+    var active: Int by state(0)
+        private set
+
+    /** The size of the text, in logical pixels. */
+    var fontSize: Float by state(13f)
+
+    /** Called when the last tab was closed, or its shell ended. */
+    var onEmpty: () -> Unit = {}
+
+    /** Whether the keys go to a terminal. */
+    val isFocused: Boolean get() = tabs.any { it.focus.isFocused }
+
+    /** Shows the terminal that was in front, with the focus; the first time it starts one. */
+    fun show() {
+        val tab = tabs.getOrNull(active)
+        if (tab == null) open() else tab.focus.focus()
+    }
+
+    /** Starts a shell in [folder] in a new tab, which takes the focus. */
+    fun open(folder: String = root) {
+        val name = if (folder == root) shells.name else PathText.name(folder)
+        val same = tabs.count { it.name == name || it.name.startsWith("$name (") }
+        val tab = Tab(if (same == 0) name else "$name (${same + 1})", Terminal())
+        tabs = tabs + tab
+        active = tabs.lastIndex
+        tab.focus.focus()
+        launch { run(tab, folder) }
+    }
+
+    private suspend fun run(tab: Tab, folder: String) {
+        val terminal = tab.terminal
+        // The first frame makes the terminal as large as its box: a shell that starts at
+        // another size draws its prompt twice. A box of just this size says nothing.
+        val sized = CompletableDeferred<Unit>()
+        terminal.onResize = { _, _ -> sized.complete(Unit) }
+        withTimeoutOrNull(FIRST_FRAME) { sized.await() }
+        val started = TimeSource.Monotonic.markNow()
+        val shell = try {
+            // Not to be dropped half way: whoever has a shell must hang up on it.
+            withContext(NonCancellable) { shells.start(folder, terminal.columns, terminal.rows) }
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            note(terminal, failure.message ?: "Could not start ${shells.name}")
+            return
+        }
+        tab.shell = shell
+        terminal.onSend = shell::send
+        terminal.onResize = shell::resize
+        shell.resize(terminal.columns, terminal.rows)
+        // Closed while it started.
+        if (tab !in tabs) shell.hangUp()
+        val code = shell.run { bytes -> withContext(Kpui.uiDispatcher) { terminal.write(bytes) } }
+        tab.shell = null
+        terminal.onSend = {}
+        // A shell that could not even start has said why.
+        if (code != 0 && started.elapsedNow() < TOO_SOON) note(terminal, "Ended with code $code") else remove(tab)
+    }
+
+    private fun note(terminal: Terminal, text: String) = terminal.write("\r\n\u001b[31m$text\u001b[0m\r\n")
+
+    /** Closes the tab at [index] and ends what runs in it. */
+    fun close(index: Int = active) {
+        val tab = tabs.getOrNull(index) ?: return
+        tab.shell?.hangUp()
+        remove(tab)
+    }
+
+    private fun remove(tab: Tab) {
+        val index = tabs.indexOf(tab)
+        if (index < 0) return
+        val hadFocus = tab.focus.isFocused
+        tabs = tabs - tab
+        if (index < active || active > tabs.lastIndex) active = (active - 1).coerceAtLeast(0)
+        if (tabs.isEmpty()) onEmpty() else if (hadFocus) tabs[active].focus.focus()
+    }
+
+    /** Brings the tab at [index] to the front, with the focus. */
+    fun activate(index: Int) {
+        val tab = tabs.getOrNull(index) ?: return
+        active = index
+        tab.focus.focus()
+    }
+
+    /** Brings the next tab to the front, or the one before, going round at the ends. */
+    fun cycle(forward: Boolean = true) {
+        if (tabs.isNotEmpty()) activate((active + if (forward) 1 else tabs.lastIndex).mod(tabs.size))
+    }
+
+    override fun release() {
+        val open = tabs
+        tabs = emptyList()
+        for (tab in open) tab.shell?.hangUp()
+        super.release()
+    }
+
+    override fun render(): Element {
+        val tab = tabs.getOrNull(active)
+        val size = fontSize
+        val palette = if (theme.isDark) TerminalPalette.Dark else TerminalPalette.Light
+        return div {
+            col(); flex1(); minW(0.px); minH(0.px); bg(palette.background)
+            onAction<NewTerminal> { open() }
+            onAction<CloseTab> { close() }
+            onAction<NextTab> { cycle() }
+            onAction<PreviousTab> { cycle(forward = false) }
+            if (tab != null) terminalGrid(tab.terminal) {
+                id(tab.terminal)
+                flex1(); minW(0.px); minH(0.px); px(8.px); py(4.px)
+                textSize(size.px)
+                palette(palette)
+                label("Terminal ${tab.name}")
+                trackFocus(tab.focus)
+                keyContext(IdeKeys.TERMINAL)
+            }
+        }
+    }
+
+    private companion object {
+        const val FIRST_FRAME = 300L
+        val TOO_SOON: Duration = 1.seconds
+    }
+}

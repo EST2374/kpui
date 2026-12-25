@@ -129,6 +129,10 @@ class Directions internal constructor(
     var collapsed: Boolean by state(false)
         private set
 
+    /** The operators' notices that are shown in full, by the key the view gives them. */
+    var opened: Set<String> by state(emptySet())
+        private set
+
     /** The legs whose stops in between are shown, by their index in the chosen route. */
     var expanded: Set<Int> by state(emptySet())
         private set
@@ -176,6 +180,7 @@ class Directions internal constructor(
 
     /** Closes the directions; the ends stay for the next time. */
     fun close() {
+        maps.journey.forgetLeft()
         open = false
         collapsed = false
         editing = null
@@ -205,8 +210,21 @@ class Directions internal constructor(
         searching = false
     }
 
+    /**
+     * The words [end]'s field shows. A place that nobody finds by its name ("Your location", a
+     * point on the map) leaves its field empty while that is typed in, so that what is typed
+     * takes its place instead of being added to it; until then the place stays chosen.
+     */
+    fun words(end: RouteEnd): String = if (editing == end && unnamed(end) != null) "" else if (end == RouteEnd.From) fromText else toText
+
+    /** The place that stays [end] while its field is empty, for the field to say so; `null` for none. */
+    fun unnamed(end: RouteEnd): MapPlace? =
+        (if (end == RouteEnd.From) from else to)?.takeIf { it.kind == PlaceKind.Here || it.kind == PlaceKind.Pin }
+
     /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
     fun type(end: RouteEnd, text: String) {
+        // A keyboard that lets go of a word reports the text as it was: nobody typed.
+        if (text == words(end)) return
         val place = if (end == RouteEnd.From) from else to
         if (end == RouteEnd.From) fromText = text else toText = text
         if (place != null && text != place.name) {
@@ -221,7 +239,7 @@ class Directions internal constructor(
 
     /** Searches for what [end]'s field says, as the map's search does: only when sent off. */
     fun submit(end: RouteEnd) {
-        val words = (if (end == RouteEnd.From) fromText else toText).trim()
+        val words = words(end).trim()
         if (words.isEmpty()) return
         editing = end
         GeoLink.parse("geo:$words")?.point?.let { point ->
@@ -255,7 +273,7 @@ class Directions internal constructor(
     /** Takes [place] as [end] and looks for routes once both ends are there. */
     fun pick(end: RouteEnd, place: MapPlace) {
         setEnd(end, place)
-        if (place.kind == PlaceKind.Found) maps.remember(place)
+        if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) maps.remember(place)
         editing = null
         results = null
         searchNote = null
@@ -530,6 +548,48 @@ class Directions internal constructor(
         maps.offline.look(saved.route)
     }
 
+    /**
+     * The list of routes after a journey was left ([Journey.leave]). It is asked for anew when
+     * there is nothing to choose from, after a restart of the app say, or when it is an old
+     * one: what left while the traveller was on the way is no choice any more.
+     */
+    internal fun choices() {
+        chosen = null
+        collapsed = false
+        shown?.box?.let(maps::fitRoute)
+        if (options.size <= 1 || clock() - answeredAt > OLD_MILLIS) plan()
+    }
+
+    /**
+     * Looks for another way to the same destination ([Journey.replan]): from [stop], or from the
+     * phone's place without one, at [time], or now. Asked for because the user pressed for it.
+     */
+    internal fun replan(stop: MapPlace?, time: Long?) {
+        chosen = null
+        collapsed = false
+        setEnd(RouteEnd.From, stop ?: HERE)
+        val at = time?.takeIf { it > clock() }?.let { Instant.ofEpochMilli(it).atZone(zone) }
+        if (at == null) {
+            timeMode = TimeMode.Now
+        } else {
+            timeMode = TimeMode.DepartAt
+            day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
+            hour = at.hour
+            minute = at.minute
+        }
+        // The old ways lead from where the traveller was.
+        plan = null
+        plan()
+    }
+
+    /** Puts the route of [journey] back into its details, where the journey's end leads to. */
+    internal fun show(journey: LeftJourney) {
+        planJob?.cancel()
+        planning = false
+        val known = options.indexOfFirst { sameness(it) == sameness(journey.route) }
+        if (known >= 0) choose(known) else restore(SavedJourney(journey.route, journey.destination, journey.question, from, to))
+    }
+
     /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */
     fun collapse() {
         if (open && editing == null && !maps.journey.active) collapsed = true
@@ -548,6 +608,16 @@ class Directions internal constructor(
     /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
     fun toggleStops(leg: Int) {
         expanded = if (leg in expanded) expanded - leg else expanded + leg
+    }
+
+    /** Shows or hides the whole of the notice [key]. */
+    fun toggleNotice(key: String) {
+        opened = if (key in opened) opened - key else opened + key
+    }
+
+    /** Opens the page an operator names with its notice. */
+    fun openNotice(alert: ServiceAlert) {
+        alert.link?.let(maps::openPage)
     }
 
     /** Opens the page that names the timetables, as Transitous asks apps to link it. */
@@ -570,6 +640,9 @@ class Directions internal constructor(
     companion object {
         /** The start or end that is wherever the phone is. */
         val HERE = MapPlace("Your location", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Here)
+
+        /** How old the list of routes may be when a journey is left for it. */
+        const val OLD_MILLIS = 5 * 60_000L
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

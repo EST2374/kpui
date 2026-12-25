@@ -2,10 +2,11 @@ package dev.kpui
 
 /**
  * Decodes images in the browser. The browser's own decoders answer asynchronously and
- * [decodeImage] has to answer at once, so kpui-core decodes nothing itself: the module that
- * brings the page (roadmap M10) installs a decoder here before images are decoded. An [Image]
- * it returns carries its pixels in [Image.platformImage] as a `ByteArray`: RGBA, premultiplied,
- * row after row, as on the native desktop, which is what the GPU renderer's image store takes.
+ * [decodeImage] has to answer at once, so kpui-core reads JPEG and WebP itself, and the module that
+ * brings the page (roadmap M10) installs a decoder here for everything else before images are
+ * decoded (`kpui-web` reads PNG). An [Image] it returns carries its pixels in
+ * [Image.platformImage] as a `ByteArray`: RGBA, premultiplied, row after row, as on the native
+ * desktop, which is what the GPU renderer's image store takes.
  */
 @ExperimentalKpuiApi
 object WebImageDecoder {
@@ -14,6 +15,8 @@ object WebImageDecoder {
 }
 
 actual fun decodeImage(bytes: ByteArray): Image {
+    if (isJpeg(bytes)) return jpegImage(bytes)
+    if (WebpFrames.isWebp(bytes)) return webpImage(bytes)
     val decoder = WebImageDecoder.decode
         ?: throw UnsupportedOperationException("No image decoder installed: set WebImageDecoder.decode")
     return decoder(bytes)

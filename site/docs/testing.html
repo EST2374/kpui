@@ -114,7 +114,10 @@ only.</p>
 <h2 id="inspector">The inspector</h2>
 <p><code>window.inspecting = true</code>, or the action <code>ToggleInspector</code> bound to a
 key, draws an overlay: the box under the pointer with its id and size, a timeline of the last
-frames, and which views rendered or were laid out again in the last frame, and why.</p>
+frames, and which views rendered or were laid out again in the last frame, and why. For a
+canvas that draws in 3D it also says how long the scene took and how many of its triangles were
+worked out and sorted again: few while only a small thing moves, all of them when the camera
+does.</p>
 <pre class="code"><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
 <p>While it is off it costs nothing; the benchmarks show no difference.</p>
 <p class="next">Back to the <a href="index.html">overview</a>, or on to the <a href="../api/">API reference</a>.</p>

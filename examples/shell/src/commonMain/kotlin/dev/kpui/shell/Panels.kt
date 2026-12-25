@@ -2,30 +2,36 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** The pictures in the wallpaper folder; a click makes one the desktop's background. */
+/** The pictures in the wallpaper folder; a click makes one the background, of one monitor or of all. */
 class WallpaperPanel(private val model: ShellModel) : View() {
+    /** The monitor to choose for, null for all of them. */
+    private var chosenScreen by state<String?>(null)
+
     override fun render(): Element = div {
+        val screen = chosenScreen?.takeIf { name -> model.screens.size > 1 && model.screens.any { it.name == name } }
+        val current = if (screen == null) model.wallpaper else model.wallpaperOn(screen)
         // Takes the keyboard itself, or the first button would look chosen.
         col(); gap(12.px); p(14.px); w(560.px); autoFocus()
         title("Wallpapers") {
             if (model.wallpapers.size > 1) iconButton(ShellIcons.Shuffle, "Random") {
-                id("random"); onClick { model.chooseWallpaper((model.wallpapers - setOfNotNull(model.wallpaper)).random()) }
+                id("random"); onClick { model.chooseWallpaper((model.wallpapers - setOfNotNull(current)).ifEmpty { model.wallpapers }.random(), screen) }
             }
         }
+        if (model.screens.size > 1) segmentedButton(listOf(null) + model.screens.map { it.name }, screen, label = { it ?: "All monitors" }, style = { id("wallpaper screen"); wFull() }) { chosenScreen = it }
         if (model.wallpapers.isEmpty()) nothing(ShellIcons.Picture, "No pictures in Pictures/Wallpapers")
         div {
             // Room at the right for the scrollbar, which would lie on the last column.
             id("wallpapers"); grid(); gridCols(3); gap(8.px); maxH(420.px); pr(10.px); overflowYScroll()
             for (wallpaper in model.wallpapers) div {
                 val palette = theme.palette
-                val shown = wallpaper == model.wallpaper
+                val shown = wallpaper == current
                 id(wallpaper.path); col(); gap(4.px); p(4.px); drop(14f); minW(0.px); cursorPointer(); role(Role.Button); label(wallpaper.name)
                 if (shown) bg(palette.accent.withAlpha(0.35f)) else hover { bg(palette.surface) }
                 val request = model.system.picture(wallpaper.path)
                 if (request != null) img(request) { wFull(); h(98.px); drop(11f); overflowHidden(); bg(palette.surface) }
                 else div { h(98.px); drop(11f); bg(palette.surfaceHover) }
                 muted(wallpaper.name) { size(11.px); ellipsis() }
-                onClick { model.chooseWallpaper(wallpaper) }
+                onClick { model.chooseWallpaper(wallpaper, screen) }
             }
         }
     }

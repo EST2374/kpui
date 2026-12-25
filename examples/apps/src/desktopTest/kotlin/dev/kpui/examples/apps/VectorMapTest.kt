@@ -312,6 +312,15 @@ class VectorMapTest {
         assertEquals(LabelKind.Water, labels.single { it.text == "Lake Cache" }.kind)
         assertTrue(MapStyle.labels(sample(source), source).none { it.text == "Lake Cache" }, "a name belongs to the tile its point lies in")
 
+        // What stops at a station or a stop, which its mark shows.
+        fun what(name: String) = labels.first { it.text == name }.let { it.transit to it.what }
+        assertEquals(LegMode.RegionalRail to "Station", what("Central Station"))
+        assertEquals(LegMode.Subway to "Underground station", what("Canvas Museum"))
+        assertEquals(LegMode.Tram to "Tram stop", what("Element Avenue 1"))
+        assertEquals(LegMode.Bus to "Bus stop", what("Flexbox Market"))
+        assertEquals(LegMode.Ferry to "Ferry pier", what("Harbour Pier"))
+        assertTrue(labels.all { (it.transit != null) == (it.mark > 0f) }, "a mark for what stops, and for nothing else")
+
         // By the level: the town's name from afar, its stops only close in.
         fun shown(level: Int) = MapStyle.arrange(labels, level).map { it.text }
         assertEquals(listOf("Null Island"), shown(10))
@@ -337,6 +346,32 @@ class VectorMapTest {
         val beside = label("Alpha", 0.5 + 60.0 / (256.0 * (1 shl 12)), 2)
         assertEquals(listOf("Beta"), MapStyle.arrange(listOf(beside, b), 12).map { it.text })
         assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(beside, b), 12, bearing = 90f).map { it.text })
+        // A stop's mark takes room to the left of its point too: a name that ends there waits.
+        val stop = MapLabel("Stop", 0.5, 0.5, LabelKind.Stop, 1, 0, 20, LegMode.Tram)
+        fun town(points: Double) = label("Oslo", 0.5 - points / (256.0 * (1 shl 12)), 2)
+        assertEquals(listOf("Stop"), MapStyle.arrange(listOf(stop, town(35.0)), 12).map { it.text })
+        assertEquals(listOf("Stop", "Oslo"), MapStyle.arrange(listOf(stop, town(45.0)), 12).map { it.text })
+    }
+
+    @Test
+    fun aStopWithoutRoomForItsNameShowsItsMark() {
+        val points = 1.0 / (256.0 * (1 shl 12))
+        fun stop(text: String, x: Double, order: Int) = MapLabel(text, 0.5 + x * points, 0.5, LabelKind.Stop, order, 0, 20, LegMode.Tram)
+        fun town(text: String, x: Double, order: Int) = MapLabel(text, 0.5 + x * points, 0.5, LabelKind.Town, order, 0, 20)
+        fun shown(vararg labels: MapLabel, most: Int = 48) = MapStyle.arrange(labels.toList(), 12, most).map { it.text to it.named }
+
+        // To the left of a name there is room for a mark, and none for the name to its right.
+        val first = stop("First", 0.0, 1)
+        assertEquals(listOf("First" to true, "Second" to false), shown(first, stop("Second", -30.0, 2)))
+        // Closer than that there is none for the mark either.
+        assertEquals(listOf("First" to true), shown(first, stop("Second", -15.0, 2)))
+        // What is no stop has nothing to show without its name.
+        assertEquals(listOf("First" to true), shown(first, town("Oslo", -30.0, 2)))
+        // A mark waits for all the names: here it would take Oslo's room, which counts for less.
+        assertEquals(listOf("First" to true, "Oslo" to true), shown(first, stop("Second", -30.0, 2), town("Oslo", -45.0, 3)))
+        // The same stop on the other side of the street is one stop.
+        assertEquals(listOf("First" to true), shown(first, stop("First", -30.0, 2)))
+        assertEquals(1, shown(first, stop("Second", -30.0, 2), most = 1).size)
     }
 
     // -----------------------------------------------------------------------------------------

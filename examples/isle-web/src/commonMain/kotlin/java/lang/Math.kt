@@ -11,6 +11,8 @@ object Math {
     fun toDegrees(radians: Double): Double = radians * 57.29577951308232
     fun pow(base: Double, exponent: Double): Double = base.pow(exponent)
 
+    fun abs(value: Int): Int = kotlin.math.abs(value)
+
     /** The quotient rounded down, where `/` rounds towards zero. */
     fun floorDiv(a: kotlin.Long, b: kotlin.Long): kotlin.Long = a.floorDiv(b)
     fun floorDiv(a: Int, b: Int): Int = a.floorDiv(b)
@@ -24,9 +26,12 @@ object Math {
     fun round(value: Double): kotlin.Long = kotlin.math.floor(value + 0.5).toLong()
 }
 
-/** The one function of Java's `System` the apps call. */
+/** The functions of Java's `System` the apps call. */
 object System {
     fun currentTimeMillis(): kotlin.Long = now().toLong()
+
+    /** A page has no such properties. */
+    fun getProperty(@Suppress("UNUSED_PARAMETER") name: String): String? = null
 }
 
 private fun now(): Double = js("Date.now()")

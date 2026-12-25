@@ -623,6 +623,26 @@ class ComponentsTest {
     }
 
     @Test
+    fun aSlidersThumbSitsOnItsBarAtAnyHeight() {
+        for (height in listOf(null, 14f, 20f, 44f)) {
+            val slider = object : View() {
+                override fun render() = div().sizeFull().col().itemsStart()
+                    .child(slider(0.5f, thumbSize = 16.px, style = { id("level"); w(200.px); if (height != null) h(height.px) }) {})
+            }
+            val window = HeadlessWindow(300, 100, clock = VirtualClock()) { slider }
+            val middle = window.boundsOf("level").center
+            val quads = window.renderFrame().ops.filterIsInstance<DrawOp.Quad>()
+            val thumb = quads.last { it.fill == Color.White && it.bounds.width == 16f }
+            val bar = quads.first { it.bounds.height == 4f }
+            assertEquals(height ?: 20f, window.boundsOf("level").height)
+            assertEquals(middle.y, bar.bounds.center.y, 0.01f, "the bar at $height")
+            assertEquals(middle.y, thumb.bounds.center.y, 0.01f, "the thumb at $height")
+            assertEquals(middle.x, thumb.bounds.center.x, 0.01f)
+            window.dispose()
+        }
+    }
+
+    @Test
     fun darkModeSwapsThePalette() {
         ThemeManager.mode = ThemeMode.Dark
         frame()
@@ -789,6 +809,50 @@ class ComponentsTest {
             assertEquals(violet, part.inner.seen)
         } finally {
             window.dispose()
+        }
+    }
+
+    @Test
+    fun textInAThemedPartHasTheThemesColour() {
+        val part = Themes()
+        val own = rgb(0x7C3AED)
+        val inside = object : View() {
+            override fun render(): Element = text("view")
+        }
+        val page = object : View() {
+            override fun render(): Element = surface {
+                col()
+                text("around")
+                themed(Theme.dark()) { text("dark"); child(inside) }
+                themed(Theme.light()) { text("light") }
+                themed(part) { text("pair") }
+                themed(Theme.dark()) { textColor(own); text("own") }
+                div {
+                    textColor(own)
+                    text("coloured")
+                    themed(theme) { text("same theme") }
+                }
+            }
+        }
+        val light = Theme.light().palette.text
+        val dark = Theme.dark().palette.text
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            ThemeManager.mode = mode
+            part.mode = ThemeMode.Light
+            val window = HeadlessWindow(320, 320) { page }
+            fun colours() = window.renderFrame().ops.filterIsInstance<DrawOp.Glyphs>().associate { it.run.text to it.color }
+            try {
+                val around = if (mode == ThemeMode.Light) light else dark
+                val expected = mapOf(
+                    "around" to around, "dark" to dark, "view" to dark, "light" to light, "pair" to light,
+                    "own" to own, "coloured" to own, "same theme" to around,
+                )
+                assertEquals(expected, colours(), "in a window in $mode")
+                part.mode = ThemeMode.Dark
+                assertEquals(expected + ("pair" to dark), colours(), "the part switched on its own, in $mode")
+            } finally {
+                window.dispose()
+            }
         }
     }
 

@@ -70,6 +70,10 @@ class MusicView(
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
 
+    /** How far a page with a coloured head reaches up behind the phone's status bar. */
+    private val underStatusBar: Float
+        get() = if (compact && (model.page == Page.Home || model.page is Page.OfPlaylist)) SystemAppearance.safeArea.top else 0f
+
     companion object {
         /** The key context of the whole player, where [musicKeymap]'s bindings apply. */
         const val KEY_CONTEXT = "MusicPlayer"
@@ -87,9 +91,18 @@ class MusicView(
         onAction<NextTrack> { model.next() }
         onAction<PreviousTrack> { model.previous() }
         if (compact) {
+            // The coloured head of a page starts at the screen's edge, behind the status bar, and
+            // scrolls away with it; the pages pad their content by [underStatusBar].
             div {
-                flex1(); col(); overflowYScroll(); bg(colors.panel)
+                flex1(); col(); overflowYScroll(); bg(colors.panel); mt((-underStatusBar).px)
                 page(colors)
+            }
+            if (underStatusBar > 0f) {
+                // Keeps the bar's signs legible over what scrolls by.
+                div {
+                    absolute(); left(0.px); right(0.px); top(0.px); h(underStatusBar.px)
+                    bg(linearGradient(90f, colors.panel.withAlpha(0.6f), colors.panel.withAlpha(0f)))
+                }
             }
             miniPlayer(colors)
             tabBar(colors)
@@ -199,6 +212,7 @@ class MusicView(
 
     private fun ParentElement.home(colors: MusicColors) = div {
         col(); gap(28.px); p(if (compact) 16.px else 24.px); pb(32.px)
+        if (compact) pt((16f + underStatusBar).px)
         bg(linearGradient(90f, 0f to hsla(240f, 0.35f, if (theme.isDark) 0.22f else 0.88f), 0.45f to colors.panel))
         text("Good evening") { size(if (compact) 24.px else 30.px); weight(FontWeight.Bold) }
         // Six quick picks, two or three to a row.
@@ -305,7 +319,7 @@ class MusicView(
         div {
             col(); gap(if (compact) 16.px else 0.px)
             p(if (compact) 16.px else 24.px)
-            pt(if (compact) 16.px else 48.px)
+            pt(if (compact) (16f + underStatusBar).px else 48.px)
             bg(linearGradient(90f, top, top.mix(colors.panel, 0.55f)))
             if (compact) {
                 // The back button lies over the cover's row instead of taking a strip of its own.
@@ -435,6 +449,7 @@ class MusicView(
         bg(theme.palette.accent)
         hover { bg(theme.palette.accent.lighten(0.12f)) }
         val pauses = model.playing && model.queueId == list.id
+        label(if (pauses) "Pause ${list.name}" else "Play ${list.name}")
         onClick {
             if (model.queueId == list.id) model.togglePlay() else model.play(list.id, 0)
         }

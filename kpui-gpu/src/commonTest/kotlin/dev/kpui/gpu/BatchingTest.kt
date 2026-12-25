@@ -3,6 +3,7 @@ package dev.kpui.gpu
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Corners
+import dev.kpui.Finish
 import dev.kpui.FontId
 import dev.kpui.GlyphRun
 import dev.kpui.Image
@@ -10,9 +11,12 @@ import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextShadow
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
 import dev.kpui.rgb
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Every glyph is a block of 4 by 6 pixels standing on the baseline; glyph 0 has no pixels. */
@@ -85,12 +89,13 @@ class BatchingTest {
     }
 
     /**
-     * The commands as letters: Q, S, G, I, T (triangles), D (triangles with depths) with their
-     * instance counts, [ and ] for layers.
+     * The commands as letters: Q, S, G, I, T (triangles), D (triangles with depths), P (triangles
+     * with a picture), E (those with depths), L and M (the same, lit at each pixel) with their instance counts, [ and ] for layers; a +
+     * before one that goes on with the depth buffer of the one before.
      */
     private fun commands(): String = (0 until frame.commandCount).joinToString(" ") {
         val kind = frame.kind(it)
-        listOf("Q", "S", "G", "I", "[", "]", "T", "D")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
+        (if (frame.sharesDepth(it)) "+" else "") + listOf("Q", "S", "G", "I", "[", "]", "T", "D", "P", "E", "L", "M")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
     }
 
     @Test
@@ -457,5 +462,217 @@ class BatchingTest {
         assertEquals(blue and 0xFFFFFF, at(10 + 60, 10 + 30))
         // Without depths the later one covers the earlier one wherever they overlap.
         assertEquals(blue and 0xFFFFFF, at(10 + 20, 100 + 30))
+    }
+
+    // A right triangle [size] wide at ([x], [y]), as six numbers.
+    private fun corner(x: Float, y: Float, size: Float = 20f) = floatArrayOf(x, y, x + size, y, x, y + size)
+
+    private fun carrying(vararg pictures: TrianglePicture?): TrianglePictures = TrianglePictures(pictures.size).also {
+        for ((t, picture) in pictures.withIndex()) {
+            it.pictures[t] = picture
+            floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f).copyInto(it.places, 6 * t)
+            for (corner in 0 until 3) it.light[3 * t + corner] = -1
+        }
+    }
+
+    @Test
+    fun trianglesOfOneOperationShareTheirDepthBufferAcrossPictures() {
+        val a = TrianglePicture(Image(4, 4, "a"))
+        val b = TrianglePicture(Image(4, 4, "b"))
+        val apart = corner(0f, 0f) + corner(40f, 0f) + corner(80f, 0f) + corner(120f, 0f)
+        val colours = IntArray(12) { -1 }
+        val depths = FloatArray(12) { 0.5f }
+        batch {
+            // Apart from each other, each joins those with its picture; nothing joins across operations.
+            triangles(apart, colours, 4, 10f, 10f, depths, carrying(a, null, a, null))
+            triangles(apart, colours, 4, 10f, 50f, depths, carrying(a, b, null, b))
+            triangles(apart, colours, 4, 10f, 90f, null, carrying(a, null, a, b))
+        }
+        assertEquals("E2 +D2 E1 +E2 +D1 P2 T1 P1", commands())
+        assertEquals(listOf(true, false, true, true, false, true, false, true), (0 until 8).map { frame.drawsImage(it) })
+    }
+
+    @Test
+    fun picturesThatTakeTurnsOverEachOtherDoNotTakeADrawCallEach() {
+        val a = TrianglePicture(Image(4, 4, "a"))
+        val b = TrianglePicture(Image(4, 4, "b"))
+        val count = 100
+        val pile = FloatArray(6 * count) { corner(0f, 0f, 50f)[it % 6] }
+        val depths = FloatArray(3 * count) { 1f - (it / 3) / 100f }
+        val pictures = carrying(*Array(count) { if (it % 2 == 0) a else b })
+        // The store's pixels are clear: with those the order holds. Its own are opaque.
+        batch { triangles(pile, IntArray(3 * count) { -1 }, count, 0f, 0f, depths, pictures) }
+        assertEquals(count, frame.drawCalls)
+        val solid = ImageStore { ByteArray(it.width * it.height * 4) { -1 } }
+        val scene = Scene().apply { triangles(pile, IntArray(3 * count) { -1 }, count, 0f, 0f, depths, pictures) }
+        SceneBatcher(atlas, solid).batch(scene, 1f, 400, 300, frame)
+        assertEquals(8, frame.drawCalls)
+        assertEquals(count, (0 until frame.commandCount).sumOf { frame.count(it) })
+    }
+
+    @Test
+    fun aPictureIsKeptHalvedAgainAndAgain() {
+        // Black and white columns, whose halves are all the same grey.
+        val store = ImageStore { image -> ByteArray(image.width * image.height * 4) { if (it % 4 == 3 || (it / 4) % 2 == 0) -1 else 0 } }
+        val sizes = store.sizes(Image(8, 4, "columns"))!!
+        assertEquals(
+            listOf(listOf(0, 0, 8, 4), listOf(0, 4, 4, 2), listOf(4, 4, 2, 1), listOf(6, 4, 1, 1)),
+            (0 until sizes.count).map { size -> (0 until 4).map { sizes.part(size, it) } },
+        )
+        assertEquals(8, store.width(sizes.id))
+        assertEquals(6, store.height(sizes.id))
+        assertTrue(sizes.opaque)
+        val pixels = store.pixels(sizes.id)
+        for (x in 0 until 7) assertEquals(128, pixels[4 * (4 * 8 + x)].toInt() and 0xFF, "column $x")
+        assertEquals(255, pixels[0].toInt() and 0xFF)
+        assertEquals(0, pixels[4].toInt() and 0xFF)
+        // Upright, they stand beside it; one too large begins at half its size.
+        val tall = store.sizes(Image(3, 9, "tall"))!!
+        assertEquals(listOf(4, 9), listOf(store.width(tall.id), store.height(tall.id)))
+        val small = ImageStore(maxSize = 64) { ByteArray(it.width * it.height * 4) }
+        val large = small.sizes(Image(100, 50, "large"))!!
+        assertEquals(listOf(50, 25), listOf(large.part(0, 2), large.part(0, 3)))
+        assertFalse(large.opaque)
+    }
+
+    @Test
+    fun aTriangleLooksAtTheSizeOfItsPictureThatFitsTheScreen() {
+        val picture = TrianglePicture(Image(64, 64, "p"))
+        fun width(size: Float, scale: Float = 1f): Float {
+            batch(scale) { triangles(corner(0f, 0f, size), IntArray(3) { -1 }, 1, 0f, 0f, null, carrying(picture)) }
+            return frame.pictureTriangles.data[PictureTriangleInstance.PART + 2]
+        }
+        assertEquals(64f, width(200f))
+        assertEquals(64f, width(50f))
+        assertEquals(32f, width(40f))
+        assertEquals(64f, width(40f, scale = 2f))
+        assertEquals(16f, width(16f))
+        assertEquals(1f, width(0.6f))
+    }
+
+    @Test
+    fun aLayersOpacityGoesIntoTheLightOnAPicture() {
+        val picture = TrianglePicture(Image(4, 4, "p"))
+        batch {
+            pushLayer(0.5f)
+            triangles(corner(0f, 0f), IntArray(3) { -1 }, 1, 0f, 0f, null, carrying(picture))
+            popLayer()
+        }
+        assertEquals("P1", commands())
+        assertEquals(0.5f, frame.pictureTriangles.data[TriangleInstance.COLORS + 3])
+        // Two over each other need the layer.
+        batch {
+            pushLayer(0.5f)
+            triangles(corner(0f, 0f) + corner(5f, 5f), IntArray(6) { -1 }, 2, 0f, 0f, null, carrying(picture, picture))
+            popLayer()
+        }
+        assertEquals("[ P2 ]", commands())
+    }
+
+    /** One triangle for each of [finishes], in the light of a sun whose brightness is [sun]. */
+    private fun finished(vararg finishes: Finish?, sun: Float = 1f): TrianglePictures = carrying(*arrayOfNulls(finishes.size)).also {
+        it.finish()
+        it.finishLight!!.numbers[4] = sun
+        for ((t, finish) in finishes.withIndex()) {
+            it.finishes[t] = finish
+            for (corner in 0 until 3) {
+                floatArrayOf(corner.toFloat(), 0f, -2f, 0f, 0f, 1f).copyInto(it.faces, 18 * t + 6 * corner)
+                it.tints[3 * t + corner] = rgb(0x336699).argb
+            }
+        }
+    }
+
+    @Test
+    fun trianglesWithAFinishAreOneCallWhateverItsNumbersAre() {
+        val metal = Finish(metallic = 1f, roughness = 0.2f)
+        val glowing = Finish(roughness = 0.7f, glow = rgb(0xFF0000), glowStrength = 2f)
+        val xy = corner(0f, 0f) + corner(5f, 5f) + corner(10f, 10f)
+        batch { triangles(xy, IntArray(9) { -1 }, 3, 0f, 0f, null, finished(metal, glowing, metal)) }
+        assertEquals("L3", commands())
+        val d = frame.finishTriangles.data
+        val second = FinishTriangleInstance.SIZE
+        assertEquals(listOf(1f, 0.2f), listOf(d[FinishTriangleInstance.METALLIC], d[FinishTriangleInstance.ROUGHNESS]))
+        assertEquals(listOf(0f, 0.7f, 2f), listOf(second + FinishTriangleInstance.METALLIC, second + FinishTriangleInstance.ROUGHNESS, second + FinishTriangleInstance.GLOW).map { d[it] })
+        assertEquals(listOf(5f, 5f, 0.2f, 0.4f, 0.6f, 1f), (0..1).map { d[second + it] } + (0..3).map { d[second + TriangleInstance.COLORS + it] })
+        // Those without one, or whose pictures cannot be had, stay what they were.
+        batch { triangles(xy, IntArray(9) { -1 }, 3, 0f, 0f, null, finished(metal, null, metal)) }
+        assertEquals("L1 T1 L1", commands())
+        SceneBatcher(atlas).batch(Scene().apply { triangles(xy, IntArray(9) { -1 }, 3, 0f, 0f, null, finished(metal, metal, metal)) }, 1f, 400, 300, frame)
+        assertEquals("T3", commands())
+    }
+
+    @Test
+    fun theLightsFollowTheTrianglesTheyShineOn() {
+        val metal = Finish(metallic = 1f)
+        batch {
+            triangles(corner(0f, 0f) + corner(50f, 0f), IntArray(6) { -1 }, 2, 0f, 0f, null, finished(metal, metal, sun = 0.25f))
+            triangles(corner(100f, 0f), IntArray(3) { -1 }, 1, 0f, 0f, null, finished(metal, sun = 0.75f))
+            // Nothing of it shows, and it brings no light.
+            triangles(corner(-900f, 0f), IntArray(3) { -1 }, 1, 0f, 0f, null, finished(null, sun = 0.5f))
+        }
+        assertEquals("L3", commands())
+        val d = frame.finishTriangles.data
+        assertEquals(5, frame.finishTriangles.count, "three triangles and two lights")
+        val suns = (0 until 3).map { d[4 * d[it * FinishTriangleInstance.SIZE + FinishTriangleInstance.LIGHT].toInt() + 4] }
+        assertEquals(listOf(0.25f, 0.25f, 0.75f), suns)
+    }
+
+    @Test
+    fun aFinishWithDepthsSharesTheBufferAndTakesALayersOpacity() {
+        val metal = Finish(metallic = 1f)
+        val depths = FloatArray(6) { 0.5f }
+        batch { triangles(corner(0f, 0f) + corner(5f, 5f), IntArray(6) { -1 }, 2, 0f, 0f, depths, finished(metal, null)) }
+        assertEquals("M1 +D1", commands())
+        assertTrue(frame.drawsDepth(0) && frame.drawsDepth(1) && frame.drawsImage(0) && !frame.drawsImage(1))
+        batch {
+            pushLayer(0.5f)
+            triangles(corner(0f, 0f), IntArray(3) { -1 }, 1, 0f, 0f, null, finished(metal))
+            popLayer()
+        }
+        assertEquals("L1", commands())
+        assertEquals(0.5f, frame.finishTriangles.data[TriangleInstance.COLORS + 3])
+        batch {
+            pushLayer(0.5f)
+            triangles(corner(0f, 0f) + corner(5f, 5f), IntArray(6) { -1 }, 2, 0f, 0f, null, finished(metal, metal))
+            popLayer()
+        }
+        assertEquals("[ L2 ]", commands())
+    }
+
+    @Test
+    fun thePicturesOfAFinishShareATexture() {
+        val asked = ArrayList<String>()
+        val store = ImageStore(maxSize = 64) { image ->
+            asked.add(image.platformImage as String)
+            ByteArray(image.width * image.height * 4) { (image.platformImage as String).length.toByte() }
+        }
+        val a = Image(16, 16, "a")
+        val b = Image(32, 32, "bb")
+        val c = Image(8, 4, "ccc")
+        val sheet = store.sheet(listOf(a, null, b, c))!!
+        assertTrue(store.sheet(listOf(a, null, b, c)) === sheet)
+        assertEquals(listOf("a", "bb", "ccc"), asked)
+        assertEquals(null, sheet.pictures[1])
+        // Each is where its size says, and none lies on another.
+        val owners = HashMap<Int, Int>()
+        for ((n, value) in listOf(0 to 1, 2 to 2, 3 to 3)) {
+            val sizes = sheet.pictures[n]!!
+            assertEquals(sheet.id, sizes.id)
+            for (size in 0 until sizes.count) {
+                for (y in 0 until sizes.part(size, 3)) for (x in 0 until sizes.part(size, 2)) {
+                    val texel = (sizes.part(size, 1) + y) * store.width(sheet.id) + sizes.part(size, 0) + x
+                    assertEquals(value, store.pixels(sheet.id)[4 * texel].toInt(), "picture $n, size $size, $x, $y")
+                    assertEquals(null, owners.put(texel, n))
+                }
+            }
+        }
+        assertTrue(store.width(sheet.id) <= 64 && store.height(sheet.id) <= 64)
+        // Four that do not fit begin at half their size; one of white pixels stands for none.
+        val large = List(4) { Image(40, 40, "large$it") }
+        val halved = store.sheet(large)!!
+        assertEquals(List(4) { 20 }, halved.pictures.map { it!!.part(0, 2) })
+        val none = store.sheet(listOf(null, null, null, null))!!
+        assertEquals(listOf(1, 1, -1), listOf(store.width(none.id), store.height(none.id), store.pixels(none.id)[0].toInt()))
+        assertEquals(null, ImageStore { null }.sheet(listOf(a, null, null, null)))
     }
 }

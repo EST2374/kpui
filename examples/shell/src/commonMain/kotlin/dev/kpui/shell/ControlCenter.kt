@@ -77,8 +77,9 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         title("Home") {
             iconButton(if (theme.isDark) ShellIcons.Moon else ShellIcons.Sun, "Light or dark") {
                 id("appearance")
-                onClick { val dark = look.mode == ThemeMode.Dark || look.mode == ThemeMode.System && SystemAppearance.isDark; look.mode = if (dark) ThemeMode.Light else ThemeMode.Dark; model.system.save("mode", look.mode.name) }
+                onClick { val dark = look.mode == ThemeMode.Dark || look.mode == ThemeMode.System && SystemAppearance.isDark; model.chooseMode(if (dark) ThemeMode.Light else ThemeMode.Dark, look) }
             }
+            iconButton(ShellIcons.Gear, "Settings") { id("to settings"); onClick { model.open(Panel.Settings) } }
             iconButton(ShellIcons.Power, "Session") { id("to session"); onClick { model.open(Panel.Session) } }
         }
         div {

@@ -2,7 +2,7 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
-import android.app.AppOpsManager
+import dev.kpui.examples.apps.settings.QuietSchedule
 import android.app.NotificationManager
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
@@ -107,6 +107,19 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { SettingsView(model) }
         view.keepState("screens", model.stateSaver())
+        if (savedInstanceState == null) showRule(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showRule(intent)
+    }
+
+    // Android's page of Do not disturb modes opens one of kpui's schedules here: kpui is the
+    // activity that changes the rules it made.
+    private fun showRule(intent: Intent?) {
+        val id = intent?.getStringExtra(NotificationManager.EXTRA_AUTOMATIC_RULE_ID) ?: return
+        model.showSchedule(id)
     }
 
     // Each time it comes to the front: the user was in the system's page, or anywhere.
@@ -270,21 +283,9 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
-        if (usageAllowed()) add(Grant.UsageAccess)
+        if (UsageAccess.allowed(context)) add(Grant.UsageAccess)
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
     }
-
-    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
-    private fun usageAllowed(): Boolean = quiet {
-        val ops = context.getSystemService(AppOpsManager::class.java)
-        val mode = if (Build.VERSION.SDK_INT >= 29) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    } == true
 
     override fun offers(grant: Grant): Boolean = true
 
@@ -411,6 +412,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         PhoneSetting.MobileData, PhoneSetting.Battery -> Build.VERSION.SDK_INT >= 26
         // Its three sounds, each with the phone's list.
         PhoneSetting.Sound -> true
+        // kpui's own schedules, kept as automatic rules that name the configuration activity.
+        PhoneSetting.DoNotDisturb -> Build.VERSION.SDK_INT >= 29
         else -> false
     }
 
@@ -601,7 +604,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     // What this package asks for at all, and what is a runtime permission on this Android:
-    // notifications from 13, nearby devices from 12, photos and videos by kind from 13.
+    // notifications from 13, nearby devices from 12, photos and videos by kind from 13, physical activity from 10.
     private val requested: Set<String> by lazy {
         quiet { context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() }.orEmpty()
     }
@@ -610,6 +613,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         name in requested && when (name) {
             Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO -> Build.VERSION.SDK_INT >= 33
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN -> Build.VERSION.SDK_INT >= 31
+            Manifest.permission.ACTIVITY_RECOGNITION -> Build.VERSION.SDK_INT >= 29
             else -> true
         }
     }
@@ -659,7 +663,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext emptyMap()
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext emptyMap()
         val storage = context.getSystemService(StorageStatsManager::class.java)
         val usageStats = context.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
@@ -706,9 +710,37 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         return all
     }
 
+    // kpui's schedules are automatic rules of its own, switched by kpui (QuietSchedules).
+    override suspend fun schedules(): List<QuietSchedule>? = withContext(Dispatchers.Default) { QuietSchedules.read(context) }
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val rule = QuietSchedules.ruleOf(context, schedule)
+        val kept = try {
+            if (schedule.id.isEmpty()) manager.addAutomaticZenRule(rule) != null else manager.updateAutomaticZenRule(schedule.id, rule)
+        } catch (e: Exception) {
+            // More rules than Android keeps for one app, or a rule it no longer knows.
+            false
+        }
+        // A schedule that holds now starts at once, one switched off ends at once.
+        if (kept) QuietSchedules.sync(context)
+        if (kept) Change.Done else Change.Failed
+    }
+
+    override suspend fun removeSchedule(id: String): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val removed = quiet { manager.removeAutomaticZenRule(id) } == true
+        if (removed) QuietSchedules.sync(context)
+        if (removed) Change.Done else Change.Failed
+    }
+
     override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext null
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext null
         val stats = context.getSystemService(StorageStatsManager::class.java) ?: return@withContext null
         val user = Process.myUserHandle()
         val shared = quiet { stats.queryExternalStatsForUser(StorageManager.UUID_DEFAULT, user) } ?: return@withContext null
@@ -797,26 +829,34 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override fun unlock(grant: Grant): Boolean {
-        val intent = when (grant) {
-            Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-            Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .takeIf { it.resolveActivity(context.packageManager) != null }
-                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-            // The page for kpui alone where the phone has it, the list of apps otherwise.
-            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else {
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-                    .takeIf { it.resolveActivity(context.packageManager) != null }
-                    ?: Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-            }
+        val own = Uri.parse("package:${context.packageName}")
+        // The page for kpui alone where the phone has it, the list of apps otherwise. Tried, not
+        // asked, as in open: the settings' activities are not visible to kpui from Android 11.
+        val pages = when (grant) {
+            Grant.WriteSettings -> listOf(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, own))
+            // kpui's own page of the access has no public name; AOSP and One UI answer this one.
+            Grant.DoNotDisturb -> listOf(
+                Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", own),
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+            )
+            Grant.UsageAccess -> listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, own), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, own),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            )
             Grant.SecureSettings -> return false
         }
-        return try {
-            launch(intent)
-            true
-        } catch (e: android.content.ActivityNotFoundException) {
-            false
+        for (page in pages) {
+            try {
+                launch(page)
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+                continue
+            } catch (e: SecurityException) {
+                continue
+            }
         }
+        return false
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {
@@ -885,6 +925,20 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             PhoneSetting.AirplaneMode -> listOf(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
             PhoneSetting.Nfc -> listOfNotNull(panel(Settings.Panel.ACTION_NFC), Intent(Settings.ACTION_NFC_SETTINGS))
             PhoneSetting.Location -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            // The list of SIMs and eSIMs from Android 12, the operator's page before.
+            PhoneSetting.Sim -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS) else null,
+                Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            )
+            PhoneSetting.Accessibility -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            // Its name is old but was hidden until lately; phones that do not answer it have the
+            // update on the page about the phone.
+            PhoneSetting.SoftwareUpdate -> listOf(Intent("android.settings.SYSTEM_UPDATE_SETTINGS"), Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+            // Android names no page of the lock screen alone; security has it, on Samsung's too.
+            PhoneSetting.LockScreen -> listOf(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Privacy -> listOf(Intent(Settings.ACTION_PRIVACY_SETTINGS), Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Accounts -> listOf(Intent(Settings.ACTION_SYNC_SETTINGS))
             PhoneSetting.Volume -> listOfNotNull(panel(Settings.Panel.ACTION_VOLUME), Intent(Settings.ACTION_SOUND_SETTINGS))
             PhoneSetting.Sound -> listOf(Intent(Settings.ACTION_SOUND_SETTINGS))
             // The page itself has no public name, only its part about priorities has.

@@ -8,6 +8,13 @@ AT-SPI), in the JVM's window, and in a browser's page (as ARIA elements over the
 
 - Elements that take clicks are buttons, text inputs are text fields, scroll containers are
   scroll views. Their texts become their label: a button reads "Save now", not "Save" and "now".
+- What takes input inside a button comes after it, on its own: a tab's close button, the switch
+  of a settings row, the call button of a contact. A switch, checkbox or slider in there without
+  words of its own is read with the words of its row; a button there without any is left out, so
+  give it a `label`.
+- An element that takes clicks but has only such controls in it, as the dimmed page around a card
+  that closes when clicked beside it, is not a button but a group. If it has texts too, say what
+  it is: `role(Role.Dialog)` on the card has them read one by one.
 - Texts outside such elements are read on their own, in the order they are in the tree.
 - The components say what they are: `button`, `checkbox` and `radio` (with whether they are
   checked), `switch`, `slider` (with its value, and steps up and down), `textField` (with its

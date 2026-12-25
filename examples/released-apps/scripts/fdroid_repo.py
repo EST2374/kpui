@@ -74,8 +74,10 @@ def download(folder):
 
 
 def categories():
+    """The categories of each app, as a list."""
     with open(CATEGORIES, encoding="utf-8") as file:
-        return dict(line.strip().split(" ", 1) for line in file if line.strip() and not line.startswith("#"))
+        lines = (line.strip().split(" ", 1) for line in file if line.strip() and not line.startswith("#"))
+        return {app: names.split(", ") for app, names in lines}
 
 
 def metadata(app, certificate, codes):
@@ -84,7 +86,7 @@ def metadata(app, certificate, codes):
     builds = [{"versionName": f"{code // 1_000_000}.{code // 1_000 % 1_000}.{code % 1_000 // 10}", "versionCode": code}
               for code in sorted(codes)]
     return json.dumps({
-        "Categories": [categories()[app]],
+        "Categories": categories()[app],
         "License": "Apache-2.0",
         "AuthorName": "kpui",
         "WebSite": f"{SITE}/apps/",

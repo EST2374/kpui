@@ -43,6 +43,7 @@
         </p>
         <div class="actions">
           <a class="btn primary" href="docs/getting-started.html">Get started</a>
+          <a class="btn" href="try/">Try the apps</a>
           <a class="btn" href="gallery/">Try the gallery</a>
           <a class="btn" href="docs/">Documentation</a>
           <a class="btn" href="https://github.com/EST2374/kpui">View on GitHub</a>
@@ -226,45 +227,73 @@
       <h2>Built with kpui</h2>
       <p class="sub">The example apps are written the way an app developer would use kpui, and
         every rough edge they hit becomes an item on the roadmap. On Android they take over the
-        system's roles: home screen, phone, SMS, camera.</p>
+        system's roles: home screen, phone, SMS, camera. In the browser each one runs on its own,
+        with made-up contacts, photos and files: <a href="try/">see them all</a> or open one below.</p>
       <div class="apps">
         <figure>
-          <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
-               alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
-          <figcaption><strong>Launcher</strong> Pages, folders, widgets, search, a kids' mode</figcaption>
+          <a href="try/?app=launcher" tabindex="-1">
+            <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
+                 alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
+          </a>
+          <figcaption><strong><a href="try/?app=launcher">Launcher</a></strong> Pages, folders, widgets, search, a kids' mode</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
-                 alt="The notes app: pinned notes with checklists, and other notes below.">
-          </picture>
-          <figcaption><strong>Notes</strong> Markdown, tables, callouts, slides</figcaption>
+          <a href="try/?app=notes" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
+                   alt="The notes app: pinned notes with checklists, and other notes below.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=notes">Notes</a></strong> Markdown, tables, callouts, slides</figcaption>
         </figure>
         <figure>
-          <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
-               alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
-          <figcaption><strong>Weather</strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
+          <a href="try/?app=weather" tabindex="-1">
+            <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
+                 alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
+          </a>
+          <figcaption><strong><a href="try/?app=weather">Weather</a></strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
-                 alt="The files app: recent files, categories such as images and documents, and the storage.">
-          </picture>
-          <figcaption><strong>Files</strong> Folders, previews, sharing, a trash with undo</figcaption>
+          <a href="try/?app=files" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
+                   alt="The files app: recent files, categories such as images and documents, and the storage.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=files">Files</a></strong> Folders, previews, sharing, a trash with undo</figcaption>
         </figure>
         <figure>
-          <picture>
-            <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
-                 alt="The calculator: 12 × 37 with the result 444 above the keys.">
-          </picture>
-          <figcaption><strong>Calculator</strong> Scientific, programmer's mode, units</figcaption>
+          <a href="try/?app=calculator" tabindex="-1">
+            <picture>
+              <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
+                   alt="The calculator: 12 × 37 with the result 444 above the keys.">
+            </picture>
+          </a>
+          <figcaption><strong><a href="try/?app=calculator">Calculator</a></strong> Scientific, programmer's mode, units</figcaption>
         </figure>
       </div>
-      <p class="more">Also: phone with call screen, messages with SMS and MMS, contacts, photos with
-        videos and an editor, camera, clock, music player and chat. Pictures rendered headless by
+      <ul class="try-row" aria-label="More apps to try in the browser">
+        <li><a href="try/?app=isle">Isle</a></li>
+        <li><a href="try/?app=phone">Phone</a></li>
+        <li><a href="try/?app=contacts">Contacts</a></li>
+        <li><a href="try/?app=messages">Messages</a></li>
+        <li><a href="try/?app=chat">Chat</a></li>
+        <li><a href="try/?app=calendar">Calendar</a></li>
+        <li><a href="try/?app=clock">Clock</a></li>
+        <li><a href="try/?app=photos">Photos</a></li>
+        <li><a href="try/?app=camera">Camera</a></li>
+        <li><a href="try/?app=music">Music</a></li>
+        <li><a href="try/?app=pdf">PDF reader</a></li>
+        <li><a href="try/?app=settings">Settings</a></li>
+        <li><a href="try/?app=viewer">Animation viewer</a></li>
+        <li><a href="try/?app=logs">Log viewer</a></li>
+        <li><a href="try/?app=database">Database</a></li>
+      </ul>
+      <p class="more">Isle is a second launcher, on an island in 3D. On Android the apps are the real ones:
+        calls, SMS and MMS, videos, widgets. Pictures rendered headless by
         <code>./gradlew :examples:desktop:appImages</code>.</p>
 
       <div class="editor-card">

@@ -296,6 +296,31 @@ class WeatherTest {
     }
 
     @Test
+    fun rainThatIsLikelyTomorrowSaysSo() {
+        val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
+        val hour = 3_600_000L
+        // Noon UTC, one o'clock in Vienna, and rain most likely so many hours later.
+        fun line(later: Int, chance: Int = 80): String? {
+            val hours = forecast.nextHours().mapIndexed { i, it -> it.copy(time = now + i * hour, rain = if (i == later) chance else 10) }
+            return forecast.likelyRain(hours, now)
+        }
+        assertEquals("Rain likely around 18:00", line(5))
+        assertEquals("Rain likely around 23:00", line(10))
+        assertEquals("Rain likely around 00:00 tomorrow", line(11))
+        assertEquals("Rain likely around 11:00 tomorrow", line(22))
+        assertNull(line(5, chance = 40), "less likely than not")
+        assertNull(forecast.likelyRain(emptyList(), now))
+        assertEquals(listOf("today", "tomorrow", "Tuesday"), listOf(0, 24, 48).map { forecast.dayWord(now + it * hour, now) })
+        // The page says it under the scene, on the day the user reads it.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val shown = model.forecasts.getValue(vienna.id)
+        val expected = shown.likelyRain(shown.nextHours(), now)
+        assertTrue(window.find { it.text?.contains(expected ?: ". Low ") == true }.isNotEmpty(), "$expected")
+    }
+
+    @Test
     fun theRainOfTheNextTwoHoursHasACardWhileThereIsSome() {
         val (window, model) = open()
         model.add(vienna)

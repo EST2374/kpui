@@ -91,6 +91,12 @@ fun <S : Styled> S.basis(value: Length): S = apply { style.basis = value }
 /** Takes an equal share of the free space, ignoring the element's own content size. */
 fun <S : Styled> S.flex1(): S = apply { style.grow = 1f; style.shrink = 1f; style.basis = Px.Zero }
 
+/**
+ * Takes a share of the free space, ignoring the element's own content size: beside a sibling with
+ * [flex1], `flexWeight(3f)` gets three times as much. [flex1] is a weight of one.
+ */
+fun <S : Styled> S.flexWeight(weight: Float): S = apply { style.grow = weight; style.shrink = 1f; style.basis = Px.Zero }
+
 /** Keeps the element at its own size: it neither grows nor shrinks. */
 fun <S : Styled> S.flexNone(): S = apply { style.grow = 0f; style.shrink = 0f }
 
@@ -539,6 +545,16 @@ fun <S : Styled> S.bold(): S = apply { style.fontWeight = FontWeight.Bold }
 fun <S : Styled> S.italic(enabled: Boolean = true): S = apply { style.italic = enabled }
 fun <S : Styled> S.underline(enabled: Boolean = true): S = apply { style.underline = enabled }
 fun <S : Styled> S.lineThrough(enabled: Boolean = true): S = apply { style.strikethrough = enabled }
+
+/**
+ * Makes the digits 0 to 9 all as wide as the widest of them, as CSS's `tabular-nums`: a number
+ * that counts (a stopwatch, a price, a percentage) stays where it is instead of shifting with
+ * every 1, and the numbers of a column stand under each other. Many fonts have such digits
+ * anyway; in one that does not, each stands in the middle of its room. Inherited, as the other
+ * text styles are. A [Text.span] cannot have it on its own.
+ */
+fun <S : Styled> S.tabularNums(enabled: Boolean = true): S = apply { style.tabularNums = enabled }
+
 /** Line height as a multiple of the font size, e.g. `1.5f`. */
 fun <S : Styled> S.lineHeight(multiplier: Float): S = apply { style.lineHeight = multiplier }
 fun <S : Styled> S.textStart(): S = apply { style.textAlign = TextAlign.Start }

@@ -117,6 +117,19 @@ internal object SampleVectorTiles {
                 view.point(SampleTown.point(-750.0, -800.0))?.let {
                     point(it.first, it.second, mapOf("class" to "park", "subclass" to "park", "name" to "Entity Park", "rank" to 2))
                 }
+                view.point(SampleTown.point(350.0, 250.0))?.let {
+                    point(it.first, it.second, mapOf("class" to "railway", "subclass" to "subway", "name" to "Canvas Museum", "rank" to 1))
+                }
+                view.point(SampleTown.point(200.0, -300.0))?.let {
+                    point(it.first, it.second, mapOf("class" to "bus", "subclass" to "bus_stop", "name" to "Flexbox Market", "rank" to 1))
+                }
+                // Beside a tram stop, whose name takes the room of its own.
+                view.point(SampleTown.point(255.0, -18.0))?.let {
+                    point(it.first, it.second, mapOf("class" to "bus", "subclass" to "bus_stop", "name" to "Element Avenue East", "rank" to 9))
+                }
+                view.point(SampleTown.point(2060.0, -1600.0))?.let {
+                    point(it.first, it.second, mapOf("class" to "ferry_terminal", "subclass" to "ferry_terminal", "name" to "Harbour Pier", "rank" to 4))
+                }
                 for (stop in -4..6) {
                     if (stop == 0) continue
                     view.point(SampleTown.point(stop * 300.0, 0.0))?.let {

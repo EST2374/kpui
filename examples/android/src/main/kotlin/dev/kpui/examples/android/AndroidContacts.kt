@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.Data
@@ -39,8 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The phone's contacts from `ContactsContract` (needs `READ_CONTACTS`): every contact with a
- * number, its numbers with their labels, whether it is a favourite, and its thumbnail.
+ * The phone's contacts from `ContactsContract` (needs `READ_CONTACTS`): every contact with its
+ * numbers and e-mail addresses, their labels, the birthday, whether it is a favourite, and its
+ * thumbnail.
  */
 class AndroidContacts(private val starter: Context) : ContactSource {
     private val context = starter.applicationContext
@@ -57,27 +59,56 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     }
 
     override suspend fun contacts(): List<Contact> = withContext(Dispatchers.IO) {
-        val projection = arrayOf(
-            Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.NORMALIZED_NUMBER,
-            Phone.TYPE, Phone.LABEL, Phone.STARRED, Phone.PHOTO_THUMBNAIL_URI,
-        )
-        class Building(val id: Long, val name: String, val starred: Boolean, val photo: String?) {
+        // A few queries for all contacts, not some for each: what a person can be reached by first.
+        class Reached {
             val numbers = ArrayList<PhoneNumber>()
+            val emails = ArrayList<PhoneNumber>()
             val seen = HashSet<String>()
+            var birthday = ""
         }
-        val byId = LinkedHashMap<Long, Building>()
-        resolver.query(Phone.CONTENT_URI, projection, null, null, "${Phone.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC")?.use { c ->
+        val byId = HashMap<Long, Reached>()
+        val phones = arrayOf(Phone.CONTACT_ID, Phone.NUMBER, Phone.NORMALIZED_NUMBER, Phone.TYPE, Phone.LABEL)
+        resolver.query(Phone.CONTENT_URI, phones, null, null, Phone._ID)?.use { c ->
             while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val name = c.getString(1) ?: continue
-                val number = c.getString(2) ?: continue
-                val contact = byId.getOrPut(id) { Building(id, name, c.getInt(6) != 0, c.getString(7)) }
+                val number = c.getString(1) ?: continue
+                val reached = byId.getOrPut(c.getLong(0)) { Reached() }
                 // The same number saved twice (from two accounts) shows once.
-                if (!contact.seen.add(c.getString(3) ?: number.filter { it.isDigit() || it == '+' })) continue
-                contact.numbers += PhoneNumber(number, ContactLabels.number(c.getInt(4), c.getString(5)))
+                if (!reached.seen.add(c.getString(2) ?: number.filter { it.isDigit() || it == '+' })) continue
+                reached.numbers += PhoneNumber(number, ContactLabels.number(c.getInt(3), c.getString(4)))
             }
         }
-        byId.values.map { Contact(it.id, it.name, it.numbers, it.starred, it.photo?.let(::photo)) }
+        val addresses = arrayOf(Email.CONTACT_ID, Email.ADDRESS, Email.TYPE, Email.LABEL)
+        resolver.query(Email.CONTENT_URI, addresses, null, null, Email._ID)?.use { c ->
+            while (c.moveToNext()) {
+                val address = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                val reached = byId.getOrPut(c.getLong(0)) { Reached() }
+                // As the numbers; an address never looks like one, so both share the set.
+                if (!reached.seen.add(address.lowercase(Locale.ROOT))) continue
+                reached.emails += PhoneNumber(address, ContactLabels.email(c.getInt(2), c.getString(3)))
+            }
+        }
+        resolver.query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Event.START_DATE), BIRTHDAYS, null, Data._ID)?.use { c ->
+            while (c.moveToNext()) {
+                val day = birthday(c.getString(1)) ?: continue
+                val reached = byId.getOrPut(c.getLong(0)) { Reached() }
+                if (reached.birthday.isEmpty()) reached.birthday = day
+            }
+        }
+        val people = arrayOf(
+            ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+            ContactsContract.Contacts.STARRED, ContactsContract.Contacts.PHOTO_THUMBNAIL_URI,
+        )
+        val out = ArrayList<Contact>()
+        resolver.query(ContactsContract.Contacts.CONTENT_URI, people, null, null, "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC")?.use { c ->
+            while (c.moveToNext()) {
+                // One without a name, a number, an address or a company has nothing to show.
+                val name = c.getString(1) ?: continue
+                val id = c.getLong(0)
+                val reached = byId[id]
+                out += Contact(id, name, reached?.numbers.orEmpty(), c.getInt(2) != 0, c.getString(3)?.let(::photo), reached?.emails.orEmpty(), reached?.birthday.orEmpty())
+            }
+        }
+        out
     }
 
     override suspend fun lookup(number: String): Contact? = withContext(Dispatchers.IO) {
@@ -198,6 +229,24 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         return rows
     }
 
+    /** A birthday of a contact, as one of its rows has it. */
+    private class BirthdayRow(val row: Long, val day: String, val fixed: Boolean)
+
+    private fun birthdayRows(id: Long): List<BirthdayRow> {
+        val readOnly = readOnlyRaws(id)
+        val rows = ArrayList<BirthdayRow>()
+        resolver.query(Data.CONTENT_URI, arrayOf(Data._ID, Event.START_DATE, Data.RAW_CONTACT_ID), "$BIRTHDAYS AND ${Data.CONTACT_ID}=?", arrayOf(id.toString()), Data._ID)?.use { c ->
+            while (c.moveToNext()) rows += BirthdayRow(c.getLong(0), birthday(c.getString(1)) ?: continue, c.getLong(2) in readOnly)
+        }
+        return rows
+    }
+
+    // Some apps write a time behind the day. What is no day at all is left to the app it is from.
+    private fun birthday(text: String?): String? = text?.let(DAY::find)?.value
+
+    private fun ContentProviderOperation.Builder.birthday(day: String): ContentProviderOperation.Builder =
+        withValue(Data.MIMETYPE, Event.CONTENT_ITEM_TYPE).withValue(Event.TYPE, Event.TYPE_BIRTHDAY).withValue(Event.START_DATE, day)
+
     // As labelled(), for e-mail rows.
     private fun ContentProviderOperation.Builder.emailLabelled(label: String): ContentProviderOperation.Builder {
         val index = emailLabels.indexOf(label)
@@ -267,7 +316,8 @@ class AndroidContacts(private val starter: Context) : ContactSource {
             val named = c.getInt(1) >= ContactsContract.DisplayNameSources.STRUCTURED_NAME
             val numbers = phoneRows(id).map { DraftNumber(it.number, it.label, it.first, fixed = it.writable.isEmpty()) }
             val emails = emailRows(id).map { DraftEmail(it.address, it.label, it.row, it.fixed) }
-            ContactDraft(id, if (named) c.getString(0) ?: "" else "", numbers, c.getInt(2) != 0, emails)
+            val birthday = birthdayRows(id).let { rows -> rows.firstOrNull { !it.fixed } ?: rows.firstOrNull() }
+            ContactDraft(id, if (named) c.getString(0) ?: "" else "", numbers, c.getInt(2) != 0, emails, birthday?.day.orEmpty(), birthday?.fixed == true)
         }
     }
 
@@ -320,6 +370,12 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                 .withValue(Data.MIMETYPE, Email.CONTENT_ITEM_TYPE)
                 .withValue(Email.ADDRESS, email.address)
                 .emailLabelled(email.label)
+                .build()
+        }
+        if (draft.birthday.isNotEmpty()) {
+            ops += ContentProviderOperation.newInsert(Data.CONTENT_URI)
+                .withValueBackReference(Data.RAW_CONTACT_ID, 0)
+                .birthday(draft.birthday)
                 .build()
         }
         val raw = resolver.applyBatch(ContactsContract.AUTHORITY, ops)[0].uri ?: return null
@@ -449,6 +505,23 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                 .emailLabelled(email.label)
                 .build()
         }
+        // The birthday: every row of it that says what the editor showed, in each account.
+        val birthdays = birthdayRows(id).filter { !it.fixed }
+        val shown = birthdays.firstOrNull()?.day.orEmpty()
+        if (!draft.birthdayFixed && draft.birthday != shown) {
+            for (row in birthdays) {
+                if (row.day != shown) continue
+                val uri = ContentUris.withAppendedId(Data.CONTENT_URI, row.row)
+                ops += if (draft.birthday.isEmpty()) ContentProviderOperation.newDelete(uri).build()
+                else ContentProviderOperation.newUpdate(uri).withValue(Event.START_DATE, draft.birthday).build()
+            }
+            if (birthdays.isEmpty()) {
+                ops += ContentProviderOperation.newInsert(Data.CONTENT_URI)
+                    .withValue(Data.RAW_CONTACT_ID, target ?: return null)
+                    .birthday(draft.birthday)
+                    .build()
+            }
+        }
         if (draft.starred != starred) {
             ops += ContentProviderOperation.newUpdate(contact).withValue(ContactsContract.Contacts.STARRED, if (draft.starred) 1 else 0).build()
         }
@@ -492,5 +565,9 @@ class AndroidContacts(private val starter: Context) : ContactSource {
 
     private companion object {
         val NAME_PARTS = listOf(StructuredName.PREFIX, StructuredName.GIVEN_NAME, StructuredName.MIDDLE_NAME, StructuredName.FAMILY_NAME, StructuredName.SUFFIX)
+        const val BIRTHDAYS = "${Data.MIMETYPE}='${Event.CONTENT_ITEM_TYPE}' AND ${Event.TYPE}=${Event.TYPE_BIRTHDAY}"
+
+        // As Birthdays has it.
+        val DAY = Regex("""^(\d{4}|-)-\d{2}-\d{2}""")
     }
 }

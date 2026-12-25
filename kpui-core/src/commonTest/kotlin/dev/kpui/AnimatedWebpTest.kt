@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
  * The WebP container of animated WebPs (K17): frames, their places, times, blending and
  * clearing, with a stand-in for the platform's decoder. A frame's "image" here is a VP8L chunk
  * whose body is its size and its ARGB pixels, which the stand-in reads back; the real codecs
- * are tried in `AnimatedWebpSkiaTest`.
+ * are tried in `AnimatedWebpFilesTest`.
  */
 class AnimatedWebpTest {
     private val decoded = ArrayList<ByteArray>()

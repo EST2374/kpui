@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Confirmation
@@ -72,11 +73,12 @@ internal fun groupedDigits(digits: String, size: Int): String {
 /** The scientific keys' button: a root sign over a line, as "f(x)" would be too small. */
 private const val ScientificIcon = "M3 13h3l3 7 5-16h7M14.5 10.5l5 5M19.5 10.5l-5 5"
 
-/** The names of the digit keys in [KeyEvent]. */
+/** The digits as a keyboard types them. */
 private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
 
-// The signs that have keys of their own, as key events name them, and the calculator's key for each.
-private val SIGN_KEYS = mapOf("+" to "+", "-" to "−", "*" to "×", "/" to "÷", "%" to "%", "." to ".", "," to ".")
+// The signs a keyboard types, and the calculator's key for each.
+private val SIGN_KEYS = mapOf("+" to "+", "-" to "−", "*" to "×", "/" to "÷", "%" to "%", "." to ".", "," to ".",
+    "(" to "(", ")" to ")", "^" to "^", "!" to "!")
 
 /** The basic keys, row by row, as phone calculators lay them out. */
 private val basicRows = listOf(
@@ -115,17 +117,16 @@ class CalculatorView(
         confirmDialog(asking) { asking = null }
         val size = windowSize()
         val landscape = size.width > size.height
-        // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
-        // Android that makes the screen a text field and brings up the keyboard over the keys
-        // (FEEDBACK.md 48). A key event names its key, not what it types: the signs with keys
-        // of their own are typed too, on the number block all of them, while one that takes
-        // Shift on a digit (× on a US keyboard, ÷ on a German one) stays on the screen.
+        // A keyboard types digits, signs, Enter, Backspace and Escape. Not through onTextInput:
+        // on Android that makes the screen a text field and brings up the keyboard over the keys
+        // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US
+        // keyboard and a bracket on a German one.
         focusable(); autoFocus()
         onKeyDown { event ->
-            when (event.key) {
-                in DIGIT_KEYS -> pressDigit(event.key)
+            when (val typed = event.text ?: event.key) {
+                in DIGIT_KEYS -> pressDigit(typed)
                 in SIGN_KEYS -> {
-                    val sign = SIGN_KEYS.getValue(event.key)
+                    val sign = SIGN_KEYS.getValue(typed)
                     // The converter and the programmer's mode take numbers only.
                     if (sign == "." && !model.programmer.open) pressDigit(sign)
                     else if (!model.converter.open && !model.programmer.open) model.press(sign)
@@ -147,13 +148,16 @@ class CalculatorView(
             model.programmer.open -> programmerPanel(landscape)
             else -> {
                 // On its side the display has no line to spare.
-                if (!landscape) whatsNew { mx(12.px); mt(8.px) }
+                if (!landscape) {
+                    whatsNew { mx(12.px); mt(8.px) }
+                    moving { mx(12.px); mt(8.px) }
+                }
                 display(landscape)
             }
         }
         toolRow(landscape)
         div {
-            id("keys"); row(); gap(10.px); grow(if (landscape) 3f else if (model.programmer.open) 2f else if (model.scientific && !model.converter.open) 2.2f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
+            id("keys"); row(); gap(10.px); flexWeight(if (landscape) 3f else if (model.programmer.open) 2f else if (model.scientific && !model.converter.open) 2.2f else 1.6f); minH(0.px); px(14.px); pb(14.px)
             if (model.historyOpen) {
                 historyList()
             } else {
@@ -221,6 +225,8 @@ class CalculatorView(
     private fun ParentElement.expressionGlyphs(glyphs: List<Glyph>, fontSize: Float) = div {
         val palette = theme.palette
         id("expression"); row(); wrap(); justifyEnd(); itemsCenter()
+        // A screen reader reads it as one text, not character by character.
+        role(Role.Text); label(glyphs.joinToString("") { it.char.toString() })
         val caret = model.caret
         val lineHeight = (fontSize * 1.25f).px
         for ((k, glyph) in glyphs.withIndex()) {
@@ -468,7 +474,7 @@ class CalculatorView(
 
     /** Rows of keys that share the height; [weight] is the grid's share of the width. */
     private fun Div.keyGrid(rows: List<List<Key>>, weight: Float, small: Boolean = false) = div {
-        col(); gap(if (small) 6.px else 10.px); grow(weight); shrink(1f); basis(0.px); minW(0.px)
+        col(); gap(if (small) 6.px else 10.px); flexWeight(weight); minW(0.px)
         // Every row takes as many columns as the widest, so a short last row keeps the size.
         val columns = rows.maxOf { it.size }
         for (keys in rows) {

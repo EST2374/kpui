@@ -182,6 +182,7 @@ class LauncherGuideTest {
         settle()
         model.openSettings()
         settle()
+        host.scrollSettingsTo("guide-again")
         window.click("guide-again")
         settle()
         assertFalse(model.editing)

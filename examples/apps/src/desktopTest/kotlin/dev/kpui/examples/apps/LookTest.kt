@@ -12,12 +12,19 @@ import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.isle.IsleAccent
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.MemoryStore
+import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.launcherThemes
 import dev.kpui.examples.apps.maps.mapsThemes
 import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.pdf.pdfThemes
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
+import dev.kpui.examples.apps.settings.LookView
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SettingsView
@@ -235,5 +242,145 @@ class LookTest {
         assertFalse(AppLook.isChanged)
         open.click("back"); settle()
         assertTrue(open.find { it.text == "Drop · Each app its own colour" }.isNotEmpty())
+    }
+
+    @Test
+    fun theLaunchersSettingsLeadToTheSamePage() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore())
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LauncherView(model) }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.contains(id) == true }.isNotEmpty()
+        model.wallpaperTone = WallpaperTone.Light
+        assertTrue(model.darkSigns)
+        model.openSettings(); settle()
+        open.click("look-open"); settle()
+        assertTrue(model.lookOpen)
+        assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
+        assertTrue(model.settingsOpen, "a page of the settings")
+        open.click("shape-Leaf"); settle()
+        open.click("color-Red"); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertEquals("Leaf", store["shape"])
+        assertEquals(red.dark, launcherThemes().current.palette.accent, "the launcher wears it too")
+
+        open.window.back(); settle()
+        assertFalse(model.lookOpen)
+        assertTrue(model.settingsOpen, "back to where it was opened from")
+        open.click("look-open"); settle()
+        open.click("back"); settle()
+        assertTrue(model.settingsOpen)
+
+        // The home button leaves all of it.
+        open.click("look-open"); settle()
+        model.goHome(); settle()
+        assertFalse(model.lookOpen || model.settingsOpen || model.editing)
+        assertFalse(shown("launcher-look"))
+    }
+
+    @Test
+    fun aScreenReaderReadsTheLaunchersPagePieceByPiece() {
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore())
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LauncherView(model) }
+        window = open
+        model.openLook()
+        open.advance(1000); open.renderFrame()
+        val read = open.window.semantics().nodes.mapNotNull { it.label }
+        for (name in listOf("Leaf", "Material 3", "Teal", "Hue")) assertTrue(name in read, "$name in $read")
+    }
+
+    private val leafRed = mapOf(AppLook.SHAPE to "Leaf", AppLook.COLOR to "d32f2f")
+
+    @Test
+    fun anAppReleasedAloneWearsWhatTheOthersSay() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val followed = FollowedLook(store)
+        assertTrue(followed.picksItself, "nobody has answered yet")
+        followed.heard(leafRed)
+        assertFalse(followed.picksItself)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertEquals(red, AppLook.color)
+        // Taken back there, it is taken back here.
+        followed.heard(mapOf(AppLook.SHAPE to "Leaf"))
+        assertNull(AppLook.color)
+        // The other app may be in the middle of its update.
+        followed.heard(null)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+
+        // The next start shows it before anybody was asked.
+        AppLook.keepIn(SettingsStore.inMemory())
+        assertFalse(AppLook.isChanged)
+        AppLook.keepIn(store)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+    }
+
+    @Test
+    fun theAppsReadTheLookOfTheDesktopsShell() {
+        // Picked nothing there yet: the apps keep what was picked in them.
+        assertNull(lookOfShell("mode=Dark\nscheme=Nord\nwallpaper=/a/shape=Leaf.png"))
+        assertNull(lookOfShell(""))
+        assertEquals(leafRed, lookOfShell("mode=Dark\nshape=Leaf\nappColor=#D32F2F\ndock=true"))
+        // As designed is no entry, as in the apps' own store.
+        assertEquals(emptyMap(), lookOfShell("shape=Drop\nappColor="))
+        assertEquals(emptyMap(), lookOfShell("shape=Star\nappColor=#red"))
+        for (shape in AppShape.entries) if (shape != AppShape.Drop) assertEquals(shape.name, lookOfShell("shape=$shape")!![AppLook.SHAPE])
+    }
+
+    @Test
+    fun theSettingsSayThatTheAppsLookLikeTheDesktop() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val shell = FollowedLook(store)
+        val model = SettingsModel(SamplePhoneSettings(), Nobody)
+        model.nav.push(SettingsScreen.Look)
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light), shell) }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.endsWith(id) == true }.isNotEmpty()
+        settle()
+        assertTrue(shown("shape-Pill") && !shown("look-follows"), "the shell has nothing picked")
+        shell.heard(leafRed); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertFalse(shown("shape-Pill"))
+        open.click("look-follows-switch"); settle()
+        open.click("shape-Pill"); settle()
+        shell.heard(mapOf(AppLook.SHAPE to "Square"))
+        assertEquals(AppShape.Pill, AppLook.shape)
+        model.release()
+    }
+
+    @Test
+    fun anAppReleasedAloneMayHaveALookOfItsOwn() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val followed = FollowedLook(store)
+        var closed = false
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LookView(followed, settingsThemes(ThemeMode.Light)) { closed = true } }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.endsWith(id) == true }.isNotEmpty()
+        settle()
+        assertFalse(shown("look-follows"), "nobody to look like")
+        open.click("shape-Pill"); settle()
+        assertEquals(AppShape.Pill, AppLook.shape)
+
+        // The launcher is installed: from now on the app looks like it, until the user says no.
+        followed.heard(leafRed); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertFalse(shown("shape-Pill"), "it is picked there")
+        open.click("look-follows-switch"); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape, "it starts from what it wore")
+        open.click("shape-Square"); settle()
+        followed.heard(mapOf(AppLook.SHAPE to "Round"))
+        assertEquals(AppShape.Square, AppLook.shape)
+        assertFalse(FollowedLook(store).follows, "kept for the next start")
+
+        open.click("look-follows"); settle()
+        assertEquals(AppShape.Round, AppLook.shape)
+        open.click("back")
+        assertTrue(closed)
     }
 }

@@ -179,6 +179,23 @@ or this one comes back.</p>
     }
 }</code></pre>
 
+<h2 id="element-size">An element's size</h2>
+<p>The window's size is not the room an element has: bars and panels take from it.
+<code>onSizeChange</code> tells how large the element came out, when it is first shown and
+whenever that changes. Keep it in a <code>state</code> to build what depends on it; the frame is
+drawn with it before it shows.</p>
+<pre class="code"><code class="language-kotlin">class Tiles(private val names: List&lt;String&gt;) : View() {
+    private var room by state(Size.Zero)
+
+    override fun render() = div {
+        row(); wrap(); wFull()
+        onSizeChange { room = it }
+        // As many columns as fit, each at least 160 wide.
+        val columns = (room.width / 160).toInt().coerceAtLeast(1)
+        for (name in names) div { w((room.width / columns).px); p(2); text(name) }
+    }
+}</code></pre>
+
 <h2 id="threads">Threads</h2>
 <p>Views render and draw on the platform's UI thread. Assigning <code>state</code> and calling
 <code>notify()</code> is safe from any thread: it only marks the entity and asks for a frame.</p>

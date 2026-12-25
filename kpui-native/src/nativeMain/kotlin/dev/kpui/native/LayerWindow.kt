@@ -14,6 +14,17 @@ enum class LayerEdge { Top, Bottom, Left, Right }
 @ExperimentalKpuiApi
 enum class LayerKeyboard { None, Exclusive, OnDemand }
 
+/** A screen of the desktop; [width] and [height] are in logical pixels. See [ApplicationScope.screens]. */
+@ExperimentalKpuiApi
+data class DesktopScreen(
+    /** What the compositor calls it, the connector's name such as `HDMI-A-1`. */
+    val name: String,
+    /** Its maker and model, as far as it tells them. */
+    val description: String,
+    val width: Int,
+    val height: Int,
+)
+
 /**
  * A window that belongs to the desktop itself, as bars, docks, wallpapers and notifications do
  * (Wayland's wlr-layer-shell). Open one with [ApplicationScope.layer]:
@@ -38,4 +49,6 @@ class LayerOptions(
      */
     val reserve: Int = 0,
     val keyboard: LayerKeyboard = LayerKeyboard.None,
+    /** The [name][DesktopScreen.name] of the screen it is on; null leaves that to the compositor, which mostly takes the one in use. */
+    val screen: String? = null,
 )

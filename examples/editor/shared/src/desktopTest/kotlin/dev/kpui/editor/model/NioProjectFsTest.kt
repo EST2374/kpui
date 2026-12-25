@@ -145,6 +145,21 @@ class NioProjectFsTest {
     }
 
     @Test
+    fun asksGitWhatChanged() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
+        try {
+            checkGit(NioProjectFs, root.toString()) { command ->
+                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
+                val said = process.inputStream.bufferedReader().readText()
+                assertEquals(0, process.waitFor(), "$command: $said")
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun aWatchedFolderReportsANewFile() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-watch")
         val seen = java.util.concurrent.LinkedBlockingQueue<String>()

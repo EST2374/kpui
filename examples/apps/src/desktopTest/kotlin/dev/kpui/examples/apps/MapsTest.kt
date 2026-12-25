@@ -1116,10 +1116,12 @@ class MapsTest {
         // The map follows while it is left alone; a drag ends that, the button takes it up again.
         val moved = SampleTown.point(450.0, 300.0)
         phone.onFix!!(MapFix(moved, 12f))
+        window.advance(MapsModel.MAX_GLIDE)
         near(moved.longitude, model.camera.center.longitude, 1e-9)
         model.panBy(80f, 0f)
         assertFalse(model.following)
         phone.onFix!!(MapFix(here, 12f))
+        window.advance(MapsModel.MAX_GLIDE)
         assertTrue(abs(model.camera.offsetX(here)) > 10f, "the map stays where the user put it")
         window.click("locate")
         window.loaded()
@@ -1137,6 +1139,126 @@ class MapsTest {
         assertEquals(listOf(true, false), user.asked.map { it.ask })
         assertNotNull(phone.onFix)
         assertEquals("true", opened.settings["locating"])
+    }
+
+    @Test
+    @OptIn(InternalKpuiApi::class)
+    fun theDotGlidesFromPlaceToPlace() {
+        val phone = Phone()
+        val opened = open(phone = phone, user = User(PermissionState.Granted))
+        val (window, model) = opened.window to opened.model
+        window.click("locate")
+        window.settle()
+        val from = SampleTown.point(400.0, 300.0)
+        val to = SampleTown.point(420.0, 300.0)
+        phone.onFix!!(MapFix(from, 40f))
+        window.loaded()
+
+        // Two seconds later the phone is 20 metres on. The dot goes there at an even pace, and
+        // the map with it, while everything that reckons with the phone's place knows at once.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.advance(0)
+        assertEquals(to, model.fix?.point)
+        assertEquals(from, model.here?.point)
+        val way = model.camera.screenX(to) - model.camera.screenX(from)
+        assertTrue(way > 5f, "$way pixels")
+        val steps = HashSet<GeoPoint>()
+        repeat(100) {
+            window.advance(10)
+            steps.add(model.here!!.point)
+        }
+        val half = model.here!!
+        near((from.longitude + to.longitude) / 2, half.point.longitude, abs(to.longitude - from.longitude) / 20)
+        assertEquals(30f, half.accuracy, 1f)
+        assertTrue(abs(model.camera.screenX(half.point)) < 0.01f, "the map goes with the dot")
+        // No more steps than there are half pixels to go.
+        assertTrue(steps.size in 5..way.toInt() + 2, "${steps.size} steps for half of $way pixels")
+        window.advance(1_000)
+        assertEquals(to, model.here?.point)
+        near(to.longitude, model.camera.center.longitude, 1e-9)
+
+        // A map the user moved away stays, and only the dot is drawn anew on it.
+        model.panBy(80f, 0f)
+        window.settle()
+        val centre = model.camera.center
+        val rendered = ArrayList<Int>()
+        // The check renders the views that are reused, too, to compare them.
+        val check = Kpui.staleReadCheck
+        Kpui.staleReadCheck = null
+        window.window.onFrameStats = { rendered.add(it.viewsRendered) }
+        now += 2_000
+        phone.onFix!!(MapFix(from, 20f))
+        repeat(10) {
+            window.advance(100)
+            window.renderFrame()
+        }
+        // The first frame's other view reckons with where the phone is, once for each of its words.
+        assertTrue(rendered.sum() > 5 && rendered.drop(1).all { it <= 1 }, "$rendered")
+        assertEquals(centre, model.camera.center)
+        // The crosshair pressed meanwhile brings the map to the dot, and it goes on with it.
+        window.click("locate")
+        window.settle()
+        assertTrue(abs(model.camera.screenX(model.here!!.point)) < 0.01f)
+        window.advance(1_500)
+        assertEquals(from, model.here?.point)
+        near(from.longitude, model.camera.center.longitude, 1e-9)
+        // While the map goes with the dot, neither the search nor the buttons over it render.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.renderFrame()
+        rendered.clear()
+        repeat(20) {
+            window.advance(100)
+            window.renderFrame()
+        }
+        assertTrue(rendered.max() == 2, "$rendered")
+        now += 2_000
+        phone.onFix!!(MapFix(from, 20f))
+        window.advance(MapsModel.MAX_GLIDE)
+        window.window.onFrameStats = null
+        Kpui.staleReadCheck = check
+
+        // A new word on the way: on from where the dot is, without a step back.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.advance(1_000)
+        val between = model.here!!.point.longitude
+        now += 1_000
+        phone.onFix!!(MapFix(SampleTown.point(440.0, 300.0), 20f))
+        window.advance(MapsModel.FRAME_MILLIS)
+        assertTrue(model.here!!.point.longitude >= between)
+        window.advance(MapsModel.MAX_GLIDE)
+
+        // What lies outside the map is no way to glide, nor is any after a while away.
+        val far = SampleTown.point(4_000.0, 300.0)
+        now += 2_000
+        phone.onFix!!(MapFix(far, 20f))
+        assertEquals(far, model.here?.point)
+        model.pause()
+        model.resume()
+        window.settle()
+        phone.onFix!!(MapFix(SampleTown.point(4_020.0, 300.0), 20f))
+        assertEquals(SampleTown.point(4_020.0, 300.0), model.here?.point)
+    }
+
+    @Test
+    fun whoAskedForLessMotionSeesNoGlide() {
+        val phone = Phone()
+        val opened = open(phone = phone, user = User(PermissionState.Granted))
+        val (window, model) = opened.window to opened.model
+        SystemAppearance.motion = MotionPreference.Reduced
+        try {
+            window.click("locate")
+            window.settle()
+            phone.onFix!!(MapFix(SampleTown.point(400.0, 300.0), 40f))
+            window.loaded()
+            now += 2_000
+            phone.onFix!!(MapFix(SampleTown.point(420.0, 300.0), 40f))
+            assertEquals(SampleTown.point(420.0, 300.0), model.here?.point)
+        } finally {
+            SystemAppearance.motion = MotionPreference.Full
+        }
     }
 
     @Test
@@ -1239,7 +1361,10 @@ class MapsTest {
         val (window, model) = opened.window to opened.model
         val inView = model.camera.tiles(390f, 800f, 19).size
         assertEquals(inView, server.tilesAsked.size)
-        assertTrue(window.shows("No connection to the map server"))
+        // On one line, clear of the scale and of the buttons.
+        val trouble = window.find { it.text == "No connection to the map server" }.single().bounds
+        assertTrue(trouble.y + trouble.height <= window.boundsOf("credit").y, "above the credit")
+        assertTrue(trouble.y >= window.boundsOf("zoom-out").let { it.y + it.height }, "$trouble below the buttons")
         // Rendering alone does not hammer a server that is not there.
         window.loaded()
         assertEquals(inView, server.tilesAsked.size)

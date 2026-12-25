@@ -10,19 +10,25 @@ import dev.kpui.examples.apps.drop
 /**
  * The page where the shape and the colour of all kpui apps are picked ([AppLook]). It wears the
  * look itself, so a tap shows at once what it does; the shapes are drawn each as they are.
+ * [reaches] says for which apps the choice counts, [unpicked] and [unpickedAbout] what they wear
+ * without a colour picked.
  */
-internal fun Div.lookPage() {
+internal fun Div.lookPage(
+    reaches: String = "For all kpui apps and the launcher. Open apps change right away.",
+    unpicked: String = "Each app its own",
+    unpickedAbout: String = "As designed, mostly kpui's green",
+) {
     val palette = theme.palette
     id("look-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(4.px); pb(24.px)
-    text("For all kpui apps and the launcher. Open apps change right away.") {
+    text(reaches) {
         px(24.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
     }
-    title("Shape")
+    heading("Shape")
     div {
         gridCols(3); gap(8.px); mx(16.px); flexNone()
         for (shape in AppShape.entries) shapeTile(shape)
     }
-    title("Colour")
+    heading("Colour")
     div {
         col(); gap(16.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
@@ -30,8 +36,8 @@ internal fun Div.lookPage() {
             onClick { AppLook.choose(null) }
             div {
                 col(); flex1(); minW(0.px)
-                text("Each app its own") { size(15.px) }
-                text("As designed, mostly kpui's green") { size(12.px); color(palette.textMuted) }
+                text(unpicked) { size(15.px) }
+                text(unpickedAbout) { size(12.px); color(palette.textMuted) }
             }
             radio(AppLook.color == null) { AppLook.choose(null) }
         }
@@ -56,7 +62,7 @@ internal fun Div.lookPage() {
             }
         }
     }
-    title("How it looks")
+    heading("How it looks")
     div {
         id("look-sample"); col(); gap(14.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
@@ -84,8 +90,10 @@ internal fun Div.lookPage() {
 // Enough of them that the blend between two is still the hue between them.
 private const val HUE_STOPS = 24
 
-private fun ParentElement.title(words: String) = text(words) {
-    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
+/** What the user picked on the [lookPage], for the row that leads there. */
+internal fun lookSummary(): String = "${AppLook.shape.title} · " + when (val color = AppLook.color) {
+    null -> "Each app its own colour"
+    else -> AppColor.named.firstOrNull { it.second == color }?.first ?: "A colour of your own"
 }
 
 /** One shape to pick: a surface cut with it, in the theme's colour, over its name. */

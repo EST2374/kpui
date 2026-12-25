@@ -92,6 +92,7 @@ class Pager internal constructor(
         onMouseDown(::press)
         onMouseMove(::drag)
         onMouseUp(::release)
+        onPressCancel(::letGo)
     }
 
     override val kind: String get() = "pager"
@@ -105,6 +106,9 @@ class Pager internal constructor(
         super.describe(into)
     }
 
+    // For a press taken back, which comes without an event to say where.
+    private var shownIn: Window? = null
+
     private fun memoryOf(cx: Window): PagerMemory = cx.state(elementId).slot(MEMORY) { PagerMemory() }
 
     // -----------------------------------------------------------------------------------------
@@ -112,6 +116,7 @@ class Pager internal constructor(
     // -----------------------------------------------------------------------------------------
 
     override fun prepare(cx: Window) {
+        shownIn = cx
         val mem = memoryOf(cx)
         val n = max(0, count)
         // The controlled page wins over everything: a change from outside lands here, and so
@@ -239,6 +244,18 @@ class Pager internal constructor(
         }
     }
 
+    // What the press moved before a page's list, or a drag inside the page, took it: a few
+    // points within the slop. Without this the page stayed off its place until the next touch.
+    private fun letGo() {
+        val window = shownIn ?: return
+        val mem = memoryOf(window)
+        if (!mem.dragging) return
+        mem.dragging = false
+        val width = mem.pageWidth
+        if (width.isNaN() || width <= 0f) return
+        settle(window, mem, mem.followedPage, speed = 0f, width)
+    }
+
     private fun release(event: MouseEvent) {
         val mem = memoryOf(event.window)
         if (!mem.dragging) return
@@ -254,21 +271,24 @@ class Pager internal constructor(
             onPageChange?.invoke(target)
             if (onPageChange != null) mem.followedPage = target
         }
-        if (target.toFloat() != mem.position) {
-            mem.settleFrom = mem.position
-            mem.settleTo = target.toFloat()
-            mem.settleStart = event.window.nowNanos()
-            val distance = abs(mem.settleTo - mem.settleFrom) * width
-            val speed = abs(event.velocityX)
-            mem.settleMillis = if (speed > 1f) {
-                // As fast as the finger, eased out from three times its mean speed, as the
-                // launcher's drawer glides; never longer than an unhurried settle.
-                (3_000f * distance / speed).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
-            } else {
-                (MAX_SETTLE_MILLIS * abs(mem.settleTo - mem.settleFrom)).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
-            }
-            event.window.invalidate(elementId)
+        settle(event.window, mem, target, abs(event.velocityX), width)
+    }
+
+    /** Glides to page [target], let go of at [speed] in logical pixels a second. */
+    private fun settle(window: Window, mem: PagerMemory, target: Int, speed: Float, width: Float) {
+        if (target.toFloat() == mem.position) return
+        mem.settleFrom = mem.position
+        mem.settleTo = target.toFloat()
+        mem.settleStart = window.nowNanos()
+        val distance = abs(mem.settleTo - mem.settleFrom) * width
+        mem.settleMillis = if (speed > 1f) {
+            // As fast as the finger, eased out from three times its mean speed, as the
+            // launcher's drawer glides; never longer than an unhurried settle.
+            (3_000f * distance / speed).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
+        } else {
+            (MAX_SETTLE_MILLIS * abs(mem.settleTo - mem.settleFrom)).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
         }
+        window.invalidate(elementId)
     }
 
     // -----------------------------------------------------------------------------------------
