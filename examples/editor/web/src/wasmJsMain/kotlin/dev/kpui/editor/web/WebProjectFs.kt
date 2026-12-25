@@ -119,8 +119,11 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
     /** Has [takeDropped] know what is let go over the page from now on. */
     fun followDrops() = files.followDrops()
 
+    /** Has [takeDropped] know the files of the disk that the installed page is opened with, and calls [arrived] for each time. */
+    fun followLaunches(arrived: () -> Unit) = files.followLaunches(arrived)
+
     /**
-     * The paths of what was let go over the page last: of the first folder, which is a project now,
+     * The paths of what was let go over the page last, or what it was opened with: of the first folder, which is a project now,
      * or else of the files. [copies] is called where they are copied into the browser.
      */
     suspend fun takeDropped(copies: () -> Unit): List<String> {
@@ -136,7 +139,7 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
         for ((name, folder) in folders) {
             if (folder.inBrowser) continue
             val inside = files.within(folder.handle, handle).value() ?: continue
-            if (files.permission(folder.handle, ask = true).text() != "granted") continue
+            if (!mayUse(folder)) continue
             return "/$name/${asText(inside)}"
         }
         val name = dropped?.takeIf { it in folders } ?: freeName(DROPPED).also {
@@ -144,6 +147,13 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
             dropped = it
         }
         return "/$name/${files.putLoose(folders.getValue(name).handle, handle).text()}"
+    }
+
+    // The browser asks only where the user has just done something in the page, which opening a file in the system is not.
+    private suspend fun mayUse(folder: Folder): Boolean = try {
+        files.permission(folder.handle, ask = true).text() == "granted"
+    } catch (failure: BrowserFilesException) {
+        false
     }
 
     private suspend fun copyOfFile(wanted: String, copied: JsAny): String {

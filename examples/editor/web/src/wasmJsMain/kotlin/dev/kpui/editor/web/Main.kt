@@ -34,7 +34,7 @@ import kotlin.js.Promise
  *
  * What needs a program beside it is not here: a terminal, Git, language servers. The page opens
  * without a network once it was open with one ([keepForOffline]), and it can be installed
- * (`manifest.webmanifest`).
+ * (`manifest.webmanifest`): then the system offers it for the files named there ([WebStart.followLaunches]).
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
@@ -61,6 +61,7 @@ fun main() {
             bench.doubleShift = true
             bench.onOpenUrl = ::openAddress
             bench.start(firstPlan(fs, bench, start))
+            start.followLaunches()
             followPage(bench)
             takeKeyboard()
             showMessage(null)
