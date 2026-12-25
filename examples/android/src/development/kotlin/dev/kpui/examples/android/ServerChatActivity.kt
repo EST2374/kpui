@@ -1,59 +1,52 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
+import dev.kpui.android.AndroidNotifications
+import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
-import dev.kpui.examples.messenger.AndroidChatStore
-import dev.kpui.examples.messenger.AppLinkBrowser
-import dev.kpui.examples.messenger.MatrixChats
-import java.io.IOException
 
 /**
  * The chat with the user's own chats on a Matrix server, where [ChatActivity] shows made-up ones.
- * It asks the server for news only while it is on the screen: messages for a closed app come with
- * notifications (MESSENGER-ROADMAP C8).
+ * The chats are the process's ([ServerChats]), which also tells of new messages while this is closed.
  */
 class ServerChatActivity : Activity() {
-    private val browser = AppLinkBrowser("dev.kpui.chat") { address ->
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (e: ActivityNotFoundException) {
-            throw IOException("No browser opens here", e)
-        }
-    }
-    private lateinit var chats: MatrixChats
+    private lateinit var chats: ServerChats
     private lateinit var model: ChatModel
+    private lateinit var view: KpuiView
+    internal val asker = AndroidAsker(this) { view }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        chats = MatrixChats(AndroidDates(this), phoneBackend(this), browser, store = AndroidChatStore(this))
-        model = ChatModel(chats)
-        setKpuiContent { ChatView(model) }
+        chats = ServerChats.of(this)
+        model = chats.model()
+        view = setKpuiContent { ChatView(model) }
+        chats.notifier.onOpen = model::showFromOutside
+        AndroidNotifications.handleIntent(intent)
     }
 
     override fun onStart() {
         super.onStart()
-        chats.resume()
+        chats.shown(this)
     }
 
     override fun onStop() {
-        chats.pause()
+        chats.hidden(this)
         super.onStop()
     }
 
-    // The way back from the browser. In onCreate nobody waits any more: the system ended the app
-    // meanwhile, and the user begins again.
+    // A tap on a notification, or the way back from the browser. The latter not in onCreate:
+    // nobody waits there any more, since the system ended the app meanwhile, and the user begins again.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.dataString?.let(browser::cameBack)
+        if (!AndroidNotifications.handleIntent(intent)) intent.dataString?.let(chats.browser::cameBack)
     }
 
     override fun onDestroy() {
+        chats.notifier.onOpen = null
         model.release()
         super.onDestroy()
     }

@@ -8,10 +8,13 @@ import de.connect2x.trixnity.clientserverapi.model.authentication.IdentifierType
 import de.connect2x.trixnity.clientserverapi.model.authentication.Login
 import de.connect2x.trixnity.clientserverapi.model.authentication.LoginType
 import de.connect2x.trixnity.clientserverapi.model.device.Device
+import de.connect2x.trixnity.clientserverapi.model.push.PusherData
+import de.connect2x.trixnity.clientserverapi.model.push.SetPushers
 import de.connect2x.trixnity.core.ErrorResponse
 import de.connect2x.trixnity.core.MatrixServerException
 import de.connect2x.trixnity.core.model.ProfileField
 import de.connect2x.trixnity.core.model.UserId
+import dev.kpui.backend.Json
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import io.ktor.client.HttpClient
@@ -23,6 +26,7 @@ import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
@@ -133,6 +137,30 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         api.key.getKeys(mapOf(user to setOf(session.deviceId))).getOrThrow().deviceKeys?.get(user)?.get(session.deviceId)?.signed?.keys?.keys.orEmpty().isNotEmpty()
     }
 
+    /**
+     * Where the push server that gave out [endpoint] takes what a Matrix server has to say, or
+     * `null` when it does not. Whether it does it says itself (https://unifiedpush.org/users/gateway/):
+     * an app could name another server for that, but this one is the only one the user has chosen.
+     */
+    suspend fun gateway(endpoint: String): String? {
+        if ("://" !in endpoint) return null
+        val server = endpoint.substringBefore("://") + "://" + endpoint.substringAfter("://").takeWhile { it != '/' && it != '?' }
+        val gateway = (address(server) ?: return null) + "/_matrix/push/v1/notify"
+        val answer = HttpClient(engine) { limits(); followRedirects = false; expectSuccess = false }.use { http ->
+            val got = http.get(gateway)
+            if (got.status.isSuccess()) got.bodyAsText() else return null
+        }
+        val says = runCatching { Json.parseObject(answer)["unifiedpush"] as? Map<*, *> }.getOrNull()
+        return gateway.takeIf { says?.get("gateway") == "matrix" }
+    }
+
+    /** Has the server tell [endpoint], through its [gateway], that something is new, and in which chat, but nothing of what it says. */
+    suspend fun push(session: MatrixSession, endpoint: String, gateway: String, device: String) = open(session) { api ->
+        api.push.setPushers(SetPushers.Request.Set(APP, endpoint, "http", "kpui", device, "en", PusherData(format = "event_id_only", url = gateway))).getOrThrow()
+    }
+
+    suspend fun stopPush(session: MatrixSession, endpoint: String) = open(session) { it.push.setPushers(SetPushers.Request.Remove(APP, endpoint)).getOrThrow() }
+
     suspend fun leave(session: MatrixSession) = open(session) { it.authentication.logout().getOrThrow() }
 
     // Not on the UI's thread: making a client reads what all of Matrix's events look like, which
@@ -167,6 +195,9 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         // Trixnity asks again and again for minutes when a server has had enough. Whoever typed a
         // wrong password a few times should hear that at once.
         private val askOnce: HttpClientConfig<*>.() -> Unit = { install(HttpRequestRetry) { noRetry() } }
+
+        /** What the server calls this app where it pushes to it. */
+        private const val APP = "dev.kpui.chat"
 
         private const val NOT_IN = "The server did not let you in. Try again."
         private const val NO_WAY_ON = "The chat server did not take your kpui account."

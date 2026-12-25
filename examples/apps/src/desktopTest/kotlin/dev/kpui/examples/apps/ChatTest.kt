@@ -2,7 +2,10 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.chat.AlertState
+import dev.kpui.examples.apps.chat.AlertWay
 import dev.kpui.examples.apps.chat.Chat
+import dev.kpui.examples.apps.chat.ChatAlerts
 import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatFilter
 import dev.kpui.examples.apps.chat.ChatModel
@@ -1034,5 +1037,82 @@ class ChatTest {
         assertTrue(model.importDone)
         window.click("import-done")
         assertNull(model.page)
+    }
+
+    @Test
+    fun aNotificationOpensItsChatAsSoonAsThatIsThere() {
+        val all = FakeChatBackend().state.value
+        // As after a start: the chats are still being read.
+        val now = MutableStateFlow(all.copy(chats = emptyList(), chatsKnown = false))
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() { override val state = now })
+        val window = open { ChatView(model) }
+        val chat = all.chats[1]
+        model.showFromOutside(chat.id)
+        window.renderPng()
+        assertNull(model.selectedId)
+        now.value = all
+        window.renderPng()
+        assertEquals(chat.id, model.selectedId)
+        // The next one while that is open, then one that leads to the list.
+        model.showFromOutside(all.chats[0].id)
+        assertEquals(all.chats[0].id, model.selectedId)
+        model.show(ChatTab.You)
+        model.showFromOutside(null)
+        assertNull(model.selectedId)
+        assertEquals(ChatTab.Chats, model.tab)
+    }
+
+    /** Ways for messages to come, as a phone has them. */
+    private class Alerts(vararg ways: AlertWay) : ChatAlerts {
+        override val state = MutableStateFlow(AlertState(ways = ways.toList()))
+        override suspend fun choose(way: AlertWay) = state.update { it.copy(way = way) }
+    }
+
+    @Test
+    fun aPhoneAsksOnceHowMessagesShouldComeWhileTheAppIsClosed() {
+        val alerts = Alerts(AlertWay.Through("org.example.wake", "Wake"), AlertWay.Connection)
+        val model = ChatModel(alerting = alerts)
+        val window = open { ChatView(model) }
+        window.click("change-alerts")
+        window.renderPng()
+        assertTrue(window.shows("Through Wake"))
+        window.clickText("On its own")
+        window.renderPng()
+        assertEquals(AlertWay.Connection, alerts.state.value.way)
+        model.closePage()
+        window.renderPng()
+        assertFalse(window.has("ask-alerts"))
+        window.clickText("You")
+        window.renderPng()
+        assertTrue(window.shows("They come at once"))
+        alerts.state.update { it.copy(trouble = "Your phone does not let the app stay connected.") }
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("Does not work at the moment"))
+        window.click("alerts")
+        window.renderPng()
+        assertTrue(window.shows("does not let the app stay connected"))
+    }
+
+    @Test
+    fun whereMessagesComeByThemselvesNobodyIsAsked() {
+        val window = open()
+        assertFalse(window.has("ask-alerts"))
+        window.clickText("You")
+        window.renderPng()
+        assertFalse(window.has("alerts"))
+    }
+
+    @Test
+    fun whatOthersMaySeeIsRememberedAtTheNextStart() {
+        val settings = SettingsStore.inMemory()
+        val model = ChatModel(settings = settings)
+        assertTrue(model.readTicks)
+        model.readTicks = false
+        model.showsTyping = true
+        val next = ChatModel(settings = settings)
+        assertFalse(next.readTicks)
+        assertTrue(next.showsTyping)
+        assertTrue(next.previews)
     }
 }

@@ -122,6 +122,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     SystemDates, backend(), dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
                     store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
                 ),
+                dev.kpui.Kpui.settings("chat"),
             )
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }

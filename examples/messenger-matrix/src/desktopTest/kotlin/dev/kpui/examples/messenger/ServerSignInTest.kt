@@ -36,8 +36,8 @@ import kotlin.test.assertTrue
  * accounts, here Tuwunel on its own:
  *
  * ```
- * docker run --rm -p 127.0.0.1:18008:8008 -e TUWUNEL_SERVER_NAME=probe.test -e TUWUNEL_DATABASE_PATH=/tmp/db \
- *     -e TUWUNEL_ADDRESS=0.0.0.0 -e TUWUNEL_PORT=8008 -e TUWUNEL_ALLOW_REGISTRATION=true \
+ * docker run --rm --network host -e TUWUNEL_SERVER_NAME=probe.test -e TUWUNEL_DATABASE_PATH=/tmp/db \
+ *     -e TUWUNEL_ADDRESS=127.0.0.1 -e TUWUNEL_PORT=18008 -e TUWUNEL_ALLOW_REGISTRATION=true -e 'TUWUNEL_IP_RANGE_DENYLIST=[]' \
  *     -e TUWUNEL_YES_I_AM_VERY_VERY_SURE_I_WANT_AN_OPEN_REGISTRATION_SERVER_PRONE_TO_ABUSE=true jevolk/tuwunel:v2.1.1
  * KPUI_BACKEND_URL=http://localhost:8080 KPUI_BACKEND_USER=... KPUI_BACKEND_PASSWORD=... \
  *     KPUI_MATRIX_URL=http://localhost:18008 \
@@ -45,7 +45,8 @@ import kotlin.test.assertTrue
  * ```
  *
  * Tuwunel lets one address try only so many passwords. After some runs in a row it answers "Too
- * many tries", until it is started again or some minutes have gone by.
+ * many tries", until it is started again or some minutes have gone by. It runs in the machine's
+ * network and may call it for [ServerPushTest], which is the push server itself.
  */
 class ServerSignInTest {
     private fun named(name: String) = checkNotNull(System.getenv(name)) { "$name is not set, see this class" }

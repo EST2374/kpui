@@ -91,6 +91,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     private val rooms = MutableStateFlow(emptyMap<RoomId, Row>())
     private val kept = MutableStateFlow(emptyMap<RoomId, Kept>())
 
+    /** The rooms as [run] has told of them. */
+    private val toldRooms = MutableStateFlow(emptyMap<RoomId, Row>())
+
     /** The chats and the invites that [run] has told of. */
     private val shown = MutableStateFlow(emptySet<String>() to emptySet<String>())
 
@@ -149,7 +152,23 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             // Chats that are on their way from the store don't wait for the server.
             val waits = now.offline && (known || now.announced == null)
             change { it.copy(chats = chats, invites = invites, people = people, chatsKnown = known, offline = waits) }
+            toldRooms.value = now.rooms
             shown.value = chats.mapTo(HashSet()) { it.id } to invites.mapTo(HashSet()) { it.id }
+        }
+    }
+
+    /** Waits until [run] has told of everything the last answer of the server brought. */
+    suspend fun settled() {
+        for ((id, room) in client.room.getAll().first()) {
+            val now = room.first() ?: continue
+            if (now.membership != Membership.JOIN && now.membership != Membership.INVITE) continue
+            toldRooms.first { all ->
+                when (val row = all[id]) {
+                    is Row.Open -> row.last == now.lastEventId
+                    null -> false
+                    else -> true
+                }
+            }
         }
     }
 

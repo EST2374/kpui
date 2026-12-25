@@ -29,7 +29,7 @@ in the example.
 - [x] C5 Local store and offline use · Depends on: C3
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [ ] C7 Pictures and files · Depends on: C3, K5
-- [ ] C8 Notifications without Google · Depends on: C3, K6
+- [x] C8 Notifications without Google · Depends on: C3, K6
 - [ ] C9 Groups, invites and profiles · Depends on: C3
 - [ ] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
@@ -206,8 +206,8 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
   chat goes on where it stopped, however much was written meanwhile. One room with odd content does
   not take the others with it.
 - On the phone: `ServerChatActivity`, only in the development APK (`:examples:android`) and without
-  an icon; its comment in the manifest says how to start it. It asks the server for news only while
-  it is on the screen (C8 is for the rest). A server's own page leads back through an address of the
+  an icon; its comment in the manifest says how to start it. It asks the server for news while it is
+  on the screen, and otherwise the way the user chose (C8). A server's own page leads back through an address of the
   app's, `dev.kpui.chat:/signed-in/...`, with a random word that nobody else knows.
 - `serverTest` lets two and three made-up people write to each other on a real server
   (`ServerChatsTest`), `ChatLogTest` and `ChatTest` need none.
@@ -300,14 +300,41 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
 
 ### C8 · Notifications without Google
 
-- Android: push through [UnifiedPush](https://unifiedpush.org/). The user's distributor (for
-  example ntfy, self-hosted or in the EU) wakes the app, and a Matrix push gateway forwards
-  notifications to it. Without a distributor the app keeps a foreground sync while the user
-  allows it. No Firebase.
-- Notifications through K6, grouped per chat, with a reply that sends from the notification and
-  "mark as read". Encrypted messages are decrypted on the device for the notification. The
-  server only ever sees that something arrived.
-- Muted chats (the model already has `muted`) do not notify.
+Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a closed app) in
+`examples/apps`, the server's part in `MatrixChats` (`catchUp`, `pushTo`), and Android's in
+`ServerChats`, `UnifiedPush` and `ChatLink`, in the development APK only.
+
+- The user chooses on a page of its own, "While the app is closed", and a row above the chats asks
+  once. Until then, and with "Not at all", messages wait until the app is opened.
+- **Through another app.** With [UnifiedPush](https://unifiedpush.org/) one app, for example ntfy,
+  keeps a connection for all the others and wakes them. The user's homeserver tells the push server,
+  the push server the waking app, and that one kpui, which looks at the homeserver itself, decrypts
+  and posts the notification. This also works when Android has ended the process. The protocol is a
+  few broadcasts, written by hand: its library would bring a cryptography library along for
+  messages kpui does not read.
+- **On its own.** Without such an app a foreground service keeps the sync open. Android wants a
+  silent notification for that. It is there again after a restart of the phone and an update.
+- What the push server learns: that something came, when, in which chat (its id, not its name), how
+  many messages are unread, and an address that stands for this device. Not from whom, and not what
+  (`event_id_only`). What it tells kpui is not looked at, so nobody can say something in its name.
+- Only the push server that the user's waking app uses is told, and only if it says of itself that it
+  takes messages from Matrix servers, as ntfy does. UnifiedPush has a public server for the others;
+  the user has not chosen it, so the app says that it does not work instead.
+- One notification for each chat, with its newest messages, "Reply" and "Mark as read", which work
+  without opening the app, also when it was ended. An answer that could not be sent comes back with its
+  words. Muted chats say nothing, and nothing is said while the app is on the screen. With
+  "Words in notifications" off it only says that somebody wrote. A message that can't be decrypted
+  yet is "New message".
+- The three switches of the "You" page are kept now, on the desktop too.
+- Checked: `ChatNotifierTest` and `PhoneAlertsTest` without a server, `ServerPushTest` with one. By
+  hand on Android 11 and 16 emulators with a real ntfy server and a small waking app in the place of ntfy's:
+  a message, an answer and "Mark as read" with the process ended, a restart, a lost network.
+- Left:
+  - A real phone, with the ntfy app, with the screen off for a night, and what it costs of the battery.
+    Makers of phones end services that Android would leave alone.
+  - A push server beside the homeserver at home: Tuwunel calls no address in its own network unless its
+    `ip_range_denylist` lets it, which is for kpui-backend's settings.
+  - On the desktop messages come while the window is open.
 - Check: phone locked, a message from the desktop arrives as a notification, reply from it.
 
 ### C9 · Groups, invites and profiles
@@ -322,7 +349,7 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
 ### C10 · Privacy and data protection
 
 - What the app sends and to whom, in a short page in the app and in `examples/apps`. Only the
-  user's homeserver, the push gateway the user chose (C8), and the OIDC provider of the server.
+  user's homeserver, the push server the user chose, if any (C8), and the OIDC provider of the server.
   Under the GDPR the homeserver's operator is the controller of what is stored there. The app
   makes it easy to see who that is: the server's name and its privacy policy link (from
   `/.well-known/matrix/support` and the terms the server asks to accept at registration).

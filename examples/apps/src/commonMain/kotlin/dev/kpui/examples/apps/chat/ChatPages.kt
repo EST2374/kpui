@@ -185,6 +185,9 @@ internal class YouView(private val model: ChatModel) : View() {
             section("Chats")
             sheetOfRows {
                 if (model.bringsChats) settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
+                model.alerts?.let { alerts ->
+                    settingRow(AppIcons.Chat, "While the app is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
+                }
                 switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
             }
             div { h(12.px); flexNone() }
@@ -248,6 +251,7 @@ internal class PageView(private val model: ChatModel) : View() {
             ChatPage.Import -> page("Bring old chats along") { importChats(model) }
             ChatPage.Devices -> page("Devices") { devices() }
             ChatPage.Server -> page("Server") { server() }
+            ChatPage.Alerts -> page("Messages for you") { alertWays(model) }
             null -> Unit
         }
     }

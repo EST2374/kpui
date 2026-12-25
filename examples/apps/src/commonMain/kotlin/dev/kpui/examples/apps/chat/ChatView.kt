@@ -153,6 +153,7 @@ class ChatView(
                 }
             }
             if (model.locked != null && forwarding == null && model.search.isBlank()) locked()
+            if (model.asksForAlerts && forwarding == null && model.search.isBlank()) alerts()
             // Somebody who wants to write stands first, and only where the user looks for chats.
             if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
             val chats = model.visibleChats
@@ -175,6 +176,15 @@ class ChatView(
         icon(AppIcons.Lock) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         text("Your messages can't be read on this device yet") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
         button("Unlock", ButtonVariant.Primary) { id("unlock"); h(44.px); px(14.px); flexNone(); onClick { model.showUnlocking() } }
+    }
+
+    /** The user has never said whether, and how, messages should reach them while the app is closed. */
+    private fun ParentElement.alerts() = div {
+        id("ask-alerts")
+        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(ChatIcons.Bell) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text("Messages wait until you open the app") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
+        button("Change") { id("change-alerts"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
     }
 
     private fun ParentElement.invite(invite: Invite) = div {
