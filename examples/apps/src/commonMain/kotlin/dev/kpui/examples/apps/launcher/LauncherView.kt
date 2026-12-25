@@ -136,6 +136,9 @@ private const val LEAST_ICON = 36f
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
 
+/** How tall the row with the drawer's tabs is, where there are work apps. */
+private const val DRAWER_TABS = 44f
+
 /** The same on a phone on its side, where 100 leaves two rows: an icon and its label need 80. */
 private const val DRAWER_ROW_LANDSCAPE = 84f
 
@@ -1511,7 +1514,12 @@ class LauncherView(
             if (!bottomSearch) searchBar()
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
-            drawerPager(room.width, room.height - resultsHeight)
+            // The search looks through all apps, so it has no use for the tabs.
+            val tabs = model.hasWork && model.query.isBlank()
+            if (tabs && !bottomSearch) drawerTabs()
+            if (tabs && model.drawerWork && model.workPaused == true) workIsPaused()
+            else drawerPager(room.width, room.height - resultsHeight - if (tabs) DRAWER_TABS else 0f)
+            if (tabs && bottomSearch) drawerTabs()
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
             model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
@@ -1619,6 +1627,48 @@ class LauncherView(
         }
     }
 
+    /** The user's own apps or the work profile's, which can be paused here. */
+    private fun ParentElement.drawerTabs() = div {
+        id("drawer-tabs")
+        row(); itemsCenter(); h(DRAWER_TABS.px); flexNone(); gap(8.px); px(16.px)
+        // As the search field: under the drop bar where that is at the top, and of no use to a moved app.
+        if (model.dragInDrawer) opacity(0f)
+        div {
+            role(Role.TabList); row(); gap(8.px); flex1()
+            for (work in listOf(false, true)) div {
+                val shown = model.drawerWork == work
+                id(if (work) "work" else "personal"); role(Role.Tab); selected(shown)
+                row(); itemsCenter(); h(36.px); px(16.px); roundedFull(); cursorPointer()
+                if (shown) bg(Color.White.withAlpha(0.22f)) else active { bg(Color.White.withAlpha(0.12f)) }
+                onClick { model.showWork(work) }
+                text(if (work) "Work" else "Personal") {
+                    size(14.px); weight(FontWeight.Medium); color(Color.White.withAlpha(if (shown) 1f else 0.7f))
+                }
+            }
+        }
+        if (model.drawerWork && model.workPaused == false) div {
+            id("pause-work"); role(Role.Button); label("Pause work apps")
+            row(); itemsCenter(); justifyCenter(); size(36.px); roundedFull(); cursorPointer()
+            active { bg(Color.White.withAlpha(0.12f)) }
+            onClick { model.pauseWork(true) }
+            icon(PauseIcon) { size(20.px); stroke(2.2f); color(Color.White.withAlpha(0.8f)) }
+        }
+    }
+
+    /** In place of the work profile's apps while they are paused. */
+    private fun ParentElement.workIsPaused() = div {
+        id("work-paused")
+        flex1(); col(); itemsCenter(); justifyCenter(); gap(16.px); px(32.px)
+        text("Work apps are paused") { size(16.px); color(Color.White) }
+        div {
+            id("resume-work"); role(Role.Button)
+            row(); itemsCenter(); h(44.px); px(24.px); roundedFull(); cursorPointer()
+            bg(Color.White.withAlpha(0.22f)); active { opacity(0.6f) }
+            onClick { model.pauseWork(false) }
+            text("Turn on") { size(15.px); weight(FontWeight.Medium); color(Color.White) }
+        }
+    }
+
     /** The drawer's pages of apps and their dots. */
     private fun ParentElement.drawerPager(width: Float, height: Float) {
         val apps = model.drawerEntries()
@@ -1660,7 +1710,8 @@ class LauncherView(
         var rows by state(1)
 
         override fun render(): Element = div {
-            id("drawer-strip-${model.visits}")
+            // Another strip for each tab: gliding to its first page would go through the other's.
+            id("drawer-strip-${model.visits}-${if (model.drawerWork) "work" else "own"}")
             val current = model.drawerPage.coerceAtMost(count - 1)
             slide(current)
             for (p in 0 until count) {
@@ -1907,12 +1958,14 @@ class LauncherView(
         val count = model.badge(app)
         // Read by its name alone, also in the dock, where no name shows, and not as the letter
         // of a glyph followed by the name.
-        this.label(if (count > 0) "${app.label}, $count new" else app.label)
+        val name = if (app.isWork) "${app.label}, work" else app.label
+        this.label(if (count > 0) "$name, $count new" else name)
 
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
-            appGlyph(app, side)
+            // Paused with its profile: a tap asks whether to turn it on.
+            if (app.isWork && model.workPaused == true) div { opacity(0.45f); appGlyph(app, side) } else appGlyph(app, side)
             if (count > 0) countBadge(count)
         }
         if (label) {
@@ -2489,6 +2542,7 @@ class LauncherView(
         const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
+        const val PauseIcon = "M9 5v14M15 5v14"
         const val PlayIcon = "M8 5l11 7-11 7z"
         const val MinusIcon = "M6 12h12"
         const val CloseIcon = "M6 6l12 12M18 6L6 18"
