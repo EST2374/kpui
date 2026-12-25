@@ -80,6 +80,9 @@ private const val SAVED_ROW = 68f
 /** How many saved routes are offered at first while an end is typed. */
 private const val FEW_SAVED = 3
 
+/** The same for saved places: the saved routes and the last places stay in reach. */
+private const val FEW_PLACES = 5
+
 /** The widest a line's badge gets: on a phone's row the destination keeps as much again. */
 private const val BADGE = 132f
 
@@ -222,6 +225,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     // Whether every saved route is listed under an empty field, not only the newest.
     private var allSaved by state(false)
 
+    // And whether every saved place is.
+    private var allPlaces by state(false)
+
     private val fromFocus = FocusHandle()
     private val toFocus = FocusHandle()
 
@@ -347,15 +353,22 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
         // As in the map's search: what fits the words, the places chosen before first.
         val typed = directions.typed(end)
-        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
-        val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
-        val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
+        val places = model.choiceFor(typed, directions.results.orEmpty())
+        val results = places.results
         val note = directions.searchNote
         val here = model.fix?.point
+        val few = if (typed.isEmpty() && !allPlaces) places.saved.take(FEW_PLACES) else places.saved
+        for (saved in few) {
+            suggestion("suggest-saved-${saved.place.key}", saved.spoken(here), { directions.pick(end, saved.place) }) { savedPlaceRow(saved, here) }
+        }
+        if (few.size < places.saved.size) {
+            button("Show all ${places.saved.size} places", ButtonVariant.Ghost) { id("places-all"); selfStart(); ml(8.px); flexNone(); onClick { allPlaces = true } }
+        }
+        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
         if (typed.isEmpty() && hint) {
             text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
-        for (place in recents) {
+        for (place in places.recents) {
             suggestion("suggest-recent-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = true) }
         }
         for (place in results) {
@@ -561,7 +574,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val kept = directions.keptAt
         when {
             directions.from == null || directions.to == null -> message("Choose where to start and where to go.")
-            directions.waiting -> message("Waiting for the phone to say where it is...")
+            directions.placeRefused -> placeRefused()
+            directions.waiting ->
+                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is...")
             directions.planning && directions.plan == null -> message("Looking for routes...")
         }
         if (note != null) {
@@ -601,6 +616,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         button(if (busy) "Looking..." else label, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
             id(key); onClick { onTap() }
         }
+    }
+
+    private fun Div.placeRefused() {
+        message("Maps may not see where you are. Choose a place to start or go to, or allow your location.")
+        button("Allow location", ButtonVariant.Primary) { id("route-allow-place"); selfStart(); ml(16.px); flexNone(); onClick { directions.allowPlace() } }
     }
 
     private fun Div.message(words: String) = div {

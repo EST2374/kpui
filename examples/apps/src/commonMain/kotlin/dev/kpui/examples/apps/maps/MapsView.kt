@@ -53,6 +53,7 @@ internal object MapsIcons {
     const val Minus = "M5 12h14"
     const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
     const val Pin = "M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 0 0 0-4.6z"
+    const val Work = "M4 8.5h16v11H4zM9 8.5V5h6v3.5M4 13h16M12 12v2"
     const val Recent = "M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v3.5h3.5"
     const val Outside = "M14 4h6v6M20 4l-9 9M10 6H5.5A1.5 1.5 0 0 0 4 7.5v11A1.5 1.5 0 0 0 5.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"
 }
@@ -517,8 +518,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val typed: Boolean,
         val searching: Boolean,
         val note: String?,
-        val results: List<MapPlace>,
-        val recents: List<MapPlace>,
+        val places: PlaceChoice,
         val credit: String?,
     )
 
@@ -602,6 +602,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             searchPanel(size)
             searchBar(size)
         }
+        savePlaceDialog(model)
     }
 
     private fun Div.searchBar(map: Size) = div {
@@ -641,16 +642,16 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.searchPanel(map: Size) {
         val palette = theme.palette
         val typed = model.query.isNotBlank()
-        val recents = if (typed) model.recentsFor(model.query) else model.recents
-        val results = model.results.orEmpty().filter { found -> recents.none { it.same(found) } }
+        val places = model.choiceFor(model.query, model.results.orEmpty())
         val note = model.searchNote
-        val open = model.searchOpen && (model.searching || results.isNotEmpty() || note != null || recents.isNotEmpty())
-        if (open) paneled = Paneled(typed, model.searching, note, results, recents, model.searchCredit)
+        val open = model.searchOpen && (model.searching || note != null || places.count > 0)
+        if (open) paneled = Paneled(typed, model.searching, note, places, model.searchCredit)
         val shown = paneled ?: return
+        val here = model.fix?.point
         val split = DirectionsPanels.split(map.width, map.height)
         // Whose answers these are, as their licence asks: below the places, or after them where every row counts.
         fun Div.credit() {
-            if (shown.results.isEmpty() || shown.credit == null) return
+            if (shown.places.results.isEmpty() || shown.credit == null) return
             text(shown.credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
         }
         div {
@@ -664,14 +665,17 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             drop(16f); bg(palette.surface); shadowLg(); overflowHidden()
             animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
             // The places come while one types: who does not see them hears how many there are.
-            val count = shown.recents.size + shown.results.size
+            val count = shown.places.count
             if (open && shown.typed && count > 0) {
                 div { id("search-count"); absolute(); left(0.px); top(0.px); size(1.px); liveRegion(); readAs(if (count == 1) "1 place" else "$count places") }
             }
             div {
                 id("search-places"); col(); minH(0.px)
                 if (open) overflowYScroll()
-                if (!shown.typed) div {
+                for (saved in shown.places.saved) {
+                    found("saved-place-${saved.place.key}", saved.place, saved.spoken(here), open) { savedPlaceRow(saved, here) }
+                }
+                if (!shown.typed && shown.places.recents.isNotEmpty()) div {
                     row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
                     text("Last places") { size(12.px); color(palette.textMuted) }
                     button("Clear", ButtonVariant.Ghost) {
@@ -683,10 +687,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 }
                 // Keyed by the place, not by its row: an answer that comes while a finger is
                 // down puts another place under it, which the finger did not mean.
-                for (place in shown.recents) found("recent-${place.key}", place, recent = true, open)
-                for (place in shown.results) found("result-${place.key}", place, recent = false, open)
+                for (place in shown.places.recents) {
+                    found("recent-${place.key}", place, place.spoken(here), open) { placeRow(place, here, recent = true) }
+                }
+                for (place in shown.places.results) {
+                    found("result-${place.key}", place, place.spoken(here), open) { placeRow(place, here, recent = false) }
+                }
                 // With places to choose from, the next ones just take their place.
-                val words = shown.note ?: if (shown.searching && shown.results.isEmpty()) "Searching..." else null
+                val words = shown.note ?: if (shown.searching && shown.places.results.isEmpty()) "Searching..." else null
                 if (words != null) {
                     div {
                         flexNone(); liveRegion()
@@ -699,12 +707,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
     }
 
-    private fun Div.found(key: String, place: MapPlace, recent: Boolean, live: Boolean) = div {
+    private fun Div.found(key: String, place: MapPlace, spoken: String, live: Boolean, content: Div.() -> Unit) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone()
         if (live) {
             id(key); cursorPointer()
-            role(Role.Button); label(place.spoken(model.fix?.point))
+            role(Role.Button); label(spoken)
             hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
             active { bg(palette.surfacePressed) }
             onClick { event ->
@@ -713,7 +721,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 model.choose(place)
             }
         }
-        placeRow(place, model.fix?.point, recent)
+        content()
     }
 
     private fun Div.buttons(zoom: Boolean, locate: Boolean) = div {
@@ -860,9 +868,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     flex1(); minW(0.px); liveRegion()
                     text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 }
+                if (open) placeStar(model, place, cardDrag)
                 if (open) placeClose(model, cardDrag)
             }
-            if (place.detail.isNotEmpty()) text(place.detail) { size(13.px); color(palette.textMuted); ellipsis() }
+            val saved = model.savedPlaces.of(place)?.title?.takeIf { it != place.name }
+            val detail = listOfNotNull(saved, place.detail.ifEmpty { null }).joinToString(" · ")
+            if (detail.isNotEmpty()) text(detail) { size(13.px); color(palette.textMuted); ellipsis() }
             // A place with a name also says where it is; a pin's detail already does.
             if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
             div { flex1() }

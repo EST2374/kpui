@@ -4,6 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.TimePart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalTime
@@ -110,6 +111,19 @@ class Directions internal constructor(
     var waiting: Boolean by state(false)
         private set
 
+    /** Whether the phone takes its time to say so: its location may be switched off. */
+    var waitingLong: Boolean by state(false)
+        private set
+
+    /**
+     * Whether the user was asked for the phone's place and did not give it, or closed the
+     * question: the route from there is not looked for until [allowPlace] asks once more.
+     */
+    var placeRefused: Boolean by state(false)
+        private set
+
+    private var patience: Job? = null
+
     /** The routes found last; kept when a newer question finds no answer. */
     var plan: RoutePlan? by state(null)
         private set
@@ -186,6 +200,9 @@ class Directions internal constructor(
 
     // The place without a name that typing took out of its field, until something else is chosen.
     private var typedOver: Pair<RouteEnd, MapPlace>? = null
+
+    // The place a field held before something else was typed there: the other end's, should the two change sides.
+    private var replaced: Pair<RouteEnd, MapPlace>? = null
     private var answeredAt = 0L
 
     // -----------------------------------------------------------------------------------------
@@ -203,6 +220,7 @@ class Directions internal constructor(
         collapsed = false
         chosen = null
         expanded = emptySet()
+        placeRefused = false
         if (destination != null) setEnd(RouteEnd.To, destination)
         if (from == null && maps.canLocate) setEnd(RouteEnd.From, HERE)
         editing = when {
@@ -228,7 +246,7 @@ class Directions internal constructor(
         planJob?.cancel()
         finder.stop()
         planning = false
-        waiting = false
+        stopWaiting()
     }
 
     /** The field of [end] took the focus: its suggestions show. */
@@ -276,6 +294,7 @@ class Directions internal constructor(
             unnamed(end)?.let { typedOver = end to it }
             if (end == RouteEnd.From) fromText = text else toText = text
             if (place != null && text != place.name) {
+                replaced = end to place
                 if (end == RouteEnd.From) from = null else to = null
             }
         }
@@ -295,8 +314,14 @@ class Directions internal constructor(
         finder.submit(words)
     }
 
-    /** Takes [place] as [end] and looks for routes once both ends are there. */
+    /**
+     * Takes [place] as [end] and looks for routes once both ends are there. A place that is the
+     * other end already changes sides, and that end becomes what [end] was: whoever chooses
+     * "Your location" as the destination wants to go home, not nowhere.
+     */
     fun pick(end: RouteEnd, place: MapPlace) {
+        val other = if (end == RouteEnd.From) RouteEnd.To else RouteEnd.From
+        if (placeOf(other)?.same(place) == true) setEnd(other, placeOf(end) ?: replaced?.takeIf { it.first == end }?.second)
         setEnd(end, place)
         if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) maps.remember(place)
         editing = null
@@ -305,7 +330,10 @@ class Directions internal constructor(
     }
 
     /** The phone's place as [end]. */
-    fun useHere(end: RouteEnd) = pick(end, HERE)
+    fun useHere(end: RouteEnd) {
+        placeRefused = false
+        pick(end, HERE)
+    }
 
     /** A point pressed on the map as the end being typed, or as the destination. */
     fun pickOnMap(point: GeoPoint) = pick(editing ?: RouteEnd.To, MapPlace("Point on the map", point.label(), point, kind = PlaceKind.Pin))
@@ -323,14 +351,18 @@ class Directions internal constructor(
         plan()
     }
 
-    private fun setEnd(end: RouteEnd, place: MapPlace) {
+    private fun placeOf(end: RouteEnd): MapPlace? = if (end == RouteEnd.From) from else to
+
+    private fun setEnd(end: RouteEnd, place: MapPlace?) {
         if (typedOver?.first == end) typedOver = null
+        if (replaced?.first == end) replaced = null
+        val text = place?.name.orEmpty()
         if (end == RouteEnd.From) {
             from = place
-            fromText = place.name
+            fromText = text
         } else {
             to = place
-            toText = place.name
+            toText = text
         }
     }
 
@@ -426,12 +458,12 @@ class Directions internal constructor(
         }
         val here = maps.fix?.point
         if ((start.kind == PlaceKind.Here || end.kind == PlaceKind.Here) && here == null) {
-            waiting = true
-            note = null
-            maps.locate()
+            // Once refused, a change of the time or of the way to travel does not ask again.
+            if (!placeRefused) awaitPlace(openSettings = false)
             return
         }
-        waiting = false
+        stopWaiting()
+        placeRefused = false
         val request = RouteRequest(
             if (start.kind == PlaceKind.Here) here!! else start.point,
             if (end.kind == PlaceKind.Here) here!! else end.point,
@@ -478,9 +510,41 @@ class Directions internal constructor(
         if (plan != null && keptAt == null) keptAt = answeredAt
     }
 
+    // Asks for the phone's place, and is patient with it for a while.
+    private fun awaitPlace(openSettings: Boolean) {
+        note = null
+        waiting = true
+        waitingLong = false
+        patience?.cancel()
+        patience = launch {
+            delay(PATIENCE_MILLIS)
+            waitingLong = true
+        }
+        maps.locate(openSettings)
+    }
+
+    private fun stopWaiting() {
+        waiting = false
+        waitingLong = false
+        patience?.cancel()
+    }
+
     /** The phone said where it is: a route that waited for it is looked for now. */
     internal fun placeKnown() {
-        if (waiting) plan()
+        if (waiting || placeRefused) plan()
+    }
+
+    /** The phone may not say where it is: nothing waits for it any longer. */
+    internal fun placeDenied() {
+        if (!waiting) return
+        stopWaiting()
+        placeRefused = true
+    }
+
+    /** Asks for the phone's place once more; refused for good, in the app's page of the settings. */
+    fun allowPlace() {
+        placeRefused = false
+        awaitPlace(openSettings = true)
     }
 
     /** Whether there are connections before the ones listed to ask for. */
@@ -585,7 +649,8 @@ class Directions internal constructor(
         val saved = maps.savedRoutes.read(id) ?: return maps.savedRoutes.remove(id)
         planJob?.cancel()
         planning = false
-        waiting = false
+        stopWaiting()
+        placeRefused = false
         finder.clear()
         val route = if (saved.route.direct) saved.route.startingAt(clock()) else saved.route
         // Another search from here looks at the time the route has, not at the one it was found at.
@@ -817,6 +882,9 @@ class Directions internal constructor(
 
         /** How old the list of routes may be when a journey is left for it. */
         const val OLD_MILLIS = 5 * 60_000L
+
+        /** How long the phone may take to say where it is before the user hears that it is late. */
+        const val PATIENCE_MILLIS = 15_000L
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

@@ -30,6 +30,8 @@ class Departure(
     val alerts: List<ServiceAlert> = emptyList(),
     /** The server's name for the run of the vehicle on that day, to ask for its way ([RouteSource.trip]). */
     val trip: String? = null,
+    /** The railway's number of the train, which tells two of the same line apart; `null` for what has none. */
+    val number: String? = null,
     lineColor: Color? = null,
     lineText: Color? = null,
 ) {

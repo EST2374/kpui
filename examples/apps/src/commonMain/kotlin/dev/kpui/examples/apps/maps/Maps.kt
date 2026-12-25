@@ -310,9 +310,14 @@ data class MapPlace(
         name == other.name && abs(point.latitude - other.point.latitude) < SAME && abs(point.longitude - other.point.longitude) < SAME
 
     /** One line for the settings; the box and the lines are not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
-    internal fun line(): String =
-        (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
-            .joinToString("\t")
+    internal fun line(): String {
+        val mark = when (kind) {
+            PlaceKind.Stop -> STOP
+            PlaceKind.Pin -> PIN
+            else -> null
+        }
+        return listOfNotNull(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString(), mark).joinToString("\t")
+    }
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
@@ -328,6 +333,9 @@ data class MapPlace(
     companion object {
         // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
         private const val STOP = "stop"
+
+        // And that of a point on the map, which only the saved places keep.
+        private const val PIN = "pin"
 
         // Some 200 metres, in degrees.
         private const val SAME = 0.002
@@ -345,7 +353,11 @@ data class MapPlace(
             if (parts.size < 4) return null
             val latitude = parts[2].toDoubleOrNull() ?: return null
             val longitude = parts[3].toDoubleOrNull() ?: return null
-            val kind = if (parts.getOrNull(4) == STOP) PlaceKind.Stop else PlaceKind.Found
+            val kind = when (parts.getOrNull(4)) {
+                STOP -> PlaceKind.Stop
+                PIN -> PlaceKind.Pin
+                else -> PlaceKind.Found
+            }
             return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude), kind = kind)
         }
     }
