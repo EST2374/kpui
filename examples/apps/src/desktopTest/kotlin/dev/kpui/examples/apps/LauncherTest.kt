@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.IconSize
@@ -61,6 +62,21 @@ class LauncherTest {
         model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" })
         host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
         host.renderPng()
+    }
+
+    @Test
+    fun aTwelveHourClockStaysOnOneLine() {
+        for ((name, time) in listOf("english" to "12:28 PM", "korean" to "오후 12:28")) {
+            host.dispose()
+            model = LauncherModel(catalog, LauncherClock { time to "Wednesday, December 2" })
+            model.changeSettings { it.copy(clockSize = ClockSize.Large) }
+            host = HeadlessWindow(360, 780, clock = VirtualClock()) { LauncherView(model) }
+            java.io.File("build/launcher").mkdirs()
+            java.io.File("build/launcher/twelve-hours-$name.png").writeBytes(host.renderPng())
+            assertTrue(window.shows("12:28"))
+            val clock = host.boundsOf("time")
+            assertTrue(clock.height < 125f && clock.width < 340f, "$clock")
+        }
     }
 
     @AfterTest
