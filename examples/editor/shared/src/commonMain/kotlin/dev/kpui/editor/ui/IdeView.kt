@@ -45,6 +45,16 @@ import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.RunCommands
 import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.debug.Breakpoints
+import dev.kpui.editor.model.debug.ByteLinks
+import dev.kpui.editor.model.debug.DebugCommands
+import dev.kpui.editor.model.debug.DebugFile
+import dev.kpui.editor.model.debug.DebugFrame
+import dev.kpui.editor.model.debug.DebugState
+import dev.kpui.editor.model.debug.DebugStep
+import dev.kpui.editor.model.debug.DebugValue
+import dev.kpui.editor.model.debug.InlineValues
+import dev.kpui.editor.model.linesOf
 import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.RunTarget
 import dev.kpui.editor.model.TestResult
@@ -270,6 +280,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var terminals: TerminalTool? by state(null)
         private set
 
+    /** Connects to the programs that are debugged; `null` leaves the debugger out. Set before the view shows, with [shells]. */
+    var links: ByteLinks? by state(null)
+
+    /** The debugger's tool window, from the first program that was debugged on. */
+    var debug: DebugTool? by state(null)
+        private set
+
     /** How tall the tool window under the editors is; its divider changes it. */
     var bottomHeight: Float by state(220f)
 
@@ -332,6 +349,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // The marked lines of the files that have no editor; an open file's go along with its text.
     private val closedBookmarks = HashMap<String, List<Bookmark>>()
+
+    // As [closedBookmarks], where a debugged program stops.
+    private val closedBreakpoints = HashMap<String, List<Bookmark>>()
     private val status = StatusBar()
     private var indexStale = true
 
@@ -806,7 +826,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val line = rope.lineOf(head)
             carets[path] = IdeSession.Caret(line, head - rope.lineStart(line))
         }
-        return IdeSession(root, paths, files.activePath, carets, runs, bookmarks().groupBy({ it.path }, { it.mark }))
+        return IdeSession(root, paths, files.activePath, carets, runs, bookmarks().groupBy({ it.path }, { it.mark }), breakpoints())
     }
 
     /** The undo histories of the open files that have one, by path, to [restore] after a restart. */
@@ -822,6 +842,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun restore(session: IdeSession, histories: Map<String, String> = emptyMap()) {
         closedBookmarks.putAll(session.bookmarks)
+        if (links != null) closedBreakpoints.putAll(session.breakpoints)
         for (path in session.files) {
             open(path)
             histories[path]?.let { editors[path]?.restoreHistory(it) }
@@ -927,6 +948,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 apply(settings, editor)
                 editor.open(path)
                 closedBookmarks.remove(path)?.let { editor.restoreBookmarks(it) }
+                closedBreakpoints.remove(path)?.let { editor.restoreBreakpoints(it) }
             }
         }
         watchOpenFiles()
@@ -946,6 +968,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.fileName = PathText.name(path)
         if (shells != null) editor.code.onRun = { place -> run(path, place) }
         editor.code.testStates = testStates[path].orEmpty()
+        val debugs = shells != null && links != null && Breakpoints.areIn(PathText.name(path))
+        editor.code.takesBreakpoints = debugs
+        editor.code.onDebug = if (debugs) { place -> debug(path, place) } else null
+        editor.code.onBreakpoints = { breakpointsChanged() }
+        editor.code.valueOf = { name -> if (heldIn == path) debug?.valueOf(name) else null }
+        showBound(path, editor)
+        showHeld(path, editor)
         editor.code.projectImports = { projectImports(path) }
     }
 
@@ -1108,6 +1137,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val path = files.close(index) ?: return
         val editor = editors.remove(path)
         editor?.bookmarks()?.takeIf { it.isNotEmpty() }?.let { closedBookmarks[path] = it }
+        editor?.breakpoints()?.takeIf { it.isNotEmpty() }?.let { closedBreakpoints[path] = it }
         editor?.giveUp()
         editor?.disconnect()
         watchOpenFiles()
@@ -1395,8 +1425,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         watchOpenFiles()
         history.moved(from, to)
         recent.moved(from, to)
-        for (path in closedBookmarks.keys.toList()) {
-            PathText.moved(path, from, to)?.let { now -> closedBookmarks.remove(path)?.let { closedBookmarks[now] = it } }
+        pathsOf.clear()
+        for (closed in listOf(closedBookmarks, closedBreakpoints)) for (path in closed.keys.toList()) {
+            PathText.moved(path, from, to)?.let { now -> closed.remove(path)?.let { closed[now] = it } }
         }
         selected = selected?.let { PathText.moved(it, from, to) ?: it }
         tabsChanged++
@@ -1427,7 +1458,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             history.forget(path)
             recent.remove(path)
-            closedBookmarks.keys.removeAll { it == path || PathText.isInside(it, path) }
+            for (closed in listOf(closedBookmarks, closedBreakpoints)) closed.keys.removeAll { it == path || PathText.isInside(it, path) }
             val parent = PathText.parent(path) ?: root
             selected = files.activePath ?: parent.takeIf { PathText.isInside(it, root) }
             tree.forget(path)
@@ -2105,6 +2136,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     onAction<RunAgain> { runAgain() }
                     onAction<RunAtCaret> { runAtCaret() }
                     onAction<EditRun> { editRun() }
+                    if (links != null) handleDebugging(this)
                     // Without it the key is the terminal's, and the menu's entry is grey.
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
                 }
@@ -2487,6 +2519,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val managesFiles = fs.managesFiles
         val hasGit = gitStatus != null
         val hasShells = shells != null
+        val debugs = hasShells && links != null
         val commitsHere = fs.git?.commits == true
         val annotated = activeEditor?.code?.authors != null
         val started = runs
@@ -2591,6 +2624,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(RunAtCaret, mnemonic = 'c')
                 action(EditRun, mnemonic = 'e')
                 action(StopRun, mnemonic = 's')
+                if (debugs) {
+                    separator()
+                    action(DebugAgain, label = if (last == null) "Debug" else "Debug ${last.name}", mnemonic = 'd')
+                    action(DebugAtCaret, mnemonic = 'b')
+                    action(ResumeProgram, mnemonic = 'p')
+                    action(PauseProgram, mnemonic = 'a')
+                    action(StepOver, mnemonic = 'o')
+                    action(StepInto, mnemonic = 'i')
+                    action(StepOut, mnemonic = 'u')
+                    action(RunToCursor, mnemonic = 't')
+                    action(ShowHeldLine, mnemonic = 'w')
+                    separator()
+                    action(EditAction(EditCommand.ToggleBreakpoint), mnemonic = 'k')
+                    action(ClearBreakpoints, mnemonic = 'm')
+                }
                 if (started.size > 1) {
                     separator()
                     for (target in started.drop(1)) item(target.name) { run(target) }
@@ -2620,6 +2668,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (hasShells) {
                 val what = last?.name ?: "what is at the caret"
                 barAction(this, "Run $what", keysOf(RunAgain), RUN_ICON, CodeColors.forTheme(theme).addedName) { runAgain() }
+                if (debugs) barAction(this, "Debug $what", keysOf(DebugAgain), DEBUG_ICON, CodeColors.forTheme(theme).addedName) { debugAgain() }
                 barAction(this, if (stoppable == null) "Stop" else "Stop ${stoppable.name}", keysOf(StopRun), STOP_ICON, if (stoppable == null) null else palette.danger) { terminals?.stop() }
             }
             div {
@@ -2801,10 +2850,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
+                if (debug != null) bottomTab(this, "Debug", tool == BottomTool.Debug) { bottomTool = BottomTool.Debug }
                 if (tool == BottomTool.Terminal) terminalTabs(this)
                 spacer()
                 val summary = when (tool) {
-                    BottomTool.Terminal, BottomTool.Log -> ""
+                    BottomTool.Terminal, BottomTool.Log, BottomTool.Debug -> ""
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -2830,6 +2880,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             when (tool) {
                 BottomTool.Terminal -> terminals?.let { child(it) }
                 BottomTool.Log -> log?.let { child(it) }
+                BottomTool.Debug -> debug?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
                 BottomTool.Find -> findPanel(this)
@@ -2887,6 +2938,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onTestsDone = { target, results -> noteTests(target, results) }
             // A push writes deep in Git's folder, where nobody watches.
             it.onEnded = { followGit() }
+            // One that is held at a line would not hear that it is to end.
+            it.onStopping = { target -> if (target === debugged) debug?.leave() }
             terminals = it
         }
     }
@@ -3055,6 +3108,207 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun runAgain() {
         val last = runs.firstOrNull()
         if (last != null) run(last) else runAtCaret()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The debugger
+    // -----------------------------------------------------------------------------------------
+
+    // The program that is debugged, as the terminal runs it.
+    private var debugged: RunTarget? = null
+
+    // The path of each file that the program names: those with breakpoints, and those it was held in.
+    private val pathsOf = HashMap<DebugFile, String>()
+
+    // The file that shows where the program is held, and how.
+    private var heldIn: String? = null
+    private var heldAt: CodeView.Held? = null
+
+    // Where the program should stop once, for Run to Cursor.
+    private var stopOnce: Pair<String, Int>? = null
+
+    /** The lines at which a debugged program stops, by file; those of files without an editor as they were last seen. */
+    fun breakpoints(): Map<String, List<Bookmark>> =
+        (closedBreakpoints + editors.mapValues { (_, editor) -> editor.breakpoints() }).filterValues { it.isNotEmpty() }
+
+    /** Starts [target] as [run] does, to be debugged: it stops at the breakpoints. */
+    fun debug(target: RunTarget) {
+        val tool = terminalTool() ?: return
+        val links = links ?: return
+        val command = DebugCommands.of(target.command)
+        if (command == null) {
+            activeEditor?.code?.say("Only programs and tests on the JVM can be debugged")
+            return
+        }
+        val debugger = debug ?: DebugTool(links).also {
+            it.onShow = { frame, values -> launch { showFrame(frame, values) } }
+            it.onGone = { hold(null, null) }
+            it.onHeld = { bottomTool = BottomTool.Debug }
+            it.onBound = { for ((path, editor) in editors) showBound(path, editor) }
+            it.onStop = { terminals?.stop() }
+            debug = it
+        }
+        runs = (listOf(target) + runs.filterNot { it.isSame(target) }).take(RUNS_KEPT)
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            // Two programs would wait for the debugger at the same port.
+            debugged?.let { before -> tool.tabs.firstOrNull { it.target === before } }?.let { tool.end(it) }
+            val started = target.copy(command = command)
+            debugged = started
+            stopOnce = null
+            bottomTool = BottomTool.Terminal
+            tool.run(started)
+            val tab = tool.tabs.firstOrNull { it.target === started }
+            debugger.attach(target.name, { tab != null && tool.isRunning(tab) }) { linesToStopAt() }
+        }
+    }
+
+    /** Debugs [place] of the file at [path], as [run] starts it. */
+    fun debug(path: String, place: RunPlace) {
+        launch { targetOf(path, place)?.let { debug(it) } }
+    }
+
+    /** Debugs what the caret is in: a test, a class of tests, or the file's program. */
+    fun debugAtCaret() {
+        val editor = activeEditor ?: return
+        val path = files.activePath ?: return
+        val place = editor.code.runPlaceAtCaret()
+        if (place != null) debug(path, place) else editor.code.say("Nothing to debug here: no main function and no test")
+    }
+
+    /** Debugs what was started last, or what the caret is in. */
+    fun debugAgain() {
+        val last = runs.firstOrNull()
+        if (last != null) debug(last) else debugAtCaret()
+    }
+
+    /** Lets the held program go on until it comes to the caret's line. */
+    fun runToCursor() {
+        val path = files.activePath ?: return
+        val code = editors[path]?.code ?: return
+        val tool = debug?.takeIf { it.isHeld } ?: return
+        stopOnce = path to code.document.rope.lineOf(code.document.primary.head)
+        launch { tool.resume(linesToStopAt()) }
+    }
+
+    /** Takes the breakpoints out of all files. */
+    fun clearBreakpoints() {
+        closedBreakpoints.clear()
+        for (editor in editors.values) if (editor.breakpoints().isNotEmpty()) editor.restoreBreakpoints(emptyList())
+        breakpointsChanged()
+    }
+
+    private fun handleDebugging(box: Div) {
+        val tool = debug
+        val state = tool?.state
+        box.apply {
+            onAction<DebugAgain> { debugAgain() }
+            onAction<DebugAtCaret> { debugAtCaret() }
+            onAction<ClearBreakpoints> { clearBreakpoints() }
+            if (tool == null) return@apply
+            // Without a program that is held the keys are the editor's, and the menu's entries are grey.
+            if (state == DebugState.Running) onAction<PauseProgram> { tool.pause() }
+            if (state != DebugState.Paused) return@apply
+            onAction<ResumeProgram> { tool.resume() }
+            onAction<StepOver> { tool.step(DebugStep.Over) }
+            onAction<StepInto> { tool.step(DebugStep.Into) }
+            onAction<StepOut> { tool.step(DebugStep.Out) }
+            onAction<RunToCursor> { runToCursor() }
+            onAction<ShowHeldLine> { showHeldLine() }
+        }
+    }
+
+    private fun breakpointsChanged() {
+        val tool = debug?.takeIf { it.state != null } ?: return
+        launch { tool.stopAt(linesToStopAt()) }
+    }
+
+    // Where the program is to stop, as it names files: by their name and package.
+    private suspend fun linesToStopAt(): Map<DebugFile, Set<Int>> {
+        val out = HashMap<DebugFile, Set<Int>>()
+        suspend fun add(path: String, lines: (Rope) -> Collection<Int>) {
+            val rope = textOf(path) ?: return
+            val file = Breakpoints.fileOf(PathText.name(path), rope)
+            pathsOf[file] = path
+            out[file] = out[file].orEmpty() + lines(rope)
+        }
+        for ((path, marks) in breakpoints()) add(path) { linesOf(marks, it) }
+        stopOnce?.let { (path, line) -> add(path) { listOf(line) } }
+        return out
+    }
+
+    private fun showBound(path: String, editor: EditorView) {
+        val tool = debug
+        val all = tool?.bound
+        // While the program is only being built nobody can say what it has.
+        editor.code.boundBreakpoints = if (all == null || tool.state == DebugState.Connecting) null
+        else all.entries.firstOrNull { pathsOf[it.key] == path }?.value ?: emptySet()
+    }
+
+    private fun showHeld(path: String, editor: EditorView) {
+        editor.code.held = heldAt.takeIf { heldIn == path }
+    }
+
+    private fun hold(path: String?, held: CodeView.Held?) {
+        heldIn = path
+        heldAt = held
+        for ((each, editor) in editors) showHeld(each, editor)
+    }
+
+    /** Goes back to the line at which the program is held. */
+    fun showHeldLine() {
+        val path = heldIn ?: return
+        val line = heldAt?.line ?: return
+        goToHeld(path, line)
+    }
+
+    private fun goToHeld(path: String, line: Int) {
+        if (files.activePath != path) {
+            currentPlace()?.let { history.jumped(it, Place(path)) }
+            open(path, record = false)
+        }
+        val at = LspPosition(line, 0)
+        editors[path]?.reveal(LspRange(at, at))
+        focusCode()
+    }
+
+    // Shows the line of [frame] in its file, if it is one of the project's, with what its variables are behind the lines.
+    private suspend fun showFrame(frame: DebugFrame, values: List<DebugValue>) {
+        val path = frame.file?.takeIf { frame.line >= 0 }?.let { pathOf(it) }
+        // Meanwhile it may have gone on.
+        if (debug?.frame !== frame) return
+        if (path == null) return hold(null, null)
+        if (stopOnce != null) {
+            stopOnce = null
+            breakpointsChanged()
+        }
+        if (values.isEmpty()) {
+            hold(path, CodeView.Held(frame.line))
+            return goToHeld(path, frame.line)
+        }
+        settled(listOf(path))
+        val rope = editors[path]?.code?.document?.rope ?: return
+        if (debug?.frame !== frame || frame.firstLine < 0) return
+        val lines = Highlighter(rope, Tokenizer.forFile(PathText.name(path)))
+        hold(path, CodeView.Held(frame.line, InlineValues.beside(rope, lines, frame.firstLine, frame.line, values.associate { it.name to it.text })))
+    }
+
+    // Where the project has [file]: by its name, and of several so called by the package.
+    private suspend fun pathOf(file: DebugFile): String? {
+        pathsOf[file]?.let { return it }
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        val folder = file.inPackage.replace('.', '/')
+        val named = index.files.filter { it.name == file.name }.sortedByDescending { PathText.parent(it.path).orEmpty().endsWith(folder) }
+        for (candidate in named) {
+            val rope = textOf(candidate.path) ?: continue
+            if (Breakpoints.fileOf(file.name, rope) == file) return candidate.path.also { pathsOf[file] = it }
+        }
+        return null
     }
 
     // What runs in it goes on. The keys go back to the code.
@@ -4273,13 +4527,14 @@ private const val RUNS_KEPT = 8
 
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
 private const val RUN_ICON = "M8 5v14l11-7z"
+private const val DEBUG_ICON = "M8.5 9a3.5 3.5 0 0 1 7 0M7 9h10v5a5 5 0 0 1-10 0zM12 12v7M4 7l3 3M20 7l-3 3M3 14h4M21 14h-4M5 20l3-3M19 20l-3-3"
 private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
 private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Find, Log, Terminal }
+enum class BottomTool { Problems, Usages, Find, Log, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

@@ -40,6 +40,7 @@ import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.RunKind
 import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.debug.Breakpoints
 import dev.kpui.editor.model.RunPlaces
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
@@ -127,6 +128,10 @@ class CodeColors(
     val untrackedName: Color = rgb(0xA4502A),
     /** The ribbon beside a marked line. */
     val bookmark: Color = rgb(0x3B5A99),
+    /** The dot beside a line at which a debugged program stops. */
+    val breakpoint: Color = rgb(0xD1453B),
+    /** Behind the line at which it is held. */
+    val held: Color = Color(0x4C3B7FC4),
 ) {
     /** The colour of the name of a file that differs from the last commit by [change]. */
     fun of(change: GitChange): Color = when (change) {
@@ -181,7 +186,7 @@ class CodeColors(
             fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
             added = rgb(0x4E8F64), changed = rgb(0x4B7DB5), removed = rgb(0x7D838C),
             changedName = rgb(0x7CB0E8), addedName = rgb(0x6CC894), untrackedName = rgb(0xE0946E),
-            bookmark = rgb(0xA3B4E8),
+            bookmark = rgb(0xA3B4E8), breakpoint = rgb(0xE0655B), held = Color(0x664B7DB5),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -433,6 +438,37 @@ class CodeView : View() {
      */
     var onRun: ((RunPlace) -> Unit)? by state(null)
 
+    /** As [onRun], but the program stops at the breakpoints; `null` where nobody can debug it. */
+    var onDebug: ((RunPlace) -> Unit)? by state(null)
+
+    /** Has the file's lines take breakpoints: a click on a number sets or removes one. */
+    var takesBreakpoints: Boolean by state(false)
+
+    /** Called when the file has other breakpoints than before. */
+    var onBreakpoints: (() -> Unit)? = null
+
+    /** The breakpoints that a running program has found the code of; the others show hollow. `null` while none runs. */
+    var boundBreakpoints: Set<Int>? by state(null)
+
+    /** The line at which a debugged program is held in this file, and what the variables in each line are. */
+    class Held(val line: Int, val values: Map<Int, String> = emptyMap())
+
+    /** See [Held]; `null` while no program is held here. */
+    var held: Held? by state(null)
+
+    /** What the variable called so is in the program that is held, for the card under the pointer. */
+    var valueOf: suspend (name: String) -> String? = { null }
+
+    /** Sets a breakpoint at [line], or at the next that has code, or takes the one there away. */
+    fun toggleBreakpoint(line: Int) {
+        if (!takesBreakpoints) return
+        val doc = document
+        val at = if (line in doc.breakpoints) line else Breakpoints.lineFor(doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at")
+        doc.toggleBreakpoint(at)
+        refresh()
+        onBreakpoints?.invoke()
+    }
+
     /** What the file is called: the language of what [onRun] starts comes from it. */
     var fileName: String by state("")
 
@@ -505,7 +541,7 @@ class CodeView : View() {
     private class Spot(val x: Float, var row: Int)
 
     // The card over the code with the problems and the server's hover text at a place, or a note.
-    private class HoverCard(val at: Spot, val diagnostics: List<Diagnostic>, val text: String?)
+    private class HoverCard(val at: Spot, val diagnostics: List<Diagnostic>, val text: String?, val value: String? = null)
 
     private var hoverCard: HoverCard? by state(null)
 
@@ -810,6 +846,7 @@ class CodeView : View() {
             EditCommand.PreviousChange -> goToChange(forward = false)
             EditCommand.RollbackLines -> rollbackLines()
             EditCommand.ToggleBookmark -> doc.toggleBookmark(doc.rope.lineOf(doc.primary.head))
+            EditCommand.ToggleBreakpoint -> return toggleBreakpoint(doc.rope.lineOf(doc.primary.head))
         }
         refresh(reveal = true)
     }
@@ -1017,6 +1054,10 @@ class CodeView : View() {
         val overlaid = Tokens()
         val changed = lineChanges()
         val bookmarks = doc.bookmarks
+        val stopping = takesBreakpoints
+        val breakpoints = if (stopping) doc.breakpoints else emptyList()
+        val bound = boundBreakpoints
+        val heldAt = held
         val open = conflicts()
         val here = conflictAtCaret()
         val runs = onRun
@@ -1057,6 +1098,7 @@ class CodeView : View() {
                 // The caret's line stays in its side's colour: whose it is matters more there.
                 val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
                 val behind = when {
+                    heldAt != null && line == heldAt.line -> colors.held
                     fight != null -> conflictColor(fight, line, fight === here, colors)
                     hasFocus && marks.carets.isNotEmpty() -> colors.currentLine
                     else -> null
@@ -1077,7 +1119,9 @@ class CodeView : View() {
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 val place = if (runs == null) null else runPlaceAt(line, lines)
-                if (place != null) runMarker(gutter, place, numbers, colors) else gutter.text("${line + 1}") {
+                // What a fold hides stops all the same: the dot is at the row that hides it.
+                val stop = if (breakpoints.isEmpty()) -1 else (if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line).let { last -> breakpoints.firstOrNull { it in line..last } ?: -1 }
+                if (place != null) runMarker(gutter, place, numbers, colors) else if (stopping) stopMarker(gutter, line, stop, bound, numbers, worst, row == primaryRow && hasFocus, colors) else gutter.text("${line + 1}") {
                     w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
@@ -1088,6 +1132,10 @@ class CodeView : View() {
                     )
                     if (worst == Severity.Error.ordinal) semibold()
                 }
+                // Where the arrow is, there is room for the dot left of it.
+                if (place != null && stop >= 0) gutter.add(breakpointDot(bound == null || stop in bound, colors).also {
+                    it.absolute(); it.left(authorsWidth.px); it.top(0.px); it.bottom(0.px); it.w((RIBBON_WIDTH + 6f).px)
+                })
                 // What a fold hides is marked at its row, as a change is.
                 if (bookmarks.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
@@ -1120,6 +1168,7 @@ class CodeView : View() {
                         }
                     }
                 }
+                heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
                 add(gutter)
             }
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
@@ -1373,6 +1422,10 @@ class CodeView : View() {
                 pointerInCard = it
                 if (!it) hideHoverSoon()
             }
+            if (card.value != null) {
+                text(card.value) { fontFamily(MONOSPACE); textColor(palette.text) }
+                if (card.diagnostics.isNotEmpty() || card.text != null) div { h(1.px); bg(palette.border) }
+            }
             for (problem in card.diagnostics) {
                 div {
                     row(); gap(6.px); itemsStart()
@@ -1548,8 +1601,9 @@ class CodeView : View() {
         // Without a server, what the project's own outline knows of the name.
         val own = if (language == null) ownDocumentation(offset, asked = range == null) else null
         if (range != null && hoverRange != range) return
-        if (problems.isEmpty() && said == null && own == null) return
-        hoverCard = HoverCard(at, problems, said?.text ?: own)
+        val value = nameAt(offset)?.takeUnless { isMember(offset) }?.let { name -> valueOf(name)?.let { "$name = $it" } }
+        if (problems.isEmpty() && said == null && own == null && value == null) return
+        hoverCard = HoverCard(at, problems, said?.text ?: own, value)
     }
 
     // The name at [offset], or null where there is none (an operator, a number, a blank).
@@ -1558,6 +1612,13 @@ class CodeView : View() {
         if (end <= start) return null
         val name = document.rope.substring(start, end)
         return name.takeIf { it[0].isLetter() || it[0] == '_' }?.takeIf { it.all(::isNamePart) }
+    }
+
+    // Whether the name at [offset] belongs to what stands before it: `b` in `a.b` is no variable.
+    private fun isMember(offset: Int): Boolean {
+        val rope = document.rope
+        val start = document.wordAt(offset).first
+        return start > 0 && rope[start - 1] == '.' && (start < 5 || rope.substring(start - 5, start - 1) != "this")
     }
 
     // What the declaration of the name at [offset] says about itself and where it is; [asked]
@@ -2635,6 +2696,8 @@ class CodeView : View() {
             if (run != null && place != null) {
                 separator()
                 command(RunAtCaret, "Run ${place.name}") { run(place) }
+                val debug = onDebug
+                if (debug != null) command(DebugAtCaret, "Debug ${place.name}") { debug(place) }
             }
         }
     }
@@ -3954,6 +4017,38 @@ class CodeView : View() {
             }
             arrow.absolute(); arrow.inset(0.px)
             add(arrow)
+        }
+    }
+
+    // The number of a line that can have a breakpoint, or the dot in its place, as in IntelliJ.
+    private fun stopMarker(row: Div, line: Int, stop: Int, bound: Set<Int>?, width: Float, worst: Int, isCurrent: Boolean, colors: CodeColors) {
+        row.div {
+            id("stop-$line")
+            relative(); row(); itemsCenter(); justifyEnd(); w(width.px); hFull(); shrink0(); pr(NUMBER_GAP.px); cursorPointer(); keepFocus()
+            role(Role.Button); label(if (stop >= 0) "Remove breakpoint at line ${stop + 1}" else "Set breakpoint at line ${line + 1}")
+            // The press goes on to the list, so that a drag along the numbers still selects lines.
+            onMouseDown { it.propagate() }
+            onClick { toggleBreakpoint(if (stop >= 0) stop else line) }
+            if (stop >= 0) {
+                add(breakpointDot(bound == null || stop in bound, colors).also { it.absolute(); it.inset(0.px) })
+            } else {
+                hover { bg(colors.currentLine) }
+                text("${line + 1}") {
+                    color(if (worst >= 0) colors.of(SEVERITIES[worst]) else if (isCurrent) colors.text else colors.gutter)
+                    if (worst == Severity.Error.ordinal) semibold()
+                }
+            }
+        }
+    }
+
+    // Hollow while the program has not loaded the code of the line, or has none for it.
+    private fun breakpointDot(isBound: Boolean, colors: CodeColors): Canvas {
+        val ground = theme.palette.window
+        return Canvas {
+            val r = min(5.5f, min(width, height) / 2f)
+            val x = width - r - (if (width > 2f * r + NUMBER_GAP) NUMBER_GAP else 0f)
+            circle(x, height / 2f, r, colors.breakpoint)
+            if (!isBound) circle(x, height / 2f, r - 1.75f, ground)
         }
     }
 

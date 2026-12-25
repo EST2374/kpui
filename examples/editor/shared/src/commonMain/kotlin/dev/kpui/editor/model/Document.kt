@@ -101,6 +101,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         saved = text
         folds = emptyList()
         bookmarks = emptyList()
+        breakpoints = emptyList()
         selections = listOf(Selection(0))
         primaryIndex = 0
         undoStack.clear()
@@ -1403,10 +1404,28 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         version++
     }
 
+    /** The lines at which a program that is debugged stops, sorted; they go along like the [bookmarks]. */
+    var breakpoints: List<Int> = emptyList()
+        private set
+
+    /** Has a program stop at [line], or no more. */
+    fun toggleBreakpoint(line: Int) {
+        if (line !in 0 until rope.lineCount) return
+        breakpoints = if (line in breakpoints) breakpoints - line else (breakpoints + line).sorted()
+        version++
+    }
+
+    /** Has a program stop at the lines that [marks] mean in this text and at no others, as [setBookmarks] marks them. */
+    fun setBreakpoints(marks: List<Bookmark>) {
+        breakpoints = linesOf(marks, rope)
+        version++
+    }
+
     // What belongs to places in the text goes along with a change made in [before].
     private fun moveMarks(before: Rope, edits: List<Edit>?) {
         moveFolds(before, edits)
         if (bookmarks.isNotEmpty()) bookmarks = moveLines(bookmarks, before, rope, edits)
+        if (breakpoints.isNotEmpty()) breakpoints = moveLines(breakpoints, before, rope, edits)
     }
 
     // Moves the folds along with [edits] made in [before] (null: the text was replaced at once,

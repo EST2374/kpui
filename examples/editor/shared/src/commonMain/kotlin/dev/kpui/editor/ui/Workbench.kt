@@ -10,6 +10,7 @@ import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RecentProjects
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.debug.ByteLinks
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
@@ -55,6 +56,9 @@ class Workbench(
 
     /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
     var shells: Shells? = null
+
+    /** Connects the projects' debuggers to the programs they start; `null` where there are none. Set before a project opens. */
+    var links: ByteLinks? = null
 
     /** Opens a web address in the browser; `null` where there is none. Set before a project opens. */
     var onOpenUrl: ((url: String) -> Unit)? = null
@@ -381,6 +385,7 @@ class Workbench(
         view.mainMenu = true
         view.doubleShift = doubleShift
         view.shells = shells
+        view.links = links
         view.onOpenUrl = onOpenUrl
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)

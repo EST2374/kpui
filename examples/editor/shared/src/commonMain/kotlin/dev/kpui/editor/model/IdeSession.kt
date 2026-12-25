@@ -2,8 +2,8 @@ package dev.kpui.editor.model
 
 /**
  * What the IDE keeps across a restart: the project's [root], its open [files] in order, the one
- * in [front], where each file's caret was, what was run, the latest first, and the [bookmarks]
- * by file, open or not. A phone kills an app in the background without asking, so the Android
+ * in [front], where each file's caret was, what was run, the latest first, and by file, open
+ * or not, the [bookmarks] and the [breakpoints] of the debugger. A phone kills an app in the background without asking, so the Android
  * editor writes this when it pauses and opens the same files again.
  */
 data class IdeSession(
@@ -13,6 +13,7 @@ data class IdeSession(
     val carets: Map<String, Caret> = emptyMap(),
     val runs: List<RunTarget> = emptyList(),
     val bookmarks: Map<String, List<Bookmark>> = emptyMap(),
+    val breakpoints: Map<String, List<Bookmark>> = emptyMap(),
 ) {
     /** A caret's line and column, both from 0, the column in UTF-16 units as in an LSP position. */
     data class Caret(val line: Int, val column: Int)
@@ -34,8 +35,8 @@ data class IdeSession(
             // A file may be called so, and is then run without being kept.
             if (parts.none { '\t' in it || '\n' in it }) append("run\t").append(parts.joinToString("\t")).append('\n')
         }
-        for ((path, marks) in bookmarks) {
-            for (mark in marks) append("mark\t").append(path).append('\t').append(mark.line).append('\t').append(mark.text).append('\n')
+        for ((kind, all) in listOf("mark" to bookmarks, "stop" to breakpoints)) for ((path, marks) in all) {
+            for (mark in marks) append(kind).append('\t').append(path).append('\t').append(mark.line).append('\t').append(mark.text).append('\n')
         }
     }
 
@@ -46,6 +47,7 @@ data class IdeSession(
         front?.let(path),
         carets.entries.mapNotNull { (file, caret) -> path(file)?.let { it to caret } }.toMap(),
         bookmarks = bookmarks.entries.mapNotNull { (file, marks) -> path(file)?.let { it to marks } }.toMap(),
+        breakpoints = breakpoints.entries.mapNotNull { (file, marks) -> path(file)?.let { it to marks } }.toMap(),
     )
 
     companion object {
@@ -57,6 +59,7 @@ data class IdeSession(
             val carets = HashMap<String, Caret>()
             val runs = ArrayList<RunTarget>()
             val bookmarks = LinkedHashMap<String, ArrayList<Bookmark>>()
+            val breakpoints = LinkedHashMap<String, ArrayList<Bookmark>>()
             for (line in text.lineSequence()) {
                 val parts = line.split('\t')
                 when (parts[0]) {
@@ -67,9 +70,10 @@ data class IdeSession(
                         val tests = if (tool == null) null else TestTask(tool, parts[7], parts[8])
                         runs += RunTarget(parts[1], parts[4], parts[2], parts[3], tests, parts[5])
                     }
-                    "mark" -> {
+                    "mark", "stop" -> {
+                        val all = if (parts[0] == "mark") bookmarks else breakpoints
                         val at = parts.getOrNull(2)?.toIntOrNull()
-                        if (at != null && at >= 0) bookmarks.getOrPut(parts[1]) { ArrayList() } += Bookmark(at, parts.getOrNull(3).orEmpty())
+                        if (at != null && at >= 0) all.getOrPut(parts[1]) { ArrayList() } += Bookmark(at, parts.getOrNull(3).orEmpty())
                     }
                     "file" -> {
                         val path = parts.getOrNull(1) ?: continue
@@ -80,7 +84,7 @@ data class IdeSession(
                     }
                 }
             }
-            return IdeSession(root ?: return null, files, front?.takeIf { it in files }, carets, runs, bookmarks)
+            return IdeSession(root ?: return null, files, front?.takeIf { it in files }, carets, runs, bookmarks, breakpoints)
         }
 
         /**

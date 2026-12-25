@@ -189,7 +189,8 @@ object RunPlaces {
         return out
     }
 
-    private fun packageOf(rope: Rope): String {
+    /** The package or namespace that a file with the text [rope] says it is in, or an empty text. */
+    internal fun packageOf(rope: Rope): String {
         for (line in 0 until minOf(rope.lineCount, PACKAGE_LINES)) {
             packageLine.find(rope.line(line))?.let { return it.groupValues[1].replace("`", "") }
         }

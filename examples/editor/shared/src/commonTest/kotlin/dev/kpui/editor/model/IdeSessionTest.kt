@@ -38,6 +38,14 @@ class IdeSessionTest {
     }
 
     @Test
+    fun breakpointsAreKeptBesideTheBookmarks() {
+        val stops = mapOf("/p/a.kt" to listOf(Bookmark(7, "sum += price")), "/p/closed.kt" to listOf(Bookmark(3, "println()")))
+        val session = IdeSession("/p", listOf("/p/a.kt"), "/p/a.kt", bookmarks = mapOf("/p/a.kt" to listOf(Bookmark(0, "package a"))), breakpoints = stops)
+        assertEquals(session, IdeSession.decode(session.encode()))
+        assertEquals(mapOf("/q/a.kt" to stops.getValue("/p/a.kt")), session.relocated("/q") { if ("closed" in it) null else it.replace("/p", "/q") }.breakpoints)
+    }
+
+    @Test
     fun brokenTextGivesNoSessionOrLeavesOutWhatIsBroken() {
         assertNull(IdeSession.decode(""))
         assertNull(IdeSession.decode("file\t/p/a.kt\n"))

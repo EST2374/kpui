@@ -2635,7 +2635,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Phone: one file at a time in full screen, the project in a drawer, quick switching between open
   files, editing by touch with the soft keyboard or with a hardware keyboard. Not the desktop IDE
   made smaller: no tool windows and no splits on a phone.
-- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals: debugger,
+- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals:
   build-system integration, VCS beyond read-only gutter markers (stretch), plugins, and running
   builds or language servers on the phone.
 
@@ -3255,8 +3255,22 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the count and the tree grow by what the tool prints (`TestOutput`): Gradle names what failed
     and counts the rest, .NET names every test, Maven's files are read class by class.
     Alt+Shift+F10 shows the command to change it, for arguments or variables; the arrow uses the
-    changed one from then on. What ran last is kept with the project's open files. Not done: a
-    debugger. Pictures `run-*`.
+    changed one from then on. What ran last is kept with the project's open files. Pictures `run-*`.
+  - [x] Debugging Kotlin and Java, where there is a terminal: a click on a line's number or
+    Ctrl+F8 sets a breakpoint (the next line that does something, `Breakpoints`), which moves
+    with the text and is kept with the project. The beetle beside the run arrow and Shift+F9 start
+    what ran last so that it stops there, Ctrl+Shift+F9 what the caret is in. The command is
+    the one that runs it, told to wait for a debugger (`DebugCommands`: Gradle's `--debug-jvm`,
+    Maven's Surefire, `java` itself; port 5005), so it needs nothing installed. The line it is held at is
+    coloured, with what the variables are behind the lines (`InlineValues`) and in the card
+    under the pointer; the tool window (`DebugTool`) has the calls, the libraries' folded, the
+    threads, and the variables with what is in them, those that changed coloured. F8, F7 and
+    Shift+F8 step over, into and out, F9 goes on, Alt+F9 runs to the caret, Alt+F10 goes back
+    to the line. `JvmDebugger` speaks the JVM's wire protocol (JDWP) itself, in common code
+    over a plain socket (`SocketLinks`, `PosixLinks` in the native program), and finds the
+    lines of Kotlin's inline functions by their source map (`SourceMap`). Not done: conditions,
+    evaluating and changing values, stopping at exceptions, a program that already runs, an app on a phone,
+    and other languages, which have debug adapters of their own. Pictures `debug-*`.
   - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
     ticks take the place of the tree, over the message and the button; new files are not ticked
     by themselves. The file that is selected shows what changed in it, over the editors: gone

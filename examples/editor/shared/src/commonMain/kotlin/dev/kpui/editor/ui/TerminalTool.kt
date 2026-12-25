@@ -83,6 +83,9 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     /** Called when the program that a [RunTarget] is has ended. */
     var onEnded: (target: RunTarget) -> Unit = {}
 
+    /** Called before the program that a [RunTarget] is gets its end asked for. */
+    var onStopping: (target: RunTarget) -> Unit = {}
+
     /** Called to go to the code of one of the tests of a [RunTarget]. */
     var onOpenTest: (target: RunTarget, test: TestResult) -> Unit = { _, _ -> }
 
@@ -168,7 +171,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
         active = tabs.indexOf(tab)
         if (hadFocus) tab.focus.focus()
         running = running + tab
-        old?.shell?.hangUp()
+        old?.let { hangUp(it) }
         tab.job = launch {
             try {
                 // It may hold what the new one needs, a server its port.
@@ -191,6 +194,17 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     fun stop(tab: Tab? = stoppable) {
         if (tab == null || tab !in running) return
         tab.stopped = true
+        hangUp(tab)
+    }
+
+    /** As [stop], and waits until it has ended. */
+    internal suspend fun end(tab: Tab) {
+        stop(tab)
+        tab.job?.join()
+    }
+
+    private fun hangUp(tab: Tab) {
+        tab.target?.let { onStopping(it) }
         tab.shell?.hangUp()
     }
 
@@ -271,7 +285,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     /** Closes the tab at [index] and ends what runs in it. */
     fun close(index: Int = active) {
         val tab = tabs.getOrNull(index) ?: return
-        tab.shell?.hangUp()
+        hangUp(tab)
         remove(tab)
     }
 
@@ -299,7 +313,7 @@ class TerminalTool(private val shells: Shells, private val root: String, private
     override fun release() {
         val open = tabs
         tabs = emptyList()
-        for (tab in open) tab.shell?.hangUp()
+        for (tab in open) hangUp(tab)
         super.release()
     }
 

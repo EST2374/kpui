@@ -177,6 +177,56 @@ object RunAtCaret : Action {
     override val label: String get() = "Run what is at the caret"
 }
 
+/** As [RunAgain], but the program stops at the breakpoints (IntelliJ's Shift+F9). */
+object DebugAgain : Action {
+    override val label: String get() = "Debug"
+}
+
+/** As [RunAtCaret], but the program stops at the breakpoints (IntelliJ's Ctrl+Shift+F9). */
+object DebugAtCaret : Action {
+    override val label: String get() = "Debug what is at the caret"
+}
+
+/** Lets the program that is held go on until the next breakpoint (IntelliJ's F9). */
+object ResumeProgram : Action {
+    override val label: String get() = "Resume program"
+}
+
+/** Holds the program that is debugged where it is. */
+object PauseProgram : Action {
+    override val label: String get() = "Pause program"
+}
+
+/** Runs the line the program is held at, with all that it calls (IntelliJ's F8). */
+object StepOver : Action {
+    override val label: String get() = "Step over"
+}
+
+/** Goes into the function that the line calls (IntelliJ's F7). */
+object StepInto : Action {
+    override val label: String get() = "Step into"
+}
+
+/** Runs the rest of the function, up to where it was called (IntelliJ's Shift+F8). */
+object StepOut : Action {
+    override val label: String get() = "Step out"
+}
+
+/** Lets the program go on up to the caret's line (IntelliJ's Alt+F9). */
+object RunToCursor : Action {
+    override val label: String get() = "Run to cursor"
+}
+
+/** Goes back to the line the program is held at (IntelliJ's Alt+F10). */
+object ShowHeldLine : Action {
+    override val label: String get() = "Show where the program is"
+}
+
+/** Takes the breakpoints out of every file of the project. */
+object ClearBreakpoints : Action {
+    override val label: String get() = "Remove all breakpoints"
+}
+
 /** Shows the command that would run, to add arguments or change it, and runs that (IntelliJ's Alt+Shift+F10). */
 object EditRun : Action {
     override val label: String get() = "Edit command and run…"
@@ -315,6 +365,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.PreviousChange -> "Previous change"
             EditCommand.RollbackLines -> "Rollback lines"
             EditCommand.ToggleBookmark -> "Toggle bookmark"
+            EditCommand.ToggleBreakpoint -> "Toggle breakpoint"
         }
 }
 
@@ -369,6 +420,14 @@ object IdeKeys {
             bind("alt-f12", ToggleTerminal)
             bind("shift-f10", RunAgain)
             bind("ctrl-shift-f10", RunAtCaret)
+            bind("shift-f9", DebugAgain)
+            bind("ctrl-shift-f9", DebugAtCaret)
+            bind("f9", ResumeProgram)
+            bind("f8", StepOver)
+            bind("f7", StepInto)
+            bind("shift-f8", StepOut)
+            bind("alt-f9", RunToCursor)
+            bind("alt-f10", ShowHeldLine)
             bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)
             bind("primary-k", OpenCommit)
@@ -421,6 +480,7 @@ object IdeKeys {
             // carets here; these are VS Code's.
             bind("alt-f3", EditAction(EditCommand.NextChange))
             bind("f11", EditAction(EditCommand.ToggleBookmark))
+            bind("primary-f8", EditAction(EditCommand.ToggleBreakpoint))
             bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
             bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
             bind("primary-shift-c", CopyPath)
@@ -435,6 +495,7 @@ object IdeKeys {
             bind("alt-f12", ToggleTerminal)
             bind("ctrl-shift-t", NewTerminal)
             bind("shift-f10", RunAgain)
+            bind("shift-f9", DebugAgain)
             bind("ctrl-f2", StopRun)
             bind("ctrl-f4", CloseTab)
             bind("ctrl-tab", NextTab)

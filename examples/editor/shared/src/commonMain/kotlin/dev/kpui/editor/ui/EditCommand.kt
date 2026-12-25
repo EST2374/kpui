@@ -91,4 +91,7 @@ enum class EditCommand(
 
     /** F11: marks the caret's line, or takes its mark away. */
     ToggleBookmark(readsOnly = true),
+
+    /** Ctrl+F8: a program that is debugged stops at the caret's line, or no more. */
+    ToggleBreakpoint(readsOnly = true),
 }
