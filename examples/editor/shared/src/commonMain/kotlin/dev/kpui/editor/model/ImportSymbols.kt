@@ -169,7 +169,7 @@ object ImportSymbols {
 
     private val HEADER_EXTENSIONS = setOf("h", "hpp", "hh", "hxx", "h++", "inl")
     private val KOTLIN_DECLARATION = Regex(
-        """^\s*((?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|expect|actual|const|suspend|operator|infix|tailrec|external)\s+)*)(fun\s+interface|class|interface|object|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?((?:[\w.]+(?:<[^>]*>)?\??)\.)?([A-Za-z_]\w*)""",
+        """^\s*((?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|expect|actual|const|suspend|operator|infix|tailrec|external)\s+){0,16})(fun\s+interface|class|interface|object|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?((?:[\w.]+(?:<[^>]*>)?\??)\.)?([A-Za-z_]\w*)""",
     )
     private val JAVA_TYPE = Regex("""(?:^|\s|@)(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)""")
     private val CSHARP_TYPE = Regex("""\b(record\s+struct|record\s+class|class|interface|struct|record|enum|delegate\s+[\w<>\[\],.?]+)\s+([A-Za-z_]\w*)""")
@@ -179,6 +179,8 @@ object ImportSymbols {
     private val C_TYPE = Regex("""\b(class|struct|enum(?:\s+class)?|union)\s+([A-Za-z_]\w*)\s*(?:[:{;]|final)""")
     private val C_TYPEDEF = Regex("""\btypedef\b[^;{]*(?:\{[^}]*\}\s*)?([A-Za-z_]\w*)\s*;""")
     private val C_FUNCTION = Regex("""^[\w:<>,*&\s]*?[\w>*&]\s+[*&]*([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:const\s*)?;""")
-    private val C_DEFINE = Regex("""^\s*#\s*define\s+([A-Za-z_]\w*)""", RegexOption.MULTILINE)
-    private val GUARD = Regex("""^\s*#\s*ifndef\s+([A-Za-z_]\w*)""", RegexOption.MULTILINE)
+    // Blanks and tabs before the sign, not any space: that takes the empty lines too, all that
+    // follow, from the start of each of them (18 seconds for a header of 40,000 empty lines).
+    private val C_DEFINE = Regex("""^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)""", RegexOption.MULTILINE)
+    private val GUARD = Regex("""^[ \t]*#[ \t]*ifndef[ \t]+([A-Za-z_]\w*)""", RegexOption.MULTILINE)
 }
