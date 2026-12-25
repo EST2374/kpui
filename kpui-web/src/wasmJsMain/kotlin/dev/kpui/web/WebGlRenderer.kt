@@ -145,6 +145,11 @@ class WebGlRenderer(
         for (c in 0 until frame.commandCount) {
             when (frame.kind(c)) {
                 GpuFrame.DRAW_QUADS -> draw(quadProgram, quads, null, c)
+                GpuFrame.DRAW_HOLES -> {
+                    jsGlHoles(gl, true)
+                    draw(quadProgram, quads, null, c)
+                    jsGlHoles(gl, false)
+                }
                 GpuFrame.DRAW_SHADOWS -> draw(shadowProgram, shadows, null, c)
                 GpuFrame.DRAW_GLYPHS -> {
                     val page = atlas.pages[frame.texture(c)]

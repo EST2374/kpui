@@ -435,6 +435,93 @@ class BrowserWindowTest {
         assertNull(semanticElement("[data-kpui-semantics]"), "closing takes the layer out of the page")
     }
 
+    /**
+     * A page's element for a platform view lies behind the canvas where the view is, and the
+     * canvas lets it show there, with every renderer, but for what kpui paints over it.
+     */
+    @Test
+    fun aPagesElementShowsWhereItsPlatformViewIs() = runTest(timeout = 5.minutes) {
+        for (renderer in listOf(BrowserRenderer.Cpu, BrowserRenderer.WebGl, BrowserRenderer.WebGpu)) {
+            // What a canvas drawn with WebGPU holds cannot be read in a headless Chrome: that the
+            // renderer cuts holes as the others do is RenderersTest's.
+            val readable = renderer != BrowserRenderer.WebGpu
+            fun check(argb: Long, canvas: JsAny, x: Int, y: Int, what: String) {
+                if (readable) assertEquals(argb.toInt(), pixelOf(canvas, x, y), "$renderer: $what")
+            }
+            makeCanvas("kpui-behind", 200, 160)
+            val scroll = ScrollHandle()
+            var hidden = false
+            var clicks = 0
+            val host = BrowserWindow.open("kpui-behind", machineFonts(), background = rgb(0x336699), renderer = renderer) {
+                object : View() {
+                    override fun render(): Element = div {
+                        sizeFull(); overflowYScroll(); scrollbars(false); trackScroll(scroll)
+                        div {
+                            h(400.px); wFull(); flexNone(); bg(rgb(0x204060)); relative()
+                            if (!hidden) platformView("video") {
+                                absolute(); left(20.px); top(30.px); w(100.px); h(80.px); bg(rgb(0xFF8800))
+                                onClick { clicks++ }
+                            }
+                            div { absolute(); left(40.px); top(50.px); w(20.px); h(20.px); bg(rgb(0xFFFFFF)) }
+                        }
+                    }
+                }
+            }
+            try {
+                assertEquals(renderer, host.renderer)
+                nextFrame()
+                val canvas = element("kpui-behind")
+                host.drawFrame()
+                check(0xFFFF8800, canvas, 100, 80, "without one, what the view paints itself")
+
+                val video = newBox()
+                host.addPlatformView("video", video)
+                assertEquals(video, host.platformView("video"))
+                nextFrame()
+                host.drawFrame()
+                assertEquals("20,30,100,80", boxIn(video, canvas), "$renderer")
+                assertEquals("visible", visibilityOf(video))
+                assertTrue(isBefore(video, canvas), "$renderer: it is behind the canvas")
+                check(0, canvas, 100, 80, "a hole")
+                check(0xFFFFFFFF, canvas, 50, 60, "what lies over it")
+                check(0xFF204060, canvas, 10, 10, "beside it")
+                pointer(canvas, "pointerdown", 100f, 80f, "mouse")
+                pointer(canvas, "pointerup", 100f, 80f, "mouse")
+                assertEquals(1, clicks, "$renderer: presses are kpui's")
+
+                // Scrolled half out of the window it is cut there.
+                scroll.scrollTo(0f, 70f)
+                nextFrame()
+                assertEquals("20,-40,100,80", boxIn(video, canvas))
+                assertEquals("inset(40px 0px 0px)", clipOf(video))
+                scroll.scrollTo(0f, 200f)
+                nextFrame()
+                assertEquals("hidden", visibilityOf(video), "$renderer: out of sight")
+                scroll.scrollTo(0f, 0f)
+                nextFrame()
+                assertEquals("visible", visibilityOf(video))
+
+                hidden = true
+                host.window.refresh()
+                nextFrame()
+                host.drawFrame()
+                assertEquals("hidden", visibilityOf(video), "$renderer: its view is gone")
+                check(0xFF204060, canvas, 100, 80, "no hole any more")
+                host.removePlatformView("video")
+                assertFalse(isInPage(video))
+                assertNull(host.platformView("video"))
+                val other = newBox()
+                host.addPlatformView("other", other)
+                assertTrue(isInPage(other))
+                host.close()
+                assertFalse(isInPage(other), "$renderer: a closed window takes them along")
+            } finally {
+                host.close()
+                removeElement("kpui-behind")
+            }
+        }
+    }
+
     /** A page that asks for the CPU gets it, as `?cpu` in its address does. */
     @Test
     fun aPageCanAskForTheCpu() = runTest(timeout = 5.minutes) {
@@ -517,6 +604,36 @@ private fun makeCanvas(id: String, width: Int, height: Int) {
         }""",
     )
 }
+
+private fun newBox(): JsAny = js("document.createElement('div')")
+
+private fun isInPage(element: JsAny): Boolean = js("element.isConnected")
+
+private fun visibilityOf(element: JsAny): String = js("getComputedStyle(element).visibility")
+
+private fun clipOf(element: JsAny): String = js("getComputedStyle(element).clipPath")
+
+private fun isBefore(element: JsAny, canvas: JsAny): Boolean =
+    js("Boolean(element.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(canvas).position !== 'static'")
+
+/** Where [element] is on [canvas], in the page's pixels. */
+private fun boxIn(element: JsAny, canvas: JsAny): String = js(
+    """(() => {
+        const a = element.getBoundingClientRect(), b = canvas.getBoundingClientRect();
+        return [a.x - b.x, a.y - b.y, a.width, a.height].map(Math.round).join();
+    })()""",
+)
+
+/** What [canvas] holds at a point of the page's, as ARGB: read in the frame that drew it. */
+private fun pixelOf(canvas: JsAny, x: Int, y: Int): Int = js(
+    """(() => {
+        const context = new OffscreenCanvas(1, 1).getContext('2d');
+        const scale = canvas.width / canvas.clientWidth;
+        context.drawImage(canvas, Math.floor((x + 0.5) * scale), Math.floor((y + 0.5) * scale), 1, 1, 0, 0, 1, 1);
+        const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+        return a << 24 | r << 16 | g << 8 | b;
+    })()""",
+)
 
 private fun removeElement(id: String) { js("document.getElementById(id + '-box').remove()") }
 

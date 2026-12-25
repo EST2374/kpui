@@ -101,6 +101,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public static final field DRAW_DEPTH_TRIANGLES I
 	public static final field DRAW_FINISH_TRIANGLES I
 	public static final field DRAW_GLYPHS I
+	public static final field DRAW_HOLES I
 	public static final field DRAW_IMAGES I
 	public static final field DRAW_PICTURE_TRIANGLES I
 	public static final field DRAW_QUADS I
@@ -220,6 +221,8 @@ public final class dev/kpui/gpu/SceneBatcher {
 	public fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;)V
 	public synthetic fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun batch (Ldev/kpui/Scene;FIILdev/kpui/gpu/GpuFrame;)V
+	public final fun isBehind ()Lkotlin/jvm/functions/Function1;
+	public final fun setBehind (Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class dev/kpui/gpu/Shaders {

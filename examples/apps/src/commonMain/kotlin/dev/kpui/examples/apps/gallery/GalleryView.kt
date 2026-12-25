@@ -1208,7 +1208,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // The grid lies behind it, for a screen reader and for Tab too.
             id("viewer"); modal()
             absolute(); inset(0.px)
-            focusable()
+            // The keys below work at once, also where a click opened it.
+            autoFocus()
             // Opened by another app, back belongs to the system (it returns to that app) unless
             // there is something of the viewer's to close: an element with onBack keeps back.
             if (!model.external || model.detailsOpen) onBack { model.back() }
@@ -1216,7 +1217,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 when (event.key) {
                     Keys.Left -> model.previous()
                     Keys.Right -> model.next()
-                    Keys.Escape -> model.back()
                     Keys.Space -> model.video?.toggle() ?: event.propagate()
                     else -> event.propagate()
                 }
@@ -1328,7 +1328,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun box(item: MediaItem, stage: Size, z: PhotoZoom): Rect {
             if (item.video) {
                 val a = videoArea(stage)
-                val fit = fitted(item.width, item.height, Size(a.width, a.height))
+                val (w, h) = model.video?.takeIf { it.item.id == item.id }?.size ?: (item.width to item.height)
+                val fit = fitted(w, h, Size(a.width, a.height))
                 return Rect(a.x + (a.width - fit.width) / 2, a.y + (a.height - fit.height) / 2, fit.width, fit.height)
             }
             val fit = fitted(item.width, item.height, stage)
@@ -1381,9 +1382,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun Div.videoLayers(item: MediaItem) {
             val video = model.video?.takeIf { it.item.id == item.id }
             val key = video?.player?.key
-            val elsewhere = video != null && key == null && model.source.playsElsewhere
             when {
-                video != null && video.failed && !elsewhere -> div {
+                video != null && video.failed -> div {
                     absolute(); inset(0.px); center(); col(); gap(6.px); p(24.px)
                     bg(Black.withAlpha(0.6f))
                     text("This video cannot be played") { size(15.px); color(White) }
@@ -1402,7 +1402,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         // Beside the page in front it only says what it is; ended, it plays again.
                         if (video != null) {
                             cursorPointer()
-                            onClick { if (elsewhere) model.openWith() else video.play() }
+                            onClick { video.play() }
                         }
                         icon(AppIcons.Play) { size(28.px); color(White) }
                     }

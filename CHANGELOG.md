@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: `BrowserWindow.addPlatformView(key, element)` shows an element of the page, such as a
+  `<video>`, where the UI has a `platformView(key)`. It lies behind the canvas, so kpui's own
+  elements show over it. So far a page showed only what the view paints itself.
+- `kpui-gpu`: `SceneBatcher.isBehind` and `GpuFrame.DRAW_HOLES`, the holes in the picture that this
+  needs. A renderer that never sets the first gets none of the second.
 - `kpui-web`: `Window.pickFiles` opens the browser's file picker and `Window.shareFiles` its share
   sheet, or downloads the files where the browser shares none of that kind. So far both did
   nothing in a page.

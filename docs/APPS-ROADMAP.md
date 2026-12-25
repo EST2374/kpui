@@ -957,10 +957,11 @@ folder of the user's own beside the made-up photos, with the folders in it as al
 taken is in its first 128 KB, which `PhotoHead` reads in common code; other files go by when they
 were changed. In Chromium's browsers the editor saves its copies into the folder and the trash is
 the one the files app has there; Firefox and Safari hand the files over to be looked at, and the
-app offers neither. Favourites are kept by the page, since a file has no place for them. A video
-shows its first picture and plays in a tab: a page cannot put a player among kpui's elements yet.
+app offers neither. Favourites are kept by the page, since a file has no place for them. Videos
+play in the viewer as on a phone (`WebVideo`): a `<video>` behind the canvas, which is see-through
+there. What the browser has no decoder for says so, and "Open with" still opens it in a tab.
 6,000 photos take 6 to 7 seconds at every visit, and the app counts along. `PhotoHeadTest`;
-`FolderMediaTest` on the browser's own storage, in Chrome and Firefox.
+`FolderMediaTest` on the browser's own storage and `WebVideoTest`, in Chrome and Firefox.
 
 ## Messages
 
