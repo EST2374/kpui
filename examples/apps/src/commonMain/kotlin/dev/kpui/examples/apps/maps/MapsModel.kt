@@ -698,8 +698,34 @@ class MapsModel(
     internal fun openStop(stop: MapPlace) {
         place = stop
         departures.open(stop)
-        val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
+        uncover(stop.point, stopCard(height))
+    }
+
+    // Moves the map when a [card] pixels tall would lie over [point].
+    private fun uncover(point: GeoPoint, card: Float) {
+        val under = camera.screenY(point) - (height / 2f - card - STOP_ROOM)
         if (under > 0f) glide(-under)
+    }
+
+    /** The saved places whose signs the map shows: from a town's size on, or home and work would lie on each other. */
+    internal val savedOnMap: List<SavedPlace> get() = if (camera.zoom >= SAVED_ZOOM) savedPlaces.list else emptyList()
+
+    /** Whether a tap on the sign of a saved place opens its card: not while a way is chosen or travelled. */
+    internal val canOpenSaved: Boolean get() = !directions.open && !journey.active
+
+    /** A tap on the map at [dx] and [dy], as [tapStop] takes it, on the sign of a saved place: its card opens. */
+    fun tapSaved(dx: Float, dy: Float): Boolean {
+        if (!canOpenSaved) return false
+        fun away(saved: SavedPlace) = hypot(dx - camera.screenX(saved.place.point), dy - camera.screenY(saved.place.point))
+        openSaved(savedOnMap.minByOrNull(::away)?.takeIf { away(it) <= TAP_REACH } ?: return false)
+        return true
+    }
+
+    /** Opens the card of [saved], whose sign is on the map. */
+    internal fun openSaved(saved: SavedPlace) {
+        if (saved.place.kind == PlaceKind.Stop && routes != null) return openStop(saved.place)
+        place = saved.place
+        uncover(saved.place.point, PLACE_CARD)
     }
 
     // Moves the map by [dy] pixels, fast at first and slowing into place.
@@ -1565,6 +1591,12 @@ class MapsModel(
 
         // How far beside a stop's mark or its name a finger still means it.
         private const val TAP_REACH = 22f
+
+        // From which zoom on the saved places have their signs on the map.
+        private const val SAVED_ZOOM = 10f
+
+        /** How tall the card of a place is that is no stop. */
+        internal const val PLACE_CARD = 144f
 
         // The room a tapped stop keeps above its card.
         private const val STOP_ROOM = 56f

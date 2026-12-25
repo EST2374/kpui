@@ -1988,6 +1988,12 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.openSearch()
     }
+    maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
+        savePlaces(model)
+        model.closePlace()
+        model.show(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Flexbox Market" }, 13.5f)
+        model.closePlace()
+    }
     maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
         savePlaces(model)
         window.advance(400)
