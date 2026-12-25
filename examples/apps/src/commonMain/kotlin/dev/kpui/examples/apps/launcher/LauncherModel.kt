@@ -2311,9 +2311,23 @@ class LauncherModel(
         closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
-            if (id != null) addWidget(id, provider.rows.coerceIn(1, grid.rows), from, columnsOf(provider))
+            if (id != null) addWidget(id, provider, from)
         }
     }
+
+    /**
+     * Adds widget [id] of the provider [providerId], which the user picked on page [from] of a
+     * launcher that Android ended while the widget's settings were open: the one that asked for
+     * it in [pickWidget] is gone. A provider that is gone too takes its widget with it.
+     */
+    fun addMadeWidget(id: String, providerId: String, from: Int) {
+        if (id in widgets) return
+        val provider = widgetHost.providers().firstOrNull { it.id == providerId } ?: return widgetHost.delete(id)
+        addWidget(id, provider, from)
+    }
+
+    private fun addWidget(id: String, provider: WidgetProvider, from: Int) =
+        addWidget(id, provider.rows.coerceIn(1, grid.rows), from, columnsOf(provider))
 
     /**
      * How many columns a widget of [provider] gets: what is as wide as a page of the usual grid

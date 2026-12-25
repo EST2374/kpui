@@ -3243,6 +3243,22 @@ class LauncherTest {
     }
 
     @Test
+    fun aWidgetSetUpWhileTheLauncherWasGoneStillComes() {
+        val store = MemoryStore()
+        val widgets = RecordingWidgets()
+        openWith(store, widgets)
+        model.addPage()
+        val weather = widgets.providers().first { it.id == "sample-Weather" }
+        model.addMadeWidget("sample-Weather-7", weather.id, from = 1)
+        assertEquals(WidgetSpot(1, 0, weather.rows, 0, LauncherModel.COLUMNS), model.widgets["sample-Weather-7"])
+        assertTrue("sample-Weather-7" in LauncherLayout.parse(store.load())!!.widgets!!, "it is kept")
+        // The app was uninstalled in the meantime.
+        model.addMadeWidget("sample-Weather-8", "gone", from = 0)
+        assertTrue("sample-Weather-8" !in model.widgets)
+        assertEquals(listOf("sample-Weather-8"), widgets.deleted)
+    }
+
+    @Test
     fun aWidgetIsNoSmallerThanItsAppCanDrawIt() {
         val widgets = object : LauncherWidgets by SampleWidgets() {
             override fun describe(id: String) =

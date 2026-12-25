@@ -136,13 +136,14 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         catalog = AndroidAppCatalog(this)
-        widgets = AndroidWidgets(this)
+        widgets = AndroidWidgets(this, savedInstanceState)
         lateinit var view: KpuiView
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
             contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
             commandRunner = ShellRunner("/system/bin/sh", File(filesDir, "home"), cacheDir),
         )
+        widgets.onKeptMade = model::addMadeWidget
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
@@ -337,6 +338,11 @@ class LauncherActivity : Activity() {
 
     @Deprecated("Activity results")
     @Suppress("DEPRECATION")
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        widgets.save(outState, model.page)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }
