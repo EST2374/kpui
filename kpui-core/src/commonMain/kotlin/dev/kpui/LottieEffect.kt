@@ -31,6 +31,12 @@ internal class LottieEffect(private val kind: Kind, private val colors: List<Lot
     }
 
     class Tone(private val kind: Kind, private val colors: FloatArray, private val share: Float) {
+        /** Whether it gives everything the same colour. */
+        val isFill: Boolean get() = kind == Kind.Fill
+
+        /** Whether a mixture of two colours becomes the mixture of what those become. */
+        val mixes: Boolean get() = kind != Kind.Tritone
+
         /** What [color] becomes. */
         fun of(color: Color): Color {
             val argb = color.argb

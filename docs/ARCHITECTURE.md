@@ -1707,10 +1707,13 @@ shapes and text on the stage, for everything else in the layer's own coordinates
 
 An image under effects is a changed copy of itself (`LottiePicture.kt`), worked out from its pixels
 in common code, so again no renderer knows of it: other colours, blurred, or for a shadow its
-shape in one colour. A blur leaves nothing fine, so the copy has about two pixels to the blur's
-sigma and is drawn larger, which keeps the cost the same however wide the blur is. The image keeps
-its last eight copies: an effect that stands still is worked out once, one that moves in every
-frame. What a copy costs counts against what a picture may cost (`MAX_WORK`).
+shape in one colour. A blur leaves nothing fine, so the copy has one and a half to three pixels to
+the blur's sigma (from one on where that would be very many) and is drawn larger, which keeps the
+cost the same however wide the blur is. It is worked out from the image at that size, halved as
+often as it takes, and those sizes are kept: a blur that moves does not read the large image again.
+Its width is rounded to steps of two to three hundredths, so one that moves in a loop comes back to
+the same copies, of which the image keeps a million pixels (`KEPT_PIXELS`). What a new copy costs
+counts against what a picture may cost (`MAX_WORK`).
 
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each

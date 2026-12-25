@@ -46,10 +46,29 @@ class LottiePictureTest {
             val picture = image.made(sigma, scale)
             val (sum, middle, spread) = picture.spread()
             assertTrue(abs(sum - 60f * 41f) < 60f * 41f * 0.02f, "sigma $sigma at $scale: $sum of ${60 * 41} left")
-            assertTrue(abs(middle - 30f) < 0.2f, "sigma $sigma at $scale: the middle is at $middle")
+            // An edge within a pixel of a coarse copy lies in that pixel's middle.
+            assertTrue(abs(middle - 30f) < 0.2f + sigma * 0.02f, "sigma $sigma at $scale: the middle is at $middle")
             // Not in the copy: what drawing it larger adds, and the faintest ends, which 8 bits round away.
             val wanted = sqrt(60f * 60f / 12f + sigma * sigma)
             assertTrue(abs(spread - wanted) < wanted * 0.03f + 0.1f, "sigma $sigma at $scale: spread $spread, not $wanted")
+        }
+    }
+
+    @Test
+    fun aLightBlurOfALargeImageIsAsWideAsItSays() {
+        val image = image(600, 600) { _, _ -> 0xFF3366CC.toInt() }
+        for (sigma in listOf(0.9f, 1f, 1.2f, 1.5f, 2f, 3f, 6f)) {
+            val picture = image.made(sigma)
+            // Not in the copy: what drawing it larger adds.
+            val grain = picture.width / picture.image.width
+            val drawn = if (grain > 1.5f) grain * grain / 6f else 0f
+            val row = imagePixels(picture.image)!!.let { p -> List(picture.image.width / 2) { p[picture.image.height / 2 * picture.image.width + it] ushr 24 } }
+            // The spread of the edge is that of its slope.
+            val slope = row.zipWithNext { a, b -> (b - a) / 255f }
+            val middle = slope.withIndex().sumOf { (i, v) -> (i * v).toDouble() }
+            val spread = slope.withIndex().sumOf { (i, v) -> (v * (i - middle) * (i - middle)) }
+            val wide = sqrt(spread * grain * grain + drawn).toFloat()
+            assertTrue(abs(wide - sigma) < 0.1f + 0.03f * sigma, "sigma $sigma: $wide at a grain of $grain")
         }
     }
 
@@ -97,9 +116,43 @@ class LottiePictureTest {
         assertSame(first, made(3f))
         assertSame(first, made(3.0001f), "the last bits of a float make no new one")
         assertEquals(2, paid)
-        // What moves makes a copy a frame: the old ones go.
-        for (i in 1..20) made(3f + i)
-        assertNotSame(first, made(3f))
         assertNull(LottieImage(4f, 4f) { error("broken") }.changed(emptyList(), 1f, 1f) { true })
+    }
+
+    @Test
+    fun aBlurThatMovesInALoopIsWorkedOutOnlyTheFirstTime() {
+        val image = image(300, 300) { x, y -> 0xFF000000.toInt() or (x / 2 shl 8) or y / 2 }
+        var paid = 0
+        fun loop() = List(60) { image.changed(emptyList(), 8f + 6f * it / 60f, 1f) { paid++; true }!! }
+        val first = loop()
+        assertTrue(paid < 30, "nobody sees a blur that is a hundredth wider, but there were $paid copies")
+        val before = paid
+        for ((then, now) in first.zip(loop())) assertSame(then, now)
+        assertEquals(before, paid)
+    }
+
+    @Test
+    fun copiesOfALargeImageDoNotPileUp() {
+        val image = image(700, 700) { _, _ -> -1 }
+        val first = image.made(1f)
+        for (sigma in listOf(1.2f, 1.4f, 1.6f)) image.made(sigma)
+        assertNotSame(first, image.made(1f))
+        // A layer and its shadow both stay, however large they are.
+        val shadow = LottieEffect.Tone(LottieEffect.Kind.Fill, floatArrayOf(0f, 0f, 0f), 0.5f)
+        val own = image.made(1f)
+        val under = image.made(1f, 1f, shadow)
+        assertSame(own, image.made(1f))
+        assertSame(under, image.made(1f, 1f, shadow))
+    }
+
+    @Test
+    fun aTritoneIsTheSameWhicheverSizeWasMadeBefore() {
+        fun tritone(share: Float) = LottieEffect.Tone(LottieEffect.Kind.Tritone, floatArrayOf(1f, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), share)
+        fun fresh() = image(64, 64) { x, _ -> 0xFF000000.toInt() or (x * 4) * 0x010101 }
+        val used = fresh()
+        used.made(9f)
+        used.made(9f, 1f, tritone(0.3f))
+        assertTrue(imagePixels(fresh().made(9f, 1f, tritone(1f)).image)!!.contentEquals(imagePixels(used.made(9f, 1f, tritone(1f)).image)!!))
+        assertTrue(imagePixels(fresh().made(9f).image)!!.contentEquals(imagePixels(used.also { it.made(4f) }.made(9f).image)!!))
     }
 }
