@@ -106,7 +106,9 @@ class RemoteTest {
     fun aHostWaitsForAProofNeitherForEverNorForAnyNumber() = runTest {
         val said = ArrayList<String>()
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting) { said += it }
-        host.strangerMillis = 300
+        // Long enough for 64 greetings: each needs a public number, which takes a test program
+        // on Kotlin/Native ten milliseconds.
+        host.strangerMillis = 1500
         val silent = List(RemoteProtocol.STRANGERS) { Pipe() }
         val waiting = silent.map { pipe -> backgroundScope.launch { host.serve(pipe.host) } }
         for (pipe in silent) assertNotNull(pipe.client.receive(), "each is greeted")

@@ -2956,6 +2956,22 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
+    what is missing when it was refused. Not yet tried on a phone.
+  - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
+    is encrypted with ChaCha20-Poly1305 (RFC 8439), one key per direction, and numbered. The
+    keys come from the token and from an X25519 exchange (RFC 7748) of two numbers that each
+    side makes for one connection and forgets with it; both ciphers are in common code as
+    SHA-256 is, checked against the standards' vectors and the JDK's. The network between
+    phone and computer could read the code before, and with `--listen=` put itself in between
+    and write files in the phone's name; now it can neither read a message nor change, drop,
+    repeat or reorder one, the client's proof covers what it asks for, and whoever gets the
+    token later cannot open a connection that was recorded before. The host no longer sends a
+    proof: that the phone can open its answer is one. An editor from before and a new one
+    refuse each other, the new phone with words that say which side to update, so nobody can
+    talk a side into the open protocol. Left: a token that a person made up can be guessed by
+    a machine that pretends to be the host (no longer from a recording); the token `--serve`
+    makes cannot.
+  - The phone keeps the token in the framework's secrets since K7.
 
 **E5 · Closer to IntelliJ.**
 - What someone who works in IntelliJ every day reaches for without thinking, with IntelliJ's
