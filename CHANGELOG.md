@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `scene3d` in a page that scrolls keeps what it worked out. The size a `canvas`
+  draws on (`PaintScope.width`, `height`) differed in its last digits from one place of the page to
+  the next, which made it another canvas for the scene and had all of it projected and sorted
+  again; and Android was handed all of its triangles in every frame, also in those in which the
+  scene did not move. Nothing to do for an app.
 - `kpui-core` on Android 12 and later: a page that scrolls is no longer recorded anew in every
   frame. Stretches of it that are what they were but for their place, its cards with their text and
   shadows, are recorded once and moved. Nothing to do for an app; what an app draws in a `canvas`
