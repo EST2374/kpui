@@ -1720,6 +1720,17 @@ Its width is rounded to steps of two to three hundredths, so one that moves in a
 the same copies, of which the image keeps a million pixels (`KEPT_PIXELS`). What a new copy costs
 counts against what a picture may cost (`MAX_WORK`).
 
+A Gaussian Blur can go level or upright only, which no soft path does. All blurs a layer is under
+are one Gaussian, so the painter keeps them as that (`Softness`): as wide as it is to all sides, and
+along one line (`Smear`) as much wider as it is there. Without a smear everything is as above. With
+one, an image's copy is blurred more one way than the other, and a shape becomes a picture too
+(`LottieSmear.kt`): how much of each cell its path and its own masks cover, filled in common code
+in rows that run along the smear, then blurred. Cells are long where the smear leaves nothing fine
+and a pixel high across it, so a shape as large as the stage takes one to a few milliseconds on the
+desktop. A smear that is aslant is worked out as if it were not and drawn in a turned layer, a
+gradient is cut by the smeared shape, and what lies outside the smear, a matte say, cuts the picture
+in a layer as it cuts an image. The picture is kept with the shape's paint while that rests.
+
 What a frame has in common with the one before is not worked out again either. `LottieRests` knows
 from the keyframes when nothing in a layer's shapes changes, and as long as that lasts and the layer
 is turned, sized and coloured as before, its paths are the ones already made, drawn somewhere else

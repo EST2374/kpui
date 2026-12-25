@@ -489,7 +489,6 @@ class LottieTest {
         fun soft(vararg values: String) = ""","ef":[${effect(29, *values)}]"""
         assertEquals(6f, blur(square(black, extra = soft("10", "1"))), 0.01f)
         assertEquals(12f, blur(square(black, extra = soft("10", "1")), size = 2f), 0.01f)
-        assertEquals(0f, blur(square(black, extra = soft("10", "2"))), "in one direction only it is left out")
         // A shape is blurred as it stands on the stage, a solid layer before it is sized.
         val half = """"ks":{"s":{"k":[50,50]}}"""
         assertEquals(6f, blur(square(black, extra = soft("10", "1")).replace(""""ks":{}""", half)), 0.01f)
@@ -497,6 +496,30 @@ class LottieTest {
         // Two after each other are one, as wide as the way across both.
         val twice = ""","ef":[${effect(29, "30", "1")},${effect(29, "40", "1")}]"""
         assertEquals(30f, blur(square(black, extra = twice)), 0.01f)
+    }
+
+    @Test
+    fun aBlurInOneDirectionIsDrawnAsAPicture() {
+        val smear = ""","ef":[${effect(29, "10", "2")}]"""
+        fun made(layer: String) = ops(layer)
+        fun layers(ops: List<DrawOp>) = ops.filterIsInstance<DrawOp.PushLayer>().map { it.blend }
+        val plain = made(square(black, extra = smear))
+        val picture = plain.filterIsInstance<DrawOp.Picture>().single()
+        assertEquals(emptyList(), layers(plain))
+        assertEquals(0, plain.count { it is DrawOp.Vector })
+        // As high as the shape is, but for a clear line above and below, and wider on both sides.
+        assertTrue(picture.bounds.height <= 42f && picture.bounds.width > 40f + 2 * 3f * 2, "${picture.bounds}")
+        val mask = ""","masksProperties":[{"mode":"a","inv":false,"o":{"k":100},
+            "pt":{"k":{"v":[[40,40],[60,40],[60,60]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]"""
+        assertEquals(emptyList(), layers(made(square(black, extra = smear + mask))), "its mask is in the picture")
+        val gradient = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},"g":{"p":2,"k":{"k":[0,1,0,0, 1,0,0,1]}}}"""
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers(made(square(gradient, extra = smear))), "a gradient keeps its colours in place")
+        // What a matte cuts is not smeared with the layer, and no path cuts a picture.
+        val matted = made(square(black, ""","td":1""") + "," + square(black, ""","tt":1$smear""", ind = 2))
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers(matted))
+        // As a matte it cuts as it is drawn, too.
+        val matte = made(square(black, ""","td":1$smear""") + "," + square(black, ""","tt":1""", ind = 2))
+        assertEquals(1, matte.count { it is DrawOp.Picture })
     }
 
     @Test

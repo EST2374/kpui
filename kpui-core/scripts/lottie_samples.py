@@ -7,7 +7,7 @@ curve, held keyframes, precompositions with their time moved, stretched and rema
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
 the even-odd rule, merged paths, blend modes, effects, soft masks and shadows, also of images, and mattes
-that are images or gradients.
+that are images or gradients, and blurs in one direction.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -869,10 +869,53 @@ def shaded_mattes_drawn():
     return shaded_mattes(images=False)
 
 
+def smears(images=True):
+    """Blurs in one direction only: of shapes, gradients, strokes and images, turned, cut, and one in the other."""
+    layers = []
+
+    def blur(amount, directions):
+        return effect(29, amount, directions, 0)
+
+    def add(at, layer, *efs, **more):
+        layers.append({**layer, "ind": len(layers) + 1, "ef": list(efs), **more})
+
+    def shape(at, *items, **more):
+        return shape_layer(0, f"tile {at}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    def picture(at, name, **more):
+        return picture_layer(images, 0, name, at, **more)
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    pair = [group(circle(-10, -8, 30), fill(*red)), group(box(8, 8, 36, 30), fill(*blue))]
+    add(0, shape(0, *pair), blur(moving((0, 0), (59, 40)), 2))
+    add(1, shape(1, *pair), blur(moving((0, 3), (59, 50)), 3))
+    add(2, shape(2, group(box(0, 0, 50, 30), fill(*green))), blur(30, 2), blur(8, 1))
+    add(3, shape(3, group(box(0, 0, 60, 60), gradient("gf", fixed(-30, 0), fixed(30, 0), SUNSET))), blur(30, 3))
+    add(4, picture(4, "photo"), blur(moving((0, 0), (59, 40)), 2))
+    add(5, picture(5, "ring"), blur(20, 3))
+    add(6, picture(6, "photo", r=30), blur(20, 2))
+    add(7, picture(7, "small", s=(200, 200)), blur(moving((0, 1), (59, 12)), 3))
+    # A layer's own mask is smeared with it, a matte is not.
+    add(8, shape(8, group(box(0, 0, 90, 90), fill(*blue))), blur(20, 2), hasMask=True, masksProperties=[round_mask("a", 0, 0, 24)])
+    add(9, shape(9, group(circle(0, 0, 60), fill(0, 0, 0))), td=1)
+    add(9, shape(9, *pair), blur(30, 2), tt=1)
+    turned = shape(10, group(box(0, 0, 50, 24), fill(*red)), group(circle(0, 0, 60), stroke(*green, 6)))
+    add(10, solid(0, "#4fa37a", 60, 40), blur(24, 2), ks=layer_transform(p=(250, 250), a=(30, 20), r=moving((0, 0), (59, 80))))
+    inside = [{**turned, "ks": layer_transform(p=(50, 50)), "ind": 1, "ef": [blur(24, 3)]}]
+    add(11, {"ddd": 0, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0,
+             "bm": 0, "ks": layer_transform(p=(350, 250), a=(50, 50), s=(80, 80))}, blur(24, 2))
+    name = "smears" if images else "smears-drawn"
+    return comp(name, 400, 300, layers + [solid(99, "#ffffff", 400, 300)], assets=picture_assets(images) + [{"id": "inside", "layers": inside}])
+
+
+def smears_drawn():
+    return smears(images=False)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows, pictures, pictures_drawn,
-                 shaded_mattes, shaded_mattes_drawn):
+                 shaded_mattes, shaded_mattes_drawn, smears, smears_drawn):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

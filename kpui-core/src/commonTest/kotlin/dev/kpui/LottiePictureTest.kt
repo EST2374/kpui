@@ -15,7 +15,7 @@ class LottiePictureTest {
         LottieImage(width.toFloat(), height.toFloat()) { imageOfPixels(width, height, IntArray(width * height) { pixel(it % width, it / width) }) }
 
     private fun LottieImage.made(sigma: Float, scale: Float = 1f, vararg tones: LottieEffect.Tone): LottiePicture =
-        changed(tones.toList(), sigma, scale) { true }!!
+        changed(tones.toList(), sigma, sigma, scale, scale) { true }!!
 
     /** How much of [this] there is, where its middle lies and how far it is spread, all along x. */
     private fun LottiePicture.spread(): Triple<Float, Float, Float> {
@@ -51,6 +51,23 @@ class LottiePictureTest {
             // Not in the copy: what drawing it larger adds, and the faintest ends, which 8 bits round away.
             val wanted = sqrt(60f * 60f / 12f + sigma * sigma)
             assertTrue(abs(spread - wanted) < wanted * 0.03f + 0.1f, "sigma $sigma at $scale: spread $spread, not $wanted")
+        }
+    }
+
+    @Test
+    fun aBlurInOneDirectionLeavesTheOtherAsItIs() {
+        val image = image(60, 40) { x, y -> if (x < 30 || y < 20) 0xFF3366CC.toInt() else 0 }
+        fun rows(picture: LottiePicture) = (0 until picture.image.height).map { y ->
+            (0 until picture.image.width).sumOf { x -> imagePixels(picture.image)!![y * picture.image.width + x] ushr 24 } * picture.width / picture.image.width
+        }
+        for (sigma in listOf(0.7f, 5f, 30f)) {
+            val level = image.changed(emptyList(), sigma, 0f, 1f, 1f) { true }!!
+            assertEquals(listOf(0f, 40f, 40f), listOf(level.top, level.height, level.image.height.toFloat()))
+            val sums = rows(level)
+            for (y in 0 until 40) assertTrue(abs(sums[y] / 255f - if (y < 20) 60f else 30f) < 1f, "sigma $sigma, row $y: ${sums[y] / 255f}")
+            val upright = image.changed(emptyList(), 0f, sigma, 1f, 1f) { true }!!
+            assertEquals(listOf(0f, 60f, 60f), listOf(upright.left, upright.width, upright.image.width.toFloat()))
+            assertTrue(upright.top < -2f * sigma && upright.height > 40f + 4f * sigma)
         }
     }
 
@@ -109,21 +126,21 @@ class LottiePictureTest {
     fun aCopyIsMadeOnceAndOnlyIfItIsPaidFor() {
         val image = image(100, 100) { _, _ -> -1 }
         var paid = 0
-        fun made(sigma: Float, pays: Boolean = true) = image.changed(emptyList(), sigma, 1f) { paid++; pays }
+        fun made(sigma: Float, pays: Boolean = true) = image.changed(emptyList(), sigma, sigma, 1f, 1f) { paid++; pays }
         assertNull(made(3f, pays = false))
         val first = made(3f)
         assertEquals(2, paid)
         assertSame(first, made(3f))
         assertSame(first, made(3.0001f), "the last bits of a float make no new one")
         assertEquals(2, paid)
-        assertNull(LottieImage(4f, 4f) { error("broken") }.changed(emptyList(), 1f, 1f) { true })
+        assertNull(LottieImage(4f, 4f) { error("broken") }.changed(emptyList(), 1f, 1f, 1f, 1f) { true })
     }
 
     @Test
     fun aBlurThatMovesInALoopIsWorkedOutOnlyTheFirstTime() {
         val image = image(300, 300) { x, y -> 0xFF000000.toInt() or (x / 2 shl 8) or y / 2 }
         var paid = 0
-        fun loop() = List(60) { image.changed(emptyList(), 8f + 6f * it / 60f, 1f) { paid++; true }!! }
+        fun loop() = List(60) { (8f + 6f * it / 60f).let { sigma -> image.changed(emptyList(), sigma, sigma, 1f, 1f) { paid++; true }!! } }
         val first = loop()
         assertTrue(paid < 30, "nobody sees a blur that is a hundredth wider, but there were $paid copies")
         val before = paid

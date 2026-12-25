@@ -442,6 +442,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     expansion). All of these effects work on images too (`LottiePictureTest`; 0.01 %).
     Mattes that are images, gradients or a font's letters cut exactly as they look, by opacity or
     by brightness (`BlendMode.Cut`, `MaskByBrightness`, `CutByBrightness`; 0.12 %).
+    A Gaussian Blur that goes level or upright only is drawn too (`LottieSmearTest`; 0.0 %).
     *Not yet:* the other effects, layer styles, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,

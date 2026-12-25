@@ -68,12 +68,13 @@ internal class LottieEffect(private val kind: Kind, private val colors: List<Lot
 
 /** After Effects' Gaussian Blur: how much of it, and in which directions (1 is both, 2 level, 3 upright). */
 internal class LottieBlur(private val amount: LottieProp, private val directions: LottieProp?) {
-    /** How wide edges fade out at [frame], as [Path.blurred] counts it. */
-    fun at(frame: Float): Float {
-        // In one direction only it is left out: no renderer smears.
-        if (directions != null && directions.at(frame)[0] >= 1.5f) return 0f
-        return max(0f, amount.at(frame)[0]) * SOFTNESS
-    }
+    /** The blur's sigma at [frame]. */
+    fun at(frame: Float): Float = max(0f, amount.at(frame)[0]) * SIGMA
+
+    /** Whether it blurs in one direction only at [frame], a [Smear]. */
+    fun isSmear(frame: Float): Boolean = directions != null && directions.at(frame)[0] >= 1.5f
+
+    fun isUpright(frame: Float): Boolean = directions != null && directions.at(frame)[0] >= 2.5f
 }
 
 /** After Effects' Drop Shadow. */
@@ -94,14 +95,14 @@ internal class LottieShadow(
             FloatArray(3) { c.getOrElse(it) { 0f }.coerceIn(0f, 1f) },
             (opacity.at(frame)[0] / 255f).coerceIn(0f, 1f),
             far * sin(angle), -far * cos(angle),
-            max(0f, softness.at(frame)[0]) * SOFTNESS,
+            max(0f, softness.at(frame)[0]) * SIGMA,
             only.at(frame)[0] >= 0.5f,
         )
     }
 
     /** The shadow at one frame, moved by ([x], [y]); with [only], what throws it is not drawn. */
-    class Now(val color: FloatArray, val opacity: Float, val x: Float, val y: Float, val blur: Float, val only: Boolean)
+    class Now(val color: FloatArray, val opacity: Float, val x: Float, val y: Float, val sigma: Float, val only: Boolean)
 }
 
-/** How wide an edge fades out for 1 of an effect's softness or blurriness: sigma is 0.3 of it. */
-private const val SOFTNESS = 0.6f
+/** The sigma of a blur for 1 of an effect's softness or blurriness. */
+private const val SIGMA = 0.3f

@@ -12,6 +12,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
 - `kpui-core`: a matte of a Lottie that is an image, a gradient or text in a system font cuts exactly
   as it looks (roadmap K17), by its opacity or its brightness, no longer by the box around it.
+- `kpui-core`: a Gaussian Blur of a Lottie that goes in one direction only, level or upright, is
+  drawn (roadmap K17), for shapes, images and compositions. Before, such a layer stayed sharp.
 - `kpui-core`: `BlendMode.Cut`, `MaskByBrightness` and `CutByBrightness` join `BlendMode.Mask` as
   layers that cut what is under them, on every renderer; `BlendMode.cuts` tells them from the
   others. A `when` over all blend modes needs the new ones.

@@ -30,12 +30,12 @@ import kotlin.math.tan
  * settings). Letters it has no shape of come from the system's fonts, the one the file names if
  * it is installed: filled only, never mirrored or skewed.
  *
- * Not drawn: images that are not in the file itself, the other effects, layer styles, a blur in
- * one direction only, and the blend mode "hard mix", which lies over what is below it. Blurs
- * soften each shape by itself, with the colours of a gradient left as they are; a feather that is wider in one
- * direction is the mean of the two. Where shapes of different opacity make one mask, or a matte
- * without an image, a gradient or a font's letters, it lets everything through as the strongest
- * of them does.
+ * Not drawn: images that are not in the file itself, the other effects, layer styles, and the
+ * blend mode "hard mix", which lies over what is below it. Blurs soften each shape by itself, with
+ * the colours of a gradient left as they are; letters in a system's font only where a blur goes in
+ * all directions; a feather that is wider in one direction is the mean of the two. Where shapes of
+ * different opacity make one mask, or a matte without an image, a gradient or a font's letters, it
+ * lets everything through as the strongest of them does.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
     /** The width of the animation's stage. */
@@ -1061,23 +1061,25 @@ private class Paint(
     var line: Path? = null
     var filled: Path? = null
     var look: PathPaint? = null
+    var smeared: SmearedPicture? = null
+    var smearedWithin: List<PathClip>? = null
 }
 
 /**
- * What a layer's shapes fill and stroke, worked out for [matrix], [tones] and [blur] in one of
+ * What a layer's shapes fill and stroke, worked out for [matrix], [tones] and [soft] in one of
  * the layer's rests. Every frame of that rest shows the same, moved if the layer moves.
  */
 private class Shapes(
     val rest: Int,
     val matrix: Matrix2D,
     val tones: List<LottieEffect.Tone>,
-    val blur: Float,
+    val soft: Softness,
     val cost: Int,
     val paints: List<Paint>,
 )
 
 /** The clips a layer's masks come to in one of their rests; `null` if they let nothing through. */
-private class Masks(val rest: Int, val matrix: Matrix2D, val blur: Float, val clips: List<PathClip>?)
+private class Masks(val rest: Int, val matrix: Matrix2D, val edge: Float, val clips: List<PathClip>?)
 
 /** A stroke in the box's pixels, its dashes too. */
 private class Stroke(
@@ -1173,8 +1175,15 @@ private class LottiePainter(
     // What the effects of the layers around make of a colour, the innermost first.
     private var tones: List<LottieEffect.Tone> = emptyList()
 
-    // How wide the edge of every shape fades out because of the blurs of the layers around.
-    private var blur = 0f
+    // What the blurs of the layers around come to.
+    private var soft = Softness.None
+
+    // How wide the edge of every path fades out by it. Smeared paths stay sharp until the picture
+    // of them is made ([smeared]).
+    private val edge: Float get() = if (soft.smear == null) 2f * soft.sigma else 0f
+
+    // What cuts the paths of a smeared layer before they are smeared: its own masks.
+    private var within: List<PathClip> = emptyList()
 
     // Whether a layer's shadow is drawn, and not the layer.
     private var shade = false
@@ -1309,7 +1318,7 @@ private class LottiePainter(
      */
     private fun isShaded(layer: LottieLayer, frame: Float, byBrightness: Boolean): Boolean {
         if (frame < layer.inPoint || frame >= layer.outPoint) return false
-        if (layer.matte != null || layer.shadows.isNotEmpty()) return true
+        if (layer.matte != null || layer.shadows.isNotEmpty() || layer.blurs.any { soft.smear != null || it.isSmear(frame) }) return true
         return when (layer.type) {
             SHAPE -> isShaded(layer.shapes, frame, byBrightness)
             PRECOMP -> layer.comp?.let { inner ->
@@ -1335,11 +1344,11 @@ private class LottiePainter(
      * Draws what [block] does cut by [by]. Each shape is cut on its own where that comes to the
      * same. It does not where they show through each other at a soft edge, or where a picture or
      * a font's letters are among them, which no path cuts: with [together] they are drawn into a
-     * layer, and that is cut.
+     * layer, and that is cut. So is all that is smeared: those are pictures too.
      */
     private inline fun cut(by: List<PathClip>, together: () -> Boolean, block: () -> Unit) {
         if (by.isEmpty()) return block()
-        if (together()) {
+        if (soft.smear != null || together()) {
             // Both or none: what is not cut would show where the file hides it.
             if (!opens(2) || !spend(soft(by) * LAYER_WORK)) return
             scene.pushLayer(1f)
@@ -1347,8 +1356,13 @@ private class LottiePainter(
             block()
             deep--
             scene.pushLayer(1f, BlendMode.Mask)
-            val page = polygon(floatArrayOf(stage.x, stage.y, stage.right, stage.y, stage.right, stage.bottom, stage.x, stage.bottom), Matrix2D.scale(1f, 1f))
-            scene.path(Path().also { add(page, it) }, 0f, 0f, PathPaint(Color.Black, clips = by))
+            if (soft.smear != null) {
+                deep++
+                smeared(null, by, soft, Color.Black, stage) { spend(LAYER_WORK + it) }?.let { draw(it) }
+                deep--
+            } else {
+                scene.path(rectangle(stage), 0f, 0f, PathPaint(Color.Black, clips = by))
+            }
             scene.popLayer()
             scene.popLayer()
             return
@@ -1360,12 +1374,13 @@ private class LottiePainter(
     }
 
     /**
-     * Whether an image or letters of a system font are in what [layer] draws at [frame]. Asked
-     * only where something cuts the layer, and of [looks] layers in all: in a file whose
-     * precompositions use each other twice, thirty deep, a thousand million layers are in the
-     * first one. Beyond that the answer is yes, which draws the layer the careful way.
+     * Whether an image, letters of a system font or something smeared, which is drawn as an
+     * image, are in what [layer] draws at [frame]. Asked only where something cuts the layer, and
+     * of [looks] layers in all: in a file whose precompositions use each other twice, thirty
+     * deep, a thousand million layers are in the first one. Beyond that the answer is yes, which
+     * draws the layer the careful way.
      */
-    private fun pictured(layer: LottieLayer, frame: Float): Boolean = when (layer.type) {
+    private fun pictured(layer: LottieLayer, frame: Float): Boolean = layer.blurs.any { it.isSmear(frame) } || when (layer.type) {
         IMAGE -> true
         TEXT -> layer.text?.needsFont(frame, ::width) == true
         PRECOMP -> layer.comp?.let { inner ->
@@ -1378,16 +1393,16 @@ private class LottiePainter(
     /** Draws [layer]'s shadows and then the layer itself, blurred if it has such an effect. */
     private fun withEffects(layer: LottieLayer, frame: Float, base: Matrix2D, matrix: Matrix2D) {
         val space = effectSpace(layer, base, matrix)
-        val outer = blur
-        blur = blurred(layer, frame, space)
+        val outer = soft
+        soft = softened(layer, frame, space)
         var alone = true
         for (shadow in layer.shadows.reversed()) {
             val now = shadow.at(frame)
             if (now.only) alone = false
             if (now.opacity <= 0f) continue
-            val own = blur
+            val own = soft
             val colors = tones
-            blur = hypot(blur, now.blur * space.lengthScale)
+            soft = soft.and(now.sigma * space.lengthScale)
             val within = shade
             shade = true
             tones = listOf(LottieEffect.Tone(LottieEffect.Kind.Fill, now.color, 1f)) + tones
@@ -1396,10 +1411,10 @@ private class LottiePainter(
             if (now.opacity < 1f) grouped(now.opacity) { masked(layer, frame, moved) } else masked(layer, frame, moved)
             shade = within
             tones = colors
-            blur = own
+            soft = own
         }
         if (alone) masked(layer, frame, matrix)
-        blur = outer
+        soft = outer
     }
 
     /**
@@ -1410,9 +1425,15 @@ private class LottiePainter(
     private fun effectSpace(layer: LottieLayer, base: Matrix2D, matrix: Matrix2D): Matrix2D =
         if (layer.type == SHAPE || layer.type == TEXT) base else matrix
 
-    /** [blur] with [layer]'s own: one Gaussian after another is a wider one. */
-    private fun blurred(layer: LottieLayer, frame: Float, space: Matrix2D): Float =
-        layer.blurs.fold(blur) { wide, effect -> hypot(wide, effect.at(frame) * space.lengthScale) }
+    /** [soft] with [layer]'s own blurs, measured in [space]. */
+    private fun softened(layer: LottieLayer, frame: Float, space: Matrix2D): Softness = layer.blurs.fold(soft) { all, blur ->
+        val sigma = blur.at(frame)
+        when {
+            !blur.isSmear(frame) -> all.and(sigma * space.lengthScale)
+            blur.isUpright(frame) -> all.and(Smear(space.c * sigma, space.d * sigma))
+            else -> all.and(Smear(space.a * sigma, space.b * sigma))
+        }
+    }
 
     private fun masked(layer: LottieLayer, frame: Float, matrix: Matrix2D) {
         var cut = emptyList<PathClip>()
@@ -1420,12 +1441,18 @@ private class LottiePainter(
         toned(layer, frame) {
             if (layer.type == SHAPE || layer.type == SOLID) {
                 // Clips are where they are: what they cut is worked out for its place.
-                val shapes = shapes(layer, frame, matrix, inPlace = cut.isNotEmpty() || clips.isNotEmpty())
+                val shapes = shapes(layer, frame, matrix, inPlace = cut.isNotEmpty() || clips.isNotEmpty() || soft.smear != null)
                 val paints = shapes.paints
                 val x = matrix.tx - shapes.matrix.tx
                 val y = matrix.ty - shapes.matrix.ty
-                cut(cut, { paints.size > 1 && cut.any { it.isSoft } }) {
-                    for (p in paints.indices.reversed()) draw(paints[p], x, y)
+                if (soft.smear != null) {
+                    within = cut
+                    for (p in paints.indices.reversed()) draw(paints[p])
+                    within = emptyList()
+                } else {
+                    cut(cut, { paints.size > 1 && cut.any { it.isSoft } }) {
+                        for (p in paints.indices.reversed()) draw(paints[p], x, y)
+                    }
                 }
             } else {
                 cut(cut, { cut.any { it.isSoft } || pictured(layer, frame) }) { content(layer, frame, matrix) }
@@ -1439,13 +1466,13 @@ private class LottiePainter(
             PRECOMP -> layer.comp?.let { inner ->
                 val innerFrame = innerFrame(layer, inner, frame)
                 val clip = layer.compWidth > 0f && layer.compHeight > 0f
-                if (clip && matrix.upright && blur == 0f) {
+                if (clip && matrix.upright && soft == Softness.None) {
                     scene.pushClip(box(layer.compWidth, layer.compHeight, matrix))
                     comp(inner, innerFrame, matrix)
                     scene.popClip()
                 } else {
-                    val edge = if (clip) listOf(PathClip(listOf(rectangle(layer.compWidth, layer.compHeight, matrix).blurred(blur)))) else emptyList()
-                    cut(edge, { blur > 0f || pictured(layer, frame) }) { comp(inner, innerFrame, matrix) }
+                    val border = if (clip) listOf(PathClip(listOf(rectangle(layer.compWidth, layer.compHeight, matrix).blurred(edge)))) else emptyList()
+                    cut(border, { edge > 0f || pictured(layer, frame) }) { comp(inner, innerFrame, matrix) }
                 }
             }
             IMAGE -> layer.image?.let { image(it, matrix) }
@@ -1457,11 +1484,11 @@ private class LottiePainter(
     private fun clips(layer: LottieLayer, frame: Float, matrix: Matrix2D): List<PathClip>? {
         val rest = layer.masksRest.at(frame)
         val kept = layer.keptMasks as Masks?
-        if (kept != null && rest != LottieRests.MOVING && kept.rest == rest && kept.blur == blur && kept.matrix.isAs(matrix)) return kept.clips
+        if (kept != null && rest != LottieRests.MOVING && kept.rest == rest && kept.edge == edge && kept.matrix.isAs(matrix)) return kept.clips
         val region = Region()
         masks(layer.masks, frame, matrix, region)
         val clips = if (region.isEmpty) null else region.clips()
-        layer.keptMasks = if (rest == LottieRests.MOVING) null else Masks(rest, matrix, blur, clips)
+        layer.keptMasks = if (rest == LottieRests.MOVING) null else Masks(rest, matrix, edge, clips)
         return clips
     }
 
@@ -1473,21 +1500,21 @@ private class LottiePainter(
         val rest = layer.shapesRest.at(frame)
         if (rest == LottieRests.MOVING) {
             layer.keptShapes = null
-            return Shapes(rest, matrix, tones, blur, 0, paints(layer, frame, matrix))
+            return Shapes(rest, matrix, tones, soft, 0, paints(layer, frame, matrix))
         }
         // A layer can be there more than once: its shadows, and a composition used twice.
         @Suppress("UNCHECKED_CAST")
         val kept = layer.keptShapes as Array<Shapes?>? ?: arrayOfNulls<Shapes>(MOST_KEPT).also { layer.keptShapes = it }
         for (shapes in kept) {
             if (shapes == null) break
-            if (shapes.rest != rest || shapes.blur != blur || shapes.tones != tones) continue
+            if (shapes.rest != rest || shapes.soft != soft || shapes.tones != tones) continue
             if (!(if (inPlace) shapes.matrix.isAs(matrix) else shapes.matrix.differsOnlyInPlace(matrix))) continue
             // As much as if they were worked out: a picture leaves out the same things each time.
             if (spend(shapes.cost)) return shapes else break
         }
         val before = work
         val paints = paints(layer, frame, matrix)
-        val shapes = Shapes(rest, matrix, tones, blur, before - work, paints)
+        val shapes = Shapes(rest, matrix, tones, soft, before - work, paints)
         // With nothing left, something may be missing in them.
         if (work > 0) {
             kept.copyInto(kept, 1, 0, kept.size - 1)
@@ -1529,6 +1556,8 @@ private class LottiePainter(
     private fun rectangle(width: Float, height: Float, matrix: Matrix2D): Path =
         Path().also { add(polygon(sides(width, height), matrix), it) }
 
+    private fun rectangle(box: Rect): Path = rectangle(box.width, box.height, Matrix2D.translate(box.x, box.y))
+
     /** The box around the rectangle from (0, 0) to ([width], [height]) under [matrix]. */
     private fun box(width: Float, height: Float, matrix: Matrix2D): Rect {
         val x0 = matrix.x(0f, 0f)
@@ -1553,8 +1582,17 @@ private class LottiePainter(
         val across = width / bitmap.width
         val down = height / bitmap.height
         val scale = sqrt(across * down)
-        val changes = scale > 0f && (tones.isNotEmpty() || blur > 0f)
-        val picture = (if (changes) image.changed(tones, blur / 2f / scale, scale) { spend(LAYER_WORK + it) } else null)
+        var softX = soft.sigma / scale
+        var softY = softX
+        soft.smear?.let {
+            // Aslant to the image, in a layer turned within the smeared one, it is wide both ways.
+            val cos = matrix.a / scaleX
+            val sin = matrix.b / scaleX
+            softX = it.along(cos, sin, soft.sigma) / across
+            softY = it.along(-sin, cos, soft.sigma) / down
+        }
+        val changes = scale > 0f && (tones.isNotEmpty() || soft != Softness.None)
+        val picture = (if (changes) image.changed(tones, softX, softY, across, down) { spend(LAYER_WORK + it) } else null)
             // Without its effects an image is still the image, but no shadow.
             ?: if (shade) return else LottiePicture(bitmap, 0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
         val bounds = Rect(matrix.tx + picture.left * across, matrix.ty + picture.top * down, picture.width * across, picture.height * down)
@@ -1635,6 +1673,8 @@ private class LottiePainter(
         val matrix = base.times(letter.matrix)
         val size = document.size * matrix.lengthScale
         if (size < 0.5f) return
+        // Smeared letters stay as sharp as they are across the smear: nothing says what they cover.
+        val blur = 2f * soft.sigma
         if (blur > 0f && !spend(LAYER_WORK)) return
         val sharp = style(document.font, size, toned(color))
         var layout = system.layoutAtOwnSize(letter.letter.text, sharp)
@@ -1646,11 +1686,14 @@ private class LottiePainter(
     }
 
     /** Draws upright what [block] does, turned as [matrix] says. */
-    private inline fun turned(matrix: Matrix2D, block: () -> Unit) {
-        val turn = atan2(matrix.b, matrix.a) * 180f / PI.toFloat()
-        val turned = abs(turn) > 0.01f
+    private inline fun turned(matrix: Matrix2D, block: () -> Unit) =
+        turned(atan2(matrix.b, matrix.a) * 180f / PI.toFloat(), matrix.tx, matrix.ty, block)
+
+    /** Draws what [block] does turned by [degrees] around ([x], [y]). */
+    private inline fun turned(degrees: Float, x: Float, y: Float, block: () -> Unit) {
+        val turned = abs(degrees) > 0.01f
         if (turned && !opens(1)) return
-        if (turned) scene.pushLayer(1f, 1f, matrix.tx, matrix.ty, turn)
+        if (turned) scene.pushLayer(1f, 1f, x, y, degrees)
         block()
         if (turned) scene.popLayer()
     }
@@ -1697,10 +1740,10 @@ private class LottiePainter(
             contours = mergeContours(listOf(contours, contours(band)), if (expansion > 0f) ShapeMerge.Unite else ShapeMerge.Subtract)
         }
         for (contour in contours) add(contour, path)
-        val feather = mask.feather?.at(time) ?: return path.blurred(blur)
+        val feather = mask.feather?.at(time) ?: return path.blurred(edge)
         // One softness for both directions, where a file has two.
         val wide = (feather[0] + feather.getOrElse(1) { feather[0] }) / 2f
-        return path.blurred(hypot(blur, wide * FEATHER * matrix.lengthScale))
+        return path.blurred(hypot(edge, wide * FEATHER * matrix.lengthScale))
     }
 
     /** The straight outlines in [path], each closed, as contours. */
@@ -1752,14 +1795,14 @@ private class LottiePainter(
         if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         var opacity = above * layer.transform.opacity(frame)
-        val outer = blur
-        blur = blurred(layer, frame, effectSpace(layer, base, matrix))
+        val outer = soft
+        soft = softened(layer, frame, effectSpace(layer, base, matrix))
         if (depth == 0 && layer.masks.isNotEmpty()) {
             opacity *= strongest(layer.masks, frame)
             masks(layer.masks, frame, matrix, region)
         }
         if (opacity > 0f) toned(layer, frame) { matteContent(layer, frame, matrix, byBrightness, opacity, into, region, depth) }
-        blur = outer
+        soft = outer
     }
 
     private fun matteContent(
@@ -1978,13 +2021,14 @@ private class LottiePainter(
 
     /** Draws [paint], moved by ([x], [y]). */
     private fun draw(paint: Paint, x: Float = 0f, y: Float = 0f) {
-        val soft = soft(clips) + if (blur > 0f) 1 else 0
-        if (soft > 0 && !spend(soft * LAYER_WORK)) return
+        if (soft.smear != null) return smear(paint)
+        val blurs = soft(clips) + if (edge > 0f) 1 else 0
+        if (blurs > 0 && !spend(blurs * LAYER_WORK)) return
         val stroke = paint.stroke
         val plain = paint.gradient == null && clips.isEmpty()
         if (plain && stroke != null && stroke.end == StrokeEnd.Round && stroke.corner == StrokeCorner.Round) {
             // What every renderer strokes by itself.
-            val path = paint.line ?: path(lines(paint, stroke)).blurred(blur).also { paint.line = it }
+            val path = paint.line ?: path(lines(paint, stroke)).blurred(edge).also { paint.line = it }
             if (path.verbCount > 0) scene.vector(path, x, y, 1f, 1f, null, paint.color, stroke.width)
             return
         }
@@ -2009,7 +2053,41 @@ private class LottiePainter(
             strokeOutline(lines(paint, stroke), stroke.width, stroke.end, stroke.corner, stroke.miterLimit, outline)
             outline.copy()
         }
-        path.blurred(blur).also { paint.filled = it }
+        path.blurred(edge).also { paint.filled = it }
+    }
+
+    /** Draws [paint] blurred by [soft], in one direction more than in the others. */
+    private fun smear(paint: Paint) {
+        val kept = paint.smeared?.takeIf { paint.smearedWithin === within }
+        val gradient = paint.gradient
+        val smeared = kept ?: run {
+            val path = filled(paint)
+            if (path.verbCount == 0) return
+            smeared(path, within, soft, if (gradient == null) paint.color else Color.Black, stage) { spend(LAYER_WORK + it) } ?: return
+        }
+        paint.smeared = smeared
+        paint.smearedWithin = within
+        if (gradient == null) return draw(smeared)
+        // The colours of a gradient stay where they are, only the shape is smeared.
+        if (!opens(2)) return
+        val picture = smeared.picture
+        val seen = if (smeared.degrees != 0f) stage else stage.intersect(Rect(picture.left, picture.top, picture.width, picture.height))
+        scene.pushLayer(1f)
+        scene.path(rectangle(seen), 0f, 0f, PathPaint(paint.color, gradient))
+        scene.pushLayer(1f, BlendMode.Mask)
+        deep += 2
+        draw(smeared)
+        deep -= 2
+        scene.popLayer()
+        scene.popLayer()
+    }
+
+    private fun draw(smeared: SmearedPicture) {
+        val picture = smeared.picture
+        val source = Rect(0f, 0f, picture.image.width.toFloat(), picture.image.height.toFloat())
+        turned(smeared.degrees, 0f, 0f) {
+            scene.picture(picture.image, Rect(picture.left, picture.top, picture.width, picture.height), source, Corners.all(0f))
+        }
     }
 
     private fun contours(paint: Paint): List<Contour> = paint.geometries.singleOrNull()?.contours ?: paint.geometries.flatMap { it.contours }
