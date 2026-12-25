@@ -937,6 +937,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-core`: `Path.svg` says that a number behind `z` is a mistake (`IllegalArgumentException`), as
+  for any other. It never ended and took all memory.
 
 ## 0.1.0
 
