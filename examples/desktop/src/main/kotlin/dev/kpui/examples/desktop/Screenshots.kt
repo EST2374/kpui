@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.MediaItem
 // The component gallery is GalleryView too.
 import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 import dev.kpui.examples.apps.gallery.SampleMedia
@@ -2525,11 +2526,16 @@ private fun appShots(shot: Shot) {
         }
     }
     // The viewer and the editor (G2, G9), at phone width: the first landscape photo.
-    fun photo(name: String, replaces: Boolean = false, step: (GalleryModel, HeadlessWindow) -> Unit) {
+    fun photo(
+        name: String,
+        replaces: Boolean = false,
+        media: SampleMedia = SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces },
+        step: (GalleryModel, HeadlessWindow) -> Unit,
+    ) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces }, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        }, media, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
         shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -2710,6 +2716,23 @@ private fun appShots(shot: Shot) {
         val video = model.video!!
         video.pause()
         video.seek(12_000, dragging = false)
+    }
+    // The same over a white photo and a white video that fill the screen: every sign still shows.
+    fun white(): SampleMedia = SampleMedia(picture = { _, w, h ->
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+        surface.canvas.clear(org.jetbrains.skia.Color.WHITE)
+        Image(w, h, surface.makeImageSnapshot())
+    }).apply {
+        add(MediaItem(id = 9001, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215))
+        add(MediaItem(id = 9002, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215, video = true, durationMillis = 42_000))
+    }
+    photo("photos-viewer-white", media = white()) { model, _ -> model.open(model.media.first { it.id == 9001L }) }
+    photo("photos-viewer-white-video", media = white()) { model, window ->
+        model.open(model.media.first { it.id == 9002L })
+        window.renderFrame()
+        window.advance(1000)
+        model.video!!.pause()
+        model.video!!.seek(12_000, dragging = false)
     }
     photo("photos-trash") { model, window ->
         repeat(5) {
