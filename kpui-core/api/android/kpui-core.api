@@ -1465,6 +1465,8 @@ public final class dev/kpui/Model3D {
 	public static final field Companion Ldev/kpui/Model3D$Companion;
 	public final fun animation (Ljava/lang/String;)Ldev/kpui/ModelAnimation;
 	public final fun getAnimations ()Ljava/util/List;
+	public final fun getCameras ()Ljava/util/List;
+	public final fun getHasLights ()Z
 	public final fun getMax ()Ldev/kpui/Point3D;
 	public final fun getMin ()Ldev/kpui/Point3D;
 	public final fun getName ()Ljava/lang/String;
@@ -1494,6 +1496,13 @@ public final class dev/kpui/ModelAnimation {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/ModelCamera {
+	public final fun getAspect ()F
+	public final fun getFieldOfView ()F
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/ModelFormatException : java/lang/IllegalArgumentException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1503,7 +1512,11 @@ public final class dev/kpui/ModelPose {
 	public final fun animate (Ldev/kpui/ModelAnimation;FZF)Ldev/kpui/ModelPose;
 	public static synthetic fun animate$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelAnimation;FZFILjava/lang/Object;)Ldev/kpui/ModelPose;
 	public final fun bounds ([F)Z
+	public final fun camera (Ldev/kpui/ModelCamera;Ldev/kpui/Transform3D;F)Ldev/kpui/Camera;
+	public static synthetic fun camera$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelCamera;Ldev/kpui/Transform3D;FILjava/lang/Object;)Ldev/kpui/Camera;
 	public final fun getModel ()Ldev/kpui/Model3D;
+	public final fun lighting (Ldev/kpui/Lighting;Ldev/kpui/Transform3D;)Ldev/kpui/Lighting;
+	public static synthetic fun lighting$default (Ldev/kpui/ModelPose;Ldev/kpui/Lighting;Ldev/kpui/Transform3D;ILjava/lang/Object;)Ldev/kpui/Lighting;
 	public final fun nodeTransform (Ljava/lang/String;Ldev/kpui/Transform3D;)Z
 	public final fun rest ()Ldev/kpui/ModelPose;
 }

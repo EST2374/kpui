@@ -2,10 +2,12 @@ package dev.kpui
 
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.atan
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 // ---------------------------------------------------------------------------------------------
 // Models with moving parts (K17): what a 3D program exports, drawn by Scene3D.kt. Gltf.kt reads
@@ -44,6 +46,9 @@ class Model3D internal constructor(
     internal val skins: Array<ModelSkin>,
     /** The animations of the file, in its order. */
     val animations: List<ModelAnimation>,
+    /** The cameras that stand in the file's scene; [ModelPose.camera] looks through one. */
+    val cameras: List<ModelCamera> = emptyList(),
+    private val sources: List<ModelLight> = emptyList(),
 ) {
     /** The names of the model's nodes: its parts, the bones of its skeletons, empties. */
     val nodeNames: List<String> = nodes.map { it.name }
@@ -69,6 +74,53 @@ class Model3D internal constructor(
         } else {
             min = Point3D.Origin
             max = Point3D.Origin
+        }
+    }
+
+    // The file's lights as a scene takes them, the strongest first; see shine.
+    internal val lights: List<ShownLight> = shine()
+
+    /** Whether the file brings lights of its own, which [ModelPose.lighting] lights a scene with. */
+    val hasLights: Boolean get() = lights.isNotEmpty()
+
+    /**
+     * Turns the lights of the file into those of a scene. A file gives them in lux and candela,
+     * from a desk lamp's hundred to the sun's hundred thousand, and leaves it to whoever shows it
+     * how much of that is bright; a scene's light goes from black to white. So all of them
+     * together are white light where the model is, each with its share.
+     */
+    private fun shine(): List<ShownLight> {
+        if (sources.isEmpty()) return emptyList()
+        val x = (min.x + max.x) / 2f
+        val y = (min.y + max.y) / 2f
+        val z = (min.z + max.z) / 2f
+        val radius = length(max.x - min.x, max.y - min.y, max.z - min.z) / 2f
+        val place = FloatArray(16)
+        // How much of each arrives at the middle, or for a lamp in the middle at what is around it.
+        val arrives = sources.map { light ->
+            if (light.sun) return@map light.strength
+            still.world(light.node, place)
+            val dx = place[12] - x
+            val dy = place[13] - y
+            val dz = place[14] - z
+            val nearest = max(radius / 2f, 0.0001f)
+            light.strength / max(dx * dx + dy * dy + dz * dz, nearest * nearest)
+        }
+        // What is shown grows with about the root of the light, and a scene adds up what is shown.
+        val white = arrives.fold(0f) { sum, it -> sum + sqrt(it) }.let { it * it }
+        if (!(white > 0f) || white.isInfinite()) return emptyList()
+        return sources.indices.sortedByDescending { arrives[it] }.take(MAX_LIGHTS).mapNotNull { i ->
+            val light = sources[i]
+            if (light.sun) {
+                val share = light.strength / white
+                ShownLight(light.node, shownColor(light.red * share, light.green * share, light.blue * share), 0f)
+            } else {
+                // Light falls with the square of the distance, so what is shown with the distance.
+                // A PointLight that ends six times as far away as where its lamp is white fades
+                // much like that.
+                val reach = min(6f * sqrt(light.strength / white), light.range)
+                if (reach > 0f) ShownLight(light.node, shownColor(light.red, light.green, light.blue), reach) else null
+            }
         }
     }
 
@@ -123,12 +175,15 @@ class Model3D internal constructor(
                 }
             })
         }
-        return Model3D(name, painted, skins, animations.map { ModelAnimation(it.name, it.duration, it.channels) })
+        return Model3D(name, painted, skins, animations.map { ModelAnimation(it.name, it.duration, it.channels) }, cameras, sources)
     }
 
     override fun toString(): String = "Model3D($name, ${nodes.size} nodes, $triangleCount triangles, ${animations.size} animations)"
 
     companion object {
+        /** So many lights of a file count, the strongest: each is worked out for every vertex it reaches. */
+        private const val MAX_LIGHTS = 32
+
         /**
          * Reads a model from the [bytes] of a glTF 2.0 file: a binary `.glb`, which holds
          * everything, or a `.gltf`, whose buffers are in the text itself or in files beside it.
@@ -139,8 +194,10 @@ class Model3D internal constructor(
          * triangle meshes with their normals, the base colour of their materials and their
          * vertex colours, the node tree, skins (up to four bones a vertex), morph targets
          * (shape keys), and animations of position, rotation, scale and morph weights, stepped,
-         * linear or as cubic splines. Left out are cameras and lights, and meshes packed with
-         * Draco or meshopt, which are refused.
+         * linear or as cubic splines, and the scene's [cameras] and lights
+         * ([ModelPose.lighting]; Blender writes both when "Cameras" and "Punctual Lights" are
+         * ticked). Cameras without perspective are left out; meshes packed with Draco or meshopt
+         * are refused.
          *
          * A material's picture (its base colour texture) gives each vertex the colour at the
          * place it points to; one that shows more between them, a painted skin, is drawn on
@@ -157,6 +214,33 @@ class Model3D internal constructor(
             GltfReader(bytes, resource, decode).read()
     }
 }
+
+/**
+ * A camera that stands in the scene of a [Model3D]'s file: how the artist framed it. It hangs on
+ * a node like the meshes do, so it goes where an animation takes it: [ModelPose.camera] says
+ * where it is.
+ */
+class ModelCamera internal constructor(
+    /** What the camera is called in the 3D program. */
+    val name: String,
+    /** The angle from the top of its picture to the bottom, in degrees. */
+    val fieldOfView: Float,
+    /** The width of its picture over the height, or 0 when the file does not say. */
+    val aspect: Float,
+    internal val near: Float,
+    internal val far: Float,
+    internal val node: Int,
+) {
+    override fun toString(): String = "ModelCamera($name, $fieldOfView°)"
+}
+
+/** A light as the file has it: a [sun], in lux, or a lamp, in candela; its colour's largest part is 1. */
+internal class ModelLight(
+    val node: Int, val sun: Boolean, val red: Float, val green: Float, val blue: Float, val strength: Float, val range: Float,
+)
+
+/** A light as a scene takes it: a sun when [reach] is 0, else a lamp that reaches so far, in the file's units. */
+internal class ShownLight(val node: Int, val color: Color, val reach: Float)
 
 /** One animation of a [Model3D]: its [name] in the file and how long it runs, in seconds. */
 class ModelAnimation internal constructor(
@@ -277,6 +361,107 @@ class ModelPose internal constructor(
         update()
         world.copyInto(into.m, 0, index * 16, index * 16 + 16)
         return true
+    }
+
+    /**
+     * What [camera], one of the model's [cameras][Model3D.cameras], sees in this pose. [placed]
+     * is the transform the model is drawn with, if there is one: the camera stands in the model
+     * and moves along.
+     *
+     * A canvas wider than the camera's picture shows more at its sides. Give the canvas's width
+     * over its height as [aspect] and one that is narrower shows more above and below, where it
+     * would cut off the sides of what the artist framed.
+     *
+     * ```
+     * canvas({ sizeFull() }) {
+     *     scene3d(pose.camera(room.cameras[0], aspect = width / height), pose.lighting()) { model(pose) }
+     * }
+     * ```
+     */
+    fun camera(camera: ModelCamera, placed: Transform3D? = null, aspect: Float = 0f): Camera {
+        require(camera in model.cameras) { "The camera ${camera.name} belongs to another model" }
+        update()
+        val place = placeOf(camera.node, placed)
+        val eye = Point3D(place[12], place[13], place[14])
+        var angle = camera.fieldOfView
+        if (aspect > 0f && camera.aspect > aspect) {
+            angle = max(angle, min(MAX_ANGLE, 2f * atan(tan(angle * HALF_RADIANS) * camera.aspect / aspect) / (2f * HALF_RADIANS)))
+        }
+        // It looks along its own -z, with y up. Its node's size does not count, the drawing's does.
+        val size = sizeIn(placed)
+        val near = max(camera.near * size, SMALLEST_NEAR)
+        val ahead = length(place[8], place[9], place[10]).let { if (it > 0f) 1f / it else 0f }
+        return Camera(
+            eye, Point3D(eye.x - place[8] * ahead, eye.y - place[9] * ahead, eye.z - place[10] * ahead), angle,
+            near, max(camera.far * size, near * 2f), Point3D(place[4], place[5], place[6]),
+        )
+    }
+
+    /**
+     * The light the file brings, as it shines in this pose: its suns and lamps in place of those
+     * of [base], which gives the rest, the dim light everywhere, the fog, how the shadows look.
+     * Without lights in the file ([Model3D.hasLights]) it is [base]. [placed] is the transform
+     * the model is drawn with, if there is one; the lights move along.
+     *
+     * A file's lights have no upper end, a scene's do: together they are as bright as white light
+     * at the middle of the model, each with its share. The strongest of its suns casts the
+     * shadows, or in a scene with lamps alone the strongest lamp, as if it were far away. A spot
+     * shines to all sides, and Blender leaves area lights out of the file.
+     */
+    fun lighting(base: Lighting = Lighting.Default, placed: Transform3D? = null): Lighting {
+        val lights = model.lights
+        if (lights.isEmpty()) return base
+        update()
+        val x = (model.min.x + model.max.x) / 2f
+        val y = (model.min.y + model.max.y) / 2f
+        val z = (model.min.z + model.max.z) / 2f
+        val middle = Point3D(x, y, z).let { if (placed == null) it else placed.apply(it) }
+        val size = sizeIn(placed)
+        val main = lights.firstOrNull { it.reach == 0f }
+        var direction = Point3D(0f, 1f, 0f)
+        val lamps = ArrayList<PointLight>(lights.size)
+        for (light in lights) {
+            val place = placeOf(light.node, placed)
+            if (light.reach > 0f) {
+                val at = Point3D(place[12], place[13], place[14])
+                if (main == null && lamps.isEmpty()) direction = Point3D(at.x - middle.x, at.y - middle.y, at.z - middle.z)
+                lamps += PointLight(at, light.color, light.reach * size)
+                continue
+            }
+            // A sun shines along its own -z, so from its z.
+            val from = Point3D(place[8], place[9], place[10])
+            if (light === main) {
+                direction = from
+            } else {
+                // A scene has one sun. A lamp from so far away that its light comes from one side
+                // everywhere, and reaching so far that it does not fade on the way, is another.
+                val length = from.length
+                if (length == 0f) continue
+                val away = FAR_AWAY * size * max(1f, length(model.max.x - x, model.max.y - y, model.max.z - z)) / length
+                lamps += PointLight(
+                    Point3D(middle.x + from.x * away, middle.y + from.y * away, middle.z + from.z * away), light.color, away * length * FAR_AWAY,
+                )
+            }
+        }
+        return Lighting(direction, main?.color ?: Color.Black, base.ambient, lamps, base.fog, base.shadows, base.surroundings, base.finishes)
+    }
+
+    /** Where node [node] is, in the scene the model is drawn into by [placed]; one array, written anew each time. */
+    private fun placeOf(node: Int, placed: Transform3D?): FloatArray {
+        if (placed == null) world.copyInto(matrix, 0, node * 16, node * 16 + 16) else multiply(placed.m, 0, world, node * 16, matrix, 0)
+        return matrix
+    }
+
+    /** How long one of the model's units is in the scene. */
+    private fun sizeIn(placed: Transform3D?): Float {
+        val m = placed?.m ?: return 1f
+        return max(length(m[0], m[1], m[2]), max(length(m[4], m[5], m[6]), length(m[8], m[9], m[10])))
+    }
+
+    /** Writes where node [node] is in the model into [into]. */
+    internal fun world(node: Int, into: FloatArray) {
+        update()
+        world.copyInto(into, 0, node * 16, node * 16 + 16)
     }
 
     /** The mesh of part [part] of node [node] as this pose draws it; for tests. */
@@ -465,6 +650,16 @@ class ModelPose internal constructor(
     internal companion object {
         /** Numbers per node: a translation, a rotation as a quaternion (x, y, z, w) and a scale. */
         const val TRS = 10
+
+        /** Half a degree in radians: half of an angle given in degrees. */
+        private const val HALF_RADIANS = 0.008726646f
+
+        /** The widest a camera gets to show all of what was framed on a narrow canvas, in degrees. */
+        private const val MAX_ANGLE = 150f
+        private const val SMALLEST_NEAR = 1e-5f
+
+        /** How many times the model's size away a second sun is put, as a lamp. */
+        private const val FAR_AWAY = 1000f
     }
 }
 
@@ -603,6 +798,8 @@ internal class ModelChannel(
 // ---------------------------------------------------------------------------------------------
 // Quaternions and matrices in arrays
 // ---------------------------------------------------------------------------------------------
+
+private fun length(x: Float, y: Float, z: Float): Float = sqrt(x * x + y * y + z * z)
 
 private fun normalize4(q: FloatArray) {
     val l = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])

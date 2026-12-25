@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a glTF model brings its cameras and lights (roadmap K17). `Model3D.cameras` has the
+  cameras of the file, `ModelPose.camera(camera)` what one sees, also while an animation moves
+  it; `ModelPose.lighting(base)` lights a scene with the file's suns and lamps
+  (`KHR_lights_punctual`) where `Model3D.hasLights`. The animation viewer has buttons for both.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

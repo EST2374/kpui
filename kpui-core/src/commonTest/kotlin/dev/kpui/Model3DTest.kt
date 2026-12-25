@@ -1029,4 +1029,143 @@ class Model3DTest {
         assertTrue(edges === pose.mesh(2, 0).edges(), "finding a mesh's edges allocates; bending moves none")
         assertNotNull(edges)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Cameras and lights
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * A triangle around the origin (its box from -1 to 1 in x and y) in a scene of [nodes], whose
+     * numbers begin at 1, with [cameras] and [lights].
+     */
+    private fun staged(nodes: String, cameras: String = "", lights: String = "", shown: String = "0,1,2,3", more: String = ""): Model3D {
+        val file = File()
+        val positions = file.floats("VEC3", -1f, -1f, 0f, 1f, -1f, 0f, 0f, 1f, 0f)
+        val moves = if (more.isEmpty()) "" else {
+            val times = file.floats("SCALAR", 0f, 1f)
+            val places = file.floats("VEC3", 0f, 0f, 5f, 4f, 0f, 5f)
+            ""","animations":[{"name":"Drive","samplers":[{"input":$times,"output":$places}],"channels":[{"sampler":0,"target":{"node":$more,"path":"translation"}}]}]"""
+        }
+        return Model3D.gltf(
+            file.glb(
+                """"scenes":[{"nodes":[$shown]}],"nodes":[{"mesh":0},$nodes],"meshes":[{"primitives":[{"attributes":{"POSITION":$positions}}]}],""" +
+                    """"cameras":[$cameras],"extensions":{"KHR_lights_punctual":{"lights":[$lights]}}$moves""",
+            ),
+        )
+    }
+
+    private fun lightNode(light: Int, more: String = "") = """{"extensions":{"KHR_lights_punctual":{"light":$light}}$more}"""
+
+    @Test
+    fun theFilesCamerasAreWhereTheyStand() {
+        val lens = """{"type":"perspective","name":"Lens","perspective":{"yfov":0.7853982,"znear":0.1,"zfar":50,"aspectRatio":2}}"""
+        val flat = """{"type":"orthographic","orthographic":{"xmag":1,"ymag":1,"znear":0.1,"zfar":10}}"""
+        // The second looks along +x: turned by -90 degrees around y.
+        val model = staged(
+            """{"name":"Front","camera":0,"translation":[0,0,5],"scale":[3,3,3]},""" +
+                """{"camera":0,"translation":[-4,1,0],"rotation":[0,-0.70710677,0,0.70710677]},{"name":"Plan","camera":1}""",
+            cameras = "$lens,$flat", more = "1",
+        )
+        assertEquals(listOf("Front", "Lens"), model.cameras.map { it.name }, "one without perspective is left out")
+        val (front, side) = model.cameras
+        assertNear(45f, front.fieldOfView)
+        assertNear(2f, front.aspect)
+        val pose = model.pose()
+        val camera = pose.camera(front)
+        assertPoint(0f, 0f, 5f, camera.position)
+        assertTrue(camera.target.z < 5f && camera.target.x == 0f && camera.target.y == 0f, "it looks along its -z: ${camera.target}")
+        assertNear(45f, camera.fieldOfView)
+        assertNear(0.1f, camera.near, "its node's scale does not count")
+        assertNear(50f, camera.far)
+        val beside = pose.camera(side)
+        assertPoint(-4f, 1f, 0f, beside.position)
+        assertNear(1f, beside.target.x - beside.position.x, "it looks along +x")
+
+        // It goes where an animation and the model's own place take it.
+        pose.animate(model.animations[0], 0.5f)
+        assertPoint(2f, 0f, 5f, pose.camera(front).position, "half of the way")
+        val moved = pose.camera(front, Transform3D().translate(0f, 1f, 0f).scale(2f))
+        assertPoint(4f, 1f, 10f, moved.position, "with the model")
+        assertNear(0.2f, moved.near)
+
+        // On a canvas half as wide as high, what the file frames is cut off at no side.
+        val narrow = pose.camera(front, aspect = 0.5f)
+        val high = kotlin.math.tan(narrow.fieldOfView * PI.toFloat() / 360f)
+        assertNear(4f * kotlin.math.tan(PI.toFloat() / 8f), high, "four times as high")
+        assertNear(45f, pose.camera(front, aspect = 3f).fieldOfView, "a wide one shows more at its sides")
+        assertFailsWith<IllegalArgumentException> { staged(lightNode(0), lights = "{}", shown = "0").pose().camera(front) }
+    }
+
+    @Test
+    fun theFilesLightsShineInProportion() {
+        // A sun from +z in warm white, a second one a quarter as strong, a lamp beside the model.
+        val model = staged(
+            lightNode(0) + "," + lightNode(1, ""","rotation":[-0.70710677,0,0,0.70710677]""") + "," + lightNode(2, ""","translation":[3,0,0]"""),
+            lights = """{"type":"directional","intensity":2000,"color":[1,0.5,0.5]},{"type":"directional","intensity":500},{"type":"point","intensity":18000,"range":100}""",
+        )
+        assertTrue(model.hasLights)
+        val base = Lighting(ambient = rgb(0x102030), fog = Fog(Color.White, 1f, 2f))
+        val light = model.pose().lighting(base)
+        assertPoint(0f, 0f, 1f, light.direction)
+        // As shown, the sun and the lamp are two parts of five each, the other sun one.
+        assertTrue(light.color.red in 105..115 && light.color.green in 75..82, "${light.color}")
+        assertEquals(base.ambient, light.ambient)
+        assertEquals(base.fog, light.fog)
+        assertEquals(2, light.points.size)
+        val lamp = light.points[0]
+        assertPoint(3f, 0f, 0f, lamp.position)
+        // 18000 candela are as bright as the sun's 2000 lux at three units.
+        assertNear(7.2f, lamp.range)
+        assertEquals(Color.White, lamp.color)
+        // The other sun is a lamp from far away, straight up, that does not fade on its way.
+        val far = light.points[1]
+        assertTrue(far.position.y > 500f && abs(far.position.x) < 1f && abs(far.position.z) < 1f, "${far.position}")
+        assertTrue(far.position.length / far.range < 0.01f)
+        assertTrue(far.color.red in 50..60, "a quarter of the light shows about half as bright: ${far.color}")
+
+        val placed = model.pose().lighting(base, Transform3D().translate(1f, 0f, 0f).scale(2f))
+        assertPoint(7f, 0f, 0f, placed.points[0].position)
+        assertNear(14.4f, placed.points[0].range, "a model drawn larger has lamps that reach further")
+    }
+
+    @Test
+    fun lampsAloneCastTheShadowsToo() {
+        val model = staged(
+            lightNode(0, ""","translation":[0,4,0]""") + "," + lightNode(1, ""","translation":[2,0,0]"""),
+            lights = """{"type":"spot","intensity":160},{"type":"point","intensity":4,"range":0.5}""", shown = "0,1,2",
+        )
+        val light = model.pose().lighting()
+        assertEquals(Color.Black, light.color, "no sun")
+        assertPoint(0f, 4f, 0f, light.direction, "away from the strongest lamp fall the shadows")
+        assertEquals(2, light.points.size)
+        val alone = staged(lightNode(0), lights = """{"type":"directional","intensity":0.01}""", shown = "0,1").pose().lighting()
+        assertEquals(Color.White, alone.color, "one sun is white, however weak its number")
+        assertNear(0.5f, light.points[1].range, "no further than the file says")
+    }
+
+    @Test
+    fun aFileWithoutLightsLeavesTheLightAlone() {
+        val dark = staged(
+            lightNode(0) + "," + lightNode(1) + "," + lightNode(2) + "," + lightNode(3),
+            lights = """{"type":"point","intensity":0},{"type":"point","color":[0,0,0]},{"type":"directional","intensity":1e60},{"type":"point"}""",
+            shown = "0,1,2,3",
+        )
+        assertFalse(dark.hasLights, "dark ones, one without end, and one the scene does not show")
+        val base = Lighting()
+        assertTrue(dark.pose().lighting(base) === base)
+        assertTrue(dark.cameras.isEmpty())
+        assertFailsWith<ModelFormatException> { staged(lightNode(7), shown = "0,1") }
+        assertFailsWith<ModelFormatException> { staged("""{"camera":1}""", shown = "0,1") }
+    }
+
+    @Test
+    fun anotherPaintKeepsCamerasAndLights() {
+        val model = staged(
+            lightNode(0) + """,{"camera":0}""",
+            cameras = """{"type":"perspective","perspective":{"yfov":0.5,"znear":0.1}}""", lights = """{"type":"directional"}""", shown = "0,1,2",
+        )
+        val red = model.recolored { _, _, _ -> rgb(0xFF0000) }
+        assertTrue(red.hasLights)
+        assertPoint(0f, 0f, 0f, red.pose().camera(red.cameras[0]).position)
+    }
 }

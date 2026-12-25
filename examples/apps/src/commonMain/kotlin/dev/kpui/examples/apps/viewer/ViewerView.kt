@@ -172,6 +172,13 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             }
             option("At rest", model.animation == ViewerModel.NONE) { model.choose(ViewerModel.NONE) }
         }
+        val cameras = model.cameras
+        if (cameras.isNotEmpty()) options("Camera", "cameras") {
+            option("Around it", model.seenThrough == ViewerModel.AROUND) { model.lookThrough(ViewerModel.AROUND) }
+            cameras.forEachIndexed { index, camera ->
+                option(camera.name.ifEmpty { "Camera ${index + 1}" }, model.seenThrough == index) { model.lookThrough(index) }
+            }
+        }
         div {
             row(); wrap(); gapY(12.px); gapX(20.px)
             options("Speed", "speeds") {
@@ -182,8 +189,14 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
                 for (backdrop in Backdrop.entries) option(backdrop.title, shown == backdrop) { model.backdrop = backdrop }
             }
             if (model.is3D) options("View", "view") {
-                option("Turn", model.turning) { model.turning = !model.turning }
+                option("Turn", model.turning) {
+                    model.lookThrough(ViewerModel.AROUND)
+                    model.turning = !model.turning
+                }
                 option("Ground", model.ground) { model.ground = !model.ground }
+                if ((model.content as? ViewerContent.Model)?.model?.hasLights == true) {
+                    option("Its light", model.ownLight) { model.ownLight = !model.ownLight }
+                }
                 option("Reset", false) { model.resetView() }
             } else options("View", "view") {
                 option("Reset", false) { model.resetView() }
@@ -246,6 +259,8 @@ private class ViewerStage(private val model: ViewerModel) : View() {
         val panY = model.panY
         val ground = model.ground
         val turning = model.turning
+        val ownLight = model.ownLight
+        val through = model.cameras.getOrNull(model.seenThrough)
         val animation = model.animation
         val moves = model.duration > 0f && model.playing
         model.moved
@@ -283,7 +298,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                         val moved = moves || turning || !seenFrom.contentEquals(lastSeenFrom)
                         lastSeenFrom = seenFrom
                         val mend = !moved || content.model.triangleCount <= MENDED_UP_TO
-                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY, mend)
+                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY, mend, through, ownLight)
                         if (moves || turning) nextFrame() else if (!mend) nextFrame(SETTLED_AFTER)
                     }
                     is ViewerContent.Vector -> {
@@ -316,7 +331,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
      */
     private fun PaintScope.scene(
         shown: Model3D, yaw: Float, pitch: Float, zoom: Float, animation: Int, seconds: Float, turned: Float,
-        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float, mend: Boolean,
+        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float, mend: Boolean, through: ModelCamera?, ownLight: Boolean,
     ) {
         if (posed !== shown || posedFor != animation) {
             if (posed !== shown) pose = shown.pose()
@@ -339,9 +354,13 @@ private class ViewerStage(private val model: ViewerModel) : View() {
             .translate(-(room[0] + room[3]) / 2f, -(room[1] + room[4]) / 2f, -(room[2] + room[5]) / 2f)
         val floor = -sizeY / 2f * scale
         val dark = backdrop == Backdrop.Dark
-        val lighting = if (dark) DarkLight(floor) else BrightLight(floor)
+        val own = ownLight && shown.hasLights
+        val light = if (dark) DarkLight(floor, own) else BrightLight(floor, own)
+        val lighting = if (own) pose.lighting(light, placed) else light
+        val camera = if (through != null) pose.camera(through, placed, aspect = width / height)
+        else camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel)
         val shadows = ground && shown.triangleCount <= SHADOWS_UP_TO
-        scene3d(camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel), lighting) {
+        scene3d(camera, lighting) {
             // Files bring parts that lie close together, a bottle in its holder.
             mendOverlaps = mend
             smoothEdges = true
@@ -445,13 +464,14 @@ private class ViewerStage(private val model: ViewerModel) : View() {
             Backdrop.Squares -> rgb(0xF3F3F1)
         }
 
-        fun BrightLight(floor: Float) = Lighting(
-            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC8C2B8), ambient = rgb(0x70747E),
+        // With the light of the file, [own], less of it is everywhere: it was set for a dim room.
+        fun BrightLight(floor: Float, own: Boolean) = Lighting(
+            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC8C2B8), ambient = rgb(if (own) 0x4A4D54 else 0x70747E),
             shadows = CastShadows(Color(0x4A20303A), floor),
         )
 
-        fun DarkLight(floor: Float) = Lighting(
-            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC0BCB4), ambient = rgb(0x5A6270),
+        fun DarkLight(floor: Float, own: Boolean) = Lighting(
+            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC0BCB4), ambient = rgb(if (own) 0x353A44 else 0x5A6270),
             shadows = CastShadows(rgb(0x080C10).withAlpha(0.5f), floor),
         )
 

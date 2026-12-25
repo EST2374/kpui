@@ -274,7 +274,10 @@ armature with up to four bones per vertex, shape keys, and animations of positio
 scale and shape keys. An image texture on the base colour is drawn on the triangles, from a
 PNG, a JPEG or a WebP; one small sheet of colour fields, the usual way of colouring low-poly
 models, costs nothing extra. Metallic and rough materials, normal maps and glowing parts come
-across too. <code>smoothEdges = true</code> inside <code>scene3d</code>, before what it is meant
+across too. Tick <em>Cameras</em> and <em>Punctual Lights</em> under <em>Include</em> and the scene is
+seen and lit as you set it up: <code>scene3d(pose.camera(model.cameras[0]), pose.lighting())</code>;
+an animated camera flies, and a lamp on a swinging lantern takes its light along.
+<code>smoothEdges = true</code> inside <code>scene3d</code>, before what it is meant
 for, takes the steps out of slanted outlines. Turn on <em>Backface Culling</em> in the materials of closed
 shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
 every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says

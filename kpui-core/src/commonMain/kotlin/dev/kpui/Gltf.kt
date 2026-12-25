@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.io.encoding.Base64
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -130,7 +131,41 @@ internal class GltfReader(
             )
         }
         val animations = list(root["animations"]).map { animation(obj(it) ?: emptyMap(), renumbered, nodes) }
-        return Model3D(scene?.get("name") as? String ?: "", nodes, skins.toTypedArray(), animations)
+        val cameras = ArrayList<ModelCamera>()
+        val lights = ArrayList<ModelLight>()
+        for ((now, before) in order.withIndex()) {
+            if (!drawn[before]) continue
+            camera(sources[before], now)?.let(cameras::add)
+            light(sources[before], now)?.let(lights::add)
+        }
+        return Model3D(scene?.get("name") as? String ?: "", nodes, skins.toTypedArray(), animations, cameras, lights)
+    }
+
+    /** The camera on [node], the model's node number [at]; `null` without one, or for one without perspective. */
+    private fun camera(node: Map<String, Any?>, at: Int): ModelCamera? {
+        val all = list(root["cameras"])
+        val source = obj(all[index(node["camera"] ?: return null, all.size, "camera")]) ?: return null
+        val lens = obj(source["perspective"]) ?: return null
+        val angle = number(lens["yfov"], "a camera's field of view") * 180f / PI.toFloat()
+        val near = number(lens["znear"], "where a camera's view begins")
+        val far = lens["zfar"]?.let { number(it, "where a camera's view ends") } ?: ENDLESS
+        if (!(angle > 0f && angle < 180f && near > 0f && far > near)) return null
+        val aspect = lens["aspectRatio"]?.let { number(it, "the shape of a camera's picture") } ?: 0f
+        val name = (node["name"] ?: source["name"]) as? String ?: ""
+        return ModelCamera(name, angle, if (aspect > 0f && aspect < ENDLESS) aspect else 0f, near, min(far, ENDLESS), at)
+    }
+
+    /** The light on [node], the model's node number [at] (KHR_lights_punctual); `null` without one that shines. */
+    private fun light(node: Map<String, Any?>, at: Int): ModelLight? {
+        val given = obj(obj(node["extensions"])?.get("KHR_lights_punctual"))?.get("light") ?: return null
+        val all = list(obj(obj(root["extensions"])?.get("KHR_lights_punctual"))?.get("lights"))
+        val source = obj(all[index(given, all.size, "light")]) ?: return null
+        val color = source["color"]?.let { numbers(it, 3, "a light's colour") } ?: floatArrayOf(1f, 1f, 1f)
+        val most = max(color[0], max(color[1], color[2]))
+        val strength = (source["intensity"]?.let { number(it, "a light's strength") } ?: 1f) * most
+        if (!(most > 0f && strength > 0f && strength < Float.POSITIVE_INFINITY)) return null
+        val range = source["range"]?.let { number(it, "how far a light reaches") } ?: Float.MAX_VALUE
+        return ModelLight(at, source["type"] == "directional", color[0] / most, color[1] / most, color[2] / most, strength, range)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -636,9 +671,6 @@ internal class GltfReader(
         )
     }
 
-    private fun shownColor(red: Float, green: Float, blue: Float): Color =
-        Color((0xFF shl 24) or (channel(srgb(red)) shl 16) or (channel(srgb(green)) shl 8) or channel(srgb(blue)))
-
     // The pictures of finishes, by what they were made of: materials share them.
     private val finishPictures = HashMap<Any, TrianglePicture>()
 
@@ -974,15 +1006,6 @@ internal class GltfReader(
         )
     }
 
-    private fun srgb(linear: Float): Float = when {
-        linear <= 0f -> 0f
-        linear >= 1f -> 1f
-        linear <= 0.0031308f -> linear * 12.92f
-        else -> 1.055f * linear.pow(1f / 2.4f) - 0.055f
-    }
-
-    private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
-
     private fun gather(from: FloatArray, order: IntArray, width: Int): FloatArray =
         FloatArray(order.size * width) { from[order[it / width] * width + it % width] }
 
@@ -1122,6 +1145,9 @@ internal class GltfReader(
         // More than any model has, and few enough that a broken count cannot ask for all memory.
         const val MAX_ELEMENTS = 50_000_000
         const val MAX_DEPTH = 512
+
+        // Where a camera's view ends that has no end, in the units of its file.
+        const val ENDLESS = 1e6f
 
         val NO_PARTS = arrayOf<ModelPart>()
         // How far (of 1) a picture may be from what its triangle's corners say before the mesh
@@ -1347,3 +1373,16 @@ internal class JsonText(
         const val MAX_DEPTH = 64
     }
 }
+
+/** The colour that shows [red], [green] and [blue], given in linear light. */
+internal fun shownColor(red: Float, green: Float, blue: Float): Color =
+    Color((0xFF shl 24) or (channel(srgb(red)) shl 16) or (channel(srgb(green)) shl 8) or channel(srgb(blue)))
+
+private fun srgb(linear: Float): Float = when {
+    linear <= 0f -> 0f
+    linear >= 1f -> 1f
+    linear <= 0.0031308f -> linear * 12.92f
+    else -> 1.055f * linear.pow(1f / 2.4f) - 0.055f
+}
+
+private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
