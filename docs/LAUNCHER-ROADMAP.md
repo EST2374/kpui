@@ -25,7 +25,7 @@ workaround in the example that hides the gap.
 - [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
-- [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps and folders in the drawer still open
+- [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps in the drawer still open
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
@@ -440,7 +440,12 @@ What the maintainer noticed with the launcher as their home app, and what change
   which a long press and a drag move an app about the drawer's pages (resting at the side turns
   them) and the other apps make room; a bar at the top carries it onto the home screen instead.
   New apps come at the end; the search ranks as before. Saved as a `drawer` line of ids. Not yet:
-  gaps and folders in the drawer.
+  gaps in the drawer.
+  **Folders in the drawer**, in the user's order only: an app dropped onto another's icon makes
+  one, as on a page, and beside the icon the apps make room after a rest. The drawer's folders
+  are its own (`drawer-folder` lines), so an app may be in one there and in one on the home
+  screen; an older launcher shows their apps at the end. A dragged folder can be removed, which
+  puts its apps where it stood; the search looks into folders.
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`.

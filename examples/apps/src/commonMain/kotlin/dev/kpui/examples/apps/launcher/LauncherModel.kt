@@ -244,7 +244,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * from the grid, the setting `grid`: [HomeGrid]),
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
- * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids, and `guide due` while the
+ * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids with a `drawer-folder` line
+ * for each folder in it, written as a `folder` is, and `guide due` while the
  * first start's guide is not through. Unknown keys are skipped, so an
  * older launcher reads a newer layout as far as it understands it. [pages] is `null` in a layout
  * from before pages (version 1), [widgets] in one from before widgets.
@@ -257,8 +258,10 @@ data class LauncherLayout(
     val folders: List<LauncherFolder> = emptyList(),
     /** How often each app was opened, by id, for the search's order. */
     val launches: Map<String, Int> = emptyMap(),
-    /** The drawer's apps in the order the user arranged them; empty while they never did. */
+    /** The drawer's apps and folders in the order the user arranged them; empty while they never did. */
     val drawer: List<String> = emptyList(),
+    /** The folders in [drawer]. */
+    val drawerFolders: List<LauncherFolder> = emptyList(),
     /** The kids mode: whether it is on, its PIN and its apps. */
     val kids: KidsState = KidsState(),
     /** Whether the guide of the first start ([LauncherGuide]) was begun and not ended yet. */
@@ -293,11 +296,7 @@ data class LauncherLayout(
             }
             append('\n')
         }
-        for (folder in folders) {
-            append("folder ").append(folder.id).append(" n:").append(escape(folder.name))
-            for (app in folder.apps) append(' ').append(app)
-            append('\n')
-        }
+        for (folder in folders) writeFolder("folder", folder)
         for ((key, value) in settings) append("set ").append(key).append(' ').append(value).append('\n')
         if (launches.isNotEmpty()) {
             append("launches")
@@ -309,6 +308,7 @@ data class LauncherLayout(
             for (id in drawer) append(' ').append(id)
             append('\n')
         }
+        for (folder in drawerFolders) writeFolder("drawer-folder", folder)
         if (kids != KidsState()) {
             append("kids ").append(if (kids.active) "on" else "off").append(' ').append(kids.pin ?: FREE)
             for (id in kids.apps) append(' ').append(id)
@@ -319,6 +319,12 @@ data class LauncherLayout(
         if (guideDue) append("guide due\n")
         for ((job, id) in choices) append("app ").append(job).append(' ').append(id).append('\n')
         for ((job, id) in before) append("app-before ").append(job).append(' ').append(id).append('\n')
+    }
+
+    private fun StringBuilder.writeFolder(key: String, folder: LauncherFolder) {
+        append(key).append(' ').append(folder.id).append(" n:").append(escape(folder.name))
+        for (app in folder.apps) append(' ').append(app)
+        append('\n')
     }
 
     companion object {
@@ -357,6 +363,7 @@ data class LauncherLayout(
             val folders = ArrayList<LauncherFolder>()
             val launches = LinkedHashMap<String, Int>()
             var drawer = emptyList<String>()
+            val drawerFolders = ArrayList<LauncherFolder>()
             var kids = KidsState()
             var guideDue = false
             val choices = LinkedHashMap<String, String>()
@@ -395,17 +402,21 @@ data class LauncherLayout(
                         kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
                     }
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
-                    "folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
-                        folders.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
+                    "folder", "drawer-folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
+                        val into = if (parts[0] == "folder") folders else drawerFolders
+                        into.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids, guideDue, choices, before)
+            return LauncherLayout(
+                dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, drawerFolders,
+                kids, guideDue, choices, before,
+            )
         }
     }
 }
 
-/** What a cell of a home page shows. */
+/** What a cell of a home page or of the drawer shows. */
 sealed interface HomeCell {
     /** An app. */
     data class App(val app: LauncherApp) : HomeCell
@@ -427,8 +438,10 @@ sealed interface HomeCell {
 }
 
 /**
- * A folder on the home screen: its [name] and its [apps], in order. A page's cell holds its
- * [id] as it would an app's; ids of folders start with `folder:`, which no app's does.
+ * A folder on the home screen or in the drawer: its [name] and its [apps], in order. A page's
+ * cell holds its [id] as it would an app's; ids of folders start with `folder:`, those of the
+ * drawer's with `drawer-folder:`, which no app's does. The two know nothing of each other: an
+ * app may be in one of each.
  */
 data class LauncherFolder(val id: String, val name: String, val apps: List<String>)
 
@@ -601,7 +614,10 @@ sealed interface DropSlot {
      */
     data class Drawer(val index: Int) : DropSlot
 
-    /** Off the home screen and the dock; the app stays in the drawer. */
+    /** Onto the app or the folder [id] in the drawer, in the user's order: into a folder, as on a page. */
+    data class DrawerFolder(val id: String) : DropSlot
+
+    /** Off the home screen and the dock; the app stays in the drawer. A folder of the drawer ends there. */
     data object Remove : DropSlot
 
     /** Asks the system to uninstall the app. */
@@ -975,10 +991,13 @@ class LauncherModel(
     var query by state("")
 
     /**
-     * The ids of the drawer's apps in the order the user arranged them; apps it lacks (new ones)
-     * follow by name. Empty until the user first moves an app there.
+     * The ids of the drawer's apps and folders in the order the user arranged them; apps neither
+     * it nor a folder has (new ones) follow by name. Empty until the user first moves an app there.
      */
     private var drawerIds by state(LauncherLayout.parse(store.load())?.drawer.orEmpty())
+
+    /** The drawer's folders by id, which show in the user's order only. */
+    private var drawerFolders by state(initialDrawerFolders())
 
     /** The kids mode: large tiles of the apps a parent chose, until the parents' PIN ends it. */
     val kids = KidsMode(LauncherLayout.parse(store.load())?.kids ?: KidsState()) { save() }
@@ -1058,20 +1077,33 @@ class LauncherModel(
      * or while searching those whose label contains [query], ranked by [rankApps].
      */
     val visibleApps: List<LauncherApp>
-        get() = if (arranging) drawerOrder() else rankApps(apps, query, launches)
+        get() = if (arranging) drawerOrder().flatMap { if (it is HomeCell.Folder) it.apps else listOf((it as HomeCell.App).app) } else rankApps(apps, query, launches)
 
     /** Whether the drawer shows its apps in the user's order, which a drag there changes. */
     private val arranging: Boolean
         get() = settings.drawerOrder == DrawerOrder.Custom && query.isBlank()
 
-    /** Every app in the user's order for the drawer: the arranged ones, then the rest by label. */
-    private fun drawerOrder(): List<LauncherApp> {
-        if (drawerIds.isEmpty()) return apps
-        val byId = apps.associateBy { it.id }
-        val listed = drawerIds.mapNotNull { byId[it] }
-        val seen = drawerIds.toHashSet()
-        return listed + apps.filter { it.id !in seen }
+    /**
+     * The drawer's cells in the user's order: the arranged apps and folders, then the rest by
+     * label. All but the app or folder [without], which is being moved.
+     */
+    private fun drawerOrder(without: String? = null): List<HomeCell> {
+        if (drawerIds.isEmpty()) return apps.mapNotNull { if (it.id == without) null else HomeCell.App(it) }
+        val left = apps.associateByTo(LinkedHashMap()) { it.id }
+        left.remove(without)
+        for (id in drawerIds) for (app in drawerFolders[id]?.apps.orEmpty()) left.remove(app)
+        val listed = drawerIds.mapNotNull { id ->
+            val folder = drawerFolders[id]
+            when {
+                id == without -> null
+                folder != null -> HomeCell.Folder(folder, appsOf(folder).filter { it.id != without })
+                else -> left.remove(id)?.let { HomeCell.App(it) }
+            }
+        }
+        return listed + left.values.map { HomeCell.App(it) }
     }
+
+    private fun idOf(cell: HomeCell): String = if (cell is HomeCell.Folder) cell.folder.id else (cell as HomeCell.App).app.id
 
     /**
      * Whether an app is being moved about the drawer's pages: dragged in the drawer while it
@@ -1082,17 +1114,20 @@ class LauncherModel(
     var dragInDrawer by state(false)
         private set
 
+    /** Where the app moved about the drawer would land; -1 for one out of a folder, until it reaches a place. */
+    private var drawerGap by state(-1)
+
     /**
-     * What the drawer's cells show, in order: its apps, and while one is moved about them
-     * ([dragInDrawer]) the others without it and `null` where it would land.
+     * What the drawer's cells show, in order: its apps and folders, and while one is moved about
+     * them ([dragInDrawer]) the others without it and [HomeCell.Landing] where it would land.
+     * That place stays while the app is over another's icon, or the icon would move from under it.
      */
-    fun drawerEntries(): List<LauncherApp?> {
+    fun drawerEntries(): List<HomeCell> {
         val current = drag
-        if (current == null || !dragInDrawer) return visibleApps
-        val list = ArrayList<LauncherApp?>(apps.size)
-        for (app in drawerOrder()) if (app.id != current.app.id) list.add(app)
-        (current.over as? DropSlot.Drawer)?.let { list.add(it.index.coerceIn(0, list.size), null) }
-        return list
+        if (current == null || !dragInDrawer) return if (arranging) drawerOrder() else visibleApps.map { HomeCell.App(it) }
+        val list = drawerOrder(without = current.app.id)
+        if (drawerGap < 0) return list
+        return ArrayList<HomeCell>(list.size + 1).apply { addAll(list); add(drawerGap.coerceIn(0, size), HomeCell.Landing) }
     }
 
     // The catalog's settings pages, read on the first search: most launches never search.
@@ -1138,7 +1173,13 @@ class LauncherModel(
     fun isOnHome(app: LauncherApp): Boolean = pages.any { app.id in it } || folders.values.any { app.id in it.apps }
 
     /** Whether [id] is a folder's and not an app's. */
-    fun isFolder(id: String): Boolean = id in folders
+    fun isFolder(id: String): Boolean = folder(id) != null
+
+    /** The folder [id], on the home screen or in the drawer. */
+    fun folder(id: String): LauncherFolder? = folders[id] ?: drawerFolders[id]
+
+    /** Whether [folder] is one of the drawer's. */
+    fun isInDrawer(folder: LauncherFolder): Boolean = folder.id in drawerFolders
 
     /** The apps of [folder] that are installed, in its order. */
     fun appsOf(folder: LauncherFolder): List<LauncherApp> = folder.apps.mapNotNull { app(it) }
@@ -1247,6 +1288,9 @@ class LauncherModel(
         val installedFolders = folders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { app(it) != null }) }
         if (installed != dockIds || installedPages != pages || installedFolders != folders) {
             changeLayout(installed, installedPages, folders = installedFolders)
+        }
+        if (drawerFolders.values.any { folder -> folder.apps.any { app(it) == null } }) {
+            changeDrawer(drawerIds, drawerFolders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { app(it) != null }) })
         }
         kids.keepOnly(apps.mapTo(HashSet()) { it.id })
         choices.appsChanged()
@@ -1593,10 +1637,10 @@ class LauncherModel(
     // Folders
     // -----------------------------------------------------------------------------------------
 
-    /** Opens the folder [id] over the home screen. */
+    /** Opens the folder [id] over the home screen or the drawer. */
     fun openFolder(id: String) {
         menu = null
-        if (id in folders) openFolder = id
+        if (isFolder(id)) openFolder = id
     }
 
     fun closeFolder() {
@@ -1606,17 +1650,58 @@ class LauncherModel(
 
     /** Gives the folder [id] the name [name], as the user types it. */
     fun renameFolder(id: String, name: String) {
-        val folder = folders[id] ?: return
+        val folder = folder(id) ?: return
         if (folder.name == name) return
+        if (isInDrawer(folder)) return changeDrawer(drawerIds, drawerFolders + (id to folder.copy(name = name)))
         changeLayout(dockIds, pages, folders = folders + (id to folder.copy(name = name)))
     }
 
-    private fun foldersWithout(id: String): Map<String, LauncherFolder> =
+    private fun foldersWithout(id: String, folders: Map<String, LauncherFolder> = this.folders): Map<String, LauncherFolder> =
         folders.mapValues { (_, folder) -> if (id in folder.apps) folder.copy(apps = folder.apps - id) else folder }
 
-    private fun newFolderId(): String {
-        val taken = folders.keys.mapNotNull { it.removePrefix(FOLDER).toIntOrNull() }
-        return FOLDER + ((taken.maxOrNull() ?: 0) + 1)
+    private fun newFolderId(prefix: String = FOLDER, folders: Map<String, LauncherFolder> = this.folders): String {
+        val taken = folders.keys.mapNotNull { it.removePrefix(prefix).toIntOrNull() }
+        return prefix + ((taken.maxOrNull() ?: 0) + 1)
+    }
+
+    /**
+     * Gives the drawer the order [ids] and the [folders], and saves them. A folder of one app is
+     * that app again, one of none is gone, and so is one that [ids] lacks.
+     */
+    private fun changeDrawer(ids: List<String>, folders: Map<String, LauncherFolder>) {
+        drawerIds = ids.mapNotNull { id -> folders[id]?.let { if (it.apps.size > 1) id else it.apps.firstOrNull() } ?: id.takeIf { it !in folders } }
+        drawerFolders = folders.filter { (id, folder) -> folder.apps.size > 1 && id in ids }
+        if (openFolder?.let { isFolder(it) } == false) openFolder = null
+        save()
+    }
+
+    /** The moved app or folder [id] lands in the drawer at [over]. */
+    private fun dropInDrawer(id: String, over: DropSlot) {
+        val order = drawerOrder(without = id).mapTo(ArrayList()) { idOf(it) }
+        val moved = drawerFolders[id]
+        val others = foldersWithout(id, drawerFolders)
+        when (over) {
+            is DropSlot.Drawer -> {
+                order.add(over.index.coerceIn(0, order.size), id)
+                changeDrawer(order, others)
+            }
+            is DropSlot.DrawerFolder -> {
+                val into = others[over.id]
+                if (into != null) return changeDrawer(order, others + (into.id to into.copy(apps = into.apps + id)))
+                val made = LauncherFolder(newFolderId(DRAWER_FOLDER, drawerFolders), DEFAULT_FOLDER_NAME, listOf(over.id, id))
+                val at = order.indexOf(over.id)
+                if (at < 0) return
+                order[at] = made.id
+                changeDrawer(order, others + (made.id to made))
+            }
+            // The folder ends, and its apps stand where it stood.
+            DropSlot.Remove -> if (moved != null) {
+                val at = drawerOrder().indexOfFirst { idOf(it) == id }.coerceIn(0, order.size)
+                order.addAll(at, moved.apps)
+                changeDrawer(order, others - id)
+            }
+            else -> {}
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2090,7 +2175,8 @@ class LauncherModel(
         openFolder = null
         val home = pages.indexOfFirst { app.id in it }
         val origin = when {
-            inDrawer -> DropSlot.Drawer(drawerOrder().indexOfFirst { it.id == app.id }.coerceAtLeast(0))
+            // An app out of one of the drawer's folders has no place there yet, and goes back.
+            inDrawer -> drawerOrder().indexOfFirst { idOf(it) == app.id }.takeIf { it >= 0 }?.let { DropSlot.Drawer(it) }
             source == DragSource.Dock && app.id in dockIds -> DropSlot.Dock(dockIds.indexOf(app.id))
             source == DragSource.Home && home >= 0 -> {
                 page = home
@@ -2100,7 +2186,8 @@ class LauncherModel(
         }
         draggedOpenPage = -1
         dragInDrawer = inDrawer
-        drag = AppDrag(app, source, at, origin, app.id !in folders && catalog.canUninstall(app))
+        drawerGap = (origin as? DropSlot.Drawer)?.index ?: -1
+        drag = AppDrag(app, source, at, origin, !isFolder(app.id) && catalog.canUninstall(app))
     }
 
     /**
@@ -2109,7 +2196,8 @@ class LauncherModel(
      */
     fun carryHome() {
         val current = drag ?: return
-        if (!dragInDrawer) return
+        // The drawer's folders are its own.
+        if (!dragInDrawer || isFolder(current.app.id)) return
         drawerJob?.cancel()
         drawerOpen = false
         drawerMoving = false
@@ -2148,7 +2236,9 @@ class LauncherModel(
             }
         }
         val current = drag ?: return
-        drag = current.copy(over = fit(slot, current.app.id))
+        val over = fit(slot, current.app.id)
+        if (over is DropSlot.Drawer) drawerGap = over.index
+        drag = current.copy(over = over)
     }
 
     /** The dragged app left [slot]: lifted there it would go back. */
@@ -2164,7 +2254,9 @@ class LauncherModel(
         val current = drag ?: return
         // Between the drawer's cells the app keeps its place: it lands where it was shown last.
         if (slot is DropSlot.Drawer) return
-        if (current.over != null && current.over == fit(slot, current.app.id)) drag = current.copy(over = null)
+        // Off the icon it was over it has the place again that it came from.
+        val back = if (slot is DropSlot.DrawerFolder && drawerGap >= 0) DropSlot.Drawer(drawerGap) else null
+        if (current.over != null && current.over == fit(slot, current.app.id)) drag = current.copy(over = back)
     }
 
     /**
@@ -2211,9 +2303,11 @@ class LauncherModel(
             return
         }
         val current = drag ?: return
+        val inDrawer = dragInDrawer
         drag = null
         dragInDrawer = false
         val id = current.app.id
+        if (inDrawer && current.over != null && current.over != DropSlot.Uninstall) return dropInDrawer(id, current.over)
         val off = pages.map { withoutApp(it, id) }
         // The app leaves the folder it came out of, wherever it lands (not when it goes back).
         val offFolders = foldersWithout(id)
@@ -2251,13 +2345,6 @@ class LauncherModel(
                 }
                 page = over.page.coerceAtMost(pages.lastIndex)
             }
-            is DropSlot.Drawer -> {
-                val order = drawerOrder().mapTo(ArrayList()) { it.id }
-                order.remove(id)
-                order.add(over.index.coerceIn(0, order.size), id)
-                drawerIds = order
-                changeLayout(dockIds, withoutDraggedOpenPage(pages))
-            }
             is DropSlot.Dock -> {
                 val newDock = (dockIds - id).toMutableList().apply { add(over.index.coerceAtMost(size), id) }
                 // From a page or a folder the app moves into the dock; from the drawer a copy
@@ -2279,7 +2366,8 @@ class LauncherModel(
                 changeLayout(dockIds, withoutDraggedOpenPage(pages))
                 catalog.uninstall(current.app)
             }
-            null -> changeLayout(dockIds, withoutDraggedOpenPage(pages))
+            // The drawer's places take only what is moved about it, which landed above.
+            is DropSlot.Drawer, is DropSlot.DrawerFolder, null -> changeLayout(dockIds, withoutDraggedOpenPage(pages))
         }
     }
 
@@ -2315,7 +2403,11 @@ class LauncherModel(
             }
         }
         is DropSlot.Drawer -> if (!dragInDrawer) null else {
-            DropSlot.Drawer(slot.index.coerceIn(0, drawerOrder().count { it.id != id }))
+            DropSlot.Drawer(slot.index.coerceIn(0, drawerOrder(without = id).size))
+        }
+        // As on a page: a folder goes into nothing, and an app back into its own is no change.
+        is DropSlot.DrawerFolder -> slot.takeIf {
+            dragInDrawer && slot.id != id && !isFolder(id) && drawerFolders[slot.id]?.apps?.contains(id) != true
         }
         DropSlot.Remove, DropSlot.Uninstall -> slot
     }
@@ -2340,7 +2432,7 @@ class LauncherModel(
         dockIds = dock
         this.folders = tidyFolders
         this.pages = tidyPages
-        if (openFolder !in tidyFolders) openFolder = null
+        if (openFolder?.let { isFolder(it) } == false) openFolder = null
         page = page.coerceIn(0, tidyPages.lastIndex)
         if (save) save()
         for (id in before) if (id !in after) app(id)?.let { catalog.unpin(it) }
@@ -2390,7 +2482,7 @@ class LauncherModel(
             lookedBeforeSaving = true
             keepOtherVersion()
         }
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved, guide.due, choices.chosen, choices.before).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, drawerFolders.values.toList(), kids.saved, guide.due, choices.chosen, choices.before).write())
     }
 
     // The first save writes over what an older or a newer launcher left, or over a text this one
@@ -2415,6 +2507,15 @@ class LauncherModel(
         // A hidden dock still has its apps, however many they were.
         val size = if (settings.dockSize > 0) settings.dockSize else MAX_DOCK_SIZE
         return ids.filter { id -> app(id) != null }.distinct().take(size)
+    }
+
+    /** The drawer's saved folders that its order has, each app in the first that names it. */
+    private fun initialDrawerFolders(): Map<String, LauncherFolder> {
+        val seen = HashSet<String>()
+        return LauncherLayout.parse(store.load())?.drawerFolders.orEmpty()
+            .filter { it.id.startsWith(DRAWER_FOLDER) && it.id in drawerIds }
+            .associate { folder -> folder.id to folder.copy(apps = folder.apps.filter { app(it) != null && seen.add(it) }) }
+            .filterValues { it.apps.isNotEmpty() }
     }
 
     /** The saved folders, with their installed apps that are not in another folder (the dock may hold them too). */
@@ -2545,6 +2646,7 @@ class LauncherModel(
         fun widgetKey(id: String): String = "widget:$id"
 
         private const val FOLDER = "folder:"
+        private const val DRAWER_FOLDER = "drawer-folder:"
 
         /** How the ids of pinned shortcuts start ([AppCatalog.pinnedShortcuts]); no app's or folder's does. */
         const val PIN = "pin:"
