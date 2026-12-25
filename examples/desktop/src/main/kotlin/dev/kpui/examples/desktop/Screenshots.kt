@@ -2742,9 +2742,14 @@ private fun appShots(shot: Shot) {
     // focus ring, and the grid's level with the phone turned a little.
     fun cameraWindow(name: String, setUp: (dev.kpui.examples.apps.camera.CameraModel, dev.kpui.examples.apps.camera.SampleCamera, HeadlessWindow) -> Unit) {
         val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
-        val model = dev.kpui.examples.apps.camera.CameraModel(hardware)
-        model.resume()
+        // How long a video runs is read from the shot's clock, which exists only with its window.
+        var clock = { 0L }
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware, now = { clock() })
         shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            clock = { window.clock!!.nowMillis }
+            // Only now, so that what the model waits for waits on that clock too.
+            model.resume()
+            window.renderFrame()
             setUp(model, hardware, window)
             window.renderFrame()
         }
@@ -2754,6 +2759,14 @@ private fun appShots(shot: Shot) {
         model.nextFlash()
         model.shutter()
         window.advance(75_000)
+    }
+    // The same held: the time stands still, and the pause has become the dot that goes on.
+    cameraWindow("camera-video-paused") { model, _, window ->
+        model.switchMode(dev.kpui.examples.apps.camera.CaptureMode.Video)
+        model.shutter()
+        window.advance(75_000)
+        model.togglePause()
+        window.advance(5_000)
     }
     cameraWindow("camera-exposure") { model, hardware, _ ->
         model.toggleGrid()

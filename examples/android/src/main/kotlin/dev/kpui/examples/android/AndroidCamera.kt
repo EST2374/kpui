@@ -17,6 +17,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
 import android.media.AudioManager
+import android.media.CamcorderProfile
 import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaActionSound
@@ -44,6 +45,7 @@ import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
 import dev.kpui.examples.apps.camera.ScannedCode
 import dev.kpui.examples.apps.camera.Shot
+import dev.kpui.examples.apps.camera.VideoLimits
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -71,7 +73,8 @@ import java.util.Locale
  *
  * Videos are recorded with `MediaRecorder` from a persistent input surface, which the camera's
  * session has as its second stream from the start (in 16:9, at most 1920 × 1080), so that a
- * recording starts without making the session again; they go to `DCIM/Camera` too.
+ * recording starts without making the session again; they go to `DCIM/Camera` too. Where the
+ * camera takes a third stream, that session has one for photos taken while filming.
  */
 internal class AndroidCamera(
     private val context: Context,
@@ -84,6 +87,8 @@ internal class AndroidCamera(
     private val onOpenCode: (ScannedCode) -> Unit = {},
     /** Opens kpui Photos, where there is no photo to show. */
     private val onGallery: () -> Unit = {},
+    /** What the app that asked for a video allows it to be. */
+    private val limits: VideoLimits = VideoLimits(),
 ) : CameraHardware, TextureView.SurfaceTextureListener {
     override val previewKey: Any = "camera-preview"
 
@@ -136,6 +141,10 @@ internal class AndroidCamera(
     private var deviceDegrees = 0
     private var flashFor: Flash = Flash.Off
     private var soundFor = true
+    private var soundForPhoto = true
+    private val small = limits.small || (limits.bytes ?: Long.MAX_VALUE) < SMALL_FILE
+    // Set once a video session with a stream for photos failed: this camera films without them.
+    private var snapUnsupported = false
     private var waitingForExposure = false
     // How far the photo being taken is turned, in degrees clockwise.
     @Volatile private var turn = 0
@@ -230,12 +239,7 @@ internal class AndroidCamera(
         surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
         val surface = Surface(surfaceTexture)
         previewSurface = surface
-        val jpeg = ImageReader.newInstance(still.width, still.height, ImageFormat.JPEG, 2)
-        jpeg.setOnImageAvailableListener({ r ->
-            val image = r.acquireNextImage() ?: return@setOnImageAvailableListener
-            val bytes = image.use { val buffer = it.planes[0].buffer; ByteArray(buffer.remaining()).also { b -> buffer.get(b) } }
-            save(bytes)
-        }, background)
+        val jpeg = photoReader(still)
         reader = jpeg
         val scan = if (scanUnsupported) null else scannerFor(map)
         scanner = scan
@@ -274,14 +278,41 @@ internal class AndroidCamera(
         }, main)
     }
 
+    /** Takes the photos of [size] the camera makes, and keeps each. */
+    private fun photoReader(size: Size): ImageReader {
+        val jpeg = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
+        jpeg.setOnImageAvailableListener({ r ->
+            val image = r.acquireNextImage() ?: return@setOnImageAvailableListener
+            val bytes = image.use { val buffer = it.planes[0].buffer; ByteArray(buffer.remaining()).also { b -> buffer.get(b) } }
+            save(bytes)
+        }, background)
+        return jpeg
+    }
+
+    /**
+     * The size of a photo taken while filming: the video's shape, as large as the camera's
+     * largest video, which is what Android promises beside a preview and a recording.
+     */
+    private fun snapSize(camera: CameraDevice, map: android.hardware.camera2.params.StreamConfigurationMap): Size? {
+        @Suppress("DEPRECATION") // getAll, which replaces it, is API 31.
+        val largest = runCatching { CamcorderProfile.get(camera.id.toInt(), CamcorderProfile.QUALITY_HIGH) }.getOrNull()
+        val width = largest?.videoFrameWidth ?: videoSize.width
+        val height = largest?.videoFrameHeight ?: videoSize.height
+        val sizes = map.getOutputSizes(ImageFormat.JPEG)?.filter { it.width <= width && it.height <= height } ?: return null
+        return sizes.filter { it.width * videoSize.height == it.height * videoSize.width }.maxByOrNull { it.width.toLong() * it.height }
+    }
+
     /**
      * The session for videos: the preview and the encoder's surface, both 16:9 (the preview
-     * shows what the video will hold). No photos and no QR codes meanwhile.
+     * shows what the video will hold), and the photos' where the camera takes a third. No QR
+     * codes meanwhile.
      */
     private fun startVideoSession(camera: CameraDevice, chars: CameraCharacteristics, map: android.hardware.camera2.params.StreamConfigurationMap, gen: Int) {
         val sizes = map.getOutputSizes(MediaRecorder::class.java) ?: emptyArray()
-        videoSize = sizes.filter { isSixteenNine(it) && it.width <= 1920 && it.height <= 1080 }.maxByOrNull { it.width.toLong() * it.height }
-            ?: sizes.filter { it.width <= 1920 && it.height <= 1080 }.maxByOrNull { it.width.toLong() * it.height } ?: Size(1280, 720)
+        val most = if (small) SMALL_WIDTH else 1920
+        val fitting = sizes.filter { it.width <= most && it.height <= 1080 }
+        videoSize = fitting.filter { isSixteenNine(it) }.maxByOrNull { it.width.toLong() * it.height }
+            ?: fitting.maxByOrNull { it.width.toLong() * it.height } ?: Size(1280, 720)
         val previewSize = map.getOutputSizes(SurfaceTexture::class.java)
             .filter { it.width * videoSize.height == it.height * videoSize.width && it.width <= 1920 }
             .maxByOrNull { it.width.toLong() * it.height } ?: videoSize
@@ -300,8 +331,11 @@ internal class AndroidCamera(
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
         }
         preview = request
+        // A video for another app is all it gets.
+        val jpeg = if (requested || snapUnsupported) null else snapSize(camera, map)?.let { photoReader(it) }
+        reader = jpeg
         @Suppress("DEPRECATION") // SessionConfiguration is API 28; this one runs on all.
-        camera.createCaptureSession(listOf(surface, input), object : CameraCaptureSession.StateCallback() {
+        camera.createCaptureSession(listOfNotNull(surface, input, jpeg?.surface), object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 if (gen != generation) {
                     s.close()
@@ -314,7 +348,15 @@ internal class AndroidCamera(
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
-                if (gen == generation) fail("The camera could not be opened. If it stays this way, restart the phone.")
+                if (gen != generation) return
+                if (jpeg != null) {
+                    snapUnsupported = true
+                    jpeg.close()
+                    reader = null
+                    startVideoSession(camera, chars, map, gen)
+                } else {
+                    fail("The camera could not be opened. If it stays this way, restart the phone.")
+                }
             }
         }, main)
     }
@@ -347,13 +389,13 @@ internal class AndroidCamera(
             if (audio) setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
             setVideoSource(MediaRecorder.VideoSource.SURFACE)
             setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setVideoEncodingBitRate(VIDEO_BITRATE)
+            setVideoEncodingBitRate(if (small) SMALL_BITRATE else VIDEO_BITRATE)
             setVideoFrameRate(30)
             setVideoSize(videoSize.width, videoSize.height)
             setVideoEncoder(MediaRecorder.VideoEncoder.H264)
             if (audio) {
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioEncodingBitRate(128_000)
+                setAudioEncodingBitRate(if (small) 64_000 else 128_000)
                 setAudioSamplingRate(48_000)
             }
             setInputSurface(surface)
@@ -368,7 +410,7 @@ internal class AndroidCamera(
         val previewRequest = preview
         val shown = previewSurface
         if (camera == null || s == null || input == null || chars == null || previewRequest == null || shown == null || mode != CaptureMode.Video) {
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         soundFor = sound
@@ -390,7 +432,7 @@ internal class AndroidCamera(
         }
         if (uri == null || file == null) {
             uri?.let { discard(it) }
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         try {
@@ -406,9 +448,16 @@ internal class AndroidCamera(
             val next = newRecorder(input, withSound).apply {
                 setOutputFile(file.fileDescriptor)
                 setOrientationHint(hint)
+                limits.bytes?.let { most ->
+                    setMaxFileSize(most)
+                    // It stopped writing by itself; what there is, is the video.
+                    setOnInfoListener { full, what, _ ->
+                        if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED && full === recorder) stopRecording()
+                    }
+                }
                 prepare()
             }
-            if (shouldSound()) this.sound.play(MediaActionSound.START_VIDEO_RECORDING)
+            if (shouldSound(soundFor)) this.sound.play(MediaActionSound.START_VIDEO_RECORDING)
             record = target
             recorder = next
             videoUri = uri
@@ -424,15 +473,21 @@ internal class AndroidCamera(
             videoUri = null
             videoFile = null
             repeat()
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         listener?.recordingStarted()
     }
 
+    override fun pauseRecording(): Boolean = runCatching { recorder!!.pause() }.isSuccess
+
+    override fun resumeRecording() {
+        runCatching { recorder?.resume() }
+    }
+
     override fun stopRecording() {
         val active = recorder ?: run {
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         val uri = videoUri
@@ -451,15 +506,15 @@ internal class AndroidCamera(
         }
         active.release()
         runCatching { file?.close() }
-        if (shouldSound()) sound.play(MediaActionSound.STOP_VIDEO_RECORDING)
+        if (shouldSound(soundFor)) sound.play(MediaActionSound.STOP_VIDEO_RECORDING)
         repeat()
         if (uri == null) {
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         if (!kept) {
             discard(uri)
-            listener?.captureFailed()
+            listener?.captureFailed(video = true)
             return
         }
         if (requested) {
@@ -586,6 +641,7 @@ internal class AndroidCamera(
             minExposure = if (range != null && step > 0f) range.lower * step else 0f,
             maxExposure = if (range != null && step > 0f) range.upper * step else 0f,
             exposureStep = if (step > 0f) step else 1f / 3f,
+            photoWhileFilming = mode == CaptureMode.Video && reader != null,
         )
     }
 
@@ -714,14 +770,18 @@ internal class AndroidCamera(
         get() = if (Build.VERSION.SDK_INT >= 33) MediaActionSound.mustPlayShutterSound() else false
 
     override fun capture(flash: Flash, sound: Boolean) {
-        soundFor = sound
+        soundForPhoto = sound
         val request = preview
         val s = session
         if (request == null || s == null) {
-            listener?.captureFailed()
+            listener?.captureFailed(video = false)
             return
         }
         flashFor = flash
+        if (record != null) {
+            takeStill()
+            return
+        }
         val hasFlash = characteristics?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         if (!hasFlash || flash == Flash.Off) {
             takeStill()
@@ -736,7 +796,7 @@ internal class AndroidCamera(
             s.capture(request.build(), exposureWatcher, main)
         } catch (e: Exception) {
             waitingForExposure = false
-            listener?.captureFailed()
+            listener?.captureFailed(video = false)
             return
         }
         request.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE)
@@ -760,9 +820,9 @@ internal class AndroidCamera(
 
     // MediaActionSound always plays as "enforced audible", through silent mode too, so the
     // ringer is asked here: a silenced phone takes its photos silently, unless the law says no.
-    private fun shouldSound(): Boolean {
+    private fun shouldSound(wanted: Boolean): Boolean {
         if (soundRequired) return true
-        if (!soundFor) return false
+        if (!wanted) return false
         val audio = context.getSystemService(AudioManager::class.java) ?: return true
         return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
     }
@@ -779,7 +839,7 @@ internal class AndroidCamera(
         val jpeg = reader
         val chars = characteristics
         if (camera == null || s == null || jpeg == null || chars == null) {
-            listener?.captureFailed()
+            listener?.captureFailed(video = false)
             return
         }
         val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
@@ -788,26 +848,34 @@ internal class AndroidCamera(
         turn = if (facing == Facing.Front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
         val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         try {
-            val still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+            val filming = record != null
+            val still = camera.createCaptureRequest(if (filming) CameraDevice.TEMPLATE_VIDEO_SNAPSHOT else CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(jpeg.surface)
+                if (filming) {
+                    // This one picture goes into the preview and the video too: left out, both
+                    // would miss it.
+                    previewSurface?.let { addTarget(it) }
+                    recorderSurface?.let { addTarget(it) }
+                    if (torchOn) set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+                }
                 set(CaptureRequest.JPEG_ORIENTATION, 0)
                 set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                 set(CaptureRequest.CONTROL_AF_MODE, preview?.get(CaptureRequest.CONTROL_AF_MODE) ?: CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                set(CaptureRequest.CONTROL_AE_MODE, if (hasFlash) aeMode(flashFor) else CaptureRequest.CONTROL_AE_MODE_ON)
+                set(CaptureRequest.CONTROL_AE_MODE, if (hasFlash && !filming) aeMode(flashFor) else CaptureRequest.CONTROL_AE_MODE_ON)
                 set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
                 applyZoom(this)
             }
             s.capture(still.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
-                    if (shouldSound()) sound.play(MediaActionSound.SHUTTER_CLICK)
+                    if (shouldSound(soundForPhoto)) sound.play(MediaActionSound.SHUTTER_CLICK)
                 }
 
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: android.hardware.camera2.CaptureFailure) {
-                    listener?.captureFailed()
+                    listener?.captureFailed(video = false)
                 }
             }, main)
         } catch (e: Exception) {
-            listener?.captureFailed()
+            listener?.captureFailed(video = false)
         }
     }
 
@@ -819,14 +887,14 @@ internal class AndroidCamera(
             val ok = runCatching { file.writeBytes(bytes) }.isSuccess
             main.post {
                 if (ok) listener?.captured(Shot(Uri.fromFile(file).toString(), ContentImage(context, Uri.fromFile(file))))
-                else listener?.captureFailed()
+                else listener?.captureFailed(video = false)
             }
             return
         }
         val uri = runCatching { store(bytes) }.getOrNull()
         main.post {
             if (uri != null) listener?.captured(Shot(uri.toString(), ContentImage(context, uri)))
-            else listener?.captureFailed()
+            else listener?.captureFailed(video = false)
         }
     }
 
@@ -963,5 +1031,12 @@ internal class AndroidCamera(
 
         /** About what phones record 1080p at. */
         const val VIDEO_BITRATE = 17_000_000
+
+        /** A video for sending: 640 pixels wide, a megabyte for about seven seconds. */
+        const val SMALL_WIDTH = 640
+        const val SMALL_BITRATE = 1_000_000
+
+        /** Below this many bytes a large video would end after a few seconds. */
+        const val SMALL_FILE = 20_000_000L
     }
 }

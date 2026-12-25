@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 
 /** Which way the camera looks. */
 enum class Facing { Back, Front }
@@ -38,7 +39,15 @@ data class CameraInfo(
     val minExposure: Float = 0f,
     val maxExposure: Float = 0f,
     val exposureStep: Float = 1f / 3f,
+    /** Whether [CameraHardware.capture] works while a video is recorded. */
+    val photoWhileFilming: Boolean = false,
 )
+
+/**
+ * What an app that asks for a video wants of it: at most [seconds] long, in a file of at most
+ * [bytes], and [small], for sending rather than keeping. `null` is no limit.
+ */
+class VideoLimits(val seconds: Int? = null, val bytes: Long? = null, val small: Boolean = false)
 
 /** A photo or a [video] that was taken: [uri] names it for other apps, [picture] shows it. */
 class Shot(val uri: String, val picture: ImageRequest?, val video: Boolean = false)
@@ -51,11 +60,14 @@ interface CameraListener {
     /** The camera could not be opened or was lost (another app took it); [reason] says why. */
     fun failed(reason: String)
 
-    /** A photo was taken and kept, or a video's recording ended and was kept. */
+    /**
+     * A photo was taken and kept, or a video's recording ended and was kept: after
+     * [CameraHardware.stopRecording], or by itself when its file reached its size.
+     */
     fun captured(shot: Shot)
 
-    /** Taking a photo failed, or a video could not be started or kept. */
-    fun captureFailed()
+    /** Taking a photo failed, or a [video] could not be started or kept. */
+    fun captureFailed(video: Boolean)
 
     /** A video's recording runs (after [CameraHardware.startRecording]). */
     fun recordingStarted() {}
@@ -111,6 +123,12 @@ interface CameraHardware {
     /** Ends the video and keeps it; [CameraListener.captured] or [CameraListener.captureFailed] follows. */
     fun stopRecording()
 
+    /** Holds the video: until [resumeRecording] nothing goes into it. `false` where it runs on. */
+    fun pauseRecording(): Boolean = false
+
+    /** Goes on with a video that [pauseRecording] held, in the same file. */
+    fun resumeRecording() {}
+
     /**
      * Whether the law of the place wants every photo heard (Japan and Korea, for one): then
      * the shutter sounds whatever the camera's setting says.
@@ -119,7 +137,8 @@ interface CameraHardware {
 
     /**
      * Takes a photo with [flash], with the shutter's sound if [sound] (and the phone is not
-     * silenced); the answer comes through the listener.
+     * silenced); the answer comes through the listener. Also while a video is recorded, where
+     * [CameraInfo.photoWhileFilming] says so.
      */
     fun capture(flash: Flash, sound: Boolean)
 
@@ -163,7 +182,7 @@ sealed class CameraState {
  * the steps of the lenses, a tap to focus with a slider for the exposure beside it, a grid
  * with a level, and the last photo or video, which opens in the gallery. When another app asks
  * for a photo or a video ([request], [startIn]), what was taken is shown to be kept or taken
- * again.
+ * again. A video can be held and gone on with, and photos be taken while it runs.
  *
  * The flash, the timer, the grid and the side are kept in [settings]; the camera is opened in
  * [resume] and closed in [pause], as Android wants it given back while the app is away.
@@ -179,6 +198,10 @@ class CameraModel(
     val request: Boolean = false,
     /** The mode the camera opens in: video for `VIDEO_CAMERA` and `VIDEO_CAPTURE`. */
     startIn: CaptureMode = CaptureMode.Photo,
+    /** What the app that asked for a video wants of it. */
+    val limits: VideoLimits = VideoLimits(),
+    /** Milliseconds that only go forward, for how long a video runs. */
+    private val now: () -> Long = SinceStart,
 ) : Entity(), CameraListener {
     var status: CameraState by state(CameraState.Opening)
         private set
@@ -213,7 +236,15 @@ class CameraModel(
     var recording: Boolean by state(false)
         private set
 
-    /** How long the video being recorded runs, in seconds. */
+    /** Whether the video being recorded is held: nothing goes into it until [togglePause]. */
+    var paused: Boolean by state(false)
+        private set
+
+    /** Whether a photo is being taken while a video runs. */
+    var snapping: Boolean by state(false)
+        private set
+
+    /** How long the video being recorded runs, in seconds, without the time it was held. */
     var recordedSeconds: Int by state(0)
         private set
 
@@ -235,6 +266,10 @@ class CameraModel(
     // Whether videos may have sound: `null` until the microphone was asked for.
     private var microphone: Boolean? = null
     private var recordJob: Job? = null
+
+    // How long the video ran up to its last pause, and when it went on after it.
+    private var recordedBefore = 0L
+    private var recordedSince = 0L
 
     /** The zoom now, 1 for the main lens. */
     var zoom: Float by state(1f)
@@ -340,6 +375,7 @@ class CameraModel(
         codeJob = null
         code = null
         capturing = false
+        snapping = false
         hardware.close()
         if (status is CameraState.Ready) status = CameraState.Opening
     }
@@ -394,12 +430,21 @@ class CameraModel(
     override fun failed(reason: String) {
         cancelTimer()
         capturing = false
+        snapping = false
         stopClock()
         status = CameraState.Failed(reason)
     }
 
     override fun captured(shot: Shot) {
-        capturing = false
+        if (shot.video) {
+            // It may have ended by itself, at the size another app allows.
+            stopClock()
+            capturing = false
+        } else if (snapping) {
+            snapping = false
+        } else {
+            capturing = false
+        }
         taken++
         if (request) {
             pending = shot
@@ -488,10 +533,14 @@ class CameraModel(
         if (status is CameraState.Ready) hardware.scanCodes(on)
     }
 
-    override fun captureFailed() {
-        capturing = false
-        val video = recording || mode == CaptureMode.Video
-        stopClock()
+    override fun captureFailed(video: Boolean) {
+        if (!video && snapping) {
+            // The video it was taken beside goes on.
+            snapping = false
+        } else {
+            capturing = false
+            if (video) stopClock()
+        }
         say(if (video) "Could not record the video" else "Could not take the photo")
     }
 
@@ -499,13 +548,58 @@ class CameraModel(
         capturing = false
         recording = true
         recordedSeconds = 0
+        recordedBefore = 0
+        startClock()
+    }
+
+    // By the time that passed and not by counting waits, each of which ends a little late: over
+    // a long video those add up to seconds.
+    private fun startClock() {
+        recordedSince = now()
         recordJob?.cancel()
         recordJob = launch {
             while (true) {
-                delay(1000)
-                recordedSeconds++
+                delay(1000 - recordedMillis() % 1000)
+                recordedSeconds = (recordedMillis() / 1000).toInt()
+                val most = limits.seconds
+                if (most != null && recordedSeconds >= most) {
+                    endRecording()
+                    return@launch
+                }
             }
         }
+    }
+
+    private fun recordedMillis(): Long = recordedBefore + if (paused) 0 else now() - recordedSince
+
+    /** Holds the video being recorded, or goes on with it in the same file. */
+    fun togglePause() {
+        if (!recording) return
+        if (paused) {
+            hardware.resumeRecording()
+            paused = false
+            startClock()
+            return
+        }
+        if (!hardware.pauseRecording()) {
+            say("This video cannot be paused")
+            return
+        }
+        recordedBefore = recordedMillis()
+        paused = true
+        recordJob?.cancel()
+        recordJob = null
+    }
+
+    /** Whether the button for a photo beside the video shows: not in a video for another app. */
+    val canSnap: Boolean get() = recording && !request && (status as? CameraState.Ready)?.info?.photoWhileFilming == true
+
+    /** Takes a photo while the video goes on; without the shutter's sound, which the video would hold. */
+    fun snap() {
+        if (!canSnap || snapping) return
+        snapping = true
+        shots++
+        hardware.capture(Flash.Off, sound = false)
     }
 
     private fun endRecording() {
@@ -518,6 +612,7 @@ class CameraModel(
         recordJob?.cancel()
         recordJob = null
         recording = false
+        paused = false
     }
 
     /**
@@ -566,7 +661,7 @@ class CameraModel(
      * photo. The first time videos are chosen, the microphone is asked for.
      */
     fun switchMode(to: CaptureMode) {
-        if (to == mode || request || recording || capturing) return
+        if (to == mode || request || recording || capturing || snapping) return
         cancelTimer()
         mode = to
         light = false
@@ -600,7 +695,7 @@ class CameraModel(
     /** Turns to the camera on the other side. */
     fun switchSide() {
         val ready = status as? CameraState.Ready ?: return
-        if (!ready.info.hasOtherSide || capturing || recording) return
+        if (!ready.info.hasOtherSide || capturing || recording || snapping) return
         cancelTimer()
         facing = if (facing == Facing.Back) Facing.Front else Facing.Back
         settings[FACING] = facing.name
@@ -750,6 +845,9 @@ class CameraModel(
         /** How long a code's chip stays after the code left the picture. */
         // Long enough to reach for the chip: moving the hand takes the code out of the picture.
         const val CODE_MILLIS = 6000L
+
+        private val Start = TimeSource.Monotonic.markNow()
+        private val SinceStart: () -> Long = { Start.elapsedNow().inWholeMilliseconds }
     }
 }
 
@@ -760,7 +858,7 @@ class CameraModel(
 class SampleCamera(
     private val info: CameraInfo = CameraInfo(
         hasOtherSide = true, hasFlash = true, minZoom = 0.6f, maxZoom = 10f,
-        minExposure = -2f, maxExposure = 2f, exposureStep = 1f / 3f,
+        minExposure = -2f, maxExposure = 2f, exposureStep = 1f / 3f, photoWhileFilming = true,
     ),
     private val pictures: (Int) -> ImageRequest? = { null },
 ) : CameraHardware {
@@ -817,6 +915,23 @@ class SampleCamera(
         calls.add("stop")
         videos++
         listener?.captured(Shot("sample:video/$videos", pictures(videos), video = true))
+    }
+
+    /** Whether a video can be held, which [pauseRecording] answers. */
+    var canPause = true
+
+    override fun pauseRecording(): Boolean {
+        if (canPause) calls.add("hold")
+        return canPause
+    }
+
+    override fun resumeRecording() {
+        calls.add("go on")
+    }
+
+    /** As if taking the photo that waits, or the video, failed. */
+    fun fail(video: Boolean) {
+        listener?.captureFailed(video)
     }
 
     /** As if the phone were turned [degrees] clockwise from upright, `null` lying flat. */
