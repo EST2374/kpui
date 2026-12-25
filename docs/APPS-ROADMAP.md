@@ -894,9 +894,14 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
   saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
   kept originals go with the app when it is uninstalled; and the desktop saves copies only.
-- Left for later: single colours (hue, saturation and brightness of the reds, the greens, ...), a
-  filter of one's own taken from another photo, removing an object, and a preview drawn by
-  the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+- Single colours (2026-12-25): "Colours" among the sliders changes hue, saturation and brightness
+  of the reds, the oranges, ... eight of them, by themselves; a tap on the photo chooses the
+  colour that is there, and "Only this" makes the others grey. A pixel between two colours gets
+  its share of both (`aSunsetGetsNoEdges`), near-greys keep out of it, a turned hue stays as
+  bright as it was. It comes before the filters, so a filter without colours can be given a dark
+  sky. `PhotoColours.kt`, the screenshot `photos-edit-colours`.
+- Left for later: a filter of one's own taken from another photo, removing an object, and a
+  preview drawn by the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
 

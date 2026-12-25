@@ -78,7 +78,7 @@ const val MAX_TILT = 30f
 /**
  * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
  * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
- * (in the turned picture), then its [light] and colours changed, and last its [filter] laid over
+ * (in the turned picture), then its single [colours] and its [light] changed, and last its [filter] laid over
  * it, as strong as [filterStrength] says (0 to 1). Over that come the [strokes] and then the
  * [labels], whose colours no filter changes. Straightening keeps the picture's size and enlarges it
  * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
@@ -95,13 +95,15 @@ data class PhotoEdit(
     val tilt: Float = 0f,
     val strokes: List<Stroke> = emptyList(),
     val labels: List<Label> = emptyList(),
+    /** The colours that are changed by themselves. */
+    val colours: Map<PhotoColour, ColourShift> = emptyMap(),
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
         get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks
 
     /** Whether the light or the colours change. */
-    val hasColour: Boolean get() = light.isNotEmpty() || (filter != null && filterStrength > 0f)
+    val hasColour: Boolean get() = light.isNotEmpty() || colours.isNotEmpty() || (filter != null && filterStrength > 0f)
 
     /** Whether something is drawn or written on it. */
     val hasMarks: Boolean get() = strokes.isNotEmpty() || labels.any { it.text.isNotBlank() }
@@ -116,8 +118,28 @@ data class PhotoEdit(
         return copy(light = if (v == 0f) light - adjustment else light + (adjustment to v))
     }
 
+    /** What is done to [colour] by itself. */
+    fun shift(colour: PhotoColour): ColourShift = colours[colour] ?: ColourShift()
+
+    /** This edit with [shift] done to [colour]. */
+    fun with(colour: PhotoColour, shift: ColourShift): PhotoEdit =
+        copy(colours = if (shift.isNone) colours - colour else colours + (colour to shift))
+
+    /** Whether [colour] is the only one left, the others being grey. */
+    fun keepsOnly(colour: PhotoColour): Boolean =
+        PhotoColour.entries.all { (shift(it).saturation == -1f) == (it != colour) }
+
+    /** This edit with [colour] the only one left, or with the others as they were in the photo. */
+    fun keepingOnly(colour: PhotoColour, on: Boolean): PhotoEdit = PhotoColour.entries.fold(this) { edit, other ->
+        when {
+            other != colour -> edit.with(other, edit.shift(other).copy(saturation = if (on) -1f else 0f))
+            edit.shift(other).saturation == -1f -> edit.with(other, edit.shift(other).copy(saturation = 0f))
+            else -> edit
+        }
+    }
+
     /** Only its turn, its lean and its crop: the picture as it was, in the shape it has now. */
-    fun shapeOnly(): PhotoEdit = withoutMarks().copy(light = emptyMap(), filter = null, filterStrength = 1f)
+    fun shapeOnly(): PhotoEdit = withoutMarks().copy(light = emptyMap(), colours = emptyMap(), filter = null, filterStrength = 1f)
 
     /** This edit without what is drawn and written on it. */
     fun withoutMarks(): PhotoEdit = if (strokes.isEmpty() && labels.isEmpty()) this else copy(strokes = emptyList(), labels = emptyList())

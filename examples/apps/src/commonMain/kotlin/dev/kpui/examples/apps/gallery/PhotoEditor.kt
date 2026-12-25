@@ -51,12 +51,17 @@ class PhotoEditor(
     fun show(tool: EditTool) {
         if (tool == this.tool) return
         this.tool = tool
+        mixing = false
         render()
         makeSmall()
     }
 
     /** The slider the adjust panel shows. */
     var adjustment: Adjustment by state(Adjustment.Brightness)
+
+    /** Whether the adjust panel changes single colours, and which one. */
+    var mixing: Boolean by state(false)
+    var colour: PhotoColour by state(PhotoColour.Red)
 
     /**
      * The edited preview: uncropped while the crop panel shows (the box is drawn over it),
@@ -221,6 +226,43 @@ class PhotoEditor(
             // Also where nothing changed: the button shows it.
             notify()
         }
+    }
+
+    /** Changes [colour] by itself; the steps of one drag of a slider undo together. */
+    fun shift(shift: ColourShift) {
+        val before = edit.shift(colour)
+        // The three sliders of each colour are steps of their own.
+        val moved = when {
+            shift.hue != before.hue -> 0
+            shift.saturation != before.saturation -> 1
+            else -> 2
+        }
+        slideTo(edit.with(colour, shift), colour to moved)
+    }
+
+    /** Makes all but [colour] grey, or gives the others their colours back. */
+    fun keepOnly(on: Boolean) = change(edit.keepingOnly(colour, on))
+
+    /** Chooses the [colour] the photo has at ([x], [y]) in fractions of the preview; a grey one chooses none. */
+    fun pickColour(x: Float, y: Float) {
+        val from = small ?: return
+        val seen = edit.shapeOnly().apply(from)
+        val atX = (x * seen.width).toInt()
+        val atY = (y * seen.height).toInt()
+        var r = 0
+        var g = 0
+        var b = 0
+        var n = 0
+        // A little around it as well: one pixel is no more than its noise.
+        for (py in atY - 1..atY + 1) for (px in atX - 1..atX + 1) {
+            if (px !in 0 until seen.width || py !in 0 until seen.height) continue
+            val c = seen[px, py]
+            r += c shr 16 and 0xFF
+            g += c shr 8 and 0xFF
+            b += c and 0xFF
+            n++
+        }
+        if (n > 0) PhotoColour.of((r / n shl 16) or (g / n shl 8) or b / n)?.let { colour = it }
     }
 
     /** Lays [filter] over the picture at its full strength, or none. */

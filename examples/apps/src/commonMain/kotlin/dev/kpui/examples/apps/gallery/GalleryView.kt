@@ -1570,7 +1570,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
         col(); sizeFull(); bg(Black)
-        onBack { leaveEditor(editor) }
+        onBack { if (editor.mixing) editor.mixing = false else leaveEditor(editor) }
         confirmDialog(asking) { asking = null }
         val edit = editor.edit
         div {
@@ -1643,7 +1643,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         size(w.px, h.px); flexNone()
                         if (editor.tool == EditTool.Filters || editor.tool == EditTool.Adjust) {
                             // Held, the picture shows how it was.
-                            onMouseDown { editor.compare(true) }
+                            if (editor.mixing) {
+                                // A tap is for the colour under the finger.
+                                cursorPointer()
+                                onClick { click -> editor.pickColour((click.position.x - click.bounds.x) / w, (click.position.y - click.bounds.y) / h) }
+                                onLongPress { editor.compare(true) }
+                            } else {
+                                onMouseDown { editor.compare(true) }
+                            }
                             onMouseUp { editor.compare(false) }
                             onPressCancel { editor.compare(false) }
                         }
@@ -1669,7 +1676,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             when (editor.tool) {
                 EditTool.Crop -> cropPanel(editor)
                 EditTool.Filters -> filterPanel(editor)
-                EditTool.Adjust -> adjustPanel(editor)
+                EditTool.Adjust -> if (editor.mixing) coloursPanel(editor) else adjustPanel(editor)
                 EditTool.Draw -> drawPanel(editor)
                 EditTool.Text -> textPanel(editor)
             }
@@ -1991,11 +1998,73 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id("adjustments")
             row(); gap(2.px); mx((-16).px); px(12.px); overflowXScroll()
             choice("adjust-auto", GalleryIcons.Auto, "Auto", editor.balanced, changed = false) { editor.balance() }
+            choice("adjust-colours", GalleryIcons.Colours, "Colours", selected = false, changed = editor.edit.colours.isNotEmpty()) { editor.mixing = true }
             for (adjustment in Adjustment.entries) {
                 choice("adjust-${adjustment.name}", GalleryIcons.of(adjustment), adjustment.label, chosen == adjustment, editor.edit.value(adjustment) != 0f) {
                     editor.adjustment = adjustment
                 }
             }
+        }
+    }
+
+    // One colour of the photo at a time: which, and what becomes of it.
+    private fun Div.coloursPanel(editor: PhotoEditor) {
+        val chosen = editor.colour
+        val shift = editor.edit.shift(chosen)
+        div {
+            row(); itemsCenter(); justifyBetween(); h(36.px); mx((-6).px)
+            div {
+                id("colours-back")
+                size(32.px, 36.px); center(); cursorPointer()
+                role(Role.Button); label("Back to the sliders for all of the photo")
+                onClick { editor.mixing = false }
+                icon(GalleryIcons.Back) { size(20.px); stroke(2f); color(White) }
+            }
+            for (colour in PhotoColour.entries) {
+                val changed = colour in editor.edit.colours
+                div {
+                    id("colour-${colour.name}")
+                    size(30.px, 36.px); center(); cursorPointer()
+                    role(Role.Button); label(if (changed) "${colour.label}, changed" else colour.label); selected(colour == chosen)
+                    onClick { editor.colour = colour }
+                    div {
+                        size(30.px); center(); roundedFull()
+                        if (colour == chosen) border(2.px, White)
+                        div { size(20.px); roundedFull(); bg(Color(colour.ink)) }
+                    }
+                    if (changed) div { absolute(); right(0.px); top(2.px); size(9.px); roundedFull(); bg(theme.palette.accent) }
+                }
+            }
+            val only = editor.edit.keepsOnly(chosen)
+            div {
+                id("colour-only")
+                h(32.px); px(10.px); center(); cursorPointer(); rounded(16.px); bg(if (only) White else Chip)
+                role(Role.Button); label("Keep only ${chosen.label.lowercase()}, the rest grey"); selected(only)
+                onClick { editor.keepOnly(!only) }
+                text("Only this") { size(12.px); color(if (only) Black else White); singleLine() }
+            }
+        }
+        div {
+            col(); gap(2.px)
+            colourSlider("hue", "Hue", shift.hue) { editor.shift(editor.edit.shift(chosen).copy(hue = it)) }
+            colourSlider("saturation", "Saturation", shift.saturation) { editor.shift(editor.edit.shift(chosen).copy(saturation = it)) }
+            colourSlider("brightness", "Brightness", shift.brightness) { editor.shift(editor.edit.shift(chosen).copy(brightness = it)) }
+        }
+    }
+
+    // Its name, which puts it back to 0, the slider, and where it is.
+    private fun Div.colourSlider(key: String, name: String, value: Float, onChange: (Float) -> Unit) {
+        val shown = (value * 100).roundToInt()
+        div {
+            row(); itemsCenter(); gap(10.px); h(32.px)
+            div {
+                id("colour-$key-name")
+                w(70.px); h(32.px); row(); itemsCenter(); flexNone()
+                if (value != 0f) { cursorPointer(); role(Role.Button); label("$name back to 0"); onClick { onChange(0f) } }
+                text(name) { size(13.px); color(White); singleLine() }
+            }
+            div { flex1(); minW(0.px); slider(value, -1f..1f, step = 0.01f, style = { id("colour-$key"); label(name) }) { onChange(it) } }
+            text(if (shown > 0) "+$shown" else "$shown") { w(34.px); flexNone(); textEnd(); size(13.px); color(if (shown == 0) Dim else White) }
         }
     }
 
@@ -2183,6 +2252,7 @@ private object GalleryIcons {
     const val Brightness = Adjust
     const val Filters = "M12 3.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM16 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"
     const val Auto = "M5 19 15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"
+    const val Colours = "M12 3.5c-5 0-9 3.8-9 8.5s4 8.5 9 8.5c1.4 0 2-.9 2-1.8 0-1.4-1.2-1.5-1.2-2.8 0-1 .9-1.7 2-1.7H17c2.3 0 4-1.7 4-4 0-3.9-4-6.7-9-6.7zM7.5 11v.01M11 7.5v.01M15.5 8.5v.01"
     const val None = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.3 6.3l11.4 11.4"
     const val Exposure = "M4 4h16v16H4zM4 20 20 4M7 8.5h4M9 6.5v4M13.5 16h4"
     const val Contrast = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 3v18a9 9 0 0 0 0-18z"

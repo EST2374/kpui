@@ -2332,6 +2332,15 @@ private fun appShots(shot: Shot) {
         editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
         editor.filterStrength(0.7f)
     }
+    photo("photos-edit-colours") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Adjust)
+        editor.mixing = true
+        editor.pickColour(0.5f, 0.8f)
+        editor.shift(dev.kpui.examples.apps.gallery.ColourShift(hue = -0.7f, saturation = -0.4f, brightness = 0.3f))
+    }
     photo("photos-edit-draw") { model, window ->
         window.click("viewer-edit")
         window.advance(0)
