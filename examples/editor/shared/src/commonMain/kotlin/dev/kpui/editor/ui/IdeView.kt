@@ -88,6 +88,7 @@ import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.positionOf
+import dev.kpui.editor.pdf.Pdfs
 import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -298,6 +299,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Connects to the programs that are debugged; `null` leaves the debugger out. Set before the view shows, with [shells]. */
     var links: ByteLinks? by state(null)
+
+    /** Draws the project's PDF files; `null` where nothing does. Set before the view shows. */
+    var pdfs: Pdfs? = null
 
     /** The debugger's tool window, from the first program that was debugged on. */
     var debug: DebugTool? by state(null)
@@ -746,7 +750,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // Gives the editor of path the text it had in the last commit, to mark what changed.
     private suspend fun compare(path: String, git: Git, status: GitStatus?) {
         // What Git compares is text.
-        if (PictureFile.isPicture(PathText.name(path))) return
+        if (PictureFile.isPicture(PathText.name(path)) || Pdfs.canRead(path)) return
         val editor = editors[path] ?: return
         editor.code.inConflict = status?.of(path) == GitChange.Conflicted
         editor.code.inRebase = status?.rebasing != null
@@ -908,6 +912,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         gitWatch?.close()
         gitWatch = null
         terminals?.release()
+        for (editor in editors.values) editor.letGo()
         // Asks the servers to stop, then lets go of their scope.
         serverScope?.let { scope ->
             scope.launch {
@@ -956,6 +961,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editors.getOrPut(path) {
             EditorView(fs, languages).also { editor ->
                 editor.showsBar = false
+                editor.pdfs = pdfs
                 editor.onNavigate = { navigate(it) }
                 editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
                 editor.browser = { onOpenUrl }
@@ -1430,7 +1436,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (moves.none { (_, to) -> hasCode(to) }) return@withLock
         note("Changing packages and imports…", stays = true)
         fun before(path: String): String = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(path, to, from) } ?: path
-        fun open(path: String): EditorView? = editors[path]?.takeIf { it.path == path && !it.loading && it.picture == null }
+        fun open(path: String): EditorView? = editors[path]?.takeIf { it.path == path && !it.loading && !it.isNoText }
         val sources = index.files.filter { MovedCode.reads(it.name) }
         val texts = sources.mapNotNull { file ->
             textOf(file.path)?.let { CodeFile(before(file.path), it) }
@@ -4838,8 +4844,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         text(said) { maxLines(1); ellipsis(); if (stopped) color(palette.danger) }
                         onClick { serverOpen = true }
                     }
-                    // A picture says over itself how large it is.
-                    if (editor.picture == null) {
+                    // A picture says over itself how large it is, and a PDF how many pages it has.
+                    if (!editor.isNoText) {
                         fact(this, editor.status())
                         fact(this, editor.code.indentation.let { if (it == "\t") "Tabs" else "${it?.length ?: size.tabSize} spaces" })
                         fact(this, "UTF-8")

@@ -30,6 +30,7 @@ import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
+import dev.kpui.editor.pdf.Pdfs
 import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +105,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val carets = document.selections.size
         return when {
             loading -> "Opening…"
-            picture != null -> ""
+            isNoText -> ""
             saving > 0 -> "Saving…"
             problem != null && !problem.startsWith("Not saved") -> ""
             name == null -> ""
@@ -116,7 +117,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
     }
 
-    /** The code view, with the text and how it is coloured; without text while a [picture] shows. */
+    /** The code view, with the text and how it is coloured; without text while [isNoText]. */
     val code = CodeView()
 
     /** The picture that shows instead of code, for a file that is one. */
@@ -126,6 +127,25 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private val pictureView: PictureView by lazy {
         PictureView().also { it.onFocus = { code.onFocus?.invoke() } }
     }
+
+    /** What draws PDF files; `null` where nothing does. Set before the file is opened. */
+    var pdfs: Pdfs? = null
+
+    /** The PDF file whose pages show instead of code. */
+    internal var pdf: PdfFile? by state(null)
+        private set
+
+    private val pdfView: PdfView by lazy {
+        PdfView().also { it.onFocus = { code.onFocus?.invoke() } }
+    }
+
+    /** Lets go of the PDF file, which the view must not show any more after this. */
+    internal fun letGo() {
+        if (pdf != null) pdfView.letGo()
+    }
+
+    /** Whether the file is shown as it is, a [picture] or a [pdf], and has no text to be changed or searched. */
+    internal val isNoText: Boolean get() = picture != null || pdf != null
 
     /** The file as a page, for one that can be read as such (Markdown, AsciiDoc); `null` for all others. */
     internal var page: TextPageView? by state(null)
@@ -165,7 +185,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
 
     private val front: FocusHandle
-        get() = if (picture != null) pictureView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
+        get() = if (picture != null) pictureView.focus else if (pdf != null) pdfView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
 
     /** Whether the keyboard is in what shows of the file. */
     val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true
@@ -265,11 +285,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var bookmarkOnOpen: Bookmark? = null
     private var breakpointsOnOpen: List<Breakpoint>? = null
 
-    private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null) {
+    private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null) {
         val inFile = isFocused
         picture = shown
+        if (pages == null && pdf != null) pdfView.letGo()
+        pdf = pages
         // Nothing is typed into a text that nobody sees, or written over the picture.
-        code.readOnly = shown != null
+        code.readOnly = isNoText
+        if (pages != null) pdfView.show(pages, name)
         if (shown != null) pictureView.show(shown, name)
         code.tokenizer = Tokenizer.forFile(name)
         code.filePath = from ?: name
@@ -304,14 +327,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private fun showPage(name: String, from: String?, rope: Rope) {
         reading?.cancel()
         textAsked = false
-        if (picture == null && VectorPicture.canRead(name)) {
+        if (!isNoText && VectorPicture.canRead(name)) {
             val view = drawing ?: PictureView().also { made -> made.onFocus = { code.onFocus?.invoke() } }
             drawing = view
             readDrawing(view, name, rope, edited = false)
         } else {
             drawing = null
         }
-        if (picture != null || !TextPage.canRead(name)) {
+        if (isNoText || !TextPage.canRead(name)) {
             page = null
             code.onScrolled = null
             anchorOnOpen = null
@@ -521,6 +544,13 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                         return@launch
                     }
                 }
+                if (Pdfs.canRead(name)) {
+                    val pages = withContext(Dispatchers.Default) { PdfFile.read(files, path, pdfs) }
+                    if (pages != null) {
+                        show(name, Rope.of(""), path, pages = pages)
+                        return@launch
+                    }
+                }
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
                 val rope = withContext(Dispatchers.Default) {
                     val text = files.read(path)
@@ -546,7 +576,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
      */
     fun moved(to: String) {
         val name = PathText.name(to)
-        if (picture != null) {
+        if (isNoText) {
             // Another ending may make it text.
             open(to)
             return
@@ -568,6 +598,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     fun giveUp() {
         unschedule()
         following?.cancel()
+        letGo()
     }
 
     /**
@@ -582,7 +613,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     private fun startSave(asked: Boolean) {
-        if (fs == null || filePath == null || picture != null) return
+        if (fs == null || filePath == null || isNoText) return
         // Counted before the coroutine starts, for who waits for [isSaving] right after this.
         writes++
         if (asked) saving++
@@ -661,33 +692,40 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         if (fs == null || filePath == null || loading) return
         following?.cancel()
         following = launch {
-            if (picture != null) return@launch followPicture()
+            if (picture != null) return@launch follow({ Picture.read(it, filePath.orEmpty()) }) { now ->
+                if (picture?.isSameAs(now) == false) {
+                    picture = now
+                    pictureView.show(now, fileName.orEmpty())
+                }
+            }
+            if (pdf != null) return@launch follow({ PdfFile.read(it, filePath.orEmpty(), pdfs) }) { now ->
+                if (pdf?.isSameAs(now) == false) {
+                    pdf = now
+                    pdfView.show(now, fileName.orEmpty())
+                } else {
+                    now.document.close()
+                }
+            }
             // A word that is being composed is finished first; so is typing during the reading.
             while (!follow()) delay(FOLLOW_AGAIN)
         }
     }
 
-    // What another program made of the picture takes its place. A file that is still being
+    // What another program made of a picture or a PDF takes its place. A file that is still being
     // written is looked at once more; one that is gone or damaged leaves what was there.
-    private suspend fun followPicture() {
+    private suspend fun <T : Any> follow(read: suspend (ProjectFs) -> T?, take: (T) -> Unit) {
         val files = fs ?: return
         val path = filePath ?: return
         repeat(2) {
             val now = try {
-                withContext(Dispatchers.Default) { Picture.read(files, path) }
+                withContext(Dispatchers.Default) { read(files) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 null
             }
             if (filePath != path || loading) return
-            if (now != null) {
-                if (picture?.isSameAs(now) == false) {
-                    picture = now
-                    pictureView.show(now, fileName.orEmpty())
-                }
-                return
-            }
+            if (now != null) return take(now)
             delay(FOLLOW_AGAIN)
         }
     }
@@ -798,7 +836,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     fun openFind(replace: Boolean = false) {
         // What is found is marked in the text.
         if (beside != null) textAsked = true
-        if (picture != null) return
+        if (isNoText) return
         val selection = code.document.primary
         if (!selection.isEmpty) {
             val selected = code.document.textOf(selection)
@@ -898,6 +936,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 }
             } else if (picture != null) {
                 child(pictureView)
+            } else if (pdf != null) {
+                child(pdfView)
             } else {
                 if (code.inConflict) {
                     conflictBar(this)

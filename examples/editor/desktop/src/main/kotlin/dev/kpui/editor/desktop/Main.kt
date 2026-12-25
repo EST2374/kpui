@@ -9,6 +9,8 @@ import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.debug.SocketLinks
+import dev.kpui.editor.pdf.PopplerPdfs
+import dev.kpui.editor.pdf.ProcessConverters
 import dev.kpui.editor.model.lsp.ProcessLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.model.remote.EditorServer
@@ -110,6 +112,7 @@ fun main(args: Array<String>) {
         searchOnDoubleShift(window.frame, bench)
         if (LinuxShells.available) bench.shells = LinuxShells
         bench.links = SocketLinks
+        bench.pdfs = PopplerPdfs(ProcessConverters)
         bench.onOpenUrl = Browser::open
         bench.start(plan)
     }

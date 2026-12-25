@@ -21,6 +21,7 @@ import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.pdf.AndroidPdfs
 import dev.kpui.editor.ui.ConnectView
 import dev.kpui.editor.ui.EditorView
 import dev.kpui.editor.ui.IdeView
@@ -56,7 +57,10 @@ class EditorActivity : Activity() {
         val handed = intent.data
         if (handed != null) {
             // A file handed over with a grant, by an app that starts this activity with one.
-            home.content = EditorView(SafProjectFs(contentResolver)).also { it.open(handed.toString()) }
+            home.content = EditorView(SafProjectFs(contentResolver)).also {
+                it.pdfs = AndroidPdfs(cacheDir)
+                it.open(handed.toString())
+            }
             return
         }
         if (preferences.getString(REMOTE, null) != null) {
@@ -135,6 +139,7 @@ class EditorActivity : Activity() {
         servers: List<LanguageServerSpec> = emptyList(),
     ) {
         val view = IdeView(fs, root, servers)
+        view.pdfs = AndroidPdfs(cacheDir)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
         view.onOpenUrl = ::openInBrowser

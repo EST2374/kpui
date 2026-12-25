@@ -3219,6 +3219,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lines with their ends, corners and dashes, gradients, groups, symbols, style rules, clips,
     arrowheads and text. What it leaves out stands over the picture. Not done: filters, masks that
     fade, patterns, pictures inside a picture, movement.
+  - [x] A PDF shows its pages (`PdfView`), sharp in any size, and stays at its page when another
+    program makes it anew. poppler's `pdfinfo` and `pdftoppm` draw it on Linux, where they are
+    installed, and `PdfRenderer` on Android (`Pdfs`). Not done: the browser, searching and
+    selecting text, links, locked files.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the

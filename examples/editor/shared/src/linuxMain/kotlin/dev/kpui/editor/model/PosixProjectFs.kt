@@ -2,6 +2,7 @@ package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
 import dev.kpui.editor.model.lsp.PosixLspTransport
+import dev.kpui.editor.pdf.Printed
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
@@ -297,12 +298,18 @@ object PosixProjectFs : ProjectFs {
         withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(it, call) } }
     }
 
-    // How the program ends and what it prints, or null when it does not start.
-    private fun answerOf(program: String, call: GitCall): GitAnswer? = memScoped {
-        val command = listOf(program) + call.arguments
+    private fun answerOf(program: String, call: GitCall): GitAnswer? =
+        printed(program, call.arguments, call.input?.encodeToByteArray(), call.complaints, call.environment)
+            ?.let { GitAnswer(it.isFine, it.bytes.decodeToString()) }
+
+    /** Starts [program], the path of one, and waits for its end: what it printed, or `null` when it does not start. */
+    internal fun printed(
+        program: String, arguments: List<String>, given: ByteArray?, complaints: Boolean, environment: Map<String, String> = emptyMap(),
+    ): Printed? = memScoped {
+        val command = listOf(program) + arguments
         // What it reads comes from a file without a name, not from a pipe: a program that ends
         // before it has read all of it would end this one, too.
-        val input = call.input?.let { text -> unnamed(text.encodeToByteArray()) ?: return null }
+        val input = given?.let { bytes -> unnamed(bytes) ?: return null }
         val fds = allocArray<IntVar>(2)
         if (pipe(fds) != 0) {
             input?.let { fclose(it) }
@@ -318,11 +325,11 @@ object PosixProjectFs : ProjectFs {
         if (input == null) posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
         else posix_spawn_file_actions_adddup2(actions.ptr, fileno(input), 0)
         posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
-        if (call.complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
+        if (complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
         else posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
         val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
         val child = alloc<IntVar>()
-        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(call.environment))
+        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(environment))
         posix_spawn_file_actions_destroy(actions.ptr)
         input?.let { fclose(it) }
         close(to)
@@ -342,7 +349,7 @@ object PosixProjectFs : ProjectFs {
         close(from)
         val status = alloc<IntVar>()
         while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
-        GitAnswer(status.value == 0, bytes.decodeToString(0, size))
+        Printed(status.value == 0, bytes.copyOf(size))
     }
 
     // This program's environment with [more] in it.
