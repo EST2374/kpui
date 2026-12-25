@@ -3079,9 +3079,20 @@ became a page of kpui Health.
 - [x] **Android** (`StepsAndroid.kt`): the sensor counts only while an app listens. "Count all day"
   keeps a foreground service of the type `health` for that, with a silent notification that shows
   the steps; it holds no wake lock, and the sensor keeps the steps for up to five minutes while
-  the phone is awake and as long as it sleeps. Without it the app listens while it runs and looks
-  at the counter once an hour (`StepsJob`). It goes on after a restart and an update. Android 10
-  and later ask for "Physical activity" when the user first wants to count.
+  the phone is awake and as long as it sleeps. The S24's sensor cannot keep them: it counts on
+  while the phone sleeps, so it is asked anew when the screen turns on. Without the service the app listens while it runs and looks
+  at the counter once an hour (`StepsJob`). It goes on after a restart and an update; the launcher
+  sees to that too, since Android can lose the message about an update of the app that is the home
+  screen (seen on the S24, two of four updates). Android 10 and later ask for "Physical activity"
+  when the user first wants to count.
+- [x] **Its own eyes** (`StepFinder`, `MotionSteps` on Android): the S24's two step sensors left
+  out most of short walks (33 and 26 of 100 steps, silent for up to 38 seconds). So the steps are
+  found in the accelerometer too, and of a walk the count that saw more of it holds. The
+  "significant motion" sensor wakes the phone when it is carried, and a minute after the last step
+  the accelerometer and the wake lock are off again. A walk on the S24: 159 of about 170 steps,
+  the sensor 89. What shakes a phone in a hand or a car can look like a walk, so found steps count
+  only within a minute of a word of the phone's own counter, and wait for it until then. A stricter
+  rhythm would cost real steps: on the recorded walk the gaps differ by a fifth to a third.
 - [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
   steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
   one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when
