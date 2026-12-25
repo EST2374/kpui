@@ -299,6 +299,43 @@ class CalendarViewTest {
     }
 
     @Test
+    fun anEventHasAColourOfItsOwn() {
+        val window = window()
+        window.click("new-event")
+        window.slide()
+        window.type("Flight")
+        val calendars = model.calendar(model.editor!!.draft.calendar)!!.color
+        assertTrue(window.shows("The calendar's"))
+        window.tap("edit-color")
+        assertTrue(window.find { it.key == "color-dc143c" }.any())
+        // Back closes the colours, not the event.
+        window.window.back()
+        window.advance(300)
+        assertFalse(window.find { it.key == "color-dc143c" }.any())
+        assertTrue(model.editor != null)
+        window.tap("edit-color")
+        window.tap("color-dc143c")
+        assertTrue(window.shows("Red"))
+        window.tap("edit-save")
+        window.slide()
+        val event = model.on(model.day).single { it.title == "Flight" }
+        assertEquals(0xDC143C, event.color)
+        assertEquals(0xDC143C, model.colorOf(event))
+
+        // And its calendar's again.
+        model.open(event)
+        window.slide()
+        window.tap("event-edit")
+        window.slide()
+        assertTrue(window.shows("Red"))
+        window.tap("edit-color")
+        window.tap("color-calendar")
+        window.tap("edit-save")
+        window.slide()
+        assertEquals(calendars, model.colorOf(model.on(event.firstDay).single { it.title == "Flight" }))
+    }
+
+    @Test
     fun aReminderHasAMomentAndNoEnd() {
         val window = window()
         window.tap("more")
@@ -579,11 +616,12 @@ class CalendarViewTest {
         val window = window()
         fun pick(file: PickedFile) {
             picks = listOf(file)
+            val before = model.importing
             window.click("more")
             window.advance(300)
             window.click("menu-file")
             // The file is read on a thread of its own.
-            for (i in 0..200) if (model.importing?.there == null && model.problem == null) { Thread.sleep(5); window.advance(0) }
+            for (i in 0..200) if ((model.importing === before || model.importing?.there == null) && model.problem == null) { Thread.sleep(5); window.advance(0) }
             window.slide()
         }
 

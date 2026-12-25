@@ -841,7 +841,7 @@ class CalendarModel(
         // The rest of a series is an event of its own, and rings as it did.
         val ring = draft.id?.let(rings::of)
         if (id != draft.id && ring != null) rings.set(id, ring)
-        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay)
+        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay, color = draft.color)
         val day = CalendarText.medium(what.firstDay, thisYear)
         say(
             when {

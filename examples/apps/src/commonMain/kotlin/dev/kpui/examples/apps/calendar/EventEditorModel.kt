@@ -4,8 +4,8 @@ import dev.kpui.CalendarDate
 import dev.kpui.DatePart
 import dev.kpui.Entity
 
-/** Which of the editor's dates and times is open to be picked. */
-enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
+/** Which of the editor's dates and times is open to be picked, or its colour. */
+enum class Picking { StartDay, StartTime, EndDay, EndTime, Until, Color }
 
 /** What the editor writes: something that takes a while, a moment to remind of, or something to tick off. */
 enum class EventKind(val label: String) { Event("Event"), Reminder("Reminder"), Task("Task") }
@@ -96,6 +96,9 @@ class EventEditorModel(
     }
     fun setLocation(text: String) { draft = draft.copy(location = text.replace('\n', ' ')) }
     fun setNotes(text: String) { draft = draft.copy(notes = text) }
+
+    /** Shows it in [color], or in its calendar's with `null`. */
+    fun setColor(color: Int?) { draft = draft.copy(color = color) }
 
     /** Puts it into the calendar [id]; only a new event can choose, since no store moves one. */
     fun setCalendar(id: String) { if (isNew) draft = draft.copy(calendar = id) }
@@ -201,7 +204,7 @@ class EventEditorModel(
             Picking.EndDay -> month = CalendarDate.ofEpochDay(lastDay)
             Picking.Until -> month = CalendarDate.ofEpochDay(draft.repeat?.until ?: firstDay)
             Picking.EndTime -> spanBefore = draft.start..draft.end
-            Picking.StartTime -> {}
+            Picking.StartTime, Picking.Color -> {}
         }
         part = DatePart.Days
         picking = which

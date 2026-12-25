@@ -1294,6 +1294,13 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Flight to Lisbon"); setAllDay(true); notifyBefore(900) }
     }
+    // An event's own colour, chosen, and what the calendar looks like with some.
+    for (mode in ThemeMode.entries) calendar("calendar-event-color" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-color"); it.advance(400); it.window.scroll(195f, 600f, 0f, 300f); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setColor(if (mode == ThemeMode.Dark) null else 0xDC143C) }
+    }
     // The way to another month under the month's name, and to a day in the week.
     calendar("calendar-go-to-month", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = { it.click("go-to"); it.advance(400) })
     calendar("calendar-go-to-day-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week, hand = { it.click("go-to"); it.advance(400) })
