@@ -1,9 +1,7 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.*
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
@@ -96,7 +94,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Files")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // Which dialog is open: renaming a file, or a new folder in the folder shown.
@@ -105,7 +103,6 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private var nameText by state("")
     private var sortOpen by state(false)
     private var moreOpen by state(false)
-    private var confirmingEmpty by state(false)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -128,7 +125,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
         }
         dialogs()
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -176,7 +173,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     repeat(3) { loadingBlock { w(132.px); h(RECENT_CARD.px); drop(16f) } }
                 }
             } else if (recent.isEmpty()) {
-                text("No files yet.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+                text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
             } else {
                 div {
                     row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
@@ -332,7 +329,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         })
         fileList(screen, empty = when {
             model.query.isNotBlank() -> "Nothing matches."
-            screen is FilesScreen.Folder -> "This folder is empty."
+            screen is FilesScreen.Folder -> model.unreadable[screen.path] ?: "This folder is empty."
             else -> "No files of this kind."
         })
     }
@@ -555,7 +552,11 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 div {
                     id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
                     active { bg(palette.surfacePressed) }
-                    onClick { confirmingEmpty = true }
+                    onClick {
+                        asking = Confirmation(
+                            "Empty the trash?", "${model.trash.size} ${if (model.trash.size == 1) "item is" else "items are"} deleted for good.", "Delete",
+                        ) { model.emptyTrash() }
+                    }
                     text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
                 }
             }
@@ -590,7 +591,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
                 smallButton("restore-${file.id}", "Restore", palette.accent) { model.restore(file) }
                 smallButton("forget-${file.id}", "Delete", palette.danger) {
-                    asking = Confirmation("Delete ${file.name} for good?", "This cannot be undone.") { model.deleteForever(file) }
+                    asking = Confirmation("Delete ${file.name} for good?", "This cannot be undone.", "Delete") { model.deleteForever(file) }
                 }
             }
         }
@@ -683,15 +684,6 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     row(); justifyEnd()
                     button("Close") { id("close-details"); onClick { model.closeDetails() } }
                 }
-            }
-        }
-        val trash = model.trash
-        dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
-            text("${trash.size} ${if (trash.size == 1) "item is" else "items are"} deleted for good.") { color(palette.textMuted) }
-            div {
-                row(); gap(8.px); justifyEnd()
-                button("Cancel") { onClick { confirmingEmpty = false } }
-                button("Delete", ButtonVariant.Danger) { id("confirm-empty"); onClick { model.emptyTrash(); confirmingEmpty = false } }
             }
         }
     }

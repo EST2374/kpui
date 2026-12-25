@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -62,7 +63,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>surface</code>, <code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code></p>
+<p class="eyebrow">Component · <code>surface</code>, <code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code>, <code>qrCode</code></p>
 <h1>Surface, card and type</h1>
 <p class="lead"><code>surface</code> is the root of a view: the window's colour and text style. A <code>card</code> groups what belongs together, a <code>divider</code> separates, <code>heading</code> in three levels titles and <code>caption</code> adds small, muted text.</p>
 <figure class="demo">
@@ -96,7 +97,7 @@
 }</code></pre>
 
 <h2 id="states">States and input</h2>
-<p>These have no states of their own; they follow light and dark. A card's corners are the theme's radius, square at the top right in the Tropfen look.</p>
+<p>These have no states of their own; they follow light and dark. A card's corners are cut as the theme's <a href="../docs/theming.html#shape">corner style</a> says, all four round unless it says otherwise.</p>
 
 <h2 id="parameters">Main parameters</h2>
 <table>
@@ -120,6 +121,19 @@
     <tr><td><code>heading, caption</code></td><td>the text styles (also in <code>theme.typography</code>)</td></tr>
   </tbody>
 </table>
+<h2 id="qr-code">QR code</h2>
+<p><code>qrCode(code, label)</code> shows a QR code that another device takes from the screen with its camera: an address, an invite, a Wi-Fi password. <code>QrCode.of(text)</code> makes it, or gives <code>null</code> for more than 2331 bytes; make it once and keep it, not in <code>render</code>. It is 200 pixels wide unless <code>size</code> says otherwise, its modules are whole pixels of the screen, and it stays black on white with a free edge in a dark theme too, since many readers take no other. The label is what a screen reader says.</p>
+<pre class="code"><code class="language-kotlin">class QrCodeSample : View() {
+    private val invite = QrCode.of(&quot;https://example.org/join/7Q4X&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4); itemsCenter()
+        invite?.let { qrCode(it, &quot;Invitation as a QR code&quot;) }
+        caption(&quot;Point another phone&#x27;s camera at it&quot;)
+    }
+}</code></pre>
+<p>Style selector: <code>qrcode</code>.</p>
+
 <p class="next">Next: <a href="dialogs.html">Dialog and sheet</a></p>
     </main>
   </div>

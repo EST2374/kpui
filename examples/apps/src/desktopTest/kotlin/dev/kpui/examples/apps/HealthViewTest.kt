@@ -105,6 +105,28 @@ class HealthViewTest {
     }
 
     @Test
+    fun stepsShowWhileWalking() {
+        val model = model()
+        model.steps.count(true)
+        model.steps.read(StepReading(1000, time.millis, 1))
+        val window = window(model)
+        window.click("card-Steps")
+        window.slide()
+        for (walked in listOf(1L, 12L, 40L)) {
+            time.millis += 5_000
+            model.steps.read(StepReading(1000 + walked, time.millis, 1))
+            window.advance(0)
+            assertTrue(window.shows("$walked"), "$walked on the steps' page")
+        }
+        window.click("steps-back")
+        window.slide()
+        time.millis += 5_000
+        model.steps.read(StepReading(1057, time.millis, 1))
+        window.advance(0)
+        assertTrue(window.shows("57"), "on the overview")
+    }
+
+    @Test
     fun theScreenTimeWaitsForTheUsersLeave() {
         phone.allowed = false
         phone.use(today * DAY + 9 * HOUR, 65, "fox")

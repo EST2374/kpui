@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import dev.kpui.examples.apps.reasonOf
 import java.io.IOException
 import java.io.InputStream
 import java.nio.channels.SeekableByteChannel
@@ -417,7 +418,7 @@ class LogModel(
             val content = try {
                 file.read()
             } catch (e: Exception) {
-                notice = "${file.name} could not be read: ${e.message ?: e}"
+                notice = "${file.name} could not be read. ${reasonOf(e)}"
                 return@launch
             }
             val store = ArrayBytes(content)
@@ -444,7 +445,7 @@ class LogModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notice = "$name could not be read: ${e.message ?: e}"
+                notice = "$name could not be read. ${reasonOf(e)}"
             } finally {
                 // Unless another file was opened meanwhile, whose reading this is not.
                 if (opened == mine) reading = false
