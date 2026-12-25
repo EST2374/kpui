@@ -2769,7 +2769,7 @@ class Window(private val host: WindowHost, private val root: View) {
             return
         }
         val index = hitboxes.indexOf(id)
-        if (index >= 0) {
+        if (index >= 0 && !hitboxes.isInert(index)) {
             focusedHandle = hitboxes.elements[index]?.focusHandle
             return
         }
@@ -2841,7 +2841,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (id == focused) before = candidates.size
             if (covered != null && element in covered) continue
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
-            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
+            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true && !hitboxes.isInert(i)) candidates.add(id)
         }
         // The popover's box holds focus only when nothing in it can.
         if (trap != null && candidates.size > 1) {
@@ -3368,7 +3368,7 @@ class Window(private val host: WindowHost, private val root: View) {
             for (k in new.boxFirst until new.boxEnd) {
                 val element = hitboxes.elements[k] ?: continue
                 val id = hitboxes.ids[k] ?: continue
-                if (id != new.boxId && element.focusable && element.enabled) {
+                if (id != new.boxId && element.focusable && element.enabled && !hitboxes.isInert(k)) {
                     if (first == null) first = id
                     if (element.autoFocus) {
                         target = id
@@ -3713,7 +3713,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
      * that back closes, so that [back] goes somewhere.
      */
-    val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
+    val handlesBack: Boolean get() = lastBackHandler() >= 0 || openPopovers.any { it.popover.dismissible }
 
     /**
      * Whether the last frame painted an element with [Div.keepScreenOn], which the host was
@@ -3807,7 +3807,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     private fun lastBackHandler(): Int {
         if (hitboxes.backHandlers == 0) return -1
-        for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
+        for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null && !hitboxes.isInert(i)) return i
         return -1
     }
 
@@ -3930,13 +3930,6 @@ class Window(private val host: WindowHost, private val root: View) {
             current = hitboxes.parents[current]
         }
         return scrolled
-    }
-
-    /** How far to scroll to bring [start] to [end] into [viewStart] to [viewEnd]; something too long shows its start. */
-    private fun revealDelta(start: Float, end: Float, viewStart: Float, viewEnd: Float): Float = when {
-        start < viewStart || end - start > viewEnd - viewStart -> start - viewStart
-        end > viewEnd -> end - viewEnd
-        else -> 0f
     }
 
     /** Scrolls [state] by [delta] along one axis, within its range; returns how far it moved. */
@@ -5045,7 +5038,7 @@ class Window(private val host: WindowHost, private val root: View) {
         for (i in first until hitboxes.size) {
             val element = hitboxes.elements[i] ?: continue
             val keys = element.accessKeys ?: continue
-            if (!element.enabled) continue
+            if (!element.enabled || hitboxes.isInert(i)) continue
             for (k in keys.indices) {
                 if (!keys[k].first.matches(event)) continue
                 // What the key opens shows where the next keys go.
@@ -5562,9 +5555,6 @@ class Window(private val host: WindowHost, private val root: View) {
          * a size that depends on a size that depends on a size.
          */
         const val MAX_SIZE_REDRAWS = 3
-
-        /** Space kept around an element that is scrolled into view, in logical pixels. */
-        const val REVEAL_MARGIN = 8f
 
         /**
          * The most Backspace or Delete keys [deleteSurroundingText] sends an element whose text

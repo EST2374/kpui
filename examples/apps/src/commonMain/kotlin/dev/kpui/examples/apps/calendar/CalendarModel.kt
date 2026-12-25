@@ -485,8 +485,8 @@ class CalendarModel(
         if (watching == null) watching = own(source.observe { load() })
         val shown = CalendarDate.ofEpochDay(day).firstOfMonth
         // A month's page and its neighbours, and a margin so that not every swipe loads.
-        val from = shown.plusMonths(-3).epochDay - 7
-        val to = shown.plusMonths(5).epochDay + 7
+        val from = minOf(shown.plusMonths(-3), reached?.plusMonths(-1) ?: shown).epochDay - 7
+        val to = maxOf(shown.plusMonths(5), reached?.plusMonths(3) ?: shown).epochDay + 7
         val round = ++loading
         launch {
             val infos = source.calendars()
@@ -560,7 +560,21 @@ class CalendarModel(
     fun show(day: Long) {
         this.day = day
         val month = CalendarDate.ofEpochDay(day).firstOfMonth
-        if (reads && (month.plusMonths(-1).epochDay - 7 < loadedFrom || month.plusMonths(2).epochDay + 7 > loadedTo)) load()
+        if (reads && (month.plusMonths(-1).epochDay - 7 < loadedFrom || month.plusMonths(2).epochDay + 7 > loadedTo)) {
+            reached = null
+            load()
+        }
+    }
+
+    // The month a day is being chosen in, where the pages do not reach by themselves.
+    private var reached: CalendarDate? = null
+
+    /** Has the events of [month] there too, for a calendar in which a day is chosen. */
+    fun reach(month: CalendarDate) {
+        val first = month.firstOfMonth
+        if (!reads || (first.epochDay >= loadedFrom && first.plusMonths(1).epochDay <= loadedTo)) return
+        reached = first
+        load()
     }
 
     /** Shows [day] over whatever was open: the launcher's tap on the date, another app's "show this day". */

@@ -573,6 +573,7 @@ class WeatherTest {
 
     @Test
     fun warningsShowForThePlaceAndAreKeptUntilTheyAreOver() {
+        java.io.File("build/weather").mkdirs()
         val settings = SettingsStore.inMemory()
         val (window, model) = open(settings, warningService = warnings)
         model.add(lisbon)
@@ -585,6 +586,13 @@ class WeatherTest {
         assertEquals(1, warnings.fetches)
         window.toTop()
         assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
+        // A tap goes to the card and opens it there; a tap on it closes it again.
+        window.click("warning-line")
+        repeat(30) { window.advance(16); window.renderFrame() }
+        assertTrue(window.shows("What to expect"))
+        window.screenshot(java.io.File("build/weather/weather-warning-line-tapped.png"))
+        window.click("warning-0")
+        window.toTop()
         window.toCards()
         assertTrue(window.shows("2 warnings"))
         // The most severe first, in its colour, and when it holds on Graz's clock.
@@ -596,7 +604,6 @@ class WeatherTest {
         window.click("warning-0")
         window.renderFrame()
         assertTrue(window.shows("What to expect"))
-        java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/weather-warnings-top.png"))
         // Down the open warning, a little at a time, as its length depends on the page above.
         assertTrue(window.scrollUntil("What to do"))

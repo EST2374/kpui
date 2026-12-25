@@ -329,7 +329,8 @@ fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity.
+// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+// and the colour of a tinted image, whose red is negative for one in its own colours.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
@@ -364,7 +365,9 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    return mix(top, low, w.y) * cover;
+    let color = mix(top, low, w.y) * cover;
+    let tint = instances[base + 5u].yzw;
+    return select(vec4<f32>(tint * color.a, color.a), color, tint.x < 0.0);
 }
 
 // ---------------------------------------------------------------------------------------------

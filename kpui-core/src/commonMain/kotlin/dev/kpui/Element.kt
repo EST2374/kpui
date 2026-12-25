@@ -438,8 +438,13 @@ open class Div : Element(), Styled, ParentElement {
     private var animations: ArrayList<AnimatedStyle>? = null
     /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
     internal var autoFocus = false
+    private var revealsOnShow = false
         private set
     private var occluding = false
+
+    /** Set by [inert]: the element and what is in it take no input. */
+    internal var isInert = false
+        private set
 
     /** Set by [modal]: the siblings before this element are out of reach. */
     private var coversSiblings = false
@@ -576,7 +581,9 @@ open class Div : Element(), Styled, ParentElement {
         if (!enabled) into.add("enabled=false")
         if (focusable) into.add("focusable")
         if (autoFocus) into.add("autoFocus")
+        if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
+        if (isInert) into.add("inert")
         if (coversSiblings) into.add("modal")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
@@ -664,6 +671,27 @@ open class Div : Element(), Styled, ParentElement {
     fun occlude(): Div = apply { occluding = true }
 
     /**
+     * Takes the element and everything inside it out of input while [value] is `true`; it is
+     * still drawn. The pointer reaches what is behind it, Tab passes it by, focus inside it
+     * goes, its back handlers and access keys are not asked and screen readers do not read it.
+     * For what is on its way out: a panel that fades is still there for a moment, and a tap
+     * then means what comes to light under it.
+     *
+     * ```
+     * div {
+     *     inert(!open)
+     *     animate(if (open) 1f else 0f) { t -> if (t == 0f) hidden() else opacity(t) }
+     * }
+     * ```
+     *
+     * A press that began before still has its moves and its release, so a panel can become inert
+     * while a finger drags it away; it is no click any more. A popover opened from inside keeps
+     * its input. An element that should show that it cannot be used is not inert but not
+     * [enabled].
+     */
+    fun inert(value: Boolean = true): Div = apply { isInert = value }
+
+    /**
      * Says that this element covers the siblings that come before it, as a dialog, an opened
      * folder or a page over another one does that is no [popover]: they still show around it, but
      * cannot be used until it is gone. A screen reader does not read them, Tab does not stop in
@@ -688,7 +716,7 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     internal override val coversWhatIsBefore: Boolean
-        get() = coversSiblings && isLaidOut && node.style.display != Display.None
+        get() = coversSiblings && !isInert && isLaidOut && node.style.display != Display.None
 
     /** The index of the first child that no other child covers ([modal]); 0 in nearly every element. */
     internal fun firstInReach(): Int {
@@ -709,6 +737,14 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Connects [handle] to this scroll container, so that code can read and set its position. */
     fun trackScroll(handle: ScrollHandle): Div = apply { scrollHandle = handle }
+
+    /**
+     * Scrolls the containers around the element so that it shows when it first appears: the row
+     * that is set in a long list, today in a year. It happens in the frame that shows the
+     * element, so nothing is seen to move, and once for as long as the element is there. To go
+     * to an element at another moment, see [ScrollHandle.reveal].
+     */
+    fun revealOnShow(value: Boolean = true): Div = apply { revealsOnShow = value }
 
     // -----------------------------------------------------------------------------------------
     // State-dependent styles
@@ -757,6 +793,10 @@ open class Div : Element(), Styled, ParentElement {
      * ```
      * animate(if (open) 1f else 0f) { t -> opacity(t) }
      * ```
+     *
+     * What has faded to an opacity of 0 is still there: it takes the pointer, and a list in it
+     * scrolls. Something that fades away and stays in the tree leaves the way free with
+     * `animate(if (open) 1f else 0f) { t -> if (t == 0f) hidden() else opacity(t) }`.
      */
     fun animate(
         target: Float,
@@ -1283,7 +1323,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
-            keepsScreenOn ||
+            keepsScreenOn || revealsOnShow || isInert ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
@@ -1501,7 +1541,7 @@ open class Div : Element(), Styled, ParentElement {
             // Offsets saved before the window was made again win over sticking to the end.
             val restoring = state.restoring && !placesOwnScroll
             if (sticksToBottom && wasAtBottom && !placesOwnScroll && !restoring) state.scrollY = state.maxScrollY
-            scrollHandle?.attach(cx, elementId, state)
+            scrollHandle?.attach(cx, elementId, state, this)
             if (restoring) state.continueRestore()
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
@@ -1551,6 +1591,13 @@ open class Div : Element(), Styled, ParentElement {
             if (focusState.slots["kpui.autofocus"] == null) {
                 focusState.slots["kpui.autofocus"] = true
                 cx.focus(elementId)
+            }
+        }
+        if (revealsOnShow) {
+            val slots = cx.state(elementId).slots
+            if (slots["kpui.revealed"] == null) {
+                slots["kpui.revealed"] = true
+                cx.scrollIntoView(elementId)
             }
         }
         cx.popId()

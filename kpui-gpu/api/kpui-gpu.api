@@ -152,6 +152,7 @@ public final class dev/kpui/gpu/ImageInstance {
 	public static final field RADII I
 	public static final field SIZE I
 	public static final field SOURCE I
+	public static final field TINT I
 }
 
 public final class dev/kpui/gpu/ImageStore {

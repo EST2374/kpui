@@ -275,6 +275,8 @@ final object dev.kpui.gpu/ImageInstance { // dev.kpui.gpu/ImageInstance|null[0]
         final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/ImageInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
     final const val SOURCE // dev.kpui.gpu/ImageInstance.SOURCE|{}SOURCE[0]
         final fun <get-SOURCE>(): kotlin/Int // dev.kpui.gpu/ImageInstance.SOURCE.<get-SOURCE>|<get-SOURCE>(){}[0]
+    final const val TINT // dev.kpui.gpu/ImageInstance.TINT|{}TINT[0]
+        final fun <get-TINT>(): kotlin/Int // dev.kpui.gpu/ImageInstance.TINT.<get-TINT>|<get-TINT>(){}[0]
 }
 
 final object dev.kpui.gpu/PictureTriangleInstance { // dev.kpui.gpu/PictureTriangleInstance|null[0]

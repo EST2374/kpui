@@ -94,8 +94,14 @@ object ImageInstance {
     const val CLIP_RECT = 12
     const val CLIP_RADII = 16
 
-    /** The opacity the image is drawn with, then three unused. */
+    /** The opacity the image is drawn with. */
     const val OPACITY = 20
+
+    /**
+     * Red, green and blue of the one colour the image's shape is drawn in; red is negative for
+     * an image in its own colours.
+     */
+    const val TINT = 21
     const val SIZE = 24
 }
 

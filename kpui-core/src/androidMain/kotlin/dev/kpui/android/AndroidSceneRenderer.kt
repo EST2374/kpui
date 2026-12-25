@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -57,6 +59,8 @@ import android.graphics.Rect as AndroidRect
  */
 class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var tintFilter: ColorFilter? = null
+    private var tintColor = Color.Transparent
     private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -449,10 +453,23 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+    )
+
+    /** A transparent [tint] stands for the image's own colours. */
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
     ) {
         val canvas = target()
         resetPaint()
         paint.color = 0xFF000000.toInt()
+        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
@@ -461,6 +478,17 @@ class AndroidSceneRenderer : SceneVisitor {
         rect.set(x, y, x + width, y + height)
         canvas.drawBitmap(image.platformImage as Bitmap, source, rect, paint)
         canvas.restore()
+        paint.colorFilter = null
+    }
+
+    /** The filter that keeps of a picture only its shape, in [color]; the last one is kept, as icons beside each other share it. */
+    private fun tinting(color: Color): ColorFilter {
+        val last = tintFilter
+        if (last != null && tintColor == color) return last
+        return PorterDuffColorFilter(color.argb, PorterDuff.Mode.SRC_IN).also {
+            tintFilter = it
+            tintColor = color
+        }
     }
 
     override fun vector(

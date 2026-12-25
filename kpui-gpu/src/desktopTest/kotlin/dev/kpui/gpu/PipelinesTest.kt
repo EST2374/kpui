@@ -576,6 +576,17 @@ class PipelinesTest {
             popLayer()
         }
         assertEquals(0, frame.skipped)
+        val tinted = check("tinted-images", 320, 200) {
+            // Its shape alone in one colour, over a ground that shows through where it is clear.
+            quad(Rect(0f, 0f, 160f, 200f), Corners.Zero, rgb(0xFFE08A))
+            picture(photo, Rect(10f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, rgb(0x0F9D6E))
+            picture(photo, Rect(90.5f, 10.25f, 150f, 110f), Rect(0f, 0f, 64f, 48f), Corners.all(16f), rgba(0xD63B3080))
+            picture(photo, Rect(250f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero)
+            pushLayer(0.5f)
+            picture(photo, Rect(10f, 130f, 64f, 48f), Rect(32f, 0f, 32f, 48f), Corners.all(6f), rgb(0x2F6FEB))
+            popLayer()
+        }
+        assertEquals(0, tinted.skipped)
         // All of them one image: one draw call, but for the layer, whose opacity they take.
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(listOf(GpuFrame.DRAW_IMAGES), kinds.distinct())

@@ -66,6 +66,39 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
   done, with the question as a value (`Confirmation`: title, detail, the name of the action and
   what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
+  panel that fades out no longer takes the taps meant for what is under it.
+- `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's
+  bars and the keyboard.
+- `kpui-components`: `slider(track = ..., fill = ...)` colours the bar of one slider; the theme's
+  rules are for all of them.
+- `kpui-core` for tests: `shows` and `clickText` find a text that wraps by its whole sentence;
+  `find(within = "rows") { }` and `clickText("3", within = "rows")` look inside one element; and a
+  lookup that fails says when the element is there but has no size, is scrolled away or is inert.
+- `kpui-core`: `img(picture) { tint() }` draws the picture's shape in the colour of the text around
+  it, as `icon` does, and `tint(color)` in that colour; `Scene.picture` and `SceneVisitor.picture`
+  take a `tint` for it.
+- `kpui-components`: `datePicker(below = { date -> })` adds what an app knows of a day under its
+  number, such as dots for its appointments.
+- `kpui-core`: `ScrollHandle.reveal(key)` glides to the element with that `id` inside its container,
+  and `revealOnShow()` on a row opens a long list there.
+- `kpui-components`: `barChart(values, labels)` shows a series as bars, with a goal's line, a bar
+  that can be chosen and what each says for the pointer and for screen readers. Style rules
+  `barchart`, `barchart.bar`, `barchart.bar.selected`, `barchart.goal` and `barchart.label`.
+- `kpui-components`: `qrCode(code, label)` shows a QR code, black on white in any theme and on
+  whole pixels of the screen; `QrCode.of(text)` makes one of up to 2331 bytes. Style rule `qrcode`.
+- `kpui-core`: `PaintScope.scale` says how many pixels of the screen one unit of a canvas is, for
+  drawings that have to be sharp.
+- `kpui-core`: `gridColsFit(220.px)` gives a grid as many equal columns as it has room for, each at
+  least that wide, as CSS's `repeat(auto-fill, minmax(220px, 1fr))`.
+- `kpui-core`: several lines that reach a single-line `textInput` at once as typed text, as a
+  keyboard's own clipboard sends them, get a space between them, as pasted ones do; they ran
+  together before.
+- `kpui-core` for tests: `HeadlessWindow.awaitUntil { model.loaded }` waits for work that other
+  threads really do, and `HeadlessWindow.semantics()` draws the pending frame before it answers.
+- `kpui-components`: `null` can be one of the options of a `select` ("Never"), and is then shown
+  like any other when it is chosen. The segments of a `segmentedButton` fill the bar whatever height
+  it is given.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

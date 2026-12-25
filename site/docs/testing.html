@@ -79,8 +79,12 @@ fun theCounterCounts() {
 <p><code>clickText</code> and <code>hoverText</code> look for a visible line that reads
 exactly that; <code>click(key)</code> and <code>boundsOf(key)</code> for an element with that
 <code>id(key)</code>; <code>find { }</code> lists everything that takes input and every line of
-text, with what the clips leave visible. No match, or several, fails with a list of what is
-there. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
+text, with what the clips leave visible. A text that wraps is found by its whole sentence too, by
+<code>shows</code> and <code>clickText</code>. Where the same text is on the page several times,
+<code>clickText(&quot;3&quot;, within = &quot;rows&quot;)</code> and <code>find(within =
+&quot;rows&quot;) { }</code> look only inside that element. No match, or several, fails with a list
+of what is there, or with the reason why the element is not seen: it takes no input, has no size,
+is scrolled away. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
 narrow to test a compact layout.</p>
 <p>Common tests (<code>commonTest</code>) use a <code>Window</code> with a host of their own and
 have the same lookups; they run on the JVM, on Kotlin/Native and in a browser.</p>
@@ -93,6 +97,9 @@ calls <code>delay</code> is tested without waiting:</p>
 val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
 window.advance(3000)
 assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+<p>Work that another thread really does, such as reading a file on <code>Dispatchers.IO</code>,
+does not follow that clock. <code>window.awaitUntil { shows(&quot;12 files&quot;) }</code> waits for
+it, and fails with the texts the window shows when it does not come.</p>
 <p>Popups come in and go out with motion, and a test does not wait for it: a menu can be
 clicked in the frame it opens in, and one that closed is no longer found, though it is still
 painted for a moment. A test that looks at pixels lets the motion finish

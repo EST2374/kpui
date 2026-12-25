@@ -325,11 +325,14 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
             }
         }
     } else {
-        div {
-            row(); gap(3.px); h(6.px); mt(2.px); itemsCenter()
-            for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
-        }
+        div { h(6.px); mt(2.px); dots(model, events) }
     }
+}
+
+/** A dot for each calendar that has something open among [events], in its colour. */
+internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>) {
+    row(); gap(3.px); center()
+    for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
 }
 
 private const val MOST_TITLES = 8

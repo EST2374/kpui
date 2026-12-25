@@ -585,8 +585,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
                         // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // which focus scrolls into view, as the system's own list does.
-                        if (set?.id == tone.id) autoFocus()
+                        // as the system's own list does.
+                        revealOnShow(set?.id == tone.id)
                         cursorPointer(); bg(palette.surface)
                         active { bg(palette.surfacePressed) }
                         onClick { model.pickTone(kind, tone) }

@@ -227,11 +227,24 @@ class Scene {
     }
 
     /** The part [source] of [image], scaled into [bounds]. */
-    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) =
+        picture(image, bounds, source, radii, Color.Transparent.argb)
+
+    /**
+     * The shape of the part [source] of [image] in [tint], scaled into [bounds]: of the image
+     * only how opaque it is counts, not its colours. With a transparent [tint] nothing is drawn.
+     */
+    fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Color) {
+        if (!tint.isTransparent) picture(image, bounds, source, radii, tint.argb)
+    }
+
+    /** A picture in the colour [tint], or in its own colours where that is 0. */
+    private fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners, tint: Int) {
         val at = begin(PICTURE)
         putRect(at, bounds)
         putRect(at + 4, source)
         putCorners(at + 8, radii)
+        ints[intCount++] = tint
         objects[objectCount++] = image
     }
 
@@ -456,7 +469,7 @@ class Scene {
             is DrawOp.Text -> text(op.layout, op.x, op.y)
             is DrawOp.Glyphs -> glyphs(op.run, op.x, op.y, op.color)
             is DrawOp.GlyphShadow -> glyphShadow(op.run, op.x, op.y, op.shadow)
-            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii)
+            is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii, op.tint?.argb ?: 0)
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
             DrawOp.PopClip -> popClip()
@@ -538,12 +551,22 @@ class Scene {
                     objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3],
                     Color(ints[int]), f[at + 4], f[at + 5], f[at + 6],
                 )
-                PICTURE -> visitor.picture(
-                    objects[obj] as Image,
-                    f[at], f[at + 1], f[at + 2], f[at + 3],
-                    f[at + 4], f[at + 5], f[at + 6], f[at + 7],
-                    f[at + 8], f[at + 9], f[at + 10], f[at + 11],
-                )
+                PICTURE -> if (ints[int] == 0) {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                    )
+                } else {
+                    visitor.picture(
+                        objects[obj] as Image,
+                        f[at], f[at + 1], f[at + 2], f[at + 3],
+                        f[at + 4], f[at + 5], f[at + 6], f[at + 7],
+                        f[at + 8], f[at + 9], f[at + 10], f[at + 11],
+                        Color(ints[int]),
+                    )
+                }
                 VECTOR -> visitor.vector(
                     objects[obj] as Path,
                     f[at], f[at + 1], f[at + 2], f[at + 3],
@@ -641,6 +664,21 @@ class Scene {
                         DrawOp.Picture(
                             image, Rect(x, y, width, height), Rect(sourceX, sourceY, sourceWidth, sourceHeight),
                             Corners(topLeft, topRight, bottomRight, bottomLeft),
+                        ),
+                    )
+                }
+
+                override fun picture(
+                    image: Image,
+                    x: Float, y: Float, width: Float, height: Float,
+                    sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+                    topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+                    tint: Color,
+                ) {
+                    result.add(
+                        DrawOp.Picture(
+                            image, Rect(x, y, width, height), Rect(sourceX, sourceY, sourceWidth, sourceHeight),
+                            Corners(topLeft, topRight, bottomRight, bottomLeft), tint,
                         ),
                     )
                 }
@@ -1163,7 +1201,7 @@ class Scene {
 
         /** How many floats, ints and objects an operation of each kind takes. */
         val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 6, 0, 4, 4, 7, 6, 7, 5, 2)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val INTS = intArrayOf(1, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
         val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
@@ -1226,6 +1264,21 @@ interface SceneVisitor {
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    )
+
+    /**
+     * The shape of the `source` part of [image] in the colour [tint], scaled into the box: a
+     * pixel is as opaque as the image's times [tint]'s alpha. A renderer that does not know how
+     * draws the image in its own colours, which is what this does unless it is overridden.
+     */
+    fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight, topLeft, topRight, bottomRight, bottomLeft,
     )
 
     /** A path moved to ([x], [y]) and scaled. A transparent [fill] or [stroke] is not drawn. */
@@ -1484,7 +1537,10 @@ sealed interface DrawOp {
         val text: String get() = run.text.substring(run.start, run.end)
     }
 
-    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners) : DrawOp
+    /** The part [source] of [image] in [bounds], in its own colours, or its shape in [tint]. */
+    class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners, val tint: Color?) : DrawOp {
+        constructor(image: Image, bounds: Rect, source: Rect, radii: Corners) : this(image, bounds, source, radii, null)
+    }
 
     /** [path] is drawn translated to ([x], [y]) and scaled by ([scaleX], [scaleY]). */
     class Vector(

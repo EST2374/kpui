@@ -456,7 +456,7 @@ internal class SemanticsBuilder(private val window: Window) {
                 element.links?.forEach { visitNode(it, parent) }
             }
             is Div -> {
-                if (!element.isLaidOut || element.node.style.display == Display.None) return
+                if (!element.isLaidOut || element.node.style.display == Display.None || element.isInert) return
                 if (element.isSemanticNode) {
                     if (merging) {
                         if (element.isControl) {

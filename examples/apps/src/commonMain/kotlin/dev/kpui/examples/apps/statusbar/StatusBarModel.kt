@@ -33,12 +33,6 @@ data class BarStatus(
     val muted: Boolean = false,
 )
 
-/**
- * A notification's small icon in the two inks a bar writes with: kpui draws a picture as it is
- * and cannot tint it (FEEDBACK.md), so the platform draws it twice.
- */
-class Glyph(val onDark: Image, val onLight: Image)
-
 /** A notification as the bar and the panel show it; [key] names it to the platform. */
 data class BarNotification(
     val key: String,
@@ -47,7 +41,7 @@ data class BarNotification(
     val text: String = "",
     /** When it came, in words: "now", "5 min". */
     val age: String = "",
-    val glyph: Glyph? = null,
+    val glyph: Image? = null,
     /** The sender's picture or a cover, where the app gives one. */
     val picture: Image? = null,
     /** Its buttons, by label; those that want text typed are left out. */
@@ -58,7 +52,7 @@ data class BarNotification(
      * The pictures of [actions], by their place, where the app shows its buttons as pictures: a
      * player's "previous", "pause", "next", whose words do not fit side by side.
      */
-    val actionGlyphs: List<Glyph?> = emptyList(),
+    val actionGlyphs: List<Image?> = emptyList(),
     /**
      * What it belongs to, where its app posts several of a kind (a chat's messages, a shop's
      * parcels): those with the same name share a card until it is unfolded. Empty for one that
@@ -86,7 +80,7 @@ data class NoteStack(val key: String, val notes: List<BarNotification>) {
 }
 
 /** A button of a player beyond the usual three, as its app drew it: "like", "shuffle". */
-data class MediaButton(val name: String, val glyph: Glyph)
+data class MediaButton(val name: String, val glyph: Image)
 
 /** The buttons every player has. */
 enum class MediaKey { Previous, PlayPause, Next }

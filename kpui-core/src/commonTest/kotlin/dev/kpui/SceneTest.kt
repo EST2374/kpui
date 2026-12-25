@@ -88,4 +88,39 @@ class SceneTest {
         assertEquals(false, covered { circle(5f, 20f, 4f, Color.Black) })
         assertEquals(false, covered { circle(20f, 20f, 4f, Color.Transparent) })
     }
+
+    @Test
+    fun aPictureIsDrawnInItsOwnColoursOrInOne() {
+        val image = Image(4, 4, "pixels")
+        val box = Rect(1f, 2f, 8f, 8f)
+        val all = Rect(0f, 0f, 4f, 4f)
+        val scene = Scene()
+        scene.picture(image, box, all, Corners.Zero)
+        scene.picture(image, box, all, Corners.Zero, rgb(0x112233))
+        scene.picture(image, box, all, Corners.Zero, Color.Transparent)
+        val pictures = scene.ops.map { it as DrawOp.Picture }
+        assertEquals(listOf(null, rgb(0x112233)), pictures.map { it.tint }, "nothing is drawn in no colour")
+        // Written again from the operations, and moved as a cached view is.
+        val again = Scene().apply { scene.ops.forEach(::add); translate(10f, 0f, 1f) }
+        assertEquals(listOf(null, rgb(0x112233)), again.ops.map { (it as DrawOp.Picture).tint })
+        assertEquals(Rect(11f, 2f, 8f, 8f), (again.ops[1] as DrawOp.Picture).bounds)
+    }
+
+    @Test
+    fun anImgTakesTheColourOfTheTextAroundIt() {
+        val image = Image(4, 4, "pixels")
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div {
+                textColor(rgb(0x445566))
+                img(image)
+                img(image) { tint() }
+                img(image) { tint(rgb(0x112233)) }
+                img(image) { tint(); tint(null) }
+            }
+        })
+        assertEquals(
+            listOf(null, rgb(0x445566), rgb(0x112233), null),
+            window.draw(100f, 100f).ops.filterIsInstance<DrawOp.Picture>().map { it.tint },
+        )
+    }
 }

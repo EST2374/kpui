@@ -420,6 +420,9 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         val sw = d[at + ImageInstance.SOURCE + 2]
         val sh = d[at + ImageInstance.SOURCE + 3]
         val opacity = d[at + ImageInstance.OPACITY]
+        val red = d[at + ImageInstance.TINT]
+        val green = d[at + ImageInstance.TINT + 1]
+        val blue = d[at + ImageInstance.TINT + 2]
         val pixels = store.pixels(id)
         val imageWidth = store.width(id)
         val imageHeight = store.height(id)
@@ -460,7 +463,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             }
             val a = sample(3)
             if (a <= 0f) return@forPixels
-            blend(target, pixel, sample(0), sample(1), sample(2), a)
+            if (red < 0f) blend(target, pixel, sample(0), sample(1), sample(2), a) else blend(target, pixel, red * a, green * a, blue * a, a)
         }
     }
 

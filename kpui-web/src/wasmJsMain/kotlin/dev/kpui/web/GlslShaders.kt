@@ -333,7 +333,8 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
-    // Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity.
+    // Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+    // and the colour of a tinted image, whose red is negative for one in its own colours.
     // -----------------------------------------------------------------------------------------
 
     const val IMAGE_VERTEX = VERTEX + """
@@ -370,7 +371,9 @@ void main() {
     ivec2 size = textureSize(u_page, 0);
     vec4 top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     vec4 low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    frag_color = mix(top, low, w.y) * cover;
+    vec4 color = mix(top, low, w.y) * cover;
+    vec3 tint = at(base + 5).yzw;
+    frag_color = tint.x < 0.0 ? color : vec4(tint * color.a, color.a);
 }
 """
 

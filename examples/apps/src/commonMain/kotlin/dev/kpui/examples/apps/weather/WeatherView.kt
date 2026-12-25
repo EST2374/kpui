@@ -159,6 +159,9 @@ class WeatherView(
     // The warnings shown in full, by warningKey; a tap opens and closes one.
     private var openWarnings: Set<String> by state(emptySet())
 
+    // The page of a place, which the line about a warning scrolls to the warnings.
+    private val page = ScrollHandle()
+
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
 
@@ -213,7 +216,7 @@ class WeatherView(
                     button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
                 }
                 div {
-                    id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+                    id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(page); pb(24.px)
                     now(place, forecast, at)
                     warningsCard(model.warningsFor(place), forecast, model.now, model.warningService.credit, openWarnings) { key ->
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
@@ -314,7 +317,10 @@ class WeatherView(
             }
             text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px); textShadow(shade) }
             // The most severe warning up here, where it is seen; the card below has them all.
-            warningLine(model.warningsFor(place))
+            warningLine(model.warningsFor(place)) {
+                openWarnings = openWarnings + warningKey(it)
+                page.reveal("warnings")
+            }
             if (shown.size > 1) {
                 div {
                     row(); gap(6.px); mt(12.px); selfCenter()
