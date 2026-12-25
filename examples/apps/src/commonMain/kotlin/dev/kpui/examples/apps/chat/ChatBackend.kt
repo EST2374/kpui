@@ -87,6 +87,9 @@ interface ChatBackend {
     /** Picks the answer [option] of a poll, or takes the pick back. */
     suspend fun vote(chatId: String, messageId: String, option: Int)
 
+    /** Ends the user's own poll, for everyone and for good. */
+    suspend fun endPoll(chatId: String, messageId: String)
+
     /**
      * The user has seen everything in the chat: its unread count is 0 at once. The others learn
      * of it only when [tellOthers] is set.
@@ -248,7 +251,7 @@ data class ChatState(
     val offline: Boolean = false,
     /** What the user has to do before the chats can be here, in words, such as closing another window with them. */
     val waitsFor: String? = null,
-    /** Whether voice messages and polls can be sent, besides words and files. */
+    /** Whether voice messages and the samples' pictures can be sent, besides words, files and polls. */
     val sendsMore: Boolean = true,
     /** Everybody this device talks to for the chats. */
     val contacted: List<Contacted> = emptyList(),

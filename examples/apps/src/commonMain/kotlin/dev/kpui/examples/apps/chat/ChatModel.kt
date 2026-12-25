@@ -450,7 +450,17 @@ class ChatModel(
     }
 
     /** Picks an answer of a poll, or takes the pick back. */
-    fun vote(chatId: String, messageId: String, option: Int) = ask { backend.vote(chatId, messageId, option) }
+    fun vote(chatId: String, messageId: String, option: Int) {
+        val message = message(chatId, messageId) ?: return
+        val poll = message.poll ?: return
+        // What the others don't have yet can't be answered.
+        if (!message.isOut || poll.ended) return
+        if (poll.voted(option) == poll) return say("You can pick up to ${poll.most} answers.")
+        ask { backend.vote(chatId, messageId, option) }
+    }
+
+    /** Ends the user's own poll: nobody can vote any more. */
+    fun endPoll(chatId: String, messageId: String) = ask { backend.endPoll(chatId, messageId) }
 
     /** The picture of [message], small as in its bubble or [whole]. */
     internal fun picture(chatId: String, message: Message, whole: Boolean) = ChatPicture(backend, chatId, message.id, whole) {
@@ -570,7 +580,7 @@ class ChatModel(
             chatId,
             NewMessage(
                 message.text, picture = message.picture, voice = message.voice,
-                poll = message.poll?.let { poll -> poll.copy(options = poll.options.map { PollOption(it.text) }) }, forwarded = true,
+                poll = message.poll?.again(), forwarded = true,
             ),
         )
     }
@@ -663,7 +673,7 @@ class ChatModel(
     /** Whether a server only ever sees messages that it can't read. */
     val encrypts: Boolean get() = backend.encrypts
 
-    /** Whether voice messages and polls can be sent, besides words and files. */
+    /** Whether voice messages and the samples' pictures can be sent, besides words, files and polls. */
     val sendsMore: Boolean get() = held.sendsMore
 
     /** The contacts who got an invitation from here. */

@@ -217,7 +217,7 @@ private fun ParentElement.switchRow(icon: String, title: String, line: String, k
     settingRow(icon, title, line, key, onClick = { change(!on) }) { switch(on, style = { id("switch"); label(title) }) { change(it) } }
 
 /** Asks before something that can't be taken back. */
-private fun Div.confirm(open: Boolean, title: String, line: String, yes: String, danger: Boolean = true, onClose: () -> Unit, run: () -> Unit) =
+internal fun Div.confirm(open: Boolean, title: String, line: String, yes: String, danger: Boolean = true, onClose: () -> Unit, run: () -> Unit) =
     dialog(open, onClose = onClose, title = title, style = { w(340.px) }) {
         text(line) { size(15.px); color(theme.palette.textMuted) }
         div {

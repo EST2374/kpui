@@ -1,6 +1,7 @@
 package dev.kpui.examples.messenger
 
 import de.connect2x.trixnity.client.CryptoDriverModule
+import de.connect2x.trixnity.client.CustomEventContentSerializerMappings
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.MatrixClientConfiguration
 import de.connect2x.trixnity.client.MediaStoreModule
@@ -65,6 +66,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration
@@ -174,7 +177,7 @@ class MatrixChats(
             me = Person(session.name, hueOf(session.userId), session.userId, session.picture),
             server = session.server,
             chatsKnown = false,
-            // They come with C13.
+            // Voice messages come with C13.
             sendsMore = false,
             contacted = contacted(session),
         )
@@ -288,6 +291,7 @@ class MatrixChats(
             deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
             // Kpui.images keeps what is shown; the files would stay in memory a second time.
             cacheExpireDurations = cacheExpireDurations.copy(media = Duration.ZERO)
+            modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("polls")) { pollEvents } } }
         }
         client.onSuccess { return it }
         val e = client.exceptionOrNull()!!
@@ -663,8 +667,10 @@ class MatrixChats(
     override suspend fun accept(invite: Invite): String = inRooms { accept(invite) }
     override suspend fun decline(invite: Invite) = inRooms { leave(invite.id) }
 
-    // Nothing on the screen leads to these: there are no polls (C13), and nobody can be asked to come to the server.
-    override suspend fun vote(chatId: String, messageId: String, option: Int) = notYet()
+    override suspend fun vote(chatId: String, messageId: String, option: Int) = inRooms { vote(chatId, messageId, option) }
+    override suspend fun endPoll(chatId: String, messageId: String) = inRooms { endPoll(chatId, messageId) }
+
+    // Nothing on the screen leads to this: nobody can be asked to come to the server.
     override suspend fun invite(person: Person) = notYet()
 
     private fun notYet(): Nothing = throw ChatProblem("This does not work here yet.")

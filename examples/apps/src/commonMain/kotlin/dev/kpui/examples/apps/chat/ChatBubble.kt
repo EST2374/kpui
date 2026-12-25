@@ -81,7 +81,7 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
         }
         message.file != null -> fileBody(model, message, message.file, time, meta, headed, actions)
         message.voice != null -> voiceBody(model, message, time, message.voice, meta, colors, actions != null)
-        message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, actions != null)
+        message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, headed, actions != null)
         else -> div { textBody(message, time, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
     }
 }
@@ -255,33 +255,50 @@ private fun loudness(seed: Int, index: Int): Float {
     return (0.25f + 0.75f * noise / 255f) * word
 }
 
-private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, time: String, poll: Poll, meta: Color, live: Boolean) = div {
+private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, time: String, poll: Poll, meta: Color, headed: Boolean, live: Boolean) = div {
     val palette = theme.palette
-    col(); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); px(PAD.px); pt(6.px); pb(8.px)
+    col(); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); px(PAD.px); pt(if (headed) 6.px else 10.px); pb(8.px)
     text(poll.question) { size(15.px); weight(FontWeight.Medium) }
-    val most = maxOf(1, poll.options.sumOf { it.votes })
+    val all = poll.options.sumOf { it.votes }
+    val winners = if (poll.ended) poll.winners else emptyList()
+    val open = live && !poll.ended && message.isOut
     for ((index, option) in poll.options.withIndex()) {
         div {
             id("option-$index"); col(); justifyCenter(); gap(5.px); minH(44.px)
-            role(Role.RadioButton); label("${option.text}, ${option.votes} votes"); checked(option.mine)
-            if (live) {
+            role(if (poll.most > 1) Role.Checkbox else Role.RadioButton); checked(option.mine)
+            label(if (poll.showsVotes) "${option.text}, ${votes(option.votes)}" else option.text)
+            if (open) {
                 cursorPointer(); focusable(); keepFocus()
                 onClick { model.vote(chat.id, message.id, index) }
             }
             div {
                 row(); itemsCenter(); gap(6.px)
-                text(option.text) { size(15.px); flex1() }
+                text(option.text) { size(15.px); flex1(); if (option in winners) weight(FontWeight.Medium) }
                 if (option.mine) icon(AppIcons.Check) { size(16.px); stroke(2f); flexNone(); color(palette.accent) }
-                text("${option.votes}") { size(13.px); color(meta); flexNone() }
+                if (poll.showsVotes) text("${option.votes}") { size(13.px); color(meta); flexNone() }
             }
             div {
                 h(5.px); roundedFull(); overflowHidden(); bg(palette.text.withAlpha(0.10f))
-                div { hFull(); roundedFull(); bg(palette.accent); animate(option.votes.toFloat() / most, 220) { w(Fraction(it)) } }
+                // While the votes are secret, only the user's own answers are filled.
+                val part = if (poll.showsVotes) option.votes.toFloat() / maxOf(1, all) else if (option.mine) 1f else 0f
+                div { hFull(); roundedFull(); bg(palette.accent); animate(part, 220) { w(Fraction(it)) } }
             }
         }
     }
-    div { row(); justifyEnd(); time(message, time, meta) }
+    div {
+        row(); itemsCenter(); gap(8.px)
+        val about = when {
+            poll.ended -> "Ended, ${votes(all)}"
+            poll.secret -> "Votes show when it ends"
+            poll.most > 1 -> "Pick up to ${poll.most}"
+            else -> votes(all)
+        }
+        text(about) { size(12.px); flex1(); color(meta) }
+        div { flexNone(); time(message, time, meta) }
+    }
 }
+
+private fun votes(count: Int) = if (count == 1) "1 vote" else if (count == 0) "no votes" else "$count votes"
 
 /** The reactions under a bubble; the user's own is ringed. */
 internal fun ParentElement.reactions(model: ChatModel, chat: Chat, message: Message) = div {

@@ -61,6 +61,7 @@ import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.Poll
 import dev.kpui.examples.apps.chat.ReadyFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -272,7 +273,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 val people = people(room)
                 val readHere = readHere.value[id]
                 val seen = if (readHere == null) now.seen else now.seen + (me to now.seen[me].orEmpty() + readHere)
-                log.read(me, group = !room.isDirect, seen, now.outbox) { people[it] ?: stranger(it) }
+                log.read(me, group = !room.isDirect, seen, now.outbox, moderators(log.enders)) { people[it] ?: stranger(it) }
             }
             val others = others(room)
             val name = if (room.isDirect) others.firstOrNull()?.name ?: "Empty chat" else groupName(room, others)
@@ -434,7 +435,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 for (event in opened(page)) all.addFirst(event)
             }
             val names = all.senders.associateWith { person(it) }
-            val reading = all.read(me, chat.group, emptyMap(), emptyList()) { names[it] ?: stranger(it) }
+            val reading = all.read(me, chat.group, emptyMap(), emptyList(), moderators(all.enders)) { names[it] ?: stranger(it) }
             return chat.copy(messages = reading.messages, notes = reading.notes, older = false)
         }
 
@@ -495,6 +496,15 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             )
         }
 
+        /** Those of [users] who may delete what others wrote. */
+        private suspend fun moderators(users: Set<UserId>): Set<UserId> {
+            if (users.isEmpty()) return users
+            val made = client.room.getState<CreateEventContent>(id).first() ?: return emptySet()
+            val levels = client.room.getState<PowerLevelsEventContent>(id).first()?.content
+            val needed = levels?.redact ?: PowerLevelsEventContent.REDACT_DEFAULT
+            return users.filterTo(HashSet()) { client.user.getPowerLevel(it, made, levels) >= needed }
+        }
+
         private suspend fun others(room: Room): List<Person> {
             if (room.isDirect) {
                 val other = room.name?.heroes?.firstOrNull { it != me }
@@ -544,13 +554,14 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
     fun send(chatId: String, message: NewMessage) {
         val file = message.file
-        if (message.text.isBlank() && file == null) return
+        val poll = message.poll
+        if (message.text.isBlank() && file == null && poll == null) return
         // One after the other, in the order they were written.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             sending.withLock {
                 client.room.sendMessage(RoomId(chatId)) {
                     message.replyTo?.let { reply(EventId(it), null) }
-                    if (file == null) text(message.text) else with(files) { put(file, message.text) }
+                    if (poll != null) content(PollStart(poll)) else if (file == null) text(message.text) else with(files) { put(file, message.text) }
                 }
             }
         }
@@ -615,6 +626,22 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     }
 
     private val reacting = Mutex()
+
+    suspend fun vote(chatId: String, messageId: String, option: Int) = reacting.withLock {
+        val picks = (poll(chatId, messageId) ?: return@withLock).voted(option).picks()
+        deliver(RoomId(chatId)) { content(PollVote(EventId(messageId), picks)) }
+        until(chatId) { chat -> chat.messages.none { it.id == messageId && it.poll?.picks() != picks } }
+    }
+
+    suspend fun endPoll(chatId: String, messageId: String) {
+        val poll = poll(chatId, messageId)?.takeIf { !it.ended } ?: return
+        deliver(RoomId(chatId)) { content(PollEnd(EventId(messageId), poll)) }
+        until(chatId) { chat -> chat.messages.none { it.id == messageId && it.poll?.ended == false } }
+    }
+
+    private fun poll(chatId: String, messageId: String): Poll? = chat(chatId)?.messages?.firstOrNull { it.id == messageId }?.poll
+
+    private fun Poll.picks(): List<String> = options.filter { it.mine }.map { it.id }
 
     /** Sends what [builder] makes, and returns when the server has it. */
     private suspend fun deliver(id: RoomId, builder: suspend MessageBuilder.() -> Unit) {

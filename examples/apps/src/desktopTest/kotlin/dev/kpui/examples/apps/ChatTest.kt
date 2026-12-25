@@ -29,6 +29,8 @@ import dev.kpui.examples.apps.chat.NeedsPassword
 import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.Poll
+import dev.kpui.examples.apps.chat.PollOption
 import dev.kpui.examples.apps.chat.Reaction
 import dev.kpui.examples.apps.chat.dayLabel
 import dev.kpui.examples.apps.chat.listTime
@@ -361,6 +363,74 @@ class ChatTest {
         assertEquals(listOf(2, 1), votes(), "a second tap takes the vote back")
     }
 
+    /** The samples, with [poll] in place of theirs. */
+    private fun asking(poll: Poll) = MutableStateFlow(
+        FakeChatBackend().state.value.let { it.copy(chats = it.chats.map { chat -> chat.copy(messages = chat.messages.map { one -> if (one.poll == null) one else one.copy(poll = poll) }) }) },
+    )
+
+    @Test
+    fun severalAnswersArePickedWhereThePollSaysSo() {
+        val poll = Poll("Who brings what?", listOf(PollOption("Bread"), PollOption("Cheese", 1), PollOption("Fruit")), most = 2)
+        val two = poll.voted(0).voted(1)
+        assertEquals(listOf(1, 2, 0), two.options.map { it.votes })
+        assertEquals(two, two.voted(2), "a third one is too many")
+        assertEquals(listOf(0, 2, 1), two.voted(0).voted(2).options.map { it.votes })
+        assertEquals(listOf("Cheese"), two.winners.map { it.text })
+        assertEquals(emptyList(), Poll("?", listOf(PollOption("a"), PollOption("b"))).winners)
+        val over = two.copy(ended = true)
+        assertEquals(over, over.voted(0))
+        assertEquals(Poll("Who brings what?", listOf(PollOption("Bread"), PollOption("Cheese"), PollOption("Fruit")), most = 2), over.again())
+        // The one who picks too many is told.
+        val state = asking(two)
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() { override val state = state })
+        model.vote("2", state.value.chats.first { it.id == "2" }.messages.first { it.poll != null }.id, 2)
+        assertEquals("You can pick up to 2 answers.", model.said)
+    }
+
+    @Test
+    fun onesOwnPollIsEndedForGood() {
+        val window = openChat("2")
+        assertTrue(model.sendPoll("2", "Who drives?", listOf("Tom", "Maya")))
+        val id = chat("2").messages.last().id
+        window.advance(3_000)
+        window.renderPng()
+        model.vote("2", id, 1)
+        window.renderPng()
+        window.menuOn(id)
+        window.click("end-poll")
+        window.renderPng()
+        assertFalse(message("2", id).poll!!.ended, "it asks first")
+        window.click("confirm-yes")
+        window.renderPng()
+        assertTrue(message("2", id).poll!!.ended)
+        assertTrue(window.shows("Ended, 1 vote"))
+        assertTrue(window.shows("You ended the poll “Who drives?”"))
+        model.vote("2", id, 0)
+        assertEquals(listOf(0, 1), message("2", id).poll!!.options.map { it.votes })
+        // Nobody else's can be ended.
+        window.menuOn(chat("2").messages.first { it.poll != null }.id)
+        assertTrue(window.has("forward"))
+        assertFalse(window.has("end-poll"))
+    }
+
+    @Test
+    fun secretVotesShowWhenThePollHasEnded() {
+        val secret = Poll("Which film?", listOf(PollOption("The long one", 3), PollOption("The short one", 1, mine = true)), secret = true)
+        val state = asking(secret)
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() { override val state = state })
+        val window = open { ChatView(model) }
+        model.select("2")
+        window.renderPng()
+        assertTrue(window.shows("Votes show when it ends"))
+        fun read() = window.window.semantics().dump()
+        assertTrue("The long one" in read() && "3 votes" !in read(), read())
+        state.value = asking(secret.copy(ended = true)).value
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("Ended, 4 votes"))
+        assertTrue("The long one, 3 votes" in read(), read())
+    }
+
     @Test
     fun theSearchInAChatWalksThroughItsHits() {
         val window = openChat("1")
@@ -638,7 +708,7 @@ class ChatTest {
     }
 
     @Test
-    fun aServerWithoutVoiceMessagesAndQuestionsOffersNone() {
+    fun aServerWithoutVoiceMessagesOffersNone() {
         val server = Server()
         server.state.update { it.copy(sendsMore = false) }
         val model = ChatModel(server)
@@ -647,12 +717,12 @@ class ChatTest {
         window.renderPng()
         assertFalse(window.has("record"))
         window.tap("attach")
-        assertTrue(window.shows("Files, as they are"))
-        assertFalse(window.shows("Ask a question"))
+        assertTrue(window.shows("Files, as they are") && window.shows("Ask a question"))
+        assertFalse(window.has("picture-Lake"))
         server.state.update { it.copy(sendsMore = true) }
         window.advance(100)
         window.renderPng()
-        assertTrue(window.shows("Ask a question"))
+        assertTrue(window.has("picture-Lake"))
     }
 
     @Test

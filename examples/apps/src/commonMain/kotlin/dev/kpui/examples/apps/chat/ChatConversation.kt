@@ -22,6 +22,10 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private var attachOpen by state(false)
     private var pollFor by state<String?>(null)
 
+    // The poll that the user is asked about, whether they really want to end it.
+    private var ends = ""
+    private var ending by state(false)
+
     // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
     private var menuOn by state<Pair<String, Rect>?>(null)
     private var allEmoji by state(false)
@@ -48,6 +52,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
             messageMenu(chat)
             pictureViewer(chat)
             pollDialog(chat)
+            confirm(ending, "End this poll?", "Nobody can vote after that, and it can't be opened again.", "End poll", danger = false, onClose = { ending = false }) {
+                model.endPoll(chat.id, ends)
+            }
         }
     }
 
@@ -441,6 +448,12 @@ internal class ConversationView(private val model: ChatModel) : View() {
             attachOpen = false
             model.attach(chat.id, it.window, originals = true)
         }
+        attachment("new-poll", ChatIcons.Poll, "Ask a question") {
+            attachOpen = false
+            question = ""
+            answers = listOf("", "")
+            pollFor = chat.id
+        }
         if (!model.sendsMore) return
         div {
             row(); wrap(); gap(6.px); py(4.px)
@@ -457,12 +470,6 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     canvas({ absolute(); inset(0.px) }) { paint(picture) }
                 }
             }
-        }
-        attachment("new-poll", ChatIcons.Poll, "Ask a question") {
-            attachOpen = false
-            question = ""
-            answers = listOf("", "")
-            pollFor = chat.id
         }
     }
 
@@ -578,6 +585,12 @@ internal class ConversationView(private val model: ChatModel) : View() {
         if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
         if (message.file != null && message.isOut && model.saves) add(Entry("save", "Save", ChatIcons.Save) { model.save(chat.id, message, it) })
         if (message.file == null || message.isOut) add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
+        if (message.poll?.ended == false && message.mine && message.isOut) {
+            add(Entry("end-poll", "End poll", ChatIcons.Poll) {
+                ends = message.id
+                ending = true
+            })
+        }
         if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
         else if (message.mine && message.isOut) {
             if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })

@@ -738,6 +738,29 @@ private fun appShots(shot: Shot) {
         window.renderPng()
         window.click("pick-@jonas")
     }
+    phone("chat-phone-poll-ended") { window, model ->
+        model.select("2")
+        model.sendPoll("2", "Who drives?", listOf("Priya", "Tom", "Me, if nobody else can"))
+        // Nobody can vote before the server has it.
+        window.advance(3_000)
+        window.renderPng()
+        val id = model.chats.first { it.id == "2" }.messages.last { it.poll != null }.id
+        model.vote("2", id, 1)
+        model.endPoll("2", id)
+    }
+    phone("chat-phone-poll-new", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        window.renderPng()
+        window.click("attach")
+        window.renderPng()
+        window.click("new-poll")
+        window.renderPng()
+        window.window.textInput("Who drives?")
+        for ((i, name) in listOf("Priya", "Tom").withIndex()) {
+            window.click("poll-answer-$i")
+            window.window.textInput(name)
+        }
+    }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
     phone("chat-phone-server", signedIn = false) { window, _ ->
         window.click("other-server")
