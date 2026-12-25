@@ -333,15 +333,18 @@ internal class PageView(private val model: ChatModel) : View() {
                         else -> settingRow(AppIcons.Lock, "Private", "Make sure it is really ${person.firstName}", "private", onClick = { model.compare(person) }) { forth() }
                     }
                 }
-                val pictures = chat.messages.mapNotNull { it.picture }
+                val pictures = chat.messages.filter { it.picture != null || it.file?.kind == ChatFile.Kind.Picture }
                 if (pictures.isNotEmpty()) {
                     section(if (pictures.size == 1) "1 picture" else "${pictures.size} pictures")
                     div {
                         id("pictures"); row(); gap(8.px); px(12.px); flexNone(); overflowXScroll()
-                        for (picture in pictures.asReversed()) {
+                        for (message in pictures.asReversed()) {
                             div {
-                                w(96.px); h(80.px); relative(); overflowHidden(); flexNone(); drop(14f); role(Role.Image); label(picture.label)
-                                canvas({ absolute(); inset(0.px) }) { paint(picture) }
+                                id("picture-${message.id}"); w(96.px); h(80.px); relative(); overflowHidden(); flexNone(); drop(14f)
+                                role(Role.Image); label(message.picture?.label ?: "Picture")
+                                val sample = message.picture
+                                if (sample != null) canvas({ absolute(); inset(0.px) }) { paint(sample) }
+                                else img(model.picture(chat.id, message, whole = false)) { absolute(); inset(0.px); fit(ObjectFit.Cover); bg(theme.palette.text.withAlpha(0.06f)) }
                             }
                         }
                     }

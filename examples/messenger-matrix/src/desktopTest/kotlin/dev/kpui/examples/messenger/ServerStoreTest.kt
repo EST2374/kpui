@@ -133,7 +133,7 @@ class ServerStoreTest {
         anna.close()
         val again = phone.start()
         again.chat(id, "it") { it.last?.text == "Nobody else reads this" }
-        for (file in phone.files.listFiles().orEmpty()) {
+        for (file in phone.files.walk().filter { it.isFile }) {
             val bytes = file.readBytes().toString(Charsets.ISO_8859_1)
             for (word in listOf("Nobody else", id, "m.room.message")) assertFalse(word in bytes, "“$word” is in ${file.name}")
         }

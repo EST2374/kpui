@@ -12,7 +12,7 @@ import java.util.zip.ZipOutputStream
 /**
  * The user's chats as a file they can keep: a ZIP archive with a text for every chat, which
  * anybody can read, and in `data` the same as JSON, for a program that wants to bring them
- * somewhere else. Pictures and voice messages are only named.
+ * somewhere else. Its pictures and files are in a folder of the chat's name.
  */
 internal class ChatExport(private val me: Person, private val dates: Dates) {
     /**
@@ -21,18 +21,42 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
      */
     suspend fun write(backend: ChatBackend, out: OutputStream, progress: (done: Int, of: Int) -> Unit) {
         val chats = backend.state.value.chats
-        val names = HashSet<String>()
+        val names = hashSetOf("data")
         val zip = ZipOutputStream(out)
         for ((index, one) in chats.withIndex()) {
             progress(index, chats.size)
             val chat = backend.wholeChat(one.id)
             val name = fileName(chat.name, names)
+            val files = files(backend, chat, name, zip)
             withContext(Dispatchers.Default) {
-                zip.entry("$name.txt", text(chat))
-                zip.entry("data/$name.json", json(chat))
+                zip.entry("$name.txt", text(chat, files))
+                zip.entry("data/$name.json", json(chat, files))
             }
         }
         withContext(Dispatchers.Default) { zip.close() }
+    }
+
+    /** Puts the files of [chat] into [zip], and says under which names, by their messages. */
+    private suspend fun files(backend: ChatBackend, chat: Chat, folder: String, zip: ZipOutputStream): Map<String, String> {
+        val files = HashMap<String, String>()
+        val names = HashSet<String>()
+        for (message in chat.messages) {
+            val file = message.file ?: continue
+            val bytes = try {
+                backend.file(chat.id, message.id)
+            } catch (_: ChatProblem) {
+                // The server deletes old files, and one alone must not keep the user from all the others.
+                continue
+            }
+            val name = "$folder/${fileName(file.name, names, keepsEnding = true)}"
+            withContext(Dispatchers.Default) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            files[message.id] = name
+        }
+        return files
     }
 
     private fun ZipOutputStream.entry(name: String, content: String) {
@@ -42,7 +66,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
     }
 
     /** [chat] to read: a heading for every day, and under it who wrote what. */
-    fun text(chat: Chat): String = buildString {
+    fun text(chat: Chat, files: Map<String, String> = emptyMap()): String = buildString {
         append(chat.name).append('\n')
         if (chat.group) append(chat.names).append('\n')
         val byId = chat.messages.associateBy { it.id }
@@ -55,7 +79,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
             append(time).append("  ").append(writer(chat, message)).append(": ")
             message.replyTo?.let { append("(to “").append(byId[it]?.summary?.shortened() ?: "a message that is gone").append("”) ") }
             // What goes on in a second line stands under the first.
-            append(words(message).replace("\n", "\n" + " ".repeat(time.length + 2)))
+            append(words(message, files).replace("\n", "\n" + " ".repeat(time.length + 2)))
             if (message.edited) append(" (changed)")
             for (reaction in message.reactions) append("  ").append(reaction.emoji).append(if (reaction.count > 1) " ${reaction.count}" else "")
             append('\n')
@@ -63,7 +87,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
     }
 
     /** [chat] for a program. The times are UTC. */
-    fun json(chat: Chat): String = Json.write(
+    fun json(chat: Chat, files: Map<String, String> = emptyMap()): String = Json.write(
         mapOf(
             "id" to chat.id,
             "name" to chat.name,
@@ -75,7 +99,8 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
                     "id" to message.id,
                     "at" to Iso.format(message.at),
                     "from" to (from?.address ?: ""),
-                    "text" to words(message),
+                    "text" to words(message, emptyMap()),
+                    "file" to files[message.id],
                     "answers" to message.replyTo,
                     "edited" to message.edited.takeIf { it },
                     "deleted" to message.deleted.takeIf { it },
@@ -89,7 +114,11 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
     private fun writer(chat: Chat, message: Message): String =
         if (message.mine) "You" else (message.sender ?: chat.people.firstOrNull())?.name ?: chat.name
 
-    private fun words(message: Message): String {
+    private fun words(message: Message, files: Map<String, String>): String {
+        if (message.file != null && !message.deleted) {
+            val file = "[" + (files[message.id] ?: "${message.file.name}, which the server no longer has") + "]"
+            return if (message.text.isEmpty()) file else "$file ${message.text}"
+        }
         val poll = message.poll ?: return if (message.text.isEmpty() || message.deleted || message.unreadable) message.summary else message.text
         return message.summary + poll.options.joinToString("") { "\n- ${it.text}: ${it.votes}" }
     }
@@ -106,11 +135,16 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
         /** What the file with everything is called, when it is made at [now]. */
         fun archiveName(dates: Dates): String = "chats-${Iso.format(dates.day(dates.now()) * DAY_MILLIS).take(10)}.zip"
 
-        /** [chat] as the name of a file that every system takes, and that is not in [taken] yet, where it is added. */
-        fun fileName(chat: String, taken: MutableSet<String>): String {
-            val name = chat.map { if (it < ' ' || it in "/\\:*?\"<>|") '_' else it }.joinToString("").take(60).trim { it == ' ' || it == '.' }.ifEmpty { "Chat" }
+        /**
+         * [chat] as the name of a file that every system takes, and that is not in [taken] yet, where it is added.
+         * For a file's own name [keepsEnding] leaves what follows its last dot at the end.
+         */
+        fun fileName(chat: String, taken: MutableSet<String>, keepsEnding: Boolean = false): String {
+            val clean = chat.map { if (it < ' ' || it in "/\\:*?\"<>|") '_' else it }.joinToString("")
+            val dot = if (keepsEnding) clean.lastIndexOf('.').takeIf { it > 0 && clean.length - it <= 8 } ?: clean.length else clean.length
+            val name = clean.take(dot).take(60).trim { it == ' ' || it == '.' }.ifEmpty { if (keepsEnding) "File" else "Chat" }
             // Windows and macOS see no difference between "Anna" and "anna".
-            return generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name $it" }.first { taken.add(it.lowercase()) }
+            return generateSequence(1) { it + 1 }.map { (if (it == 1) name else "$name $it") + clean.drop(dot) }.first { taken.add(it.lowercase()) }
         }
     }
 }

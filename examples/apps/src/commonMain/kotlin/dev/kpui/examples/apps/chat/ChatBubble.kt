@@ -11,6 +11,8 @@ internal class BubbleActions(
     val jump: (String, Window) -> Unit,
     /** A tap on a picture. */
     val view: (Message) -> Unit,
+    /** A tap on a file. */
+    val save: (Message, Window) -> Unit,
     /** The words a search looks for, marked in the text. */
     val marks: String = "",
     /** The message a jump led to. */
@@ -71,7 +73,13 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
     val time = model.dates.time(message.at)
     val headed = head || message.forwarded || quoted != null
     when {
-        message.picture != null -> pictureBody(message, time, message.picture, meta, headed, first, actions)
+        message.picture != null -> pictureBody(message, time, PICTURE_WIDTH * 0.6f, message.picture.label, meta, headed, first, actions) {
+            canvas({ absolute(); inset(0.px) }) { paint(message.picture) }
+        }
+        message.file?.kind == ChatFile.Kind.Picture -> pictureBody(message, time, heightOf(message.file), "Picture", meta, headed, first, actions) {
+            chatPicture(model, model.picture(chat.id, message, whole = false))
+        }
+        message.file != null -> fileBody(model, message, message.file, time, meta, headed, actions)
         message.voice != null -> voiceBody(model, message, time, message.voice, meta, colors, actions != null)
         message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, actions != null)
         else -> div { textBody(message, time, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
@@ -129,16 +137,39 @@ private fun Div.time(message: Message, time: String, meta: Color) {
     if (message.mine) ticks(message, sent = meta, read = meta)
 }
 
-private fun Div.pictureBody(message: Message, time: String, picture: SamplePicture, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?) {
+/** How high a picture of [file]'s shape is in a bubble. A very long or flat one is cut; a tap shows it whole. */
+private fun heightOf(file: ChatFile): Float =
+    if (file.width <= 0 || file.height <= 0) PICTURE_WIDTH * 0.75f else (PICTURE_WIDTH.toFloat() * file.height / file.width).coerceIn(PICTURE_WIDTH * 0.4f, PICTURE_WIDTH * 1.35f)
+
+/** A picture from a file over the whole element, and its place while there is none. */
+internal fun Div.chatPicture(model: ChatModel, picture: ChatPicture, fit: ObjectFit = ObjectFit.Cover) {
+    if (Kpui.images.hasFailed(picture.key)) {
+        // Large, there may be the small one below, which is better than none.
+        if (picture.key.whole && Kpui.images.cached(picture.key.copy(whole = false)) != null) return
+        div {
+            id("picture-again"); absolute(); inset(0.px); col(); center(); gap(6.px); bg(theme.palette.text.withAlpha(0.06f))
+            role(Role.Button); cursorPointer(); keepFocus()
+            onClick { model.picturesAgain() }
+            icon(AppIcons.Photo) { size(26.px); stroke(1.6f); color(theme.palette.textMuted) }
+            text("Not here. Tap to try again.") { size(13.px); color(theme.palette.textMuted) }
+        }
+        return
+    }
+    img(picture) { absolute(); inset(0.px); fit(fit); bg(theme.palette.text.withAlpha(0.06f)) }
+}
+
+private fun Div.pictureBody(
+    message: Message, time: String, height: Float, label: String, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?, draw: Div.() -> Unit,
+) {
     div {
-        id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h((PICTURE_WIDTH * 0.6f).px); overflowHidden()
+        id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h(height.px); overflowHidden()
         bubbleCorners(message.mine, first || headed, BUBBLE_ROUND.toFloat(), inset = 4f)
-        role(Role.Image); label(picture.label)
+        role(Role.Image); label(label)
         if (actions != null) {
             cursorPointer(); keepFocus()
             onClick { actions.view(message) }
         }
-        canvas({ absolute(); inset(0.px) }) { paint(picture) }
+        draw()
         if (message.text.isEmpty()) {
             div {
                 absolute(); right(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))
@@ -147,6 +178,36 @@ private fun Div.pictureBody(message: Message, time: String, picture: SamplePictu
         }
     }
     if (message.text.isNotEmpty()) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, time, meta, 2f, actions?.marks.orEmpty()) }
+}
+
+/** A file that is no picture: what it is, and a tap that saves it. */
+private fun Div.fileBody(model: ChatModel, message: Message, file: ChatFile, time: String, meta: Color, headed: Boolean, actions: BubbleActions?) {
+    val palette = theme.palette
+    val wide = message.text.isNotEmpty()
+    div {
+        id("file"); row(); itemsCenter(); gap(12.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); minH(44.px); pl(8.px); pr(PAD.px); pt(if (headed) 4.px else 8.px); pb(if (wide) 2.px else 8.px)
+        val saves = actions != null && model.saves && message.isOut
+        if (saves) {
+            role(Role.Button); label("Save ${file.name}, ${file.details}"); cursorPointer(); focusable(); keepFocus()
+            active { opacity(0.7f) }
+            onClick { actions.save(message, it.window) }
+        }
+        div {
+            size(44.px); inside(12f); row(); center(); flexNone(); bg(palette.accent)
+            val sign = if (file.kind == ChatFile.Kind.Video) AppIcons.Play else if (file.kind == ChatFile.Kind.Sound) AppIcons.Volume else ChatIcons.File
+            icon(sign) { size(20.px); if (file.kind != ChatFile.Kind.Video) stroke(1.8f); color(palette.onAccent) }
+        }
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text(file.name) { size(15.px); ellipsis() }
+            div {
+                row(); itemsCenter(); gap(8.px)
+                text(if (message.id in model.saving) "Saving…" else file.details) { size(12.px); color(meta); flex1(); ellipsis() }
+                if (!wide) div { time(message, time, meta) }
+            }
+        }
+    }
+    if (wide) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, time, meta, 2f, actions?.marks.orEmpty()) }
 }
 
 private fun Div.voiceBody(model: ChatModel, message: Message, time: String, seconds: Int, meta: Color, colors: ChatColors, live: Boolean) = div {

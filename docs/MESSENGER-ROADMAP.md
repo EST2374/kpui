@@ -28,7 +28,7 @@ in the example.
 - [x] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
 - [x] C5 Local store and offline use · Depends on: C3
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
-- [ ] C7 Pictures and files · Depends on: C3, K5
+- [x] C7 Pictures and files · Depends on: C3, K5
 - [x] C8 Notifications without Google · Depends on: C3, K6
 - [ ] C9 Groups, invites and profiles · Depends on: C3
 - [x] C10 Privacy and data protection · Depends on: C2, C5
@@ -195,8 +195,8 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 - The timeline shows text messages, day separators, the sender in groups, and read receipts as
   the ticks. It is a virtual list, and asks for older messages before the user gets to the first one
   that is here (`ChatBackend.loadOlder`); what is on the screen stays where it is.
-- Answers, emoji, edits and deletions go both ways already, since the view had them; pictures, files,
-  voice messages and polls say in words that they are there (C7, C13), and can't be sent.
+- Answers, emoji, edits and deletions go both ways already, since the view had them; pictures and
+  files since C7. Voice messages and polls say in words that they are there (C13), and can't be sent.
 - Typing goes both ways if the user turns it on, and ends when the last key is a while ago. Read
   receipts are sent when a message is seen, private ones when the user doesn't want to tell.
   Nobody is told that the user is online.
@@ -271,7 +271,8 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
   it has to sign in again, as a new device; the chats come back from the server and the key backup.
   Signing out deletes the file.
 - Left:
-  - The file only grows. Trixnity has nothing that drops old messages, and pictures come with C7.
+  - The file only grows. Trixnity has nothing that drops old messages. Pictures and files lie beside it
+    and don't (C7).
 - Check: airplane mode, write two messages, back online, both arrive in order (`ServerStoreTest`,
   and by hand on an Android 11 emulator).
 
@@ -286,12 +287,41 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
 
 ### C7 · Pictures and files
 
-- The paperclip picks files (K5). Pictures are sent with a thumbnail and their size, other files
-  as a card with name and size. In encrypted rooms the media is encrypted before uploading.
-- Pictures show in the timeline at their aspect ratio and open full size. Files are saved or
-  opened with another app.
-- Sharing a picture from another app to the messenger picks a chat and sends it.
-- kpui decodes PNG, JPEG and WebP on every platform, which is what phones send.
+Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` in
+`examples/messenger-matrix`.
+
+- The plus beside the words picks up to ten files (K5) as "Pictures and videos" or as "Files, as they
+  are". They wait beside the draft, where each can be taken out again, and go with the next message:
+  one file has the words as its caption, several go before them.
+- **A photo tells nothing but itself.** It is drawn anew with at most 2048 pixels on its longer side,
+  so the place, the time and the camera in it stay behind. "Files, as they are" sends the original,
+  and a video or a picture that moves goes as it is as well.
+- In an encrypted room Trixnity encrypts each file, and the small picture beside it, with a key of its
+  own that is in the message. The server sees who uploads a file and how large it is, not what is in
+  it.
+- Pictures show at their aspect ratio, also before they are there, open large with zoom, and are saved
+  from there. Other files are a card with name and size; a tap saves it where the user says
+  (`SavePlace`). The name comes from the other side, so folders and signs that turn it around are
+  taken out of it.
+- What was loaded, and what waits to be sent, is kept beside the chats (C5), encrypted with the same
+  key under names that say nothing. The oldest go once there are more than 500 MB, but nothing that
+  still waits. A picture picked without a network is sent after a start, too.
+- Forwarding loads a file and sends it anew, with a key of its own for the other chat.
+- On the phone another app can share files to the chats (`ACTION_SEND`); the list then asks for the
+  chat. Nothing offers this yet, as nothing on a screen leads to the real chats before C12. A path or
+  an address of the app itself is refused.
+- A file has at most 100 MB, or what the server allows, and is said to be too large before anything is
+  sent. Pictures above 10 MB without a small one are not loaded by themselves.
+- Traps in Trixnity 5.13: its own store for media is in memory, so what waited was gone after a start,
+  and a message whose file is gone holds up every one behind it for ever (`MatrixRooms.dropLost`).
+- Left:
+  - A sending can't be stopped, and nothing says how far it is.
+  - A video keeps what the camera wrote into it, and has no picture in the chat.
+  - Sounds and videos are saved, not played.
+  - Files dropped onto the chat's window on the desktop.
+  - HEIC from another app's user shows only its small picture on the desktop; what kpui sends is JPEG or PNG.
+- Check: a photo with a place in it from the phone to the desktop, and a PDF back (`ServerFilesTest`,
+  and by hand on an Android 11 emulator).
 
 ### C8 · Notifications without Google
 
@@ -354,7 +384,7 @@ Built: `MatrixProof` in `examples/messenger-matrix`, `ChatExport` and `ChatProof
   server says in `/.well-known/matrix/support`, to be copied. Most say nothing, and then so does the page.
 - **Another device** is signed out from the page "Devices", which asks the server again when it opens.
 - **All chats as a file**: a ZIP archive with a text for each chat and the same as JSON, back to the
-  first message the server has. It goes where the user says (`SavePlace`), and a dialog says first
+  first message the server has, and with the chat's pictures and files. It goes where the user says (`SavePlace`), and a dialog says first
   that everybody who has the file can read it.
 - **The account** is deleted on the server with `erase: true`, and everything on the device with it.
   Whoever wrote with them keeps the chat, which says that nobody else is in it.
@@ -367,7 +397,6 @@ Built: `MatrixProof` in `examples/messenger-matrix`, `ChatExport` and `ChatProof
   - The server's privacy policy. A server names it only while somebody registers, and asking for that
     without wanting an account could leave one behind.
   - The keys of the chats as a file. The recovery key and the backup do that job (C4).
-  - Pictures and files in the export (C7).
   - Servers with OAuth 2.0 only have their own page for devices and the account; C2 does not reach them yet.
 - Check: sign the desktop out from the phone, save the chats and read them, delete a test account.
 

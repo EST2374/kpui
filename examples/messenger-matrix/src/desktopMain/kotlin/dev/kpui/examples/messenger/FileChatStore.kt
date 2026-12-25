@@ -3,6 +3,7 @@ package dev.kpui.examples.messenger
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import de.connect2x.trixnity.client.store.repository.room.TrixnityRoomDatabase
+import okio.FileSystem
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.OverlappingFileLockException
@@ -12,6 +13,8 @@ fun FileChatStore(folder: File): ChatStore = DesktopChatStore(folder.absoluteFil
 
 private class DesktopChatStore(private val folder: File) : DatabaseChatStore(File(folder, NAME).path) {
     private val file = File(folder, NAME)
+
+    override val system get() = FileSystem.SYSTEM
 
     override fun claim(): () -> Unit {
         folder.mkdirs()

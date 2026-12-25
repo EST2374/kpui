@@ -110,8 +110,8 @@ class ChatView(
     }
 
     private fun Div.chatsPage(selected: String?) {
-        val forwarding = model.forwarding
-        if (forwarding != null) onBack { model.cancelForwarding() }
+        val forwarding = model.asksForChat
+        if (forwarding) onBack { model.cancelForwarding() }
         topBar("Chats") {
             child(feedback)
             tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
@@ -128,15 +128,15 @@ class ChatView(
                 field = { includeComposition() }, style = { flex1(); minW(0.px) },
             ) { model.search = it }
         }
-        if (forwarding != null) {
+        if (forwarding) {
             div {
                 id("forwarding")
                 row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(18.px); pr(6.px); py(8.px); flexNone(); drop(18f)
                 bg(ChatColors.of(theme).mine)
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
-                    text("Forward to…") { size(15.px); weight(FontWeight.Medium) }
-                    text(forwarding.summary) { size(13.px); color(ChatColors.of(theme).mineMeta); ellipsis() }
+                    text(if (model.forwarding != null) "Forward to…" else "Send to…") { size(15.px); weight(FontWeight.Medium) }
+                    text(model.goesOn) { size(13.px); color(ChatColors.of(theme).mineMeta); ellipsis() }
                 }
                 button("Cancel", ButtonVariant.Ghost) { id("cancel-forwarding"); onClick { model.cancelForwarding() } }
             }
@@ -156,10 +156,10 @@ class ChatView(
                     text("Your server can't be reached. What you write is sent once it can.") { size(13.px); color(theme.palette.textMuted); textCenter() }
                 }
             }
-            if (model.locked != null && forwarding == null && model.search.isBlank()) locked()
-            if (model.asksForAlerts && forwarding == null && model.search.isBlank()) alerts()
+            if (model.locked != null && !forwarding && model.search.isBlank()) locked()
+            if (model.asksForAlerts && !forwarding && model.search.isBlank()) alerts()
             // Somebody who wants to write stands first, and only where the user looks for chats.
-            if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
+            if (!forwarding && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
             val chats = model.visibleChats
             if (chats.isEmpty()) {
                 div {
@@ -213,7 +213,7 @@ class ChatView(
         cursorPointer()
         if (selected) bg(palette.surface) else hover { bg(palette.text.withAlpha(0.04f)) }
         active { bg(palette.text.withAlpha(0.07f)) }
-        onClick { if (model.forwarding != null) model.forwardTo(chat.id) else model.select(chat.id) }
+        onClick { if (model.asksForChat) model.forwardTo(chat.id) else model.select(chat.id) }
         val unread = chat.unread > 0
         avatar(chat.name, chat.hue, 48.px)
         div {
@@ -257,7 +257,8 @@ class ChatView(
             last != null -> {
                 if (last.mine && !last.deleted) ticks(last, palette.textMuted)
                 if (last.voice != null) icon(AppIcons.Mic) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
-                if (last.picture != null) icon(AppIcons.Photo) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                val pictured = last.picture != null || last.file?.kind == ChatFile.Kind.Picture
+                if (pictured || last.file != null) icon(if (pictured) AppIcons.Photo else ChatIcons.File) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
                 text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
             }

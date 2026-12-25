@@ -11,9 +11,11 @@ import dev.kpui.examples.apps.chat.ChatAlerts
 import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatDevice
 import dev.kpui.examples.apps.chat.ChatExport
+import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatFilter
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import dev.kpui.examples.apps.chat.ChatState
@@ -39,6 +41,7 @@ import java.util.zip.ZipInputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -633,19 +636,21 @@ class ChatTest {
     }
 
     @Test
-    fun aServerThatTakesOnlyWordsOffersNothingElse() {
+    fun aServerWithoutVoiceMessagesAndQuestionsOffersNone() {
         val server = Server()
         server.state.update { it.copy(sendsMore = false) }
         val model = ChatModel(server)
         val window = open { ChatView(model) }
         model.select("1")
         window.renderPng()
-        assertFalse(window.has("attach"))
         assertFalse(window.has("record"))
+        window.tap("attach")
+        assertTrue(window.shows("Files, as they are"))
+        assertFalse(window.shows("Ask a question"))
         server.state.update { it.copy(sendsMore = true) }
         window.advance(100)
         window.renderPng()
-        assertTrue(window.has("attach"))
+        assertTrue(window.shows("Ask a question"))
     }
 
     @Test
@@ -1372,5 +1377,140 @@ class ChatTest {
         assertFalse(next.readTicks)
         assertTrue(next.showsTyping)
         assertTrue(next.previews)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pictures and files
+    // -----------------------------------------------------------------------------------------
+
+    private fun picture(width: Int = 60, height: Int = 90): ByteArray = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height).run {
+        canvas.clear(0xFF2060C0.toInt())
+        makeImageSnapshot().encodeToData()!!.bytes
+    }
+
+    private fun HeadlessWindow.pick(files: List<PickedFile>) {
+        answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(files) else request.fallback }
+    }
+
+    private fun HeadlessWindow.until(what: String, condition: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000
+        while (!condition()) {
+            check(System.nanoTime() < end) { "$what never came" }
+            Thread.sleep(5)
+            renderPng()
+        }
+    }
+
+    @Test
+    fun aPictureWaitsBesideTheDraftAndGoesWithItsWords() {
+        val window = open()
+        model.select("2")
+        window.renderPng()
+        window.pick(listOf(PickedFile("tree.png", null) { picture() }))
+        window.tap("attach")
+        window.tap("attach-pictures")
+        window.until("the picture") { model.attached("2").singleOrNull()?.ready != null }
+        val before = model.chats.first { it.id == "2" }.messages.size
+        assertTrue(window.has("send"), "there is something to send without words")
+        model.setDraft("2", "Look")
+        window.renderPng()
+        window.tap("send")
+        val chat = model.chats.first { it.id == "2" }
+        assertEquals(before + 1, chat.messages.size)
+        val sent = chat.messages.last()
+        assertEquals("Look", sent.text)
+        assertEquals(ChatFile.Kind.Picture to (60 to 90), sent.file!!.let { it.kind to (it.width to it.height) })
+        assertTrue(model.attached("2").isEmpty())
+
+        window.advance(2_000)
+        window.until("the picture in its bubble") { Kpui.images.cached(ChatPicture.Key(sent.id, false)) != null }
+        window.tap("picture")
+        window.until("the picture large") { window.has("large") }
+        window.advance(1_000)
+        val fits = window.renderPng()
+        val stage = window.boundsOf("large").center
+        window.window.scroll(stage.x, stage.y, 0f, -120f)
+        assertFalse(fits.contentEquals(window.renderPng()), "the wheel comes closer")
+        window.window.scroll(stage.x, stage.y, 0f, 120f)
+        assertTrue(fits.contentEquals(window.renderPng()), "and goes back")
+        window.tap("close-viewer")
+        window.advance(1_000)
+        window.renderPng()
+        assertFalse(window.has("large"))
+    }
+
+    @Test
+    fun severalFilesGoBeforeTheirWordsAndOneCanBeLeftOut() {
+        val window = open()
+        model.select("2")
+        val files = listOf("one.pdf", "two.pdf", "three.pdf").map { PickedFile(it, 3) { byteArrayOf(1, 2, 3) } }
+        window.renderPng()
+        model.attach("2", files, originals = true)
+        window.until("the files") { !model.attaching("2") }
+        window.renderPng()
+        window.tap("detach-${model.attached("2")[1].id}")
+        model.setDraft("2", "Both of them")
+        model.send("2")
+        val last = model.chats.first { it.id == "2" }.messages.takeLast(3)
+        assertEquals(listOf("one.pdf", "three.pdf", null), last.map { it.file?.name })
+        assertEquals(listOf("", "", "Both of them"), last.map { it.text })
+        assertEquals("one.pdf", last[0].summary)
+    }
+
+    @Test
+    fun whatCantBeReadIsLeftOutWithAWord() {
+        val backend = FakeChatBackend()
+        val model = ChatModel(object : ChatBackend by backend {
+            override suspend fun prepare(file: PickedFile, original: Boolean) = throw ChatProblem("${file.name} is too large.")
+        })
+        val window = open { ChatView(model) }
+        model.select("2")
+        model.attach("2", listOf(PickedFile("film.mp4", null) { ByteArray(1) }), originals = false)
+        window.until("the answer") { model.said != null }
+        assertEquals("film.mp4 is too large.", model.said)
+        assertTrue(model.attached("2").isEmpty())
+    }
+
+    @Test
+    fun aFileIsSavedForwardedAndGoesIntoTheExport() {
+        val folder = Folder()
+        val model = ChatModel(place = folder)
+        val window = open { ChatView(model) }
+        model.select("2")
+        model.attach("2", listOf(PickedFile("plan.pdf", 3) { byteArrayOf(1, 2, 3) }), originals = true)
+        window.until("the file") { !model.attaching("2") }
+        model.send("2")
+        window.advance(500)
+        window.renderPng()
+        window.tap("file")
+        window.until("that it is saved") { folder.files.isNotEmpty() }
+        assertContentEquals(byteArrayOf(1, 2, 3), folder.files["plan.pdf"])
+
+        model.forward(model.chats.first { it.id == "2" }.messages.last { it.file != null })
+        assertTrue(model.asksForChat)
+        assertEquals("plan.pdf", model.goesOn)
+        model.forwardTo("1")
+        assertEquals("plan.pdf", model.chats.first { it.id == "1" }.messages.last().file?.name)
+
+        // Another app gives something: it waits beside the draft until the user sends it.
+        model.share(listOf(PickedFile("shared.png", null) { picture() }))
+        window.renderPng()
+        assertTrue(window.shows("Send to…"))
+        model.forwardTo("3")
+        assertFalse(model.asksForChat)
+        window.until("the shared one") { model.attached("3").singleOrNull()?.ready != null }
+
+        folder.files.clear()
+        model.closeChat()
+        window.advance(10_000)
+        window.export(model)
+        val zip = java.util.zip.ZipInputStream(folder.files.values.single().inputStream())
+        val entries = generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes() }
+        val names = model.chats.filter { chat -> chat.messages.any { it.file != null } }.map { it.name }
+        for (name in names) {
+            assertContentEquals(byteArrayOf(1, 2, 3), entries["$name/plan.pdf"], entries.keys.toString())
+            assertTrue("[$name/plan.pdf]" in entries.getValue("$name.txt").decodeToString())
+        }
+        assertEquals(2, names.size)
     }
 }

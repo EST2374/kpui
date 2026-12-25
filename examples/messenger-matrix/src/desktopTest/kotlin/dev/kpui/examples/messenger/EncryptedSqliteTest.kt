@@ -97,10 +97,10 @@ class EncryptedSqliteTest {
     fun aDamagedFileOrAnotherKeyBeginsAnew() = runBlocking {
         val store = FileChatStore(folder)
         written().close()
-        store.use(key) { assertTrue(file.exists()) }
-        store.use(ByteArray(32)) { assertFalse(file.exists(), "another key") }
+        store.use(key) { _, _ -> assertTrue(file.exists()) }
+        store.use(ByteArray(32)) { _, _ -> assertFalse(file.exists(), "another key") }
         file.writeText("not a database at all, but long enough to look like the head of one".repeat(100))
-        store.use(key) { assertFalse(file.exists(), "damaged") }
+        store.use(key) { _, _ -> assertFalse(file.exists(), "damaged") }
         written().close()
         store.forget()
         assertEquals(listOf("chats.lock"), folder.list()?.toList())
@@ -110,8 +110,8 @@ class EncryptedSqliteTest {
     fun onlyOneHasTheStoreAtATime() = runBlocking {
         val first = CompletableDeferred<Unit>()
         val order = ArrayList<String>()
-        val holding = launch { FileChatStore(folder).use(key) { order += "first"; first.await(); order += "done" } }
-        val waiting = launch { FileChatStore(folder).use(key) { order += "second" } }
+        val holding = launch { FileChatStore(folder).use(key) { _, _ -> order += "first"; first.await(); order += "done" } }
+        val waiting = launch { FileChatStore(folder).use(key) { _, _ -> order += "second" } }
         while (order.isEmpty()) kotlinx.coroutines.yield()
         first.complete(Unit)
         holding.join()
@@ -120,8 +120,8 @@ class EncryptedSqliteTest {
         // What another program does; the system knows no difference.
         RandomAccessFile(File(folder, "chats.lock"), "rw").use { other ->
             other.channel.lock()
-            assertFailsWith<ChatStoreTaken> { FileChatStore(folder).use(key) {} }
+            assertFailsWith<ChatStoreTaken> { FileChatStore(folder).use(key) { _, _ -> } }
         }
-        FileChatStore(folder).use(key) {}
+        FileChatStore(folder).use(key) { _, _ -> }
     }
 }
