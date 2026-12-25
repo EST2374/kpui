@@ -5,6 +5,8 @@ import dev.kpui.Image
 import dev.kpui.Point
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -15,8 +17,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.withContext
 
-/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, drawing, words and stickers. */
-enum class EditTool { Crop, Filters, Adjust, Draw, Text }
+/**
+ * The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, taking
+ * things out, drawing, words and stickers; for a video, which part of it and how fast ([Film]).
+ */
+enum class EditTool { Trim, Crop, Filters, Adjust, Remove, Draw, Text }
 
 /** The smallest side a drag leaves the crop box, as a fraction of the picture's. */
 private const val MIN_CROP = 0.08f
@@ -25,8 +30,9 @@ private const val MIN_CROP = 0.08f
 enum class Corner { TopLeft, TopRight, BottomRight, BottomLeft }
 
 /**
- * The editor of one photo (APPS-ROADMAP.md, G9): the [edit] so far with undo, a preview of it,
- * and saving it as a copy. The preview is the picture at about the screen's size, edited on
+ * The editor of one photo or video (APPS-ROADMAP.md, G9): the [edit] so far with undo, a preview
+ * of it, and saving it as a copy. A video's pictures are edited as a photo is, by the one it
+ * stands at; its [film] plays it. The preview is the picture at about the screen's size, edited on
  * [work] (a background thread in the app, the test's own thread in tests).
  */
 class PhotoEditor(
@@ -44,19 +50,36 @@ class PhotoEditor(
         private set
 
     /** The panel shown. */
-    var tool: EditTool by state(EditTool.Crop)
+    var tool: EditTool by state(if (item.video) EditTool.Trim else EditTool.Crop)
         private set
+
+    /** The panels there are for [item]. */
+    val tools: List<EditTool> = when {
+        item.video -> listOf(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust)
+        source.canWrite -> EditTool.entries - EditTool.Trim
+        else -> EditTool.entries - EditTool.Trim - EditTool.Text
+    }
 
     /** Shows [tool]'s panel; the preview is cropped everywhere but on the crop panel. */
     fun show(tool: EditTool) {
         if (tool == this.tool) return
         this.tool = tool
+        film?.let { film ->
+            if (tool == EditTool.Trim) film.follow() else if (film.rest()) read(film.still)
+        }
+        mixing = false
+        if (!removing) marked = emptyList()
+        removeFailed = false
         render()
         makeSmall()
     }
 
     /** The slider the adjust panel shows. */
     var adjustment: Adjustment by state(Adjustment.Brightness)
+
+    /** Whether the adjust panel changes single colours, and which one. */
+    var mixing: Boolean by state(false)
+    var colour: PhotoColour by state(PhotoColour.Red)
 
     /**
      * The edited preview: uncropped while the crop panel shows (the box is drawn over it),
@@ -87,6 +110,10 @@ class PhotoEditor(
     var saving: Boolean by state(false)
         private set
 
+    /** How much of a video is saved, 0 to 1. */
+    var saved: Float by state(0f)
+        private set
+
     /** Whether the last save failed. */
     var saveFailed: Boolean by state(false)
         private set
@@ -101,9 +128,10 @@ class PhotoEditor(
     private val undone = ArrayList<PhotoEdit>()
     private val redone = ArrayList<PhotoEdit>()
 
+    private var hasSteps: Boolean by state(false)
+
     /** Whether there is a step to undo, or one undone to do again. */
-    var canUndo: Boolean by state(false)
-        private set
+    val canUndo: Boolean get() = hasSteps || marked.isNotEmpty()
     var canRedo: Boolean by state(false)
         private set
 
@@ -127,13 +155,33 @@ class PhotoEditor(
 
     init {
         if (canReplace) launch { hasOriginal = source.hasOriginal(item) }
+        read(0)
+    }
+
+    /** The player and the strip of a video; `null` for a photo. */
+    val film: Film? = if (item.video) Film(source, this) else null
+
+    override fun release() {
+        film?.release()
+        super.release()
+    }
+
+    // Reads the picture to edit: the photo, or the video's at [at].
+    private fun read(at: Long) {
         launch {
-            val read = source.pixels(item, previewSide)
-            if (read == null) {
-                failed = true
+            var read: Pixels? = null
+            if (item.video) source.frames(item, listOf(at), previewSide) { _, pixels -> read = pixels } else read = source.pixels(item, previewSide)
+            val picture = read
+            if (picture == null) {
+                // Without a new one, a video's last picture still shows what an edit does.
+                failed = base == null
             } else {
-                base = read
-                small = withContext(work) { shrunk(read, SMALL) }
+                base = picture
+                small = withContext(work) { shrunk(picture, SMALL) }
+                // What was made of the picture before this one.
+                coloured = null
+                colouredOf = null
+                smallOf = null
                 render()
                 makeSmall()
             }
@@ -223,6 +271,43 @@ class PhotoEditor(
         }
     }
 
+    /** Changes [colour] by itself; the steps of one drag of a slider undo together. */
+    fun shift(shift: ColourShift) {
+        val before = edit.shift(colour)
+        // The three sliders of each colour are steps of their own.
+        val moved = when {
+            shift.hue != before.hue -> 0
+            shift.saturation != before.saturation -> 1
+            else -> 2
+        }
+        slideTo(edit.with(colour, shift), colour to moved)
+    }
+
+    /** Makes all but [colour] grey, or gives the others their colours back. */
+    fun keepOnly(on: Boolean) = change(edit.keepingOnly(colour, on))
+
+    /** Chooses the [colour] the photo has at ([x], [y]) in fractions of the preview; a grey one chooses none. */
+    fun pickColour(x: Float, y: Float) {
+        val from = small ?: return
+        val seen = edit.shapeOnly().apply(from)
+        val atX = (x * seen.width).toInt()
+        val atY = (y * seen.height).toInt()
+        var r = 0
+        var g = 0
+        var b = 0
+        var n = 0
+        // A little around it as well: one pixel is no more than its noise.
+        for (py in atY - 1..atY + 1) for (px in atX - 1..atX + 1) {
+            if (px !in 0 until seen.width || py !in 0 until seen.height) continue
+            val c = seen[px, py]
+            r += c shr 16 and 0xFF
+            g += c shr 8 and 0xFF
+            b += c and 0xFF
+            n++
+        }
+        if (n > 0) PhotoColour.of((r / n shl 16) or (g / n shl 8) or b / n)?.let { colour = it }
+    }
+
     /** Lays [filter] over the picture at its full strength, or none. */
     fun filter(filter: PhotoFilter?) = change(edit.copy(filter = filter, filterStrength = 1f))
 
@@ -285,6 +370,94 @@ class PhotoEditor(
         return length * max(w, h) * Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale / (shown.width * w)
     }
 
+    /** Changes what is kept of a video; the steps of one drag, up to the [last], undo together. */
+    internal fun cut(clip: Clip, last: Boolean) {
+        if (dragStart == null) dragStart = edit
+        edit = edit.copy(clip = clip)
+        if (last) {
+            val start = dragStart!!
+            dragStart = null
+            if (start != edit) record(start)
+        }
+        film?.follow()
+    }
+
+    // Taking things out.
+
+    /** What is painted over to be taken out, until [remove] does it. */
+    var marked: List<Stroke> by state(emptyList())
+        private set
+
+    // What was taken out and still is in the preview: it goes when the preview has it, too.
+    private var leaving: List<Stroke> by state(emptyList())
+
+    /** Whether [stroke] marks something to be taken out. */
+    fun isMark(stroke: Stroke): Boolean = stroke in marked || stroke in leaving
+
+    /** Whether it is being taken out, and how much of that is done, 0 to 1. */
+    var removing: Boolean by state(false)
+        private set
+    var removed: Float by state(0f)
+        private set
+
+    /** Whether the last [remove] found nothing to fill the hole with. */
+    var removeFailed: Boolean by state(false)
+        private set
+
+    /** How wide a finger marks, 0 to 1. */
+    var reach: Float by state(0.4f)
+
+    private var removal: Job? = null
+
+    // Counts the removals: one that was stopped has nothing to say about the next.
+    private var removals = 0
+
+    /**
+     * Takes out what is [marked] and fills the hole from the rest of the photo ([Removal]), as
+     * one step. Only the preview is looked at; what was found fits the full photo as well.
+     */
+    fun remove() {
+        val from = base ?: return
+        if (removing || marked.isEmpty()) return
+        val wanted = edit
+        val marks = marked.map(wanted::onFile)
+        removing = true
+        removed = 0f
+        removeFailed = false
+        val mine = ++removals
+        removal = launch {
+            val progress = MutableStateFlow(0f)
+            val shown = launch { progress.collect { removed = it } }
+            try {
+                val found = withContext(work) { removal(wanted.cleared(from), holeOf(marks, from.width, from.height)) { progress.value = it } }
+                if (found == null) {
+                    removeFailed = true
+                } else if (edit.removed == wanted.removed) {
+                    // Only in the photo it was found in.
+                    leaving = marked
+                    change(edit.copy(removed = edit.removed + found))
+                }
+                marked = emptyList()
+            } finally {
+                shown.cancel()
+                if (mine == removals) removing = false
+            }
+        }
+    }
+
+    /** Stops [remove]; what was marked stays marked. */
+    fun stopRemoving() {
+        if (!removing) return
+        removals++
+        removal?.cancel()
+        removing = false
+    }
+
+    /** Marks nothing any more. */
+    fun unmark() {
+        if (!removing) marked = emptyList()
+    }
+
     // Drawing.
 
     /** What a finger draws with, how thick (0 to 1), and its colour. */
@@ -302,7 +475,7 @@ class PhotoEditor(
     /** The strokes to draw over the preview: the finger's, and the last ones until the preview has them. */
     val strokesOver: List<Stroke>
         get() {
-            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } }
+            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } } + marked + leaving
             return drawing?.let { waiting + it } ?: waiting
         }
 
@@ -317,11 +490,17 @@ class PhotoEditor(
             return thin * (1f + thickness * thickness * 11f)
         }
 
+    private val erasing: Boolean get() = tool == EditTool.Draw && brush == Brush.Eraser
+
     /** A finger went down at ([x], [y]) in fractions of the preview. */
     fun drawFrom(x: Float, y: Float) {
+        if (removing) return
         val at = inPicture(x, y)
         drawing = null
-        if (brush == Brush.Eraser) {
+        if (tool == EditTool.Remove) {
+            removeFailed = false
+            drawing = Stroke(Brush.Marker, MARKED, (0.01f + reach * 0.09f) * max(shown.width, shown.height), floatArrayOf(at.x, at.y))
+        } else if (erasing) {
             erasedAt = at
             erase(at)
         } else {
@@ -334,7 +513,7 @@ class PhotoEditor(
     /** And moved to ([x], [y]). */
     fun drawTo(x: Float, y: Float) {
         val at = inPicture(x, y)
-        if (brush == Brush.Eraser) return erase(at)
+        if (erasing) return erase(at)
         val line = drawing ?: return
         val n = line.points.size
         // Closer together than anyone sees: a finger that rests would fill the stroke with them.
@@ -349,7 +528,7 @@ class PhotoEditor(
     fun endDrawing(cancelled: Boolean = false) {
         val line = drawing
         drawing = null
-        if (brush == Brush.Eraser) {
+        if (erasing) {
             erasedAt = null
             val start = dragStart ?: return
             dragStart = null
@@ -361,7 +540,8 @@ class PhotoEditor(
             }
             return
         }
-        if (line != null && !cancelled) change(edit.copy(strokes = edit.strokes + line))
+        if (line == null || cancelled) return
+        if (tool == EditTool.Remove) marked = marked + line else change(edit.copy(strokes = edit.strokes + line))
     }
 
     private var erasedAt: Point? = null
@@ -566,6 +746,12 @@ class PhotoEditor(
 
     /** Undoes the last step. */
     fun undo() {
+        if (removing) return stopRemoving()
+        // What is only marked has changed nothing yet.
+        if (marked.isNotEmpty()) {
+            marked = marked.dropLast(1)
+            return
+        }
         val previous = undone.removeLastOrNull() ?: return
         redone += edit
         set(previous)
@@ -573,6 +759,7 @@ class PhotoEditor(
 
     /** Does the last undone step again. */
     fun redo() {
+        if (removing) return
         val next = redone.removeLastOrNull() ?: return
         undone += edit
         set(next)
@@ -580,6 +767,8 @@ class PhotoEditor(
 
     /** Back to the original picture, as one step that can be undone. */
     fun reset() {
+        stopRemoving()
+        marked = emptyList()
         if (edit != PhotoEdit()) change(PhotoEdit())
     }
 
@@ -587,7 +776,16 @@ class PhotoEditor(
      * Saves the edited picture as a new photo next to the original, from the full picture (up
      * to [saveSide]), and calls back with the copy's id.
      */
-    fun save() = saving { source.saveCopy(item, edited() ?: return@saving null) }
+    fun save() = saving {
+        if (item.video) source.saveVideo(item, edit) { saved = it } else source.saveCopy(item, edited() ?: return@saving null)
+    }
+
+    private var savingJob: Job? = null
+
+    /** Stops saving a video, which can take as long as it plays; nothing of it is left. */
+    fun stopSaving() {
+        if (item.video) savingJob?.cancel()
+    }
 
     /**
      * Saves the edited picture over the photo itself, which keeps its place and its id; what it
@@ -611,10 +809,12 @@ class PhotoEditor(
 
     // One at a time: [write] returns the id of the photo to show, or `null` when it failed.
     private fun saving(asks: Boolean = false, write: suspend () -> Long?) {
-        if (saving) return
+        if (saving || removing) return
         saving = true
+        saved = 0f
         saveFailed = false
-        launch {
+        film?.video?.pause()
+        savingJob = launch {
             var refused = false
             val id = try {
                 refused = asks && !source.mayReplace(item)
@@ -683,7 +883,7 @@ class PhotoEditor(
         undone += previous
         redone.clear()
         dragging = null
-        canUndo = true
+        hasSteps = true
         canRedo = false
     }
 
@@ -692,8 +892,9 @@ class PhotoEditor(
         edit = next
         if (selected >= next.labels.size) selected = -1
         writeLabels()
-        canUndo = undone.isNotEmpty()
+        hasSteps = undone.isNotEmpty()
         canRedo = redone.isNotEmpty()
+        film?.follow()
         render()
         makeSmall()
     }
@@ -714,7 +915,7 @@ class PhotoEditor(
                     renderAgain = false
                     val wanted = if (comparing) edit.shapeOnly() else edit
                     val cropped = tool != EditTool.Crop
-                    val plain = wanted.withoutMarks()
+                    val plain = wanted.withoutMarks().copy(clip = Clip())
                     val kept = coloured.takeIf { plain == colouredOf && cropped == colouredCropped }
                     val out = withContext(work) {
                         // Kept without the strokes: a new one is no reason to colour it all again.
@@ -728,6 +929,7 @@ class PhotoEditor(
                     }
                     preview = source.image(out)
                     previewStrokes = wanted.strokes
+                    if (wanted.removed == edit.removed) leaving = emptyList()
                     previewWidth = out.width
                     previewHeight = out.height
                 }
@@ -742,7 +944,7 @@ class PhotoEditor(
 
     private fun makeSmall() {
         val from = small ?: return
-        val wanted = edit.withoutMarks().copy(filter = null, filterStrength = 1f)
+        val wanted = edit.withoutMarks().copy(filter = null, filterStrength = 1f, clip = Clip())
         if (tool != EditTool.Filters || wanted == smallOf) return
         smallOf = wanted
         launch {
@@ -756,6 +958,9 @@ class PhotoEditor(
     private companion object {
         const val TILT = "tilt"
         const val STRENGTH = "strength"
+
+        /** The colour over what will be taken out: none that a photo has much of. */
+        const val MARKED = 0xFFFF2D87.toInt()
 
         /** The longest side of [small]. */
         const val SMALL = 192

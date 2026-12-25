@@ -915,9 +915,41 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
   saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
   kept originals go with the app when it is uninstalled; and the desktop saves copies only.
-- Left for later: single colours (hue, saturation and brightness of the reds, the greens, ...), a
-  filter of one's own taken from another photo, removing an object, and a preview drawn by
-  the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+- Single colours (2026-12-25): "Colours" among the sliders changes hue, saturation and brightness
+  of the reds, the oranges, ... eight of them, by themselves; a tap on the photo chooses the
+  colour that is there, and "Only this" makes the others grey. A pixel between two colours gets
+  its share of both (`aSunsetGetsNoEdges`), near-greys keep out of it, a turned hue stays as
+  bright as it was. It comes before the filters, so a filter without colours can be given a dark
+  sky. `PhotoColours.kt`, the screenshot `photos-edit-colours`.
+- Taking things out (2026-12-25): on "Remove" a finger paints over a thing or circles it, and
+  the phone fills the gap from the rest of the photo, with no service and no model
+  (`PhotoRemoval.kt`): the best-fitting 7 × 7 patches ("PatchMatch"), found in a small picture
+  first and then in finer ones, neighbours made to come from the same place, their brightness
+  fitted to what is around. Kept is from where each pixel comes and not what it is, so the
+  search runs on the preview and the saved picture still gets the filling at its own sharpness
+  (`aLargePhotoIsFilledAsItsPreview`). On a laptop's JVM a tenth of the picture takes about a
+  second; it shows how far it is and can be cancelled. It is good at grass, sky, walls, water and
+  straight edges, and knows nothing of what a photo shows: where half a face or a wheel would
+  have to be made up, it cannot. `PhotoRemovalTest`, the screenshot `photos-edit-remove`.
+- Videos (2026-12-25): "Edit" on a video opens the same editor. "Trim" has a strip of its
+  pictures with a grip at both ends of what is kept, the speed (0.25 to 4 times, voices as high
+  as they were) and the sound on or off; turn, mirror, straighten, crop, the filters and the
+  sliders that a colour matrix can do (brightness, contrast, saturation, warmth, tint) are the
+  photo's own panels on the picture the video stands at, with the same steps to undo. The copy is
+  written with the platform's codecs, no dependency (`VideoExport.kt`): the decoder draws into a
+  texture, OpenGL turns, crops and colours it into the encoder's surface; H.264 up to 4K and 60
+  pictures a second, HDR becomes SDR. A copy that is only shorter, turned by quarters or silent
+  is not encoded at all where it begins at a key frame, so it loses nothing. It keeps the
+  original's date and place, shows how far it is, and can be cancelled. The player shows the
+  edit while it plays (`TextureView`'s transform and a colour filter). `cameFrom` says for both
+  where a picture's corners come from and is tested against the photo's pixels; `Tempo` stretches
+  the sound. `VideoEditTest`, the screenshots `photos-edit-video` and `photos-edit-video-filter`;
+  on an Android 11 emulator checked against ffmpeg's own turn, crop and speed. Not tried on a
+  phone: how long 4K takes, what it costs in battery, HDR.
+- Left for later: putting several videos together, music under one, text and drawing on one, and
+  saving while the app is in the background (Android puts it to sleep; the page says to keep it
+  open). For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
+  instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
 
