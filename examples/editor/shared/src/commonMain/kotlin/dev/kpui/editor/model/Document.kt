@@ -926,6 +926,23 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
+     * Makes the edit at the same index of [edits], which starts at the caret, for each caret, or
+     * nothing where it is `null`, as a step of its own, so that who does not want it takes back
+     * that alone. The carets stay in front of what is added, or go [behind] it.
+     */
+    fun addAtCarets(edits: List<Edit?>, behind: Boolean) {
+        val made = edits.filterNotNull()
+        if (made.isEmpty()) return
+        var moved = 0
+        val after = selections.zip(edits).map { (sel, edit) ->
+            val at = sel.head + moved
+            if (edit != null) moved += edit.text.length - (edit.end - edit.start)
+            Selection(if (behind && edit != null) at + edit.text.length else at)
+        }
+        commit(made, after, primaryIndex, Group.None)
+    }
+
+    /**
      * Makes [edits] (sorted, not overlapping) that saving the file brings, as spaces taken from
      * the ends of lines: they belong to the last change for undo, a caret in front of them stays
      * there, and [lastEditOffset] is still where the user was.

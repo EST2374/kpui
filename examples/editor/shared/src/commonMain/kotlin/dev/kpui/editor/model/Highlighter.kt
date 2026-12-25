@@ -38,6 +38,12 @@ interface Tokenizer {
     /** Whether a `-` belongs to a name, as in `font-size`; elsewhere it takes away. */
     val hasDashedNames: Boolean get() = false
 
+    /** Whether the language has elements between tags, `<p>` and `</p>`, which [Tags] reads. */
+    val hasTags: Boolean get() = false
+
+    /** What the elements of the tag [name] are called in every spelling, or `null` for one without an end, as a page's `<br>`. */
+    fun elementOf(name: String): String? = name
+
     /** Whether a new line behind [before], a line up to the caret, belongs one level deeper, beyond what an opening bracket says already (Python's `:`). */
     fun opensBlock(before: CharSequence): Boolean = false
 

@@ -251,6 +251,8 @@ class ScriptTokenizer private constructor(private val types: Boolean, private va
 
     override val keywords: Set<String> = RESERVED + CONTEXTUAL + if (types) OF_TYPES + PRIMITIVES else emptySet()
 
+    override val hasTags: Boolean get() = tags
+
     override val lineComment: String get() = "//"
 
     override val blockComment: Pair<String, String> get() = "/*" to "*/"

@@ -37,6 +37,7 @@ import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
+import dev.kpui.editor.model.Tags
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.RunKind
@@ -3453,8 +3454,22 @@ class CodeView : View() {
         // A note or a problem's card has been read once typing goes on.
         hideHover()
         if (text == "\n" || text == "\r") document.newline(languageAtCaret()) else document.type(text)
+        val closed = closeTags(text)
         refresh(reveal = true)
-        afterTyping(text)
+        // Behind a tag that is closed nothing is to be proposed.
+        afterTyping(if (closed) "" else text)
+    }
+
+    // `<div>` gets its `</div>`, and `</` the name of what it closes; whether anything was added.
+    private fun closeTags(text: String): Boolean {
+        if (!document.autoClose || text != ">" && text != "/") return false
+        val carets = document.selections
+        if (carets.size > MOST_TAGS || carets.any { !it.isEmpty }) return false
+        val rope = document.rope
+        val lines = currentHighlighter()
+        val edits = carets.map { if (text == ">") Tags.endOf(rope, lines, it.head) else Tags.nameAt(rope, lines, it.head) }
+        document.addAtCarets(edits, behind = text == "/")
+        return edits.any { it != null }
     }
 
     private fun composed(event: CompositionEvent) {
@@ -4634,6 +4649,9 @@ internal fun usesIn(content: String, tokens: Tokens, name: String): IntArray? {
 
 // How far up and down a blank line looks for code to take its indentation from.
 private const val GUIDE_SCAN = 100
+
+/** With more carets than this no tag is closed, since each looks at the lines around it. */
+private const val MOST_TAGS = 50
 
 /**
  * The indentation of [line] in columns. A blank line takes the smaller indentation of the code

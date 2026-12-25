@@ -58,6 +58,28 @@ class EditingTest {
     private val ctrl = Modifiers(control = true)
     private val shift = Modifiers(shift = true)
 
+    @Test
+    fun tagsCloseThemselvesWhileTyping() {
+        val editor = EditorView()
+        editor.show("page.html", "")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        window.type("<ul>")
+        assertEquals("<ul></ul>", document.rope.toString())
+        assertEquals(4, document.primary.head)
+        window.type("\n<li>")
+        window.type("one</")
+        assertEquals("<ul>\n    <li>one</li>\n</ul>", document.rope.toString(), "typed all the same, it is there once")
+        window.type("\n<b>")
+        assertEquals("<ul>\n    <li>one</li>\n    <b></b>\n</ul>", document.rope.toString())
+        // Undo takes back what was added and leaves what was typed.
+        window.key("z", ctrl)
+        assertEquals("<ul>\n    <li>one</li>\n    <b>\n</ul>", document.rope.toString())
+        assertEquals("<ul>\n    <li>one</li>\n    <b>".length, document.primary.head)
+    }
+
     // Where character [index] of the first [piece] of code is, from the advance of a monospace
     // font: the window reads a row's texts as one line.
     private fun HeadlessWindow.pointIn(piece: String, index: Int): Point {

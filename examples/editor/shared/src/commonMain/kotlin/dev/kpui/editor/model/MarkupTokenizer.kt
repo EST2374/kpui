@@ -176,6 +176,10 @@ class MarkupTokenizer private constructor(private val isPage: Boolean) : Tokeniz
 
     override val hasDashedNames: Boolean get() = true
 
+    override val hasTags: Boolean get() = true
+
+    override fun elementOf(name: String): String? = if (isPage) name.lowercase().takeIf { it !in WITHOUT_END } else name
+
     override val isIndentedByBrackets: Boolean get() = false
 
     override val completes: Boolean get() = false
