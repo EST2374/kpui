@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.heldSideways
 
 /** The decline and hang-up red, the same in light and dark. */
 private val hangUpRed = rgb(0xE5383B)
@@ -20,10 +21,34 @@ private val callBackground = rgb(0x111827)
  */
 class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.Dark)) : View() {
     override fun render(): Element = surface(themes) {
-        id("call-screen"); col(); itemsCenter(); bg(callBackground); pt(72.px); pb(112.px); px(24.px)
+        id("call-screen"); bg(callBackground)
+        if (heldSideways()) {
+            // Who it is beside the buttons: under it they lay below the screen's end.
+            row(); itemsCenter(); gap(24.px); p(12.px, 24.px)
+            // On top of what the bars and the camera take, which is at the sides now.
+            style.padding = style.padding + SystemAppearance.safeArea
+            div {
+                col(); flex1(); minW(0.px); itemsCenter()
+                caller(portrait = 72f)
+                // With the keys open, what ends the call or the keys is here, and they get the height.
+                if (showsKeys) keysEnd()
+            }
+            div { col(); flex1(); minW(0.px); hFull(); justifyCenter(); buttons(sideways = true) }
+        } else {
+            col(); itemsCenter(); pt(72.px); pb(112.px); px(24.px)
+            caller(portrait = 96f)
+            div { flex1() }
+            buttons(sideways = false)
+        }
+    }
+
+    private val showsKeys: Boolean get() = model.keypadOpen && model.phase != CallPhase.Ringing && model.phase != CallPhase.Ended
+
+    /** Who it is, and what the call does. */
+    private fun ParentElement.caller(portrait: Float) {
         val who = model.name ?: model.number.ifEmpty { "Unknown number" }
-        avatar(who, hueOf(who), 96.px)
-        text(who) { pt(24.px); size(30.px); color(Color.White); textCenter(); ellipsis() }
+        avatar(who, hueOf(who), portrait.px)
+        text(who) { pt((portrait / 4f).px); size(30.px); color(Color.White); textCenter(); ellipsis() }
         if (model.name != null && model.number.isNotEmpty()) {
             text(model.number) { pt(6.px); size(16.px); color(muted) }
         }
@@ -33,11 +58,13 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
                 pt(6.px); size(13.px); color(muted)
             }
         }
-        div { flex1() }
+    }
+
+    private fun ParentElement.buttons(sideways: Boolean) {
         when {
             model.phase == CallPhase.Ringing -> ringingButtons()
             model.phase == CallPhase.Ended -> {}
-            model.keypadOpen -> toneKeys()
+            showsKeys -> toneKeys(sideways)
             else -> callButtons()
         }
     }
@@ -64,15 +91,17 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
         roundButton("call-hang-up", AppIcons.HangUp, null, hangUpRed) { model.hangUp() }
     }
 
-    private fun ParentElement.toneKeys() = div {
+    private fun ParentElement.toneKeys(sideways: Boolean) = div {
         col(); itemsCenter(); gap(8.px); wFull()
+        if (sideways) { flex1(); minH(0.px) }
         text(model.tones.ifEmpty { " " }) { size(28.px); color(Color.White); pb(8.px); ellipsis() }
         for (keys in listOf("123", "456", "789", "*0#")) {
             div {
                 row(); gap(10.px); wFull()
+                if (sideways) { flex1(); minH(0.px) }
                 for (key in keys) {
                     div {
-                        id("tone-$key"); flex1(); h(60.px); row(); center(); roundedFull(); cursorPointer()
+                        id("tone-$key"); flex1(); if (!sideways) h(60.px); row(); center(); roundedFull(); cursorPointer()
                         active { bg(Color.White.withAlpha(0.15f)) }
                         onMouseDown { model.tone(key) }
                         text(key.toString()) { size(28.px); color(Color.White) }
@@ -80,20 +109,23 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
                 }
             }
         }
+        if (!sideways) keysEnd()
+    }
+
+    /** What hides the keys, beside the red button. */
+    private fun ParentElement.keysEnd() = div {
+        row(); wFull(); itemsCenter(); pt(16.px)
         div {
-            row(); wFull(); itemsCenter(); pt(16.px)
+            flex1(); row(); center()
             div {
-                flex1(); row(); center()
-                div {
-                    id("call-keypad-close"); px(16.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                    active { bg(Color.White.withAlpha(0.15f)) }
-                    onClick { model.keypadOpen = false }
-                    text("Hide") { size(15.px); color(Color.White) }
-                }
+                id("call-keypad-close"); px(16.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(Color.White.withAlpha(0.15f)) }
+                onClick { model.keypadOpen = false }
+                text("Hide") { size(15.px); color(Color.White) }
             }
-            roundButton("call-hang-up", AppIcons.HangUp, null, hangUpRed) { model.hangUp() }
-            div { flex1() }
         }
+        roundButton("call-hang-up", AppIcons.HangUp, null, hangUpRed) { model.hangUp() }
+        div { flex1() }
     }
 
     /** A button that stays lit while [on]: mute, speaker, hold. */

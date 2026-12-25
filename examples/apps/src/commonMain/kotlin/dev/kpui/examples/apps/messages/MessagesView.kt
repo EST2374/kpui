@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -80,7 +81,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
-        topBar("Messages") {
+        topBar("Messages", style = { awayWhileTyping() }) {
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -260,7 +261,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         topBar(
             conversation.title, onBack = { model.close() }, subtitle = number,
             leading = { portrait(conversation, 36.px) },
-            style = { borderB(1.px); borderColor(palette.border) },
+            style = { borderB(1.px); borderColor(palette.border); awayWhileTyping() },
         ) {
             val blockable = model.canBlock && !conversation.group
             val more = div {

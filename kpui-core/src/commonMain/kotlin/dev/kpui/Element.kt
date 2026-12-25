@@ -1420,7 +1420,13 @@ open class Div : Element(), Styled, ParentElement {
             val inner = bounds.inset(sides.borderWidths)
             cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
         } else if (clips) {
-            cx.pushClip((if (scrollsX || scrollsY) bounds else filled).inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+            val open = when {
+                scrollsX || scrollsY -> bounds
+                // The pages beside the one shown lie where the bars at the sides are.
+                movesSideways -> Rect(bounds.x, filled.y, bounds.width, filled.height)
+                else -> filled
+            }
+            cx.pushClip(open.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
         }
 
         // The children start where the layout put them, untransformed: each of them makes its
@@ -1463,6 +1469,9 @@ open class Div : Element(), Styled, ParentElement {
      * keeps its position on an item does; [stickToBottom] is then its business too.
      */
     internal open val placesOwnScroll: Boolean get() = false
+
+    /** Whether its content moves sideways behind its box, without scrolling, as a pager's pages do. */
+    internal open val movesSideways: Boolean get() = false
 
     /**
      * Moves and scales what the children paint from where they are laid out, as a scroll

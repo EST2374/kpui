@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
 
 /** The colours of the chat app, for light and dark. The rest comes from [theme]. */
 private class ChatColors(
@@ -180,7 +181,7 @@ class ChatView(
     private fun ParentElement.conversation(colors: ChatColors, chat: Chat) = div {
         col(); flex1(); minW(0.px)
         div {
-            row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone()
+            row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone(); awayWhileTyping()
             bg(colors.bar)
             if (compact) iconButton(AppIcons.Back, "Back", stroke = true, key = "back") { model.closeChat() }
             avatar(chat.name, chat.hue, 40.px)
