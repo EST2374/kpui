@@ -104,6 +104,9 @@ class WeatherTest {
         val big = widget(WeatherWidgetKind.Forecast, 350, 170)
         assertTrue(big.shows(temperature) && big.shows(place.name) && big.shows(forecast.now.kind.label))
         assertTrue(big.shows(forecast.weekday(forecast.days[1])), "the next days")
+        val spoken = big.semantics().let { it.node(it.roots.single())!!.label!! }
+        assertTrue(spoken.startsWith("${place.name}, $temperature, ${forecast.now.kind.label}, "), spoken)
+        assertTrue(". ${forecast.weekday(forecast.days[1])}, ${forecast.days[1].kind.label}, " in spoken, spoken)
         big.dispose()
         val small = widget(WeatherWidgetKind.Small, 165, 165)
         assertTrue(small.shows(temperature) && small.shows(place.name))

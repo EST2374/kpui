@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The step counter's widget: kpui's picture of it (StepsWidgets.kt). The id and clipToOutline tell
-     Android 12 that the shape is the widget's own: it would round every corner. -->
+<!-- A home-screen widget drawn by kpui (renderWidget): its picture, and over it the parts that take
+     taps. The id and clipToOutline tell Android 12 that the shape is the widget's own: it would
+     round every corner. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
@@ -10,9 +11,13 @@
     tools:ignore="UnusedAttribute">
 
     <ImageView
-        android:id="@+id/steps_widget_picture"
+        android:id="@+id/kpui_widget_picture"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY"
-        android:contentDescription="@string/steps_name" />
+        android:scaleType="fitXY" />
+
+    <FrameLayout
+        android:id="@+id/kpui_widget_parts"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </FrameLayout>

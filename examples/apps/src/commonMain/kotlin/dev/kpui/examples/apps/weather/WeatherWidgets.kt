@@ -79,6 +79,7 @@ class WeatherWidget(
             }
             return@div
         }
+        role(Role.Image); label(spoken(place, f))
         when (kind) {
             WeatherWidgetKind.Forecast -> forecastWidget(place, f)
             WeatherWidgetKind.Small -> smallWidget(place, f)
@@ -86,6 +87,21 @@ class WeatherWidget(
             WeatherWidgetKind.Strip -> stripWidget(place, f)
         }
     }
+
+    /** The widget in words, for a screen reader: it hears neither the pictures nor what the arrows mean. */
+    private fun spoken(place: Place, forecast: Forecast): String = buildString {
+        append(place.name).append(", ").append(units.degrees(forecast.now.temperature)).append(", ").append(forecast.now.kind.label)
+        if (kind == WeatherWidgetKind.Strip) return@buildString
+        forecast.today?.let { append(", ").append(range(it)) }
+        if (kind == WeatherWidgetKind.Forecast) for (day in nextDays(forecast)) {
+            append(". ").append(forecast.weekday(day)).append(", ").append(day.kind.label).append(", ").append(range(day))
+        }
+    }
+
+    private fun range(day: Day) = "${units.degrees(day.low)} to ${units.degrees(day.high)}"
+
+    private fun nextDays(forecast: Forecast): List<Day> =
+        forecast.days.dropWhile { it != forecast.today }.drop(1).take(4).ifEmpty { forecast.days.take(4) }
 
     private fun Div.placeLine(place: Place, size: Float) {
         div {
@@ -113,10 +129,9 @@ class WeatherWidget(
                     placeLine(place, 12f)
                 }
             }
-            val next = forecast.days.dropWhile { it != today }.drop(1).take(4).ifEmpty { forecast.days.take(4) }
             div {
                 col(); flexWeight(1.25f); minW(0.px); justifyAround()
-                next.forEachIndexed { index, day ->
+                nextDays(forecast).forEachIndexed { index, day ->
                     div {
                         row(); itemsCenter(); gap(6.px); flex1()
                         if (index > 0) { borderT(1.px); borderColor(ink.withAlpha(0.18f)) }
