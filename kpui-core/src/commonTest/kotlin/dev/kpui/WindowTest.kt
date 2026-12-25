@@ -2609,6 +2609,21 @@ class WindowTest {
         copy.close().moveTo(1f, 2f)
         assertEquals(path.outlineHash(), copy.outlineHash())
         assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
+        // The rule it is filled by is a change like any other, once.
+        val before = path.revision
+        val hash = path.outlineHash()
+        path.platformPath = "made by the non-zero rule"
+        assertTrue(path.evenOdd().isEvenOdd)
+        assertEquals(null, path.platformPath)
+        assertEquals(before + 1, path.evenOdd().revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(hash, path.evenOdd(false).outlineHash())
+        // So is a soft edge.
+        val sharp = path.revision
+        assertEquals(sharp + 1, path.blurred(3f).blurred(3f).revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(0f, path.blurred(-1f).blur)
+        assertEquals(hash, path.outlineHash())
     }
 
     @Test

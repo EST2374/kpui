@@ -1736,7 +1736,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the toolbox stacks one `icon(...)` per layer with `absolute()` (`appIcon`). The photos'
     icon uses Android's even-odd fill for its holes; here its hills had to run the other way
     round to stay a hole. *Would help:* `icon` taking several paths with a colour and a stroke
-    each, and an even-odd fill for a path.
+    each, and an even-odd fill for a path. *Done:* the fill, `Path.evenOdd()`; an icon is
+    still one path.
 213. **A Swing dialog is half as large as the kpui window beside it (toolbox).** Where the
     compositor leaves XWayland's windows unscaled (Hyprland's `xwayland:force_zero_scaling`),
     a kpui window multiplies by the screen's scale itself (`desktopScale`); Swing knows nothing

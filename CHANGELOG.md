@@ -49,6 +49,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
   sorted, and what moves is put between what stands still in longer runs. The picture is the same;
   the 3D of the weather's train takes 1.6 ms a frame instead of 2.5 on a desktop JVM.
+- `kpui-gpu`: a window drawn by the GPU gives up pictures it no longer shows. It kept each one it
+  had ever drawn, with its texture, until it was closed: every wallpaper, cover and thumbnail.
+  Now those that the last frame did not draw are kept up to 32 MB together
+  (`ImageStore(maxUnusedBytes = ...)`), the longest unused go first, and one that comes back is
+  uploaded again. A number of an `ImageStore` can therefore go to another image; a backend of
+  your own holds its textures in the new `ImageTextures`, which sees to that.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
@@ -238,6 +244,25 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   that move, turn, grow, fade and colour its letters, words or lines one after the other. The
   letters are the shapes that the file brings with it; those it has none of come from the
   system's fonts.
+- `kpui-core`: `Path.evenOdd()` fills a path by the even-odd rule, SVG's `fill-rule="evenodd"` and
+  Android's `fillType="evenOdd"`: every second shape within another is a hole, whichever way it
+  runs. An icon drawn for that rule no longer has to have its holes turned round.
+- `kpui-core`: merged paths and even-odd fills of a Lottie are drawn (roadmap K17). After Effects'
+  Merge Paths makes one shape of several, their union, what the first has alone, what all share or
+  what one has and not the other, and what is below it fills, strokes and trims that shape.
+- `kpui-core`: `Scene.pushLayer(opacity, blend)` lays a group down mixed with what the layer
+  around it holds so far, in one of the sixteen modes that design tools and CSS share or added to
+  it (`BlendMode`: multiply, screen, overlay, ...), on every renderer; Android before version 10
+  knows five of them. The blend modes of a Lottie's layers are drawn with it (roadmap K17).
+- `kpui-core`: the text of a Lottie stands along a path where the file says so (After Effects'
+  path options: its margins, reversed, upright or turning, spread over all of it).
+- `kpui-core`: the effects Fill, Tint and Tritone of a Lottie's layers are drawn.
+- `kpui-core`: `Path.blurred(blur)` gives a path a soft edge wherever it is drawn, filled,
+  stroked or as part of a `PathClip`, in every renderer. `BlendMode.Mask` is a layer that keeps of
+  the layer around it only what it covers.
+- `kpui-core`: soft masks, shadows and blurs of a Lottie are drawn (roadmap K17): a mask's feather
+  and expansion, and the effects Gaussian Blur and Drop Shadow. An image or a text in a system
+  font is cut along its mask, no longer by the box around it.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.

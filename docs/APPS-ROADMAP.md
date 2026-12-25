@@ -426,8 +426,15 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
     the letters' shapes from the file or, where it has none, with a font of the system
     (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
-    *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
-    expressions.
+    Merged paths and fills by the even-odd rule too (`PathMergeTest`; 0.2 and 0.1 % of the pixels
+    differ from Skottie's). And the layers' blend modes (`Scene.pushLayer(opacity, blend)`; 0.05 %
+    differ, and every GPU renderer is within 1 of 255 of the CPU reference).
+    And text along a path (0.13 to 0.22 %).
+    The effects that change colours, Fill, Tint and Tritone, are drawn, too (0.0 %).
+    A mask's feather and expansion and the effects Gaussian Blur and Drop Shadow as well
+    (`Path.blurred`, `BlendMode.Mask`; no pixel is far from Skottie's, which does not know the
+    expansion).
+    *Not yet:* the other effects, layer styles, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A

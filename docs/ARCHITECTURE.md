@@ -1334,7 +1334,8 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
 triangles, clip push/pop, layer push/pop and the marker of a platform view, which
 draws nothing. A layer is a group drawn as one: faded (`opacity`), at another size around a
-point (a popover growing into place) or turned around a point (`rotate`, below). `scene.text(layout, x, y)` writes a shaped layout as one
+point (a popover growing into place), turned around a point (`rotate`, below) or mixed with what
+the layer around it holds so far (`BlendMode`). `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1667,11 +1668,51 @@ the masks of the path and its clips on the CPU as the atlas makes the tile (`Mas
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 
+A path can have a soft edge (`Path.blurred`), like its fill rule a property of the path, so it
+holds wherever the path is drawn: filled, stroked, or as a shape or hole of a clip. Skia and
+Android blur the fill with a mask filter; neither has a soft clip, so there one is worked out in
+a layer the size of the path (`softClip`). The GPU renderer blurs the mask on the CPU before it
+goes into the atlas (`MaskBlur`, which text shadows use too): the shaders know nothing of it. Its
+price is a new tile whenever the path changes or moves by a part of a pixel.
+
+What no path can cut (an image, a font's letters) and what has to be cut as a whole is drawn
+into a layer, and a second layer with `BlendMode.Mask` over it keeps of it what that one covers.
+
+Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
+operations, because a stroke, a trim or a matte below them needs the merged outline, and because
+FreeType and the browser's rasteriser have none. The curves are cut into straight pieces on a
+grid of whole numbers, where on which side of a line a point lies is exact, and the pieces where
+they meet; one stays if the result's inside is on one side of it and not on the other, which
+counting the lines on the way out of it tells for each shape. Every piece knows its part of its
+curve, so what comes out are curves again, and as few as went in. Two circles take about 0.1 ms on the
+desktop. A fill's rule is the path's own (`Path.evenOdd`), which each renderer passes on.
+
+A layer with a blend mode is a scene layer with that mode, and its composition is a layer around
+all of its own, so a mode mixes within the animation or the precomposition it is in, as in After
+Effects, and never with the page below. Files without a blend mode have neither.
+
+The effects that change colours (`LottieEffect`: Fill, Tint, Tritone) are worked out on the
+colours of the paints before they reach the scene, also those of a precomposition's layers, so no
+renderer knows of them. An image keeps its own.
+
+Blurs, shadows and a mask's feather come down to soft paths as well: no renderer reads a finished
+picture back to blur it. Every shape under a Gaussian Blur gets a softer edge, a Drop Shadow is
+the layer's shapes drawn first in one colour, moved and softer, in a layer with the shadow's
+opacity, and a feathered mask is a soft clip. For one shape that is the blur of the picture; for
+several it is so close to it that `LottieSkottieTest` finds no pixel far off. The one place where it
+does show is a feathered mask over shapes that lie on each other: cut one by one, the lower would
+shine through along the edge. So those are drawn into a layer that is cut as a whole, as is an
+image or a font's text under any mask. A blur is measured where After Effects measures it: for
+shapes and text on the stage, for everything else in the layer's own coordinates.
+
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A
 letter whose shape is in the file is then a path like all others, so masks and mattes cut it and
-text can be a matte itself; letters of the same paint that follow each other are one path. One
+text can be a matte itself; letters of the same paint that follow each other are one path. A
+layer's text can stand along the path of one of its masks (`LottieTextPath`): how far a letter's
+middle is from the start of the text is how far it is along the path, which is measured once a
+frame, and the transform there comes before the animators' own. One
 that is not in the file is laid out by the window's text system, at its own size and not at the
 one the user reads at (`TextLayoutCache.layoutAtOwnSize`), and turned by a layer.
 
@@ -1769,6 +1810,11 @@ change it there and in the text above together.
   scale and the point it turns around; cosine and sine; and the clip that was around the
   layer with its corner radii, which cuts the picture in the frame, since inside a turned
   layer clips lie as the layer does and begin anew (`GpuFrame.layerInstance`).
+- **Layers with a blend mode** read what is under them, which a pass cannot do with the texture
+  it draws into. So the layer and the one around it are mixed into a third texture, which then
+  takes the outer one's place (`Shaders.BLEND_FRAGMENT`, the formulas in `BlendPixel`). A window's
+  own surface cannot be read at all: a blend mode counts only within another layer, and is
+  `Normal` without one.
 - **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
   along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
@@ -1801,6 +1847,9 @@ change it there and in the text above together.
   from four texels, and only inside the part of the image shown, as Skia's strict drawing
   does: enlarged, the edge of the part does not take colour from beyond it. Images larger
   than 8192 pixels a side, WebGPU's guaranteed limit, are left out and counted as skipped.
+  What a frame no longer draws stays while such images fit into 32 MB together, then the
+  longest unused goes, and its number to another image; `ImageTextures` has a renderer give up
+  the texture in time.
 - **`CpuRenderer`** runs the pipelines pixel by pixel with the math the shaders will have:
   signed distances for boxes and clips, Evan Wallace's error-function blur for shadows (the
   method GPUI uses, no second pass). `kpui-gpu`'s tests hold it against the Skia renderer
