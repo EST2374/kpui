@@ -81,8 +81,8 @@ data class Message(
     val reactions: List<Reaction> = emptyList(),
     val picture: SamplePicture? = null,
     val file: ChatFile? = null,
-    /** The length of a voice message, in seconds. */
-    val voice: Int? = null,
+    /** Set on a voice message. Where it can be heard, its sound is in [file]. */
+    val voice: Voice? = null,
     val poll: Poll? = null,
     val edited: Boolean = false,
     /** Taken back by its sender: only the place where it stood is left. */
@@ -103,7 +103,7 @@ data class Message(
             unreadable -> "This message can't be read here"
             deleted -> if (mine) "You deleted this message" else "This message was deleted"
             poll != null -> "Poll: ${poll.question}"
-            voice != null -> "Voice message, ${clock(voice)}"
+            voice != null -> "Voice message, ${clock(voice.seconds)}"
             picture != null && text.isEmpty() -> "Picture"
             file != null && text.isEmpty() -> if (file.kind == ChatFile.Kind.Other) file.name else file.kind.label
             else -> text.replace('\n', ' ')

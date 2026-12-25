@@ -125,6 +125,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 ),
                 dev.kpui.Kpui.settings("chat"),
                 place = account.savePlace,
+                sound = dev.kpui.examples.messenger.DesktopChatSound(),
             )
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }

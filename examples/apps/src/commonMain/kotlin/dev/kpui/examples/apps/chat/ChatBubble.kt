@@ -76,11 +76,12 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
         message.picture != null -> pictureBody(message, time, PICTURE_WIDTH * 0.6f, message.picture.label, meta, headed, first, actions) {
             canvas({ absolute(); inset(0.px) }) { paint(message.picture) }
         }
+        // Before the files: its sound is one.
+        message.voice != null -> voiceBody(model, message, time, message.voice, meta, headed, colors, actions != null)
         message.file?.kind == ChatFile.Kind.Picture -> pictureBody(message, time, heightOf(message.file), "Picture", meta, headed, first, actions) {
             chatPicture(model, model.picture(chat.id, message, whole = false))
         }
         message.file != null -> fileBody(model, message, message.file, time, meta, headed, actions)
-        message.voice != null -> voiceBody(model, message, time, message.voice, meta, colors, actions != null)
         message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, headed, actions != null)
         else -> div { textBody(message, time, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
     }
@@ -210,44 +211,63 @@ private fun Div.fileBody(model: ChatModel, message: Message, file: ChatFile, tim
     if (wide) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, time, meta, 2f, actions?.marks.orEmpty()) }
 }
 
-private fun Div.voiceBody(model: ChatModel, message: Message, time: String, seconds: Int, meta: Color, colors: ChatColors, live: Boolean) = div {
-    row(); itemsCenter(); gap(10.px); pl(8.px); pr(PAD.px); py(8.px)
-    val accent = theme.palette.accent
-    val plays = model.playing == message.id
-    val played = if (plays) model.playedMillis else 0
+private fun Div.voiceBody(model: ChatModel, message: Message, time: String, voice: Voice, meta: Color, headed: Boolean, colors: ChatColors, live: Boolean) = div {
+    row(); itemsCenter(); gap(10.px); pl(8.px); pr(PAD.px); pt(if (headed) 4.px else 8.px); pb(8.px)
+    val palette = theme.palette
+    val accent = palette.accent
+    val loaded = model.voice.key == message.id
+    val plays = loaded && model.voice.playing
+    val failed = loaded && model.voice.failed
+    val length = if (loaded && model.voice.duration > 0) model.voice.duration else voice.millis
+    // Once it has played to its end it looks as before.
+    val position = if (loaded && (plays || model.voice.position < length)) model.voice.position else 0L
     div {
         id("play"); size(44.px); roundedFull(); row(); center(); flexNone(); bg(accent)
-        role(Role.Button); label(if (plays) "Stop" else "Play voice message, ${clock(seconds)}")
+        role(Role.Button); label(if (plays) "Stop" else "Play voice message, ${clock(voice.seconds)}")
         if (live) {
             cursorPointer(); focusable(); keepFocus()
-            active { bg(accent.mix(theme.palette.text, 0.16f)) }
+            active { bg(accent.mix(palette.text, 0.16f)) }
             onClick { model.play(message) }
         }
-        icon(if (plays) AppIcons.Pause else AppIcons.Play) { size(20.px); color(theme.palette.onAccent) }
+        icon(if (plays) AppIcons.Pause else AppIcons.Play) { size(20.px); color(palette.onAccent) }
     }
     div {
         col(); gap(3.px)
         val wave = if (message.mine) colors.mineWave else colors.theirsWave
         val seed = message.id.fold(0) { sum, char -> sum * 10 + (char - '0') }
-        canvas({ w(WAVE_WIDTH.px); h(26.px) }) {
-            val step = width / WAVE_BARS
-            val done = if (plays) played / (seconds * 1_000f) * WAVE_BARS else 0f
-            for (i in 0 until WAVE_BARS) {
-                val bar = 4f + loudness(seed, i) * (height - 4f)
-                val x = step * i + step / 2f
-                line(x, (height - bar) / 2f + 1f, x, (height + bar) / 2f - 1f, if (!plays || i < done) accent.takeIf { plays } ?: wave else wave, 2.4f)
+        // A sample has no sound that could say it, and of a real one it is never made up.
+        val loudness = voice.loudness(WAVE_BARS) ?: List(WAVE_BARS) { if (message.file == null) loudness(seed, it) else 0.2f }
+        div {
+            id("wave"); w(WAVE_WIDTH.px); h(26.px)
+            if (live) {
+                role(Role.Slider); label("Position"); valueText(clock((position / 1_000).toInt())); cursorPointer(); keepFocus()
+                fun seek(event: MouseEvent) = model.playFrom(message, event.localPosition.x / event.bounds.width)
+                onMouseDown { if (it.button == MouseButton.Left) seek(it) else it.propagate() }
+                onMouseMove { if (it.isDragging) seek(it) else it.propagate() }
             }
+            canvas({ sizeFull() }) { waves(loudness, if (length > 0) position.toFloat() / length else 0f, accent, wave) }
         }
         div {
             row(); itemsCenter(); gap(8.px)
-            text(clock(if (plays) played / 1_000 else seconds)) { size(11.px); color(meta) }
+            val said = if (failed) "Can't be played" else clock(if (position > 0) (position / 1_000).toInt() else voice.seconds)
+            text(said) { size(11.px); color(meta) }
             spacer()
             div { time(message, time, meta) }
         }
     }
 }
 
-/** How loud a voice message is at its bar [index], 0 to 1: made up, but the same for a message every time. */
+/** A bar for each of [loudness], up to [done] of them in [heard] and the others in [rest]. */
+internal fun PaintScope.waves(loudness: List<Float>, done: Float, heard: Color, rest: Color) {
+    val step = width / loudness.size
+    for ((i, loud) in loudness.withIndex()) {
+        val bar = 4f + loud * (height - 4f)
+        val x = step * i + step / 2f
+        line(x, (height - bar) / 2f + 1f, x, (height + bar) / 2f - 1f, if (i < done * loudness.size) heard else rest, 2.4f)
+    }
+}
+
+/** How loud a sample is at its bar [index], 0 to 1: made up, but the same for a message every time. */
 private fun loudness(seed: Int, index: Int): Float {
     val noise = ((seed * 7919 + index * 104729) * 31 xor (index * 2654435)) ushr 3 and 0xFF
     // Louder in words and quieter between them.

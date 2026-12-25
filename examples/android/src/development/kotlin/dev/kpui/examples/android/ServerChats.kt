@@ -1,5 +1,7 @@
 package dev.kpui.examples.android
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ContentProvider
@@ -7,22 +9,29 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
+import android.media.MediaDataSource
 import android.net.Uri
 import android.os.PowerManager
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.NotificationResponse
 import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.chat.AlertWay
 import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatNotifier
+import dev.kpui.examples.apps.chat.ChatProblem
+import dev.kpui.examples.apps.chat.ChatSound
 import dev.kpui.examples.apps.chat.PhoneAlerts
+import dev.kpui.examples.apps.messages.VoiceListener
+import dev.kpui.examples.apps.messages.VoicePlayer
 import dev.kpui.examples.messenger.AndroidChatStore
 import dev.kpui.examples.messenger.AppLinkBrowser
 import dev.kpui.examples.messenger.MatrixChats
+import dev.kpui.examples.messenger.recordVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
@@ -81,7 +90,35 @@ internal class ServerChats private constructor(private val context: Context) {
     private val tells get() = alerts.state.value.way.let { it != null && it != AlertWay.Off }
 
     /** A model for the screen. The chats stay when it goes. */
-    fun model() = ChatModel(object : ChatBackend by chats { override fun close() {} }, settings, alerts, account.savePlace)
+    fun model() = ChatModel(object : ChatBackend by chats { override fun close() {} }, settings, alerts, account.savePlace, sound)
+
+    private val sound = object : ChatSound {
+        @SuppressLint("MissingPermission")
+        override suspend fun record(): ChatSound.Recording {
+            val asker = activity?.asker ?: throw ChatProblem("Open the chat first.")
+            if (asker.ask(PermissionRequest(listOf(MICROPHONE)))[MICROPHONE] != PermissionState.Granted) {
+                throw ChatProblem("Without the microphone nothing can be recorded. Android's settings for this app can allow it.")
+            }
+            return recordVoice(context)
+        }
+
+        // From memory: a file would be there for others to find.
+        override fun player(bytes: ByteArray, type: String?, listener: VoiceListener): VoicePlayer =
+            AndroidVoice(context, listener) { setDataSource(HeldSound(bytes)) }
+    }
+
+    private class HeldSound(private val bytes: ByteArray) : MediaDataSource() {
+        override fun getSize(): Long = bytes.size.toLong()
+
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position >= bytes.size) return -1
+            val count = minOf(size.toLong(), bytes.size - position).toInt()
+            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+            return count
+        }
+
+        override fun close() {}
+    }
 
     // -----------------------------------------------------------------------------------------
     // Who needs what is new as it comes
@@ -208,6 +245,7 @@ internal class ServerChats private constructor(private val context: Context) {
         }
 
         private const val SETTINGS = "chat"
+        private const val MICROPHONE = Manifest.permission.RECORD_AUDIO
     }
 }
 

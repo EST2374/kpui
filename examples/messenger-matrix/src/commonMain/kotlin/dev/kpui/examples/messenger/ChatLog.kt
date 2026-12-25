@@ -164,7 +164,7 @@ internal class ChatLog {
             if (content !is RoomMessageEventContent && content !is PollStart || content.relatesTo is RelatesTo.Replace) continue
             messages += Message(
                 waiting.eventId?.full ?: waiting.transactionId, if (content is RoomMessageEventContent) words(content, me, person) else "", mine = true,
-                at = waiting.createdAt.toEpochMilliseconds(), file = (content as? RoomMessageEventContent)?.let(::file), poll = (content as? PollStart)?.shown(me, emptyMap(), ended = false),
+                at = waiting.createdAt.toEpochMilliseconds(), file = (content as? RoomMessageEventContent)?.let(::file), voice = (content as? RoomMessageEventContent)?.let(::voiceOf), poll = (content as? PollStart)?.shown(me, emptyMap(), ended = false),
                 state = if (waiting.sendError != null) MessageState.Failed else if (waiting.sentAt != null) MessageState.Sent else MessageState.Sending,
                 replyTo = content.relatesTo?.replyTo?.eventId?.full,
             )
@@ -210,7 +210,7 @@ internal class ChatLog {
                 content is RoomMessageEventContent.VerificationRequest -> null
                 deleted -> Message(id, "", mine, at, deleted = true)
                 else -> Message(
-                    id, words(edit as? RoomMessageEventContent ?: content, event.sender, person), mine, at, file = file(content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null,
+                    id, words(edit as? RoomMessageEventContent ?: content, event.sender, person), mine, at, file = file(content), voice = voiceOf(content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null,
                 )
             }
             content is PollStart -> when {

@@ -561,7 +561,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             sending.withLock {
                 client.room.sendMessage(RoomId(chatId)) {
                     message.replyTo?.let { reply(EventId(it), null) }
-                    if (poll != null) content(PollStart(poll)) else if (file == null) text(message.text) else with(files) { put(file, message.text) }
+                    if (poll != null) content(PollStart(poll)) else if (file == null) text(message.text) else with(files) { put(file, message.text, message.voice) }
                 }
             }
         }

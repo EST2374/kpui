@@ -251,7 +251,7 @@ data class ChatState(
     val offline: Boolean = false,
     /** What the user has to do before the chats can be here, in words, such as closing another window with them. */
     val waitsFor: String? = null,
-    /** Whether voice messages and the samples' pictures can be sent, besides words, files and polls. */
+    /** Whether these are the samples, which have pictures of their own to send, and voice messages without a sound. */
     val sendsMore: Boolean = true,
     /** Everybody this device talks to for the chats. */
     val contacted: List<Contacted> = emptyList(),
@@ -335,8 +335,8 @@ class NewMessage(
     val replyTo: String? = null,
     val picture: SamplePicture? = null,
     val file: ReadyFile? = null,
-    /** The length of a voice message, in seconds. */
-    val voice: Int? = null,
+    /** Set on a voice message, whose sound is in [file]. */
+    val voice: Voice? = null,
     val poll: Poll? = null,
     val forwarded: Boolean = false,
 )

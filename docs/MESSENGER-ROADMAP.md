@@ -34,7 +34,7 @@ in the example.
 - [x] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
 - [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
-- [ ] C13 Voice messages and polls · Depends on: C4, C7
+- [x] C13 Voice messages and polls · Depends on: C4, C7
 - [ ] C14 The messenger as a web page · Depends on: C1, C2, C4, C5
 
 Work order: C1 needs nothing new and comes first. C2 and C3 make the app real. C4 comes before
@@ -196,7 +196,7 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
   the ticks. It is a virtual list, and asks for older messages before the user gets to the first one
   that is here (`ChatBackend.loadOlder`); what is on the screen stays where it is.
 - Answers, emoji, edits and deletions go both ways already, since the view had them; pictures and
-  files since C7, polls since C13. Voice messages can't be recorded and sent yet (C13).
+  files since C7, polls and voice messages since C13.
 - Typing goes both ways if the user turns it on, and ends when the last key is a while ago. Read
   receipts are sent when a message is seen, private ones when the user doesn't want to tell.
   Nobody is told that the user is online.
@@ -490,8 +490,17 @@ away.
 
 ### C13 · Voice messages and polls
 
-Polls are done, voice messages are not; on sample data the look has both.
+Built: `ChatSound` in `examples/apps`, `VoiceEvents`, `VoiceRecording`, `OpusSound` and `Polls` in
+`examples/messenger-matrix`.
 
+- **Voice messages** are Opus in an Ogg file, a minute some 180 KB, and encrypted like every file. How
+  long one is and how loud over that time goes with it, so its bubble shows that before the sound is
+  here. The microphone is held only while the bar with the time stands there; leaving the chat throws
+  the recording away, and on a phone, leaving the app stops it and keeps it.
+- Element marks a voice message in the form of an older draft (MSC3245, `org.matrix.msc3245.voice` in a
+  sound), and so does this. Trixnity drops the marks, so `VoiceSerializer` keeps them.
+- One encoder for Android and the desktop: Concentus, Opus in Java. The JVM has none and Android one only
+  since 10. The desktop plays with it too and through Java's own sound; Android has a player.
 - **Polls** are the events that Element and others send (MSC3381, `org.matrix.msc3381.poll.*`): the
   proposal allows the plain `m.poll.*` only in rooms with extensible events, which do not exist yet.
   Trixnity does not know them, so `Polls.kt` reads and writes them, and `ChatLog` counts the votes:
@@ -501,13 +510,13 @@ Polls are done, voice messages are not; on sample data the look has both.
   that offer it. A group's chat says who ended which poll.
 - Polls from other messengers may take several answers of one person, or keep the votes to
   themselves until the end; both work, and can't be chosen here when asking.
-- `PollsTest` holds the proposal's own examples, `ServerPollsTest` lets three people vote in an
-  encrypted group and one send what another messenger sends.
+- `VoiceTest` checks the sound with ffmpeg's Opus on both ends, `ServerVoiceTest` sends some from one
+  account to another. `PollsTest` holds the proposal's own examples, `ServerPollsTest` lets three people
+  vote in an encrypted group. Both servers' tests also send what another messenger sends.
 - Left:
-  - **Voice messages**: recorded on the device (Android's `MediaRecorder`, Opus), sent as encrypted
-    media with their length and waveform (`org.matrix.msc3245.voice`), and played in the bubble. On
-    sample data the recording is only counted, not heard. The framework has no microphone yet: that
-    is an item of its own, for Android and the desktop.
+  - The desktop plays Opus only. What else calls itself a voice message can be saved.
+  - Whoever sent a voice message does not see whether it was heard, and one after the other has to be
+    started by hand.
   - A vote that this device can't open is not counted, and nobody is told that one is missing.
 - Check: record on the phone, listen on the desktop. Vote from two accounts.
 

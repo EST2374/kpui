@@ -255,9 +255,13 @@ class ChatView(
             }
             last != null -> {
                 if (last.mine && !last.deleted) ticks(last, palette.textMuted)
-                if (last.voice != null) icon(AppIcons.Mic) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
-                val pictured = last.picture != null || last.file?.kind == ChatFile.Kind.Picture
-                if (pictured || last.file != null) icon(if (pictured) AppIcons.Photo else ChatIcons.File) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                val carries = when {
+                    last.voice != null -> AppIcons.Mic
+                    last.picture != null || last.file?.kind == ChatFile.Kind.Picture -> AppIcons.Photo
+                    last.file != null -> ChatIcons.File
+                    else -> null
+                }
+                if (carries != null) icon(carries) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
                 text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
             }

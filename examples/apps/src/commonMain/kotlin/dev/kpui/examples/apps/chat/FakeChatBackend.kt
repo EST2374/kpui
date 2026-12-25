@@ -395,7 +395,7 @@ internal fun sampleChats(): List<Chat> {
         reactions: List<Reaction> = emptyList(), picture: SamplePicture? = null, voice: Int? = null, poll: Poll? = null,
     ) = Message(
         "${id++}", text, mine, sampleTime(time, days), MessageState.Read, sender = sender, replyTo = replyTo, reactions = reactions,
-        picture = picture, voice = voice, poll = poll,
+        picture = picture, voice = voice?.let { Voice(it * 1_000L) }, poll = poll,
     )
 
     return with(SamplePeople) {

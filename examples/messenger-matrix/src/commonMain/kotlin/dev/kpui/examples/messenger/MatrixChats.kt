@@ -177,7 +177,6 @@ class MatrixChats(
             me = Person(session.name, hueOf(session.userId), session.userId, session.picture),
             server = session.server,
             chatsKnown = false,
-            // Voice messages come with C13.
             sendsMore = false,
             contacted = contacted(session),
         )
@@ -292,6 +291,7 @@ class MatrixChats(
             // Kpui.images keeps what is shown; the files would stay in memory a second time.
             cacheExpireDurations = cacheExpireDurations.copy(media = Duration.ZERO)
             modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("polls")) { pollEvents } } }
+            modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("voice")) { voiceEvents } } }
         }
         client.onSuccess { return it }
         val e = client.exceptionOrNull()!!
