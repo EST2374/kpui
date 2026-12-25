@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.messages.MemoryBlockedNumbers
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesScreen
 import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.messages.SEARCH_DELAY_MILLIS
 import dev.kpui.examples.apps.messages.SampleMessages
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -167,6 +168,8 @@ class MessagesSideBySideTest {
         val (window, model) = open(1280, 800)
         window.press("message-search")
         window.window.textInput("battery")
+        window.advance(0)
+        window.advance(SEARCH_DELAY_MILLIS)
         window.settle()
         val hit = model.hits.single()
         window.press("hit-${hit.messageId}")
