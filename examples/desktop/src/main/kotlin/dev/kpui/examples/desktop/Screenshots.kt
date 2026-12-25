@@ -773,6 +773,13 @@ private fun appShots(shot: Shot) {
         window.click("record")
         window.advance(7_300)
     }
+    phone("chat-phone-answer", ThemeMode.Light) { window, model ->
+        model.select("1")
+        window.renderPng()
+        val at = window.boundsOf("9").center
+        window.window.touchDown(1, at.x, at.y, 1_000)
+        window.window.touchMove(1, at.x + 70f, at.y, 1_200)
+    }
     phone("chat-phone-poll-new", ThemeMode.Dark) { window, model ->
         model.select("2")
         window.renderPng()

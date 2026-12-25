@@ -38,6 +38,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private var words by state("")
     private var hit by state(0)
 
+    // The message a finger pulls to the right to answer it, or pulled last, and how far.
+    private var pulled by state<String?>(null)
+    private var pulling by state(false)
+    private var pull by state(0f)
+
     // The message a jump led to, ringed for a moment.
     private var found by state<String?>(null)
     private var finding: Job? = null
@@ -274,18 +279,58 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun ParentElement.messageRow(chat: Chat, message: Message, first: Boolean, last: Boolean, actions: BubbleActions) = div {
         id("row-${message.id}")
-        row(); itemsEnd(); gap(8.px); flexNone(); mt(if (first) 8.px else 3.px)
+        relative(); row(); itemsEnd(); gap(8.px); flexNone(); mt(if (first) 8.px else 3.px)
         if (message.mine) justifyEnd()
+        if (canAnswer(chat, message)) onDrag(DragAxis.Horizontal) { pulled(message, it) }
+        // It follows the finger, and glides back once that lifts.
+        val moved = pulled == message.id
+        val millis = if (pulling) 0 else PULL_MILLIS
+        if (moved) animate(pull, millis) { x -> translate(x.px, 0.px) }
+        if (moved && !message.mine) answerSign(millis)
         if (chat.group && !message.mine) {
             // Beside the last of a run stands whose it is; the others keep the room.
             val sender = message.sender
             div { w(28.px); h(28.px); flexNone(); if (last && sender != null) face(model, sender, 28f) }
         }
         div {
-            col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
+            relative(); col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
+            if (moved && message.mine) answerSign(millis)
             bubble(model, chat, message, first, actions).maxW(Fraction(1f))
             if (message.reactions.isNotEmpty()) reactions(model, chat, message)
             if (message.state == MessageState.Failed) notSent(model, chat, message)
+        }
+    }
+
+    /** Whether the user can answer [message]: not in a chat that is closed to them, nor what the others don't have yet. */
+    private fun canAnswer(chat: Chat, message: Message): Boolean =
+        message.isOut && !message.deleted && !message.unreadable && chat.closed == null && !model.recording
+
+    private fun answer(message: Message) {
+        model.replyTo(message.id)
+        composer.focus()
+    }
+
+    /** A finger pulls [message] to the right; far enough, and it is answered when the finger lifts. */
+    private fun pulled(message: Message, drag: DragEvent) {
+        // A mouse has the menu, and a finger that rested first has it open already.
+        if (drag.pointer == PointerKind.Mouse || drag.phase == GesturePhase.Start && menuOn != null) return drag.propagate()
+        val far = drag.movedX.coerceAtLeast(0f)
+        pulled = message.id
+        pulling = drag.phase != GesturePhase.End
+        // Past the point where it counts it gives way less and less.
+        pull = if (!pulling) 0f else if (far <= PULL_FAR) far else PULL_FAR + (far - PULL_FAR) / 4f
+        if (!pulling && !drag.cancelled && far >= PULL_FAR) answer(message)
+    }
+
+    /** What comes out from under a message that is pulled aside; it takes on colour once lifting the finger answers. */
+    private fun ParentElement.answerSign(millis: Int) = div {
+        val palette = theme.palette
+        val counts = pull >= PULL_FAR
+        id("answer-sign"); absolute(); left((-SIGN_WIDTH - 10).px); top(0.px); bottom(0.px); w(SIGN_WIDTH.px); row(); center()
+        animate(pull, millis) { x -> opacity((x / PULL_FAR).coerceIn(0f, 1f)) }
+        div {
+            size(SIGN_WIDTH.px); center(); control(SIGN_WIDTH / 2f); bg(if (counts) palette.accent else ChatColors.of(theme).quiet)
+            icon(ChatIcons.Reply) { size(18.px); stroke(1.9f); color(if (counts) palette.onAccent else palette.text) }
         }
     }
 
@@ -590,7 +635,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // What the others don't have yet, nobody can answer or change; it can be sent again or dropped.
         val failed = message.state == MessageState.Failed
         if (failed) add(Entry("again", "Try again", AppIcons.Send) { model.retry(chat.id, message.id) })
-        if (message.isOut) add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
+        if (canAnswer(chat, message)) add(Entry("reply", "Reply", ChatIcons.Reply) { answer(message) })
         if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
         if (message.file != null && message.isOut && model.saves) add(Entry("save", "Save", ChatIcons.Save) { model.save(chat.id, message, it) })
         if (message.file == null || message.isOut) add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
@@ -717,6 +762,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
         /** How long the message a jump led to stays ringed. */
         const val FOUND_MILLIS = 1_600L
         const val MOST_ANSWERS = 6
+
+        /** How far a message is pulled aside before lifting the finger answers it, and how long it takes back. */
+        const val PULL_FAR = 56f
+        const val PULL_MILLIS = 180
+        const val SIGN_WIDTH = 34f
 
         /** From one bar of a recording's loudness to the next. */
         const val WAVE_STEP = 6f

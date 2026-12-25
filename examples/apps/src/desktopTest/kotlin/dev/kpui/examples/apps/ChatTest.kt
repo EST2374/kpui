@@ -150,6 +150,63 @@ class ChatTest {
     }
 
     @Test
+    fun aMessagePulledToTheRightIsAnswered() {
+        val window = openChat("1")
+        val before = window.boundsOf("9")
+        window.drag("9", 90f, 4f)
+        assertEquals("9", model.replyingTo)
+        window.renderPng()
+        assertTrue(window.shows("Reply to Maya"))
+        assertFalse(window.shows("Forward"), "it is no long press")
+        assertEquals(before.x, window.boundsOf("9").x, "it is back where it was")
+        // The composer has the focus, as after the menu's entry.
+        window.window.textInput("Yes, at ten")
+        window.click("send")
+        assertEquals("9", chat("1").messages.last().replyTo)
+        window.renderPng()
+
+        // The user's own can be answered too, and are pulled the same way.
+        val mine = chat("1").messages.last { it.mine && it.isOut && it.voice == null && window.has(it.id) }.id
+        window.drag(mine, 90f, 0f)
+        assertEquals(mine, model.replyingTo)
+    }
+
+    @Test
+    fun aMessagePulledTooLittleOrAnotherWayIsNotAnswered() {
+        val window = openChat("1")
+        window.drag("9", 40f, 0f)
+        window.drag("9", -90f, 0f)
+        assertNull(model.replyingTo)
+        // Pulled far and brought back again.
+        val at = window.boundsOf("9").center
+        window.window.touchDown(1, at.x, at.y, 900_000)
+        window.window.touchMove(1, at.x + 90f, at.y, 900_100)
+        window.renderPng()
+        assertTrue(window.boundsOf("9").center.x > at.x + 50f, "it follows the finger")
+        window.window.touchMove(1, at.x + 10f, at.y, 900_200)
+        window.window.touchUp(1, at.x + 10f, at.y, 900_300)
+        assertNull(model.replyingTo)
+        // A mouse has the menu, and may mark something one day.
+        window.window.mouseDown(at.x, at.y)
+        window.window.mouseMove(at.x + 90f, at.y)
+        window.window.mouseUp(at.x + 90f, at.y)
+        assertNull(model.replyingTo)
+        // A finger that rested has opened the menu; where it goes from there answers nothing.
+        window.window.touchDown(1, at.x, at.y, 910_000)
+        window.advance(700)
+        window.renderPng()
+        assertTrue(window.shows("Forward"))
+        window.window.touchMove(1, at.x + 90f, at.y, 910_800)
+        window.window.touchUp(1, at.x + 90f, at.y, 910_900)
+        assertNull(model.replyingTo)
+        window.window.keyDown(Keys.Escape)
+        window.renderPng()
+        // Up and down is the list's, however far aside it ends.
+        window.drag("9", 90f, 150f)
+        assertNull(model.replyingTo)
+    }
+
+    @Test
     fun aTapOnAQuoteLeadsToItsMessage() {
         val window = open(390, 480)
         model.select("1")
@@ -638,6 +695,8 @@ class ChatTest {
         assertEquals(MessageState.Failed, sent().state)
         assertTrue(window.shows("Not sent."))
         assertEquals("On my way", model.chats.first().messages.last().text, "nobody answers what they don't have")
+        window.drag(sent().id, 90f, 0f)
+        assertNull(model.replyingTo, "nor does the user answer it")
 
         // Still without a way out, then with one.
         window.clickText("Try again")
@@ -875,6 +934,8 @@ class ChatTest {
         window.renderPng()
         assertTrue(window.shows("This chat can't be read here yet."))
         assertFalse(window.has("composer-1"), "nothing can be written")
+        window.drag("m200", 90f, 0f)
+        assertNull(model.replyingTo, "so nothing can be answered")
     }
 
     @Test

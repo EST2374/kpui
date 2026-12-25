@@ -27,7 +27,7 @@ in the example.
 - [x] C3 Rooms and the timeline · Depends on: C2
 - [x] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
 - [x] C5 Local store and offline use · Depends on: C3
-- [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
+- [x] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [x] C7 Pictures and files · Depends on: C3, K5
 - [x] C8 Notifications without Google · Depends on: C3, K6
 - [x] C9 Groups, invites and profiles · Depends on: C3
@@ -277,12 +277,20 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
 
 ### C6 · Replies, reactions, edits and deletion
 
+Built: `ChatConversation` and `ChatBubble` in `examples/apps`, `ChatLog` in
+`examples/messenger-matrix`.
+
 - A long press (touch) or right click (mouse) on a message opens its menu (A2): reply, react,
-  copy, edit and delete (own messages), forward. On the phone, swiping a message to the right
-  replies (I4).
+  copy, forward, and for the user's own edit and delete.
+- **A finger that pulls a message to the right answers it**, from anywhere in its row. The message
+  follows the finger, the sign beside it takes on colour once lifting the finger counts, and pulled
+  back again nothing happens. The list still scrolls up and down, a mouse has the menu, and on the
+  bars of a voice message the finger still moves through the recording.
+- Only what the others have can be answered, and not in a chat that is closed to the user.
 - Replies quote the original above the bubble and jump to it when tapped. Reactions show under
-  the bubble with counts. Edited messages say "edited". Deleted ones leave "Message deleted".
-- Check: every action on the desktop and on the phone, seen from the other side.
+  the bubble with counts. Edited messages say "edited". Deleted ones leave "This message was deleted".
+- Check: every action by finger and mouse (`ChatTest`), and seen from the other side
+  (`ServerChatsTest`).
 
 ### C7 · Pictures and files
 
