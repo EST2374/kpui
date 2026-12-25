@@ -1390,6 +1390,7 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val NOW = 90
     private const val MANY_MESSAGES = 150
     private const val EVERY_MESSAGE = 175
     private const val EVERY_SENTENCE = 200
@@ -1512,6 +1513,42 @@ object EverydayWords {
     // stroke for "sie" was mostly taken for "die" otherwise.
     private val germanEverySentence = listOf("ich", "du", "sie", "wir", "er", "es")
 
+    // What came up since the list was made (2014), and what is said in Austria: known and offered, but
+    // behind the usual words. Not here: what is mostly a slip of one of those ("haten", "sus").
+    private val germanNow = (
+        // Doing things with a phone or a computer.
+        "checke checkst checkt checken gecheckt cancle cancelt canceln gecancelt code codest codet coden gecodet merge mergen gemergt " +
+            "committen committet pushe pushen gepusht pullen gepullt deploye deployen deployt debugge debuggen gedebuggt refactoren patchen gepatcht " +
+            "hosten gehostet reposten repostet like likst likt disliken gedisliket zocke zockst zockt game gamest gamen gegamt chille chillst chillt " +
+            "chillen gechillt chillig cringe flexen geflext roaste roasten geroastet triggere triggert triggern getriggert ghoste ghostet ghosten geghostet shippen " +
+            "crushen simpen faken gefakt mobben mobbt gemobbt google googelst googelt snappen gesnappt whatsappen screenshotten update updaten " +
+            "updatet geupdatet downloade downloaden downgeloadet gedownloadet uploade uploaden upgeloadet geuploadet runtergeladen raufgeladen raufladen deinstalliert " +
+            "deinstalliere neustarten neugestartet entsperre entsperrt entsperren einloggen eingeloggt ausloggen ausgeloggt deabonnieren entfolgen " +
+            "stummschalten stummgeschaltet swipen geswipt scrolle scrollst scrollen gescrollt spoilern gespoilert joggen gejoggt bouldern gebouldert " +
+            // Names.
+            "TikTok TikToks Insta YouTube YouTuber YouTuberin Reddit Discord Twitch Netflix Spotify ChatGPT Claude Gemini GitHub GitLab Kotlin AirPods " +
+            "Billa Bipa Hofer MediaMarkt Willhaben Zalando Shein Temu Vinted Klarna PayPal Airbnb Almdudler Aperol Railjet Moodle WebUntis Untis " +
+            "KI KIs Alexa Siri iPhone iPad MacBook " +
+            // Things.
+            "Streamer Streamerin Gamer Follower Abos Powerbank Handyhülle Displayschutz Bildschirmfoto Videocall Videoanruf Gruppenchat Memes Meme Reel Reels " +
+            "Playlist Trailer Deadline Workflow Token Tokens Prompt Prompts Branch Branches Commit Commits Release Releases Bug Bugs Feature Features Thread Threads " +
+            "Flugmodus Dunkelmodus Ladestation Smartwatch Laptoptasche Jetlag Proteinshake Workout Gym Hoodie Hoodies Leggings Smoothie Bubbletea " +
+            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush " +
+            // School, and the way there.
+            "Schulübung Hausübungen Hü Hüs Schularbeit Schularbeiten Matura Maturant Maturantin Maturanten HTL HAK Klassenvorstand Klassensprecher " +
+            "Klassensprecherin Supplierstunde Supplierstunden Supplierung supplieren suppliert Freistunde Freistunden Pausenhof Turnsaal Turnstunde Religionsstunde " +
+            "Mathestunde Englischstunde Deutschstunde Nachzipf Laptopklasse Projektwoche Skikurs Schikurs Sportwoche Wandertag Elternsprechtag " +
+            "Öffi Öffis Klimaticket Jugendticket Anschlusszug Schienenersatzverkehr Mopedschein Bankomatkarte Erlagschein " +
+            // Food and feasts.
+            "Erdäpfel Erdäpfelsalat Erdäpfelpüree Paradeiser Schlagobers Obers Topfen Topfenstrudel Apfelstrudel Marille Marillen Marillenknödel Ribisel Ribiseln Karfiol " +
+            "Fisolen Melanzani Eierschwammerl Schwammerl Palatschinke Palatschinken Kaiserschmarrn Germknödel Leberkäse Leberkäsesemmel Leberkässemmel Käsekrainer " +
+            "Langos Schweinsbraten Backhendl Grillhendl Hendl Faschiertes faschierte faschierten Kasnocken Kasspatzen Tafelspitz Krapfen Kipferl Vanillekipferl " +
+            "Lebkuchen Punsch Glühwein Raclette Krügerl Seidl Spritzer Eistee Krampus Christkind Christkindl Christkindlmarkt Adventkalender Adventkranz " +
+            // How it is said there.
+            "eh oida heast bissi bisserl gscheit gscheid deppert urfad urcool urgut fesch leiwand sudern tschick grantig hatschen gehatscht latschen gelatscht " +
+            "hackeln raunzen schifahren skifahren rodeln schifoan pfiat griaß servas bussal bissal daham heuriger Heuriger Heurigen"
+        ).split(' ').distinct()
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
             "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
@@ -1520,6 +1557,6 @@ object EverydayWords {
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
-            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY }
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY } + germanNow.map { it to NOW }
         else (english + englishTalk).map { it to FREQUENCY }
 }

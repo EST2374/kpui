@@ -2880,6 +2880,11 @@ among what replaces Samsung's apps; this builds it.
   strip twice as long (0.7 ms), both away from the key itself. Words of the other language are not kept as the user's own. A switch in the
   settings turns it off; it is off from the start only where both the phone and the keyboard are English.
   The second list takes 5 MB on an Android 12 emulator. `TwoLanguagesTest`. Not tried on a phone.
+- **Words of now, and of Austria** (2026-12-25, sprint 8). LatinIME's list is of 2014 and of Germany: of 440 words of phones, school,
+  shops and food it lacked 160, and typed right "gecheckt" became "gescheckt", "gehostet" "gekostet" and "Billa" "Villa". Some 370 are
+  added (`EverydayWords`), less usual than what was there, so that they come after it. 3 of the 440 are changed now instead of 20, all
+  three slips of far more usual words ("haten" for "hatten"). In the messages above that mix both languages 3.7 % come out wrong instead
+  of 4.8, and in the German ones as many as before. `WordListTest`.
 
 ### W11 · Log viewer and database client
 
