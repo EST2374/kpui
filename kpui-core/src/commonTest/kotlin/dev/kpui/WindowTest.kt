@@ -4124,6 +4124,45 @@ class WindowTest {
     }
 
     @Test
+    fun aCalmScreenRefreshesAsSeldomAsThePictureAllows() {
+        val phone = floatArrayOf(120f, 96f, 60f, 48f, 30f, 24f, 10f)
+        fun rate(millis: Long, rates: FloatArray = phone) = calmRefreshRate(millis * 1_000_000L, rates)
+        assertEquals(listOf(30f, 60f, 48f, 48f, 48f), listOf(33L, 50L, 41L, 42L, 83L).map(::rate))
+        assertEquals(60f, rate(33, floatArrayOf(60f, 90f, 120f)))
+        assertEquals(59.94f, rate(33, floatArrayOf(119.88f, 59.94f)), "a screen that is a little off")
+        assertEquals(0f, rate(41, floatArrayOf(60f, 120f)), "24 a second need the fast one")
+        assertEquals(0f, rate(33, floatArrayOf(60f)), "nothing slower to ask for")
+        assertEquals(0f, rate(0))
+    }
+
+    @Test
+    fun aScreenIsCalmOnceOnlyASlowCanvasMovedForAWhile() {
+        val calm = CalmScreen()
+        var now = 0L
+        fun frames(count: Int, pace: Long = 33L, touched: Boolean = false): Long {
+            repeat(count) {
+                now += if (pace == 0L) 8L else pace
+                val before = calm.paceNanos
+                assertEquals(calm.frame(pace * 1_000_000L, now * 1_000_000L, touched), calm.paceNanos != before)
+            }
+            return calm.paceNanos / 1_000_000L
+        }
+        assertEquals(0L, frames(20), "not at once")
+        assertEquals(33L, frames(20))
+        assertEquals(33L, frames(1, pace = 0L), "a clock shows its next minute")
+        assertEquals(33L, frames(1))
+        assertEquals(0L, frames(2, pace = 0L), "something moves")
+        assertEquals(0L, frames(20))
+        assertEquals(33L, frames(20))
+        assertEquals(0L, frames(1, touched = true))
+        assertEquals(0L, frames(60, touched = true), "a finger that rests")
+        assertEquals(33L, frames(40))
+        assertTrue(calm.stop())
+        assertFalse(calm.stop())
+        assertEquals(0L, frames(20))
+    }
+
+    @Test
     fun aCanvasThatMovesByItselfDoesNotHaveTheSemanticsBuiltAgain() {
         // A screen reader is told about the frame after each one while a host listens. A sky of
         // drifting clouds paints 24 frames a second in which nothing it could be told changes.

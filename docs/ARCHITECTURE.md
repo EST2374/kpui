@@ -1388,6 +1388,14 @@ screen than 60 Hz to look even, and is left to the system. Android drops the wis
 second after the last frame that had it, so an animation that begins without a touch may run
 that long at the lower rate; a touch makes the screen fast at once.
 
+Some phones pass over a view's wish (Samsung's One UI 9 does). So a view that fills its window
+and holds no Android view asks a second way (`CalmScreen`, Android 12 and later): once only slow
+canvases have moved for a second, the window's `preferredRefreshRate` becomes the slowest rate
+from 30 Hz up that shows each of their pictures equally long and that the screen reaches without
+going dark: 30 Hz for 30 pictures a second, 48 Hz for 24. The system takes that literally, so the
+wish goes as soon as a finger comes down, a second frame in a row is drawn for something else, or
+the window loses the focus. An app that sets a rate for its window itself keeps it.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
