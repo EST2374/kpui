@@ -2269,6 +2269,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   settings (`SavedRoutes`), their ways to two metres. Four cases in `RoutesTest`, screenshots
   `maps-saved-routes` and `maps-saved-offline-dark`. Left: saving an
   area without a route.
+- **A route calls its trains what the platform's signs say.** The ICE 276 from Frankfurt to
+  Berlin was a "12" in a route and every night train an "NJ": the timetable's name for the
+  route, not the train. Routes take MOTIS's name for display now, as the departures did, and a
+  British operator's internal code ("GN004500") is no name at all. A case in `RoutesTest`.
+- **A route's stops show what leaves them.** A tap on a stop in a route's details, one between
+  two others included, opens its departures from the time the route is there: what else goes
+  from a change, or after a line that was missed. The arrow and back return to the route as it
+  was, without asking for it again. Not during a journey, whose map follows the phone. A case
+  in `RoutesTest`, screenshot `maps-route-stop`.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name

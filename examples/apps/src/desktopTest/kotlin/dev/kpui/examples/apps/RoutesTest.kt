@@ -222,6 +222,26 @@ class RoutesTest {
     }
 
     @Test
+    fun aTrainIsCalledWhatTheSignsAtThePlatformSay() {
+        // As Transitous names them: the route's short name, the name for display, the run's own.
+        fun line(short: String, display: String, run: String): String? {
+            val end = """"name":"A","lat":50.1,"lon":8.6"""
+            val leg = """{"mode":"HIGHSPEED_RAIL","from":{$end},"to":{$end},"startTime":"2026-12-21T20:00:00Z","endTime":"2026-12-21T21:00:00Z",""" +
+                """"routeShortName":"$short","displayName":"$display","tripShortName":"$run"}"""
+            val ride = Transitous.read("""{"itineraries":[{"legs":[$leg]}],"direct":[]}""").transit.single()
+            // A kept journey calls it the same.
+            assertEquals(ride.rides.single().line, Transitous.itinerary(Json.parse(Json.write(Transitous.write(ride))))!!.rides.single().line)
+            return ride.rides.single().line
+        }
+        assertEquals("ICE 276", line("12", "ICE 276", "ICE 276"))
+        assertEquals("NJ 468", line("NJ", "NJ 468", "NJ 468"))
+        assertEquals("OUIGO 7805", line("", "OUIGO 7805", "7805"))
+        assertEquals("RE5", line("RE5", "RE5 (79404)", "079404"))
+        assertEquals("IC1", line("IC1", "IC1", "732"))
+        assertNull(line("", "GN004500", "GN004500"), "a code, said by nobody")
+    }
+
+    @Test
     fun whatIsNotAnAnswerSaysSo() {
         assertFailsWith<RouteException> { Transitous.read("<html>busy</html>") }
         assertFailsWith<RouteException> { Transitous.read("{\"error\":\"x\"}") }
@@ -427,7 +447,7 @@ class RoutesTest {
         assertEquals(0, directions.chosen)
         val read = window.window.semantics().nodes.map { it.label }
         assertTrue("Tram 1 to Central Station" in read, "$read")
-        assertTrue("${directions.clockTime(offered.rides[0].start)}, 3 min late, Element Avenue 1, platform 1" in read, "$read")
+        assertTrue("${directions.clockTime(offered.rides[0].start)}, 3 min late, Element Avenue 1, platform 1, show its departures" in read, "$read")
         assertTrue(window.shows("Platform 1"))
         assertTrue(window.shows("→ Central Station") || window.shows("→ Lighthouse"))
         assertTrue(window.shows("Null Island Transport"))
@@ -1051,6 +1071,57 @@ class RoutesTest {
         val box = model.directions.options[0].box!!
         val west = model.camera.offsetX(GeoPoint(box.south, box.west))
         assertTrue(west > -550f + 404f, "west $west")
+    }
+
+    @Test
+    fun aStopOfARouteShowsWhatLeavesItWhenTheRouteIsThere() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-1")
+        window.settle()
+        val route = model.directions.shown!!
+        val camera = model.camera
+        val change = route.rides.first()
+
+        // The start is no stop, the change is one; a screen reader hears that it opens.
+        assertTrue(window.window.semantics().dump().contains("${change.to.name}, platform ${change.to.track}, show its departures"), window.window.semantics().dump())
+        window.click("stop-1-to")
+        window.answered()
+        assertFalse(model.directions.open)
+        assertEquals(change.to.name, model.place?.name)
+        val asked = server.departuresAsked.single()
+        val time = java.net.URLEncoder.encode(Instant.ofEpochMilli(change.end).toString(), "UTF-8")
+        assertTrue("time=$time" in asked, "$asked at $time")
+        assertTrue(window.find { it.text?.startsWith("Departures from ${clock(change.end)}, as of ${clock(now)}") == true }.isNotEmpty())
+        assertTrue(model.departures.coming.isNotEmpty() && model.departures.coming.all { it.time >= change.end - 60_000L })
+
+        // Back leads to the route as it was, by the arrow and by the phone's own gesture.
+        assertTrue(window.find { it.key == "place-close" }.isEmpty())
+        window.click("route-return")
+        window.settle()
+        assertTrue(model.directions.open)
+        assertSame(route, model.directions.shown)
+        assertEquals(1, model.directions.chosen)
+        assertNull(model.place)
+        assertEquals(camera, model.camera)
+        window.click("stop-1-from")
+        window.answered()
+        assertEquals(change.from.name, model.place?.name)
+        assertTrue(model.back())
+        window.settle()
+        assertEquals(1, model.directions.chosen)
+        assertEquals(1, server.plansAsked.size, "the route is not asked for again")
+
+        // Whoever looks for another place from there is done with the route.
+        window.click("stop-1-to")
+        window.answered()
+        model.openSearch()
+        model.closeSearch()
+        model.closePlace()
+        window.settle()
+        assertFalse(model.directions.open)
     }
 
     // -----------------------------------------------------------------------------------------
