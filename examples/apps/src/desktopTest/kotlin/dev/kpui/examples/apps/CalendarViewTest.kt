@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.Picking
 import dev.kpui.examples.apps.calendar.RecordedCalendarPlatform
+import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.ClockModel
@@ -242,6 +243,54 @@ class CalendarViewTest {
         window.tap("confirm-delete")
         window.slide()
         assertEquals(CalendarScreen.Pages, model.nav.top)
+    }
+
+    @Test
+    fun backClosesTheOpenPickerBeforeTheEvent() {
+        val window = window()
+        window.click("new-event")
+        window.slide()
+        for (value in listOf("edit-start-day", "edit-start-time", "edit-end-day", "edit-end-time")) {
+            window.tap(value)
+            assertNotNull(model.editor?.picking, value)
+            assertTrue(window.window.back())
+            window.slide()
+            assertNull(model.editor?.picking, value)
+            assertEquals(CalendarScreen.Edit, model.nav.top, value)
+            assertFalse(window.shows("Discard this event?"), value)
+        }
+        // Escape is the same back on a computer.
+        window.tap("edit-start-day")
+        window.window.keyDown(Keys.Escape)
+        window.slide()
+        assertNull(model.editor?.picking)
+        assertEquals(CalendarScreen.Edit, model.nav.top)
+        // The cross is about the event, and nothing was written.
+        window.tap("edit-start-day")
+        window.tap("edit-cancel")
+        window.slide()
+        assertEquals(CalendarScreen.Pages, model.nav.top)
+    }
+
+    @Test
+    fun backClosesTheDayARepeatEndsOnBeforeItAsks() {
+        val window = window()
+        window.click("new-event")
+        window.slide()
+        window.type("Choir")
+        model.editor!!.repeatBy(RepeatUnit.Week)
+        model.editor!!.repeatUntil(today + 70)
+        window.advance(300)
+        model.editor!!.pick(Picking.Until)
+        window.advance(300)
+        window.window.back()
+        window.advance(300)
+        assertNull(model.editor?.picking)
+        assertFalse(window.shows("Discard this event?"))
+        window.window.back()
+        window.advance(300)
+        assertTrue(window.shows("Discard this event?"), "the next one is about the event")
+        assertEquals("Choir", model.editor?.draft?.title)
     }
 
     @Test

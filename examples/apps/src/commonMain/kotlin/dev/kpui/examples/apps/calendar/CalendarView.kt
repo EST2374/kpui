@@ -103,7 +103,7 @@ class CalendarView(
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
         subscribeDialog(model)
-        navHost(model.nav, back = ::back) { screen ->
+        navHost(model.nav, back = ::systemBack) { screen ->
             when (screen) {
                 CalendarScreen.Pages -> pages()
                 is CalendarScreen.Event -> eventPage(this@CalendarView)
@@ -122,6 +122,14 @@ class CalendarView(
                 style = { id("problem"); bottom((16f + SystemAppearance.safeArea.bottom).px) })
         }
     }
+
+    /**
+     * The system's back: the picker that is open in the editor's page is no popover that the
+     * window would close first, so it goes here, before the editor does. The page's own cross
+     * says "Cancel" and means the event, whatever is open in it.
+     */
+    private fun systemBack(): Boolean =
+        model.nav.top == CalendarScreen.Edit && model.editor?.closePicker() == true || back()
 
     /** Goes back a screen; an event that was written on is not thrown away without a question. */
     internal fun back(): Boolean {
