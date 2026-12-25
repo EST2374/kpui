@@ -29,6 +29,7 @@ import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
 import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.Invite
+import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Person
@@ -47,6 +48,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,7 +90,7 @@ class MatrixChats(
     // The chats of [session], once the server answered, and what keeps them up to date.
     private var rooms: MatrixRooms? = null
     private var keys: MatrixKeys? = null
-    private var client: MatrixClient? = null
+    private val running = MutableStateFlow<MatrixClient?>(null)
     private var following: Job? = null
     private var paused = false
 
@@ -191,6 +193,7 @@ class MatrixChats(
                         try {
                             follow(of, client)
                         } finally {
+                            running.value = null
                             withContext(NonCancellable) { client.closeSuspending() }
                         }
                     } finally {
@@ -229,14 +232,17 @@ class MatrixChats(
         val change = { change: (ChatState) -> ChatState -> if (session?.token == of.token) held.update(change) }
         val keys = MatrixKeys(client, this, now, KeyVault(of), change)
         now.listen()
+        // Whoever sees a chat can write in it.
+        withContext(Kpui.uiDispatcher) {
+            rooms = now
+            this@MatrixChats.keys = keys
+        }
         val run = launch {
             launch { now.run(change) }
             keys.run()
         }
         withContext(Kpui.uiDispatcher) {
-            rooms = now
-            this@MatrixChats.keys = keys
-            this@MatrixChats.client = client
+            running.value = client
             if (!paused) client.startSync(PRESENCE)
         }
         client.loginState.first { it == MatrixClient.LoginState.LOGGED_OUT }
@@ -317,25 +323,76 @@ class MatrixChats(
         enteredWith = null
         rooms = null
         keys = null
-        client = null
+        running.value = null
         following?.cancelAndJoin()
         following = null
     }
 
     /**
      * Stops asking the server for news while nobody sees the chats, so that a phone in a pocket
-     * can sleep; [resume] goes on where it stopped.
+     * can sleep; [resume] goes on where it stopped, and [catchUp] looks once.
      */
     fun pause() {
         paused = true
-        scope.launch { client?.stopSync() }
+        scope.launch { running.value?.stopSync() }
     }
 
     fun resume() {
         if (!paused) return
         paused = false
-        scope.launch { client?.startSync(PRESENCE) }
+        scope.launch { running.value?.startSync(PRESENCE) }
     }
+
+    /**
+     * Asks the server once for what is new, also while [pause]d, and returns when it is in
+     * [state]. `false` says that this took too long, or that nobody is signed in.
+     */
+    suspend fun catchUp(): Boolean {
+        val caughtUp = withTimeoutOrNull(CATCH_UP_MILLIS) {
+            state.first { it.ready }
+            if (session == null) return@withTimeoutOrNull false
+            val client = running.first { it != null }!!
+            // Else what is new comes by itself.
+            while (paused) {
+                try {
+                    if (client.syncOnce(PRESENCE).isSuccess) break
+                } catch (e: CancellationException) {
+                    // That is also how it ends when somebody else stops the client meanwhile.
+                    currentCoroutineContext().ensureActive()
+                }
+            }
+            val rooms = rooms ?: return@withTimeoutOrNull false
+            withTimeoutOrNull(SETTLED_MILLIS) { rooms.settled() }
+            true
+        }
+        return caughtUp == true
+    }
+
+    /** Waits until the server has what the user wrote, but no longer than a phone may be kept awake for it. */
+    suspend fun sent(): Boolean = withTimeoutOrNull(CATCH_UP_MILLIS) {
+        state.first { it.chats.none { chat -> chat.messages.any { message -> message.state == MessageState.Sending } } }
+    } != null
+
+    /**
+     * Has the server say at [endpoint], which a push server gave out for this device, when
+     * something is new; `null` ends that. The user's server and the push server learn from each
+     * other that something came and in which chat, but not from whom or what.
+     */
+    suspend fun pushTo(endpoint: String?) = asking {
+        pushing.withLock {
+            val of = session ?: return@withLock
+            if (of.pushes == endpoint) return@withLock
+            if (endpoint != null) {
+                val gateway = matrix.gateway(endpoint) ?: throw ChatProblem("The server that would wake this phone takes no messages from chat servers.")
+                matrix.push(of, endpoint, gateway, deviceName)
+            }
+            of.pushes?.let { matrix.stopPush(of, it) }
+            session = (session?.takeIf { it.token == of.token } ?: return@withLock).copy(pushes = endpoint)
+            write()
+        }
+    }
+
+    private val pushing = Mutex()
 
     // The session as it is now: what changes about it changes in more than one place.
     private suspend fun write() {
@@ -425,7 +482,10 @@ class MatrixChats(
             withTimeoutOrNull(BACKUP_MILLIS) { keys?.backedUp() }
             unfollow()
             // Without a network the server learns nothing, but this device forgets all the same.
-            withTimeoutOrNull(LEAVE_MILLIS) { runCatching { matrix.leave(old) } }
+            withTimeoutOrNull(LEAVE_MILLIS) {
+                old.pushes?.let { runCatching { matrix.stopPush(old, it) } }
+                runCatching { matrix.leave(old) }
+            }
             try {
                 vault.delete(SESSION)
             } catch (e: SecretsUnavailableException) {
@@ -550,6 +610,10 @@ class MatrixChats(
         const val SESSION = "kpui.chat.session"
         private const val LEAVE_MILLIS = 10_000L
         private const val BACKUP_MILLIS = 4_000L
+
+        /** How long a look for news may take, and in it what is done with the answer. */
+        private const val CATCH_UP_MILLIS = 25_000L
+        private const val SETTLED_MILLIS = 6_000L
 
         /** How long to wait before the next try: at first, and after the chats have been there. */
         private val FIRST_WAIT = 2.seconds

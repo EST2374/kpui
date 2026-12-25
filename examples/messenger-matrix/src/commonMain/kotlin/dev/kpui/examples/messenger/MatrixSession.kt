@@ -23,10 +23,13 @@ internal data class MatrixSession(
     val kept: Boolean = false,
     /** What opens the user's messages on their other devices, where this one knows it. */
     val recoveryKey: RecoveryKey? = null,
+    /** Where the server says that something is new, while the app is closed. */
+    val pushes: String? = null,
 ) {
     fun write(): String = Json.write(
         mapOf("address" to address, "server" to server, "user" to userId, "device" to deviceId, "token" to token, "name" to name, "store" to storeKey, "kept" to kept.toString()) +
-            recoveryKey?.let { mapOf("recovery" to it.key, "recoveryStep" to it.step.name) }.orEmpty(),
+            recoveryKey?.let { mapOf("recovery" to it.key, "recoveryStep" to it.step.name) }.orEmpty() +
+            pushes?.let { mapOf("push" to it) }.orEmpty(),
     )
 
     // A token has no place in a log.
@@ -48,6 +51,7 @@ internal data class MatrixSession(
                 part("store") ?: newStoreKey(),
                 kept = part("kept") == "true",
                 recoveryKey = RecoveryKey.Step.entries.firstOrNull { it.name == part("recoveryStep") }?.let { step -> part("recovery")?.let { RecoveryKey(it, step) } },
+                pushes = part("push"),
             )
         }
     }

@@ -14,9 +14,13 @@ import kotlinx.coroutines.launch
 /**
  * What the messenger's screens show and do. The chats, the people and the account are the
  * [backend]'s; kept here is what belongs to the screen: which chat is open, what is typed and
- * not sent, the search, the voice message that plays.
+ * not sent, the search, the voice message that plays. What the user prefers is in [settings].
  */
-class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
+class ChatModel(
+    val backend: ChatBackend = FakeChatBackend(),
+    private val settings: SettingsStore = SettingsStore.inMemory(),
+    private val alerting: ChatAlerts? = null,
+) : Entity() {
     /** What [backend] held last. */
     private var held by state(backend.state.value)
 
@@ -34,10 +38,12 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     fun follow() {
         if (following != null) return
         following = launch { backend.state.collect { take() } }
+        if (alerting != null) launch { alerting.state.collect { alerts = it } }
     }
 
     private fun take() {
         held = backend.state.value
+        openWanted()
         opened?.let(::markNew)
         // What comes into the open chat is read there.
         val open = selected ?: return
@@ -141,6 +147,7 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
 
     fun select(id: String) {
         val chat = chats.firstOrNull { it.id == id } ?: return
+        wanted = null
         page = null
         if (id != selectedId) {
             stopComposing()
@@ -164,6 +171,27 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         if (first < 0) return
         newSince = messages[first].id to it.unread
         opened = null
+    }
+
+    /** Opens the chat that a notification is about, or with `null` the list. After a start it opens once it is there. */
+    fun showFromOutside(id: String?) {
+        wanted = null
+        if (id == null) {
+            closeChat()
+            show(ChatTab.Chats)
+        } else {
+            wanted = id
+            openWanted()
+        }
+    }
+
+    private var wanted: String? = null
+
+    private fun openWanted() {
+        val id = wanted ?: return
+        if (chats.none { it.id == id }) return
+        wanted = null
+        select(id)
     }
 
     /** Back to the list on a phone. */
@@ -589,13 +617,37 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     val me: Person get() = held.me
 
     /** Whether others see that the user has read their messages. */
-    var readTicks by state(true)
+    var readTicks: Boolean
+        get() = kept.getValue(ChatSettings.READ_TICKS)
+        set(value) = keep(ChatSettings.READ_TICKS, value)
 
     /** Whether others see that the user is writing. */
-    var showsTyping by state(false)
+    var showsTyping: Boolean
+        get() = kept.getValue(ChatSettings.TYPING)
+        set(value) = keep(ChatSettings.TYPING, value)
 
     /** Whether a notification shows what was written, or only that something was. */
-    var previews by state(true)
+    var previews: Boolean
+        get() = kept.getValue(ChatSettings.PREVIEWS)
+        set(value) = keep(ChatSettings.PREVIEWS, value)
+
+    private var kept by state(mapOf(ChatSettings.READ_TICKS to true, ChatSettings.TYPING to false, ChatSettings.PREVIEWS to true).mapValues { (key, usual) -> settings.boolean(key) ?: usual })
+
+    private fun keep(key: String, value: Boolean) {
+        kept = kept + (key to value)
+        settings[key] = value
+    }
+
+    /** How messages reach the user while the app is closed; `null` where that is no choice. */
+    var alerts by state(alerting?.state?.value)
+        private set
+
+    /** Whether to ask the user how messages should reach them: they have chats, and never said. */
+    val asksForAlerts: Boolean get() = alerts?.let { it.way == null && it.ways.isNotEmpty() } == true && chats.isNotEmpty() && locked == null
+
+    fun alertBy(way: AlertWay) = ask {
+        alerting?.choose(way)
+    }
 
     /** The user's other devices; this one is not among them. */
     val devices: List<ChatDevice> get() = held.devices
@@ -814,4 +866,11 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         const val OLDER_AGAIN = 2_000L
         const val OLDER_AGAIN_AT_MOST = 30_000L
     }
+}
+
+/** What the chat keeps in its [SettingsStore] of the user's preferences, by name. */
+internal object ChatSettings {
+    const val READ_TICKS = "read-ticks"
+    const val TYPING = "typing"
+    const val PREVIEWS = "previews"
 }

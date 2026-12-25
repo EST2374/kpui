@@ -153,6 +153,9 @@ sealed interface ChatPage {
 
     /** The server the messages go through. */
     data object Server : ChatPage
+
+    /** How messages reach the user while the app is closed. */
+    data object Alerts : ChatPage
 }
 
 /** A chat brought along from WhatsApp, read as far as [percent]. */
