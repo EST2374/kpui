@@ -688,6 +688,19 @@ class WindowTest {
     }
 
     @Test
+    fun aSpaceTypedIntoWhatTakesClicksTooIsText() {
+        val (window, view, _) = window {
+            div { size(20.px); onTextInput { log.add("typed '$it'") }; onClick { log.add("click") } }
+        }
+        window.click(10f, 10f)
+        // A host whose text comes on its own, as a browser's, keeps the text of a key that was used.
+        assertFalse(window.keyDown(Keys.Space))
+        window.textInput(" ")
+        assertTrue(window.keyDown(Keys.Enter))
+        assertEquals(listOf("click", "typed ' '", "click"), view.log)
+    }
+
+    @Test
     fun tabGoesOnFromAFocusedElementThatIsNoTabStop() {
         val (window, view, _) = window {
             div {

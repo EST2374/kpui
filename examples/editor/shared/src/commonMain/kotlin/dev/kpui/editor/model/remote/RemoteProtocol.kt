@@ -19,17 +19,22 @@ import kotlin.random.Random
  *    the purpose being [FILES] or [SERVER] with the `"server"` it wants.
  * 3. The host checks the proof and answers `{"proof": hmac(token, "server:" + n2), "root": ...,
  *    "servers": [{"name": ..., "languages": {".kt": "kotlin"}}], "managesFiles": true,
- *    "deletesToTrash": true, "git": true}`, or `{"error": ...}` and ends the connection. The client checks
- *    that proof, so a machine that only pretends to be the host learns nothing that is written.
+ *    "deletesToTrash": true, "git": true, "commits": true, "splits": true, "saysEnd": true}`, or
+ *    `{"error": ...}` and ends the connection. The client checks that proof, so a machine that only pretends to be the host
+ *    learns nothing that is written.
  *
  * After that, a [FILES] connection is JSON-RPC: `list`, `read` and `write` requests on paths of
  * the host, where it `managesFiles` (a host from before that says nothing) also `createFile`,
  * `createFolder`, `rename` with the new path in `to`, `delete`, and `ping`, which does nothing;
  * and where it knows `git`, `gitStatus` of the project and `gitCommitted`, a file's text in the
- * last commit;
+ * last commit. Where it also `commits`, there is a request for each function of [Git][dev.kpui.editor.model.Git]
+ * (`gitCommit`, `gitLog`, ...); those that change something answer with what Git has against it.
+ * Where it `splits`, `gitCommit` takes the text of files that go in with a part of their changes;
  * `watch` and `unwatch` notifications, and `changed` notifications back. A [SERVER]
  * connection is the named language server's own messages, passed through unchanged, so the
- * phone's client speaks to the desktop's server as if it ran there.
+ * phone's client speaks to the desktop's server as if it ran there. A host that `saysEnd` sends
+ * [SERVER_ENDED] when the server stopped; a connection that ends without it broke, and is worth
+ * making again.
  *
  * Nothing is encrypted: the token keeps strangers out, but whoever can read the network can
  * read the code. On a network that is not one's own, the connection goes through an SSH
@@ -47,6 +52,9 @@ object RemoteProtocol {
 
     /** The purpose of a connection to one of the host's language servers. */
     const val SERVER = "server"
+
+    /** The last message of a [SERVER] connection whose server stopped. */
+    const val SERVER_ENDED = "{\"jsonrpc\":\"2.0\",\"method\":\"kpui/serverEnded\"}"
 
     /** The port a host listens on unless told otherwise. */
     const val DEFAULT_PORT = 7341
@@ -94,5 +102,8 @@ object RemoteProtocol {
     internal fun errorOf(message: Map<String, Any?>): String? = message["error"].asString()
 }
 
-/** A host refused the connection or could not be reached; [message] says why, to be shown. */
-class RemoteException(message: String) : Exception(message)
+/**
+ * A host refused the connection or could not be reached; [message] says why, to be shown. One
+ * that [refused] would do so again.
+ */
+class RemoteException(message: String, val refused: Boolean = false) : Exception(message)
