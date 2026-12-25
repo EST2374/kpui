@@ -1348,7 +1348,7 @@ that cheap up to the scene; what draws the scene still went through all of it. `
 (commonMain) compares each scene with the one before and finds the operations at its start and
 at its end that stay the same from frame to frame: the front and the back, around the middle
 that changes. It is not told by the views, so what it takes for unchanged is unchanged whatever
-painted it; triangles, whose arrays are filled again in place, never count as such. The parts
+painted it; triangles, whose arrays are filled again in place, count as such by their edition. The parts
 are cut outside of any opacity layer, and the clips open at a cut are closed before it and
 opened again after it, so that each part can be drawn into something of its own.
 
@@ -1458,7 +1458,13 @@ free after some seconds, so that its arrays are filled again a few times and the
 (`StillTriangles.lengthOf`). Such an operation carries an edition (`SceneVisitor.triangles`),
 which says that the same arrays hold what they did: Android's renderer records them once, in a
 render node, and `SceneParts` counts them to what stands still around the moving part of a
-window. A window with a depth buffer gets one operation as before, since depths are compared
+window. What does move carries an edition too, another one in each frame of the scene: in a page
+that scrolls at 120 frames a second the window draws a scene that moves 24 times a second five
+times over, only elsewhere, and Android's renderer records its triangles when they come again.
+A canvas is as large in all of those frames, to the last digit (`Canvas.paint`): the edges of its
+box are put on pixels one by one, so that their distance differs by a rounding error from place to
+place, and a scene on a canvas of another size is worked out anew from the start. A window with a
+depth buffer gets one operation as before, since depths are compared
 within one, and so does a scene with pictures or finishes. In the weather's office, 7,600 of
 32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62. What stands
 still between two things that move lies apart too, the train's carriage between the town and the

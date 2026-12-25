@@ -717,6 +717,8 @@ class AndroidSceneRenderer : SceneVisitor {
     /**
      * Triangles that are what they were in the frame before are recorded once: to draw them
      * anew, the system copies their arrays in every frame, on the thread that takes the touches.
+     * Those of a scene that moves are new in every frame while nothing else goes on, and drawn
+     * as they are then; in a page that scrolls the same come several times.
      */
     override fun triangles(
         xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
@@ -726,8 +728,10 @@ class AndroidSceneRenderer : SceneVisitor {
             return triangles(xy, colors, count, x, y, depths, pictures)
         }
         val kept = keptTriangles.getOrPut(xy) { KeptTriangles() }
-        if (!kept.holds(edition, count, pictures)) {
-            val into = kept.record(edition, count, pictures)
+        kept.take(edition, count, pictures)
+        if (!kept.holds) {
+            if (!kept.worthIt) return triangles(xy, colors, count, x, y, depths, pictures)
+            val into = kept.record()
             try { drawing(into) { triangles(xy, colors, count, 0f, 0f, depths, pictures) } } finally {
                 this.canvas = canvas
                 kept.recorded()
@@ -813,16 +817,31 @@ private class KeptTriangles {
     private var count = 0
     private var pictures: TrianglePictures? = null
 
-    /** Whether they are recorded. The system may drop them to save memory. */
-    fun holds(edition: Int, count: Int, pictures: TrianglePictures?): Boolean =
-        node.hasDisplayList() && this.edition == edition && this.count == count && this.pictures === pictures
+    // How often they were drawn as they are, and whether those before them were more than once.
+    private var drawn = 0
+    private var cameAgain = false
 
-    fun record(edition: Int, count: Int, pictures: TrianglePictures?): Canvas {
+    /** Whether they are recorded. The system may drop them to save memory. */
+    val holds: Boolean get() = node.hasDisplayList()
+
+    /** Whether they are worth recording: they come for the second time, or those before them did. */
+    val worthIt: Boolean get() = drawn > 1 || cameAgain
+
+    /** Says which triangles are drawn now; what is recorded of others is dropped. */
+    fun take(edition: Int, count: Int, pictures: TrianglePictures?) {
+        if (this.edition == edition && this.count == count && this.pictures === pictures) {
+            drawn++
+            return
+        }
+        cameAgain = drawn > 1
+        drawn = 1
         this.edition = edition
         this.count = count
         this.pictures = pictures
-        return node.beginRecording(1, 1)
+        if (node.hasDisplayList()) node.discardDisplayList()
     }
+
+    fun record(): Canvas = node.beginRecording(1, 1)
 
     fun recorded() = node.endRecording()
 

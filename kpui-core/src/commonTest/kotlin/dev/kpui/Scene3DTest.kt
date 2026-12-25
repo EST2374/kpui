@@ -14,12 +14,14 @@ import kotlin.test.assertTrue
 
 /** 3D in a canvas (K16): transforms, the mesh builders, projection, culling, clipping, sorting, light. */
 class Scene3DTest {
-    private class SceneView(val draw: Scene3DScope.() -> Unit, val camera: () -> Camera, val lighting: () -> Lighting) : View() {
+    private class SceneView(
+        val draw: Scene3DScope.() -> Unit, val camera: () -> Camera, val lighting: () -> Lighting, val side: Float = 100f,
+    ) : View() {
         var frame by state(0)
 
         override fun render(): Element = div {
-            size(100.px)
-            canvas({ size(100.px) }) {
+            size(side.px); flexNone()
+            canvas({ size(side.px) }) {
                 frame.let { }
                 scene3d(camera(), lighting()) { draw() }
             }
@@ -751,12 +753,58 @@ class Scene3DTest {
             window.scene.replay(TrianglesOnly { xy, _, count, edition -> pieces.add(Triple(xy, count, edition)) })
             val same = pieces.filter { (xy, _, edition) -> edition != 0 && last.any { it.first === xy && it.second == edition } }
             if (frame in 8 until 20 || frame >= 36) {
-                assertEquals(listOf(true, false, true, false), pieces.map { it.third != 0 }, "frame $frame: floor, town, carriages, lamp")
+                assertEquals(listOf(true, false, true, false), pieces.map { it in same }, "frame $frame: floor, town, carriages, lamp")
                 assertEquals(2, same.size, "frame $frame")
                 assertTrue(same.last().second > 600, "frame $frame: ${same.last().second} triangles")
             }
             last = pieces.map { it.first to it.third }
         }
+    }
+
+    /**
+     * In a page that scrolls the canvas ends at other pixels in every frame, and its size is
+     * the same all the same: what stands still in a scene goes on doing so. And what moves in it
+     * is numbered, as the window draws it several times before the scene is painted again.
+     */
+    @Test
+    fun aSceneInAPageThatScrollsKeepsWhatItHas() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 24, rings = 16)
+        val sizes = HashSet<Pair<Float, Float>>()
+        var x = 0f
+        val scene = SceneView({
+            ground(floor)
+            sizes.add(width to height)
+            mesh(ball, Transform3D().translate(0f, 0.7f, -2f))
+            mesh(ball, Transform3D().translate(x, 0.7f, 2f))
+        }, { Camera(Point3D(0f, 2.5f, 7f)) }, { Lighting() }, side = 73.3f)
+        val page = object : View() {
+            override fun render(): Element = div {
+                size(100.px); overflowYScroll()
+                div { h(31.3.px); flexNone() }
+                child(scene)
+                div { h(400.px); flexNone() }
+            }
+        }
+        val window = Window(FakeHost(), page)
+        fun pieces(): List<Pair<FloatArray, Int>> {
+            window.draw(100f, 100f, scale = 2.625f)
+            val pieces = ArrayList<Pair<FloatArray, Int>>()
+            window.scene.replay(TrianglesOnly { xy, _, _, edition -> pieces.add(xy to edition) })
+            return pieces
+        }
+        var last = pieces()
+        for (frame in 0 until 80) {
+            window.scroll(50f, 50f, 0f, if (frame < 40) 1.5238096f else -1.5238096f)
+            val moves = frame % 4 == 0
+            if (moves) { x = sin(frame * 0.1f); scene.frame++ }
+            val now = pieces()
+            val same = now.count { (xy, edition) -> edition != 0 && last.any { it.first === xy && it.second == edition } }
+            if (!moves) assertEquals(now.size, same, "frame $frame: only elsewhere")
+            else if (frame > 24) assertTrue(same in 1 until now.size, "frame $frame: $same of ${now.size} as they were")
+            last = now
+        }
+        assertEquals(1, sizes.size, "the canvas's size: $sizes")
     }
 
     /** Few triangles and many are sorted in other ways, which give the same order. */

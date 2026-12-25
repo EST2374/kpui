@@ -88,14 +88,15 @@ internal class TriangleRow(private val withDepths: Boolean) {
 
     /**
      * Gives [scene] the triangles, at ([x], [y]) on a canvas [width] by [height] large.
-     * [again] says that the last frame got the same ones.
+     * [relit] says that they are lit in another way than their arrays tell.
      */
-    fun emit(scene: Scene, x: Float, y: Float, width: Float, height: Float, pictured: Boolean, again: Boolean) {
+    fun emit(scene: Scene, x: Float, y: Float, width: Float, height: Float, pictured: Boolean, relit: Boolean) {
+        if (relit) edition++
         front.emit(scene, x, y, width, height)
         for (i in 0..parts) {
-            // Numbered only once they are drawn again: a renderer that keeps something of what
-            // has a number would do so in vain for what is new in every frame.
-            written[i].emit(scene, x, y, width, height, pictured, if (again) edition else 0)
+            // Numbered although they are written anew: in a page that scrolls the window draws
+            // them several times before the scene moves on.
+            written[i].emit(scene, x, y, width, height, pictured, edition)
             if (i < parts) between[i].emit(scene, x, y, width, height)
         }
         back.emit(scene, x, y, width, height)

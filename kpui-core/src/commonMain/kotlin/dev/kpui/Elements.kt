@@ -4,6 +4,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------------------------
 // Text
@@ -977,7 +978,12 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
+        // The size follows from edges that lie elsewhere in every frame of a scroll, and differs
+        // in its last digits then. A drawing that keeps what it worked out for a size (a 3D
+        // scene) must not take that for another one.
+        val width = (bounds.width * cx.scale).roundToInt() / cx.scale
+        val height = (bounds.height * cx.scale).roundToInt() / cx.scale
+        PaintScope(width, height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
     }
 }
 

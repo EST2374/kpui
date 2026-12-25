@@ -1984,9 +1984,8 @@ class Scene3DScope internal constructor() {
             restRow.moving(0).pictures?.finishLight?.copyFrom(finishLight)
             groundRow.moving(0).pictures?.finishLight?.copyFrom(finishLight)
         }
-        val again = unchangedFrames > 0 && !finished
         scene.pushClip(x, y, width, height)
-        groundRow.emit(scene, x, y, width, height, pictured, again)
+        groundRow.emit(scene, x, y, width, height, pictured, relit = finished)
         if (!shadowRow.isEmpty) {
             // Opaque within a layer that is not: where shadows overlap, the ground is no darker.
             // A renderer makes room off screen for all that a layer may draw, which without a
@@ -1994,11 +1993,11 @@ class Scene3DScope internal constructor() {
             // shadows that lie on a part of it.
             clipToShadows(scene, x, y)
             scene.pushLayer(shadowOpacity)
-            shadowRow.emit(scene, x, y, width, height, pictured = false, again)
+            shadowRow.emit(scene, x, y, width, height, pictured = false, relit = false)
             scene.popLayer()
             scene.popClip()
         }
-        restRow.emit(scene, x, y, width, height, pictured, again)
+        restRow.emit(scene, x, y, width, height, pictured, relit = finished)
         scene.popClip()
     }
 
