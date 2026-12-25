@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.pageColumn
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -485,6 +486,7 @@ class WeatherView(
     }
 
     private fun Div.placesScreen() {
+        pageColumn()
         val palette = theme.palette
         div {
             row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()

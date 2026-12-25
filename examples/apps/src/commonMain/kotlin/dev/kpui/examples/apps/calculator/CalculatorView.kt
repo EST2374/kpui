@@ -2,7 +2,6 @@ package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
@@ -144,9 +143,10 @@ class CalculatorView(
                 else -> event.propagate()
             }
         }
-        // The converter and the programmer's bases are taller than the display: on a phone held
-        // sideways they go beside the keys, where above them their upper half was cut off.
-        if (heldSideways() && !model.historyOpen && (model.converter.open || model.programmer.open)) {
+        // The converter and the programmer's bases are taller than the display: where the window
+        // is wide they go beside the keys. Above them their upper part was cut off, half of it on
+        // a phone held sideways.
+        if (landscape && !model.historyOpen && (model.converter.open || model.programmer.open)) {
             row()
             div {
                 col(); flex1(); minW(0.px)

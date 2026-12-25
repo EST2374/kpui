@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
@@ -55,7 +56,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private var cityMenu: String? by state(null)
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         confirmDialog(asking) { asking = null }
         val ringing = model.ringing
         if (ringing != null) {
@@ -568,7 +569,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
  */
 class RingingView(val model: ClockModel, val themes: Themes = clockThemes(ThemeMode.Dark)) : View() {
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         val ringing = model.ringing
         if (ringing != null) ringingScreen(model, ringing) else div { flex1() }
     }
