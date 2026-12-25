@@ -1518,7 +1518,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
 182. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
     24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
     help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
-    text and paths but no pictures.
+    text and paths but no pictures. *Done:* `Mesh.picture` (223).
 183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
     instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
     the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
@@ -1878,7 +1878,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     two thirds of the island's triangles were icons. Workaround: squares of one colour are
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
-    draw triangles from a bitmap).
+    draw triangles from a bitmap). *Done:* `Mesh.picture(image, width, height)`. The icons are
+    as sharp as on any home screen now and 18 triangles each; before Android 10, which draws no
+    pictures on triangles, they stay mosaics.
 224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
     hundred sounds on a Pixel and should open on the one set, as Android's does.
     `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it

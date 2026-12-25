@@ -765,7 +765,11 @@ class AndroidSceneRenderer : SceneVisitor {
                     Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
                 )
             } else if (picture == null) {
-                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+                // The places mean nothing without a shader, but Android wants some: it adds the
+                // offset to the array's address even where there is none, and reads there.
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, colors, from * 3, null, 0, 0, vertexPaint,
+                )
             } else {
                 picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
                 picturePaint.isFilterBitmap = picture.smooth

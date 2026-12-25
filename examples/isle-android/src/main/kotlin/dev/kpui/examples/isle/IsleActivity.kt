@@ -80,6 +80,8 @@ class IsleActivity : Activity() {
 
 /** An icon's colours for its tile, averaged down from the picture the rest of the page shows. */
 private object IconPixels : AppPixels {
+    override val pictures get() = Build.VERSION.SDK_INT >= 29
+
     override fun of(app: LauncherApp, side: Int): IntArray? {
         val icon = app.icon?.platformImage as? Bitmap ?: return null
         val small = Bitmap.createScaledBitmap(icon, side, side, true)
