@@ -264,13 +264,31 @@ class MoreLanguagesTest {
     }
 
     @Test
+    fun asciiDoc() {
+        val doc = AsciiDocTokenizer
+        val read = read(doc, "= Title\n:name: x\n// no\n* See link:a.adoc[the a], {name} and `x*y` snake_case\nNOTE: b")
+        for (token in listOf("= Title" to Keyword, ":name:" to Annotation, "x" to String, "// no" to Comment, "*" to Operator, "link" to Function, ":a.adoc" to String, "{name}" to Template, "`x*y`" to String, "NOTE:" to Keyword)) {
+            assertTrue(token in read, "$token in $read")
+        }
+        val code = read(doc, "[source,kotlin]\n.Name\n----\nval a = \"--\"\n\n----\nval")
+        assertTrue("val" to Keyword in code, "$code")
+        assertEquals("val" to Identifier, code.last())
+        assertSame(KotlinTokenizer, doc.languageAt(state(doc, "[source,kotlin]\n----")))
+        assertSame(PythonTokenizer, doc.languageAt(state(doc, "```python")))
+        assertSame(PlainTokenizer, doc.languageAt(state(doc, "[source,kotlin]\n\n....")))
+        assertSame(doc, doc.languageAt(state(doc, "[source,kotlin]")))
+        assertEquals(0, state(doc, "////\n----\n////"))
+        assertEquals(0, state(doc, "[quote]\n____\na\n____"))
+    }
+
+    @Test
     fun filesByTheirNames() {
         val expected = mapOf(
             "a.JS" to js, "a.d.ts" to ts, "a.tsx" to ScriptTokenizer.TypeScriptTags, "x.py" to PythonTokenizer, ".bashrc" to ShellTokenizer.Posix,
             "PKGBUILD" to ShellTokenizer.Posix, "config.fish" to ShellTokenizer.Fish, "package.json" to JsonTokenizer, "ci.yml" to YamlTokenizer,
             "libs.versions.toml" to ConfigTokenizer.Toml, "gradle.properties" to ConfigTokenizer.Properties, ".env.local" to ConfigTokenizer.Lines,
             ".gitignore" to ConfigTokenizer.Lines, "Dockerfile" to DockerTokenizer, "Dockerfile.dev" to DockerTokenizer, "pom.xml" to MarkupTokenizer.Xml,
-            "App.csproj" to MarkupTokenizer.Xml, "index.html" to html, "README.md" to MarkdownTokenizer, "a.txt" to PlainTokenizer, "LICENSE" to PlainTokenizer,
+            "App.csproj" to MarkupTokenizer.Xml, "index.html" to html, "README.md" to MarkdownTokenizer, "a.adoc" to AsciiDocTokenizer, "a.txt" to PlainTokenizer, "LICENSE" to PlainTokenizer,
         )
         for ((name, tokenizer) in expected) assertSame(tokenizer, Tokenizer.forFile(name), name)
     }
@@ -307,9 +325,9 @@ class MoreLanguagesTest {
     // Whatever stands in a file, every character has a kind, and no state breaks the next line.
     @Test
     fun anyTextIsReadToItsEnd() {
-        val pieces = listOf("\"", "'", "`", "\${", "}", "{", "<", ">", "</script>", "<script>", "<style>", "</style>", "/*", "*/", "<!--", "-->", "\"\"\"", "'''", "<<A", "A", "|", ":", "- ", "```", "~~~js", "```html", "\\", "\n", "\n", " ", "\t", "é", "=", "[", "]", "#", "&", ";", "a", "1.", "@", "$", "f'")
+        val pieces = listOf("\"", "'", "`", "\${", "}", "{", "<", ">", "</script>", "<script>", "<style>", "</style>", "/*", "*/", "<!--", "-->", "\"\"\"", "'''", "<<A", "A", "|", ":", "- ", "```", "~~~js", "```html", "\\", "\n", "\n", " ", "\t", "é", "=", "[", "]", "#", "&", ";", "a", "1.", "@", "$", "f'", "----", "[source,js]\n", "::")
         val random = kotlin.random.Random(7)
-        val names = listOf("a.js", "a.tsx", "a.css", "a.scss", "a.html", "a.xml", "a.py", "a.sh", "a.fish", "a.sql", "a.json", "a.yml", "a.toml", "a.properties", "a.env", "Dockerfile", "a.md")
+        val names = listOf("a.js", "a.tsx", "a.css", "a.scss", "a.html", "a.xml", "a.py", "a.sh", "a.fish", "a.sql", "a.json", "a.yml", "a.toml", "a.properties", "a.env", "Dockerfile", "a.md", "a.adoc")
         repeat(400) {
             val text = buildString { repeat(60) { append(pieces[random.nextInt(pieces.size)]) } }
             for (name in names) {

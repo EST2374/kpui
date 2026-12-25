@@ -821,6 +821,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // The editor's own saves come by here too and find nothing new.
     private fun writtenElsewhere(path: String) {
         followGit()
+        if (PictureFile.isPicture(PathText.name(path))) for (editor in editors.values) editor.page?.forgetPictures()
         if (path !in editors) return
         reported.remove(path)?.cancel()
         reported[path] = launch {
@@ -954,6 +955,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             EditorView(fs, languages).also { editor ->
                 editor.showsBar = false
                 editor.onNavigate = { navigate(it) }
+                editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
+                editor.browser = { onOpenUrl }
+                editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
@@ -972,6 +976,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.focus()
+    }
+
+    // Opens what a link on a page leads to, if it is a file of the project; a folder is shown in the tree.
+    private fun openLink(target: String, anchor: String?) {
+        if (!PathText.isInside(target, root)) return
+        launch {
+            when (fs.isFolder(target)) {
+                false -> {
+                    open(target)
+                    if (anchor != null) editors[target]?.showAnchor(anchor)
+                }
+                true -> tree.reveal(target)
+                null -> note("${PathText.name(target)} is not in the project")
+            }
+        }
     }
 
     // What an editor asks the project with its own path in hand; again when the file is renamed.
@@ -1587,6 +1606,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.fontSize = settings.fontSize
         editor.code.tabSize = settings.tabSize
         editor.autoSave = settings.autoSave
+        editor.pageSide = settings.pageSide
     }
 
     /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */

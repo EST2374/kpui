@@ -1201,6 +1201,8 @@ class CodeView : View() {
                 heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
                 add(gutter)
             }
+            // After the list, which knows where it is scrolled to once it was painted.
+            document.add(ScrollWatch().also { it.absolute(); it.left(0.px); it.top(0.px); it.size(1.px) })
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
             }.at(card?.at)
@@ -1250,6 +1252,25 @@ class CodeView : View() {
                 scrolledThen && range == rangeThen -> then
                 else -> max(then, range + listWidth - gutterWidth)
             }
+        }
+    }
+
+    /** Called when the text was scrolled so that another line is the first in view; `null` for its last lines. */
+    internal var onScrolled: ((line: Int?) -> Unit)? = null
+    private var scrolledTo = 0f
+
+    // Nothing to see: scrolling paints the view again without rendering it, and this notices.
+    private inner class ScrollWatch : Div() {
+        override fun paint(origin: Point, cx: Window) {
+            super.paint(origin, cx)
+            val now = scroll.scrollY
+            if (now == scrolledTo) return
+            scrolledTo = now
+            val tell = onScrolled ?: return
+            val doc = document
+            val line = if (now > 0f && scroll.isAtBottom) null else doc.lineAtRow((now / lineHeight).toInt().coerceIn(0, doc.rowCount - 1))
+            // Not while painting: whoever hears of it scrolls something else.
+            this@CodeView.launch { tell(line) }
         }
     }
 

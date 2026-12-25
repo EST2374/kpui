@@ -52,6 +52,15 @@ object MarkdownTokenizer : Tokenizer {
         return state and INNER.inv() or (inner and INNER)
     }
 
+    /** The language that a fence names by [name], as `kotlin` or `kt`; [PlainTokenizer] for one that is not known. */
+    fun languageNamed(name: String): Tokenizer = called(name)
+
+    /** The number, from 1 on, that a state keeps for the language called [name]; 1 for one that is not known. */
+    internal fun numberOf(name: String): Int = languages.indexOf(called(name)).coerceAtLeast(0) + 1
+
+    /** The language that [numberOf] gave [number]. */
+    internal fun numbered(number: Int): Tokenizer = languages[number - 1]
+
     private fun languageOf(state: Int): Tokenizer = languages[((state ushr INNER_BITS) and LANGUAGE) - 1]
 
     // The inner state with its sign: some languages count below zero.
@@ -101,7 +110,7 @@ object MarkdownTokenizer : Tokenizer {
         val name = info.trim().removePrefix("{").removePrefix(".").takeWhile { !it.isWhitespace() && it !in ",{}:" }.lowercase()
         if (name.isEmpty()) return PlainTokenizer
         val found = if (name == "dockerfile") DockerTokenizer else Tokenizer.forFile("a." + (NAMES[name] ?: name))
-        return if (found === this) PlainTokenizer else found
+        return if (found === this || found === AsciiDocTokenizer) PlainTokenizer else found
     }
 
     // Where the `>`, `-` or `1.` at [at] ends, or [at] if there is none.

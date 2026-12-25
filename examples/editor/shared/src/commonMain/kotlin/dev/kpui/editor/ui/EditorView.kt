@@ -8,12 +8,14 @@ import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Indentation
+import dev.kpui.editor.model.PageSide
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.TextPage
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.bookmarkAt
@@ -41,6 +43,10 @@ const val AUTO_SAVE_DELAY = 1000L
 
 // How long to wait before the disk is read once more, where it could not be followed yet.
 private const val FOLLOW_AGAIN = 200L
+
+// How long after a key the page beside the text follows, and how wide text and page are at least to be shown together.
+private const val PAGE_DELAY = 120L
+private const val ROOM_FOR_BOTH = 640f
 
 /**
  * The editor of stage E1: one file under a bar with its name, whether it has unsaved changes,
@@ -120,11 +126,44 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         PictureView().also { it.onFocus = { code.onFocus?.invoke() } }
     }
 
+    /** The file as a page, for one that can be read as such (Markdown, AsciiDoc); `null` for all others. */
+    internal var page: TextPageView? by state(null)
+        private set
+
+    /** What is to show of a file with a [page]; where there is no room for both it is the text. */
+    var pageSide: PageSide by state(PageSide.Both)
+
+    /** Called when one of the buttons over the file changed [pageSide], for whoever keeps it. */
+    internal var onPageSide: ((PageSide) -> Unit)? = null
+
+    /** Opens a file that a link on the page leads to; `null` leaves such links text. */
+    internal var onOpenLink: ((path: String, anchor: String?) -> Unit)? by state(null)
+
+    /** What opens an address of the web that the page links to, asked for when the page is shown. */
+    internal var browser: () -> ((url: String) -> Unit)? = { null }
+
+    // Whether the text was asked for in this file alone, as searching in it does, and how wide the view is.
+    private var textAsked by state(false)
+    private var width by state(0f)
+    private var reading: Job? = null
+    private var anchorOnOpen: String? = null
+
+    /** What shows of the file now. */
+    internal val side: PageSide
+        get() = when {
+            page == null || textAsked && pageSide == PageSide.Page -> PageSide.Text
+            pageSide == PageSide.Both && width in 1f..<ROOM_FOR_BOTH -> PageSide.Text
+            else -> pageSide
+        }
+
+    private val front: FocusHandle
+        get() = if (picture != null) pictureView.focus else page?.focus?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
+
     /** Whether the keyboard is in what shows of the file. */
-    val isFocused: Boolean get() = (if (picture == null) code.focus else pictureView.focus).isFocused
+    val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true
 
     /** Puts the keyboard into what shows of the file. */
-    fun focus() = (if (picture == null) code.focus else pictureView.focus).focus()
+    fun focus() = front.focus()
 
     /** The file as its language server sees it, or `null` without one. */
     var language: LspDocument? = null
@@ -230,6 +269,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.documentKey = ++opened
         code.indentation = Indentation.of(rope) ?: code.tokenizer.indentation
         filePath = from
+        showPage(name, from, rope)
         fileName = name
         code.accessibilityName = name
         error = null
@@ -250,6 +290,75 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         if (offsetOnOpen >= 0) revealOffset(offsetOnOpen, lengthOnOpen)
         offsetOnOpen = -1
         if (inFile) focus()
+    }
+
+    // Makes the page of the file, or takes away that of the last one.
+    private fun showPage(name: String, from: String?, rope: Rope) {
+        reading?.cancel()
+        textAsked = false
+        if (picture != null || !TextPage.canRead(name)) {
+            page = null
+            code.onScrolled = null
+            anchorOnOpen = null
+            return
+        }
+        val view = page ?: TextPageView(fs).also { made ->
+            made.onFocus = { code.onFocus?.invoke() }
+            made.onOpenFile = { path, anchor -> onOpenLink?.invoke(path, anchor) }
+            made.onTick = { line -> tick(line) }
+        }
+        view.name = name
+        view.path = from
+        view.page = null
+        page = view
+        code.onScrolled = { line -> if (line == null) view.showEnd() else view.showLine(line) }
+        readPage(view, name, rope, edited = false)
+    }
+
+    // Reads the text into the page off the UI thread; while typing goes on, not for every key.
+    private fun readPage(view: TextPageView, name: String, rope: Rope, edited: Boolean) {
+        reading?.cancel()
+        reading = launch {
+            if (edited) delay(PAGE_DELAY)
+            val read = withContext(Dispatchers.Default) { TextPage.read(name, rope.toString()) }
+            view.page = read
+            // What is being typed stays in view on the page as well.
+            if (edited && code.focus.isFocused) view.revealLine(code.document.rope.lineOf(code.document.primary.head).coerceAtMost(rope.lineCount - 1))
+            anchorOnOpen?.let { view.showAnchor(it) }
+            anchorOnOpen = null
+        }
+    }
+
+    // Where the text is not to be seen, the page goes to what somebody jumped to.
+    private fun followCaret() {
+        if (side == PageSide.Page) page?.showLine(code.document.rope.lineOf(code.document.primary.head))
+    }
+
+    /** Shows the heading that [anchor] names on the file's page, once it is read. */
+    internal fun showAnchor(anchor: String) {
+        val view = page
+        if (loading || view?.page == null) anchorOnOpen = anchor else view.showAnchor(anchor)
+    }
+
+    // The box of a task on the page is the one in the text.
+    private fun tick(line: Int) {
+        val document = code.document
+        val rope = document.rope
+        if (code.readOnly || line >= rope.lineCount) return
+        val start = rope.lineStart(line)
+        val text = rope.substring(start, rope.lineEnd(line))
+        val open = text.indexOf('[')
+        if (open < 0 || text.getOrNull(open + 2) != ']') return
+        val done = text[open + 1] != ' '
+        document.replaceRanges(listOf(start + open + 1..start + open + 1), listOf(if (done) " " else "x"))
+        code.refresh()
+    }
+
+    private fun choose(side: PageSide) {
+        textAsked = false
+        pageSide = side
+        onPageSide?.invoke(side)
+        focus()
     }
 
     // Connects the text to the language server for its kind, after the text is in place: the
@@ -289,6 +398,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
         code.document.setCaret(code.document.rope.offsetsOf(range).first)
         code.refresh(reveal = true)
+        followCaret()
     }
 
     /**
@@ -302,6 +412,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             return
         }
         code.showOffset(offset, jump = false)
+        followCaret()
         if (length > 0) {
             code.document.select(offset, offset + length)
             code.refresh(reveal = true)
@@ -419,6 +530,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.filePath = to
         code.accessibilityName = name
         code.tokenizer = Tokenizer.forFile(name)
+        showPage(name, to, code.document.rope)
         connect(to)
         code.refresh()
         // What was to be saved under the old name is under the new one.
@@ -633,7 +745,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     init {
-        code.onTextChanged = { saveSoon() }
+        code.onTextChanged = {
+            saveSoon()
+            page?.let { readPage(it, fileName.orEmpty(), code.document.rope, edited = true) }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -653,6 +768,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     /** Opens the find bar, with the selected text (of one line) to look for, and replace too if [replace]. */
     fun openFind(replace: Boolean = false) {
+        // What is found is marked in the text.
+        if (page != null) textAsked = true
         if (picture != null) return
         val selection = code.document.primary
         if (!selection.isEmpty) {
@@ -758,12 +875,46 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     conflictBar(this)
                     if (code.showsBefore) beforeConflict(this)
                 }
-                child(code)
+                val asPage = page
+                if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
             }
         }
         return root
+    }
+
+    // The text, the page or both, under the buttons that choose. The boxes have names, so that
+    // the text keeps its place when the page beside it goes.
+    private fun sides(box: Div, view: TextPageView) {
+        val palette = theme.palette
+        val phone = windowSizeClass() == SizeClass.Compact
+        val now = side
+        view.onOpenUrl = browser()
+        view.fontSize = code.fontSize + 2f
+        box.div {
+            id("pageBar")
+            // On the left, since the find bar opens over the right.
+            row(); itemsCenter(); gap(2.px); h(if (phone) 48.px else 28.px); px(6.px); shrink0()
+            bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
+            for (each in PageSide.entries) {
+                // On a phone there is no room for both.
+                if (phone && each == PageSide.Both) continue
+                button(if (each == PageSide.Both) "Both" else each.name, ButtonVariant.Ghost) {
+                    id("side:${each.name}"); h(if (phone) 44.px else 22.px); px(if (phone) 14.px else 8.px); shrink0(); keepFocus()
+                    if (each == now) bg(palette.selection)
+                    onClick { choose(each) }
+                }
+            }
+        }
+        box.div {
+            id("sides")
+            row(); flex1(); minH(0.px)
+            onSizeChange { width = it.width }
+            if (now != PageSide.Page) div { id("textSide"); col(); flex1(); minW(0.px); child(code) }
+            if (now == PageSide.Both) div { w(1.px); shrink0(); bg(palette.border) }
+            if (now != PageSide.Text) div { id("pageSide"); col(); flex1(); minW(0.px); child(view) }
+        }
     }
 
     // How many places both sides of a merge changed, and what is to stay of the one at the caret.

@@ -200,6 +200,9 @@ class OpenFiles {
 /** Which look the editor has: the system's, or always light or dark. */
 enum class Appearance { System, Light, Dark }
 
+/** What shows of a file that can be read as a page (Markdown, AsciiDoc): its text, the page, or both beside each other where there is room. */
+enum class PageSide { Text, Both, Page }
+
 /** What the editor's settings dialog changes, for every open file. */
 data class EditorSettings(
     val fontSize: Float = 13f,
@@ -207,6 +210,8 @@ data class EditorSettings(
     val appearance: Appearance = Appearance.System,
     /** Whether files are written back by themselves a moment after they changed, and when they are left. */
     val autoSave: Boolean = true,
+    /** What shows of files that can be read as a page; the buttons over such a file change it. */
+    val pageSide: PageSide = PageSide.Both,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
@@ -217,7 +222,7 @@ data class EditorSettings(
     fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
 
     /** The settings as text, one `name=value` a line, for keeping them across starts. */
-    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n"
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n"
 
     companion object {
         const val MIN_FONT = 8f
@@ -227,6 +232,7 @@ data class EditorSettings(
         private const val TAB_SIZE = "tabSize"
         private const val APPEARANCE = "appearance"
         private const val AUTO_SAVE = "autoSave"
+        private const val PAGE_SIDE = "pageSide"
 
         /**
          * Reads what [encode] wrote. A setting that is missing or that this version does not
@@ -241,6 +247,7 @@ data class EditorSettings(
                 tabSize = values[TAB_SIZE]?.toIntOrNull()?.takeIf { it in 1..16 } ?: default.tabSize,
                 appearance = Appearance.entries.firstOrNull { it.name == values[APPEARANCE] } ?: default.appearance,
                 autoSave = values[AUTO_SAVE]?.toBooleanStrictOrNull() ?: default.autoSave,
+                pageSide = PageSide.entries.firstOrNull { it.name == values[PAGE_SIDE] } ?: default.pageSide,
             )
         }
     }

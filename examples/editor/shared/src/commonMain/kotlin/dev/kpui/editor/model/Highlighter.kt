@@ -77,7 +77,8 @@ interface Tokenizer {
                 -> MarkupTokenizer.Xml
                 "css" -> StyleTokenizer.Css
                 "scss", "less" -> StyleTokenizer.Scss
-                "md", "markdown" -> MarkdownTokenizer
+                "md", "markdown", "mdown", "mkd" -> MarkdownTokenizer
+                "adoc", "asciidoc", "asc" -> AsciiDocTokenizer
                 else -> PlainTokenizer
             }
         }

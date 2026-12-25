@@ -3208,6 +3208,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
     lines that show the levels. The status bar says which. The tab size of the settings counts
     for files that have none yet, but for YAML, which begins with two. Not done: `.editorconfig`.
+  - [x] Markdown and AsciiDoc files show as pages beside their text: "Text", "Both" and
+    "Page" over the file choose, and the choice is kept. The page follows the text as it is typed
+    and scrolled, links open files, headings and the web, a task is ticked on the page, and
+    pictures of the project show; those of the web stay their description, since nothing is loaded
+    unasked. AsciiDoc has its colours. Not done: files that an AsciiDoc file includes, selecting
+    text on the page.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the
