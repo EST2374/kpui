@@ -244,11 +244,10 @@ def without(bm, where):
     return bm
 
 
-def outside(bm, other, deep=0.004):
+def sunk(other, deep):
     """
-    The shape without what of it is inside the closed skins of other, cut off a little under
-    them: a neck ends in its collar, a leg in its shoe. Left in, it would be sorted with what is
-    seen, and show through it.
+    Whether a place is inside the closed skins of other, further than `deep` under them; `deep`
+    can be given for each place.
     """
     other.normal_update()
     tree = BVHTree.FromBMesh(other)
@@ -266,7 +265,17 @@ def outside(bm, other, deep=0.004):
 
     def hidden(place):
         p = at(*place)
-        return tree.find_nearest(p)[3] > deep and leaves(p, Vector((0, 0, 1))) and leaves(p, Vector((1, 0, 0)))
+        return tree.find_nearest(p)[3] > (deep(place) if callable(deep) else deep) and leaves(p, Vector((0, 0, 1))) and leaves(p, Vector((1, 0, 0)))
+    return hidden
+
+
+def outside(bm, other, deep=0.004):
+    """
+    The shape without what of it is inside the closed skins of other, cut off a little under
+    them: a neck ends in its collar, a leg in its shoe. Left in, it would be sorted with what is
+    seen, and show through it. `deep`: how far under them, which deep(place) can say for each place.
+    """
+    hidden = sunk(other, deep)
     bordered(bm, hidden)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if hidden((lambda c: (c.x, c.z, -c.y))(f.calc_center_median()))], context="FACES")
     return bm
@@ -491,6 +500,51 @@ class Model:
             self.bones.pop(v, None)
         bmesh.ops.delete(self.bm, geom=gone, context="VERTS")
         return self
+
+    def sink_under(self, other, where, depth=0.06):
+        """
+        Lowers the parts put on so far where they are under the closed skin of another shape, at
+        the places where(place) holds for, into a well whose rim is where that skin meets them: a
+        collar's top goes down where the neck stands on it. With the other shape cut at these
+        parts in its turn (`outside`), the two end at each other, and nothing of one lies right
+        under the other to be sorted with it. A hole would do the same, but shows what is
+        behind as soon as the two move apart. The other shape stays as it is.
+        """
+        hidden = sunk(other, 0.0005)
+
+        def inside(place):
+            return where(place) and hidden(place)
+        before = set(self.bm.verts)
+        rim = {v for e in bordered(self.bm, inside) for v in e.verts}
+        for v in self.bm.verts:
+            if v not in before and self.bones:
+                # A corner the cut made moves as a corner beside it does.
+                beside = [e.other_vert(v) for e in v.link_edges if e.other_vert(v) in self.bones]
+                if beside:
+                    self.bones[v] = dict(self.bones[min(beside, key=lambda o: (o.co - v.co).length)])
+        for v in self.bm.verts:
+            if v not in rim and inside((v.co.x, v.co.z, -v.co.y)):
+                v.co.z -= depth
+        return self
+
+    def moves_as(self, reach):
+        """
+        For a place, how the nearest of the parts put on so far moves and how far it is, or None
+        beyond `reach`: a rim that ends at them takes their weights, and stays on them however
+        the two move.
+        """
+        self.bm.faces.ensure_lookup_table()
+        self.bm.faces.index_update()
+        tree = BVHTree.FromBMesh(self.bm)
+        faces = self.bm.faces[:]
+
+        def weights(place):
+            spot, _, index, far = tree.find_nearest(at(*place), reach)
+            if spot is None:
+                return None
+            corner = min(faces[index].verts, key=lambda v: (v.co - spot).length)
+            return (self.bones[corner], far) if corner in self.bones else None
+        return weights
 
     def build(self, bones=None):
         """The mesh as an object; `bones`: the names its weights go to."""

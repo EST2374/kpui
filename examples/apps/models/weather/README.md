@@ -55,6 +55,13 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
   colours. Two skins a centimetre apart are sorted now this way, now that, and each shows
   through the other in teeth. What has to stay a skin of its own ends in the other one
   (`outside`): a neck in its collar, a leg in its shoe.
+- Two skins that meet where it is seen end at each other, and neither goes on under the other:
+  a neck ends at the top of its collar (`outside`, half a millimetre under it), that top goes
+  down into a well where the neck stands on it (`Model.sink_under`), and the neck's foot moves
+  as the cloth under it does (`Model.moves_as`), so that a head that turns or bows does not lift
+  it off. A neck that went a centimetre into its collar was sorted with the collar's top, and
+  each came through the other in teeth. A hole instead of the well shows what is behind the
+  figure as soon as the two move apart.
 - Who sits, sits on the cushion and not in it: a thigh that goes into a seat comes out of it in
   shards.
 - A hand has a thumb and four fingers, tubes that end in the palm (`hands` in `person.py`); its

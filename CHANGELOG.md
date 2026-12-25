@@ -17,6 +17,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   stretch or hold a mug.
 - A bun and a ponytail in the weather's scenes end at the head, with a band around their foot,
   instead of going through it.
+- The weather's people have a clean line where the neck meets the collar, also while the head
+  turns or bows.
 - The weather's park is cleaner: the kerb is one even row of stones beside a path of sand, and
   the bench's iron no longer shows through its slats and its seat.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,

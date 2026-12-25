@@ -313,7 +313,6 @@ def head(model, who, hat=None, down=False, band=None):
     "scarf" over it; `down`: long hair falls to the shoulders; `band`: the colour of a band
     around the head, which is painted onto that skin.
     """
-    weights = only("Head")
     blush = mix(who.skin, rgb(0xF07A6A), 0.5)
     shape, grows = hair(who, hat, down, band is not None)
     parts = [ball(*BARE[0], 3), ball(*BARE[1], 3), ball(*BARE[2], 2), tube(NECK[:2], NECK[2], 10)]
@@ -327,8 +326,28 @@ def head(model, who, hat=None, down=False, band=None):
                   tube(brim, 0.021, 7, closed=True), ball(tuple(bobble), 0.034, 2)]
     curly = who.style == "curls" and hat != "scarf"
     whole = melt(parts + shape, 0.013, 1150 + (240 if curly else 0) + (260 if down else 0) + (260 if hat == "nightcap" else 0), smooth=2 if curly else 3)
-    # What is inside the collar goes.
-    whole = outside(whole, model.bm, 0.01)
+
+    def beside_neck(place):
+        low, high, _ = NECK
+        return math.hypot(place[0], place[2] - low[2] - (high[2] - low[2]) * (place[1] - low[1]) / (high[1] - low[1])) if place[1] < high[1] else 1.0
+    # What is inside the collar goes. The neck ends right at the collar's top, which goes down into a well under it,
+    # so that neither is sorted with the other; hair that hangs onto the shoulders ends a little under them.
+    solid = whole.copy()
+    whole = outside(whole, model.bm, lambda place: 0.0005 if beside_neck(place) < 0.075 else 0.01)
+    model.sink_under(solid, lambda place: beside_neck(place) < 0.06)
+    solid.free()
+    cloth_at = model.moves_as(0.025)
+
+    def weights(place):
+        # The neck's foot stays on the collar when the head turns: it moves as the cloth it stands on, and
+        # what is above it more and more as the head does.
+        far = beside_neck(place)
+        found = cloth_at(place) if far < 0.09 else None
+        stays = (1 - ease(found[1] / 0.025)) * (1 - ease((far - 0.06) / 0.03)) if found else 0.0
+        if stays <= 0:
+            return {"Head": 1}
+        whole = sum(found[0].values())
+        return {"Head": 1 - stays, **{bone: stays * weight / whole for bone, weight in found[0].items()}}
 
     def white(place):
         # The brim, about its ring, and the bobble.
