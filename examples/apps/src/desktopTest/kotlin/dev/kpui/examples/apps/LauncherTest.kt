@@ -2860,7 +2860,9 @@ class LauncherTest {
 
         override fun providers() = samples.providers()
         override fun create(provider: WidgetProvider, done: (String?) -> Unit) = samples.create(provider, done)
-        override fun describe(id: String) = if (known) samples.describe(id)?.copy(configurable = configurable) else null
+        val gone = HashSet<String>()
+
+        override fun describe(id: String) = if (known && id !in gone) samples.describe(id)?.copy(configurable = configurable) else null
         override fun configure(id: String) { configured.add(id) }
         override fun show(ids: Set<String>) {
             samples.show(ids)
@@ -3268,6 +3270,32 @@ class LauncherTest {
         val moved = model.widgets.getValue(second)
         assertTrue(moved.row >= 3 && moved.rows == 2 && moved.cols == 2, "$moved")
         for (app in apps.split(' ')) assertTrue(app in model.pages[0], "$app is still there")
+    }
+
+    @Test
+    fun aWidgetGoesWithItsApp() {
+        val store = MemoryStore()
+        val widgets = RecordingWidgets()
+        openWith(store, widgets)
+        pickWidget("Weather")
+        pickWidget("SmallWeather")
+        val (weather, small) = model.widgets.keys.filter { it != LauncherModel.CLOCK }
+        val spot = model.widgets.getValue(weather)
+        host.renderPng()
+        model.dropGoneWidgets()
+        assertEquals(3, model.widgets.size, "all there")
+
+        widgets.gone += weather
+        model.startWidgetDrag(Point(200f, 400f), weather)
+        model.refresh()
+        assertNull(model.widgetDrag)
+        assertEquals(setOf(LauncherModel.CLOCK, small), model.widgets.keys)
+        assertEquals(setOf(LauncherModel.CLOCK, small), LauncherLayout.parse(store.load())!!.widgets!!.keys)
+        assertEquals(setOf(small), widgets.shown.last(), "the host lets go of its view")
+        model.stopEditing()
+        host.renderPng()
+        val cells = model.pageCells(spot.page).filterIndexed { i, _ -> spot.covers(i, LauncherModel.COLUMNS) }
+        assertTrue(cells.all { it == HomeCell.Free }, "its place is free: $cells")
     }
 
     @Test

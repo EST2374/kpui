@@ -39,6 +39,9 @@ class AndroidWidgets(private val activity: Activity, state: Bundle?) : LauncherW
     private val manager = AppWidgetManager.getInstance(activity)
     private val host = Host(activity)
 
+    /** Told when widgets may have gone with their app. */
+    var onGone: (() -> Unit)? = null
+
     // Read each time: the activity lives on when the user picks another display size.
     private val density get() = activity.resources.displayMetrics.density
     private val iconSide get() = (36 * density).toInt()
@@ -323,6 +326,16 @@ class AndroidWidgets(private val activity: Activity, state: Bundle?) : LauncherW
     /** The host, whose views notice when they have nothing to show. */
     private inner class Host(context: Context) : AppWidgetHost(context, HOST_ID) {
         override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?): AppWidgetHostView = HostView(context)
+
+        // Android says when widgets go with their app, a moment after the launcher heard that the
+        // app is gone. Android 11 names the widget, earlier ones only say that some app's changed.
+        override fun onAppWidgetRemoved(id: Int) {
+            onGone?.invoke()
+        }
+
+        override fun onProvidersChanged() {
+            onGone?.invoke()
+        }
     }
 
     /**

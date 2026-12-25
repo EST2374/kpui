@@ -1497,6 +1497,7 @@ class LauncherModel(
         if (drawerFolders.values.any { folder -> folder.apps.any { app(it) == null } }) {
             changeDrawer(drawerIds, drawerFolders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { app(it) != null }) })
         }
+        dropGoneWidgets()
         kids.keepOnly(kids.apps.filterTo(HashSet()) { app(it) != null })
         choices.appsChanged()
         refreshPins()
@@ -2292,6 +2293,19 @@ class LauncherModel(
     fun removeWidget(id: String) {
         if (id !in widgets) return
         changeWidgets(widgets - id)
+        save()
+    }
+
+    /**
+     * Frees the places of the widgets that the host does not know any more: their app was
+     * uninstalled or turned off. The host calls it when it hears of that.
+     */
+    fun dropGoneWidgets() {
+        val gone = widgets.keys.filter { it != CLOCK && widgetHost.describe(it) == null }
+        if (gone.isEmpty()) return
+        // One under the finger would be put down again.
+        if (widgetDrag?.id in gone || widgetResize?.id in gone) cancelDrag()
+        changeWidgets(widgets - gone.toSet())
         save()
     }
 

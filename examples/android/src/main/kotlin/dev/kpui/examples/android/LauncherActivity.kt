@@ -148,6 +148,7 @@ class LauncherActivity : Activity() {
             commandRunner = ShellRunner("/system/bin/sh", File(filesDir, "home"), cacheDir),
         )
         widgets.onKeptMade = model::addMadeWidget
+        widgets.onGone = model::dropGoneWidgets
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
