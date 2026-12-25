@@ -222,7 +222,7 @@ internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageW
 internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
 
 /** How wide the list is where it stands beside what is opened from it. */
-internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceAtMost(LIST_WIDTH)
+internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
 
 /** How wide what is opened from a list is beside it. */
 internal fun besideWidth(): Float = pageWidth() - listWidth()
@@ -260,6 +260,9 @@ internal fun <S : Styled> S.awayWhileTyping(): S = apply {
 private const val SIDE_BY_SIDE = 720f
 
 private const val LIST_WIDTH = 400f
+
+// As wide as a phone, for which the rows are made: a phone number is not cut off.
+private const val NARROW_LIST = 360f
 
 // Lower than any phone held upright and higher than any held sideways.
 private const val LOW_PAGE = 480f
