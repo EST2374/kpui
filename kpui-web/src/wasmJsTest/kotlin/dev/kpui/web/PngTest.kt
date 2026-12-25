@@ -123,4 +123,26 @@ class PngTest {
         // The gradient with its data cut short.
         assertNull(decodePng(gradient.copyOf(gradient.size - 200)))
     }
+
+    private fun ByteArray.with32(at: Int, value: Int): ByteArray = copyOf().also { for (i in 0 until 4) it[at + i] = (value ushr (24 - 8 * i)).toByte() }
+
+    // The header's word is not taken: a page that asked for the memory of such a picture ended for good.
+    @Test
+    fun aHeaderThatClaimsMoreThanTheDataHoldsIsNoPicture() {
+        for ((width, height) in listOf(30_000 to 30_000, 20_000 to 20_000, Int.MAX_VALUE to 1, 1 to Int.MAX_VALUE, 0x10000 to 0x10000, 40 to 2_000_000, -1 to 30)) {
+            assertNull(decodePng(gradient.with32(16, width).with32(20, height)), "$width by $height")
+        }
+    }
+
+    // A length of minus twelve had the next chunk begin where this one does, without end.
+    @Test
+    fun aChunkWithALengthThatCannotBeIsNoPicture() {
+        for (length in listOf(-12, -1, -8, Int.MIN_VALUE, Int.MAX_VALUE, 1 shl 30)) {
+            val text = ByteArray(12).with32(0, length).also { "tEXt".forEachIndexed { i, c -> it[4 + i] = c.code.toByte() } }
+            assertNull(decodePng(gradient.copyOfRange(0, 33) + text + gradient.copyOfRange(33, gradient.size)), "a chunk of $length bytes")
+            assertNull(decodePng(gradient.with32(33, length)), "data of $length bytes")
+        }
+        // A header shorter than a header, at the file's end.
+        assertNull(decodePng(gradient.copyOfRange(0, 8) + ByteArray(12).with32(0, 4).also { "IHDR".forEachIndexed { i, c -> it[4 + i] = c.code.toByte() } }))
+    }
 }
