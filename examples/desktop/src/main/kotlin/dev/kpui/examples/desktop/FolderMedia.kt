@@ -5,6 +5,7 @@ import dev.kpui.ImageRequest
 import dev.kpui.desktop.FileImage
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.gallery.LabelLook
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
@@ -15,11 +16,19 @@ import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.FilterMipmap
 import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.RRect
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.paragraph.FontCollection
+import org.jetbrains.skia.paragraph.ParagraphBuilder
+import org.jetbrains.skia.paragraph.ParagraphStyle
+import org.jetbrains.skia.paragraph.TextStyle as SkiaTextStyle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.io.File
@@ -101,6 +110,10 @@ class FolderMedia(private val folder: File) : MediaSource {
         )
     }
 
+    override val canWrite: Boolean get() = true
+
+    override fun write(look: LabelLook, lineHeight: Int): Pixels? = writtenBySkia(look, lineHeight)
+
     /** Writes the copy beside the original as `name-edited.jpg` (`-edited-2`, ... when taken). */
     override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = withContext(Dispatchers.IO) {
         val original = files[item.id] ?: return@withContext null
@@ -119,6 +132,31 @@ class FolderMedia(private val folder: File) : MediaSource {
     private companion object {
         val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
     }
+}
+
+/** [look]'s words in the system's font, and its emoji in the font that has them. */
+internal fun writtenBySkia(look: LabelLook, lineHeight: Int): Pixels {
+    val fonts = FontCollection().setDefaultFontManager(FontMgr.default)
+    val style = SkiaTextStyle().setColor(look.ink).setFontSize(lineHeight * 0.74f).setFontStyle(FontStyle.BOLD)
+    val beside = lineHeight * 0.3f
+    val paragraphs = look.text.split('\n').map { line ->
+        ParagraphBuilder(ParagraphStyle(), fonts).pushStyle(style).addText(line).build().layout(Float.POSITIVE_INFINITY)
+    }
+    val width = (paragraphs.maxOf { it.maxIntrinsicWidth } + 2 * beside).toInt().coerceIn(1, 8192)
+    val height = lineHeight * paragraphs.size
+    val bitmap = Bitmap()
+    bitmap.allocPixels(ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
+    val canvas = Canvas(bitmap)
+    canvas.clear(0)
+    if (look.filled) canvas.drawRRect(RRect.makeXYWH(0f, 0f, width.toFloat(), height.toFloat(), beside), Paint().apply { color = look.color })
+    for ((i, paragraph) in paragraphs.withIndex()) {
+        paragraph.paint(canvas, (width - paragraph.maxIntrinsicWidth) / 2f, i * lineHeight + (lineHeight - paragraph.height) / 2f)
+    }
+    val argb = IntArray(width * height)
+    val straight = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
+    ByteBuffer.wrap(bitmap.readPixels(straight)!!).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
+    bitmap.close()
+    return Pixels(width, height, argb)
 }
 
 /** [Dates] in the system's time zone and language, for the apps on the desktop. */

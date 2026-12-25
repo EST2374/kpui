@@ -883,7 +883,40 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
   against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
   `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
-- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
+- Light, colour and filters (2026-12-25), what Samsung Gallery's editor has under "Tone" and
+  "Filters": twelve sliders where there were three (brightness, exposure, contrast, highlights,
+  shadows, saturation, warmth, tint, sharpness, definition, vignette, grain), "Auto", which sets
+  them by the picture's own histogram as one step, and twelve filters, each previewed on the
+  picture itself and as strong as its slider says. A dot marks the sliders that were moved; a tap
+  on a slider's name takes it back. A finger that rests on the picture shows it as it was. All of
+  it in common code (`PhotoLight.kt`): curves by a pixel's brightness, one colour matrix, and two
+  blurs of the brightness for the edges. What depends on a size takes it from the picture's, so
+  that a saved copy looks like its preview (`aLargePictureLooksLikeItsPreview`), and the copy is
+  coloured in the memory it already has. On a laptop's JVM each costs between 110 and 420 ms for
+  12.6 megapixels. Nine cases more in `GalleryTest`, the screenshot `photos-edit-filters`.
+- Drawing, words and stickers (2026-12-25): "Draw" has a pen, a marker one sees through, a mosaic
+  for faces and number plates (it takes the mean of a block of the finished picture, so nothing
+  is left to read) and an eraser that takes a whole stroke; "Text" puts words, or one of twenty
+  emoji, on the photo, dragged with a finger, turned and sized by their corner, in nine inks and
+  on a coloured field. Marks are kept in fractions of the uncropped photo and turn, mirror and
+  lean with it, so a crop can still change after drawing; each stroke, move and word is one
+  "Undo". The letters come from the platform's own fonts (`MediaSource.write`), and are drawn
+  into the photo only when it is saved. `PhotoMarksTest`, the screenshots `photos-edit-draw` and
+  `photos-edit-text`. Left: in the browser there is no "Text" yet.
+- Saving to the photo itself (2026-12-25): "Save" asks whether to change this photo or save a
+  copy, on Android 11 and newer, for JPEG, PNG and WebP. Android asks the user once more
+  (`createWriteRequest`), unless the photo is the app's own. The file as it was is kept, byte for
+  byte and with its place, in the app's own storage (`PhotoOriginals.kt`): the editor offers
+  "Revert" as long as the photo is still the one that was saved, also after several edits, and
+  what belongs to no photo any more goes after a month. The new picture is written whole into the
+  app's cache first and the original is kept before the photo is touched, so neither a full
+  storage nor the app's end in between loses it. A picture's cache key says when its file changed
+  now, so a photo that another app edited is shown anew too. `aPhotoIsSavedOverAndItsOriginalBroughtBack`,
+  the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
+  saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
+  kept originals go with the app when it is uninstalled; and the desktop saves copies only.
+- Left for later: single colours (hue, saturation and brightness of the reds, the greens, ...), a
+  filter of one's own taken from another photo, removing an object, and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages

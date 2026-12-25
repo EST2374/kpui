@@ -72,16 +72,15 @@ data class CropBox(val left: Float = 0f, val top: Float = 0f, val right: Float =
     }
 }
 
-/** The adjustments the editor's sliders change, each from −1 to 1, 0 leaving the picture alone. */
-enum class Adjustment(val label: String) { Brightness("Brightness"), Contrast("Contrast"), Saturation("Saturation") }
-
 /** How far the editor straightens a photo to either side, in degrees: more is a quarter turn's business. */
 const val MAX_TILT = 30f
 
 /**
  * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
  * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
- * (in the turned picture), then coloured. Straightening keeps the picture's size and enlarges it
+ * (in the turned picture), then its [light] and colours changed, and last its [filter] laid over
+ * it, as strong as [filterStrength] says (0 to 1). Over that come the [strokes] and then the
+ * [labels], whose colours no filter changes. Straightening keeps the picture's size and enlarges it
  * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
  */
 data class PhotoEdit(
@@ -89,44 +88,56 @@ data class PhotoEdit(
     val mirrored: Boolean = false,
     val crop: CropBox = CropBox(),
     val aspect: Aspect = Aspect.Free,
-    val brightness: Float = 0f,
-    val contrast: Float = 0f,
-    val saturation: Float = 0f,
+    /** The sliders that are not at 0. */
+    val light: Map<Adjustment, Float> = emptyMap(),
+    val filter: PhotoFilter? = null,
+    val filterStrength: Float = 1f,
     val tilt: Float = 0f,
+    val strokes: List<Stroke> = emptyList(),
+    val labels: List<Label> = emptyList(),
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
-        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour
+        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks
 
-    /** Whether one of the sliders moved. */
-    val hasColour: Boolean get() = brightness != 0f || contrast != 0f || saturation != 0f
+    /** Whether the light or the colours change. */
+    val hasColour: Boolean get() = light.isNotEmpty() || (filter != null && filterStrength > 0f)
+
+    /** Whether something is drawn or written on it. */
+    val hasMarks: Boolean get() = strokes.isNotEmpty() || labels.any { it.text.isNotBlank() }
 
     /** The value of [adjustment]. */
-    fun value(adjustment: Adjustment): Float = when (adjustment) {
-        Adjustment.Brightness -> brightness
-        Adjustment.Contrast -> contrast
-        Adjustment.Saturation -> saturation
-    }
+    fun value(adjustment: Adjustment): Float = light[adjustment] ?: 0f
 
     /** This edit with [adjustment] at [value]. */
     fun with(adjustment: Adjustment, value: Float): PhotoEdit {
-        val v = value.coerceIn(-1f, 1f)
-        return when (adjustment) {
-            Adjustment.Brightness -> copy(brightness = v)
-            Adjustment.Contrast -> copy(contrast = v)
-            Adjustment.Saturation -> copy(saturation = v)
-        }
+        val v = value.coerceIn(adjustment.from, 1f)
+        // One at 0 is left out, so that moving a slider there and back is no change.
+        return copy(light = if (v == 0f) light - adjustment else light + (adjustment to v))
     }
+
+    /** Only its turn, its lean and its crop: the picture as it was, in the shape it has now. */
+    fun shapeOnly(): PhotoEdit = withoutMarks().copy(light = emptyMap(), filter = null, filterStrength = 1f)
+
+    /** This edit without what is drawn and written on it. */
+    fun withoutMarks(): PhotoEdit = if (strokes.isEmpty() && labels.isEmpty()) this else copy(strokes = emptyList(), labels = emptyList())
 
     /** Turned a quarter clockwise more; the crop and its aspect turn with the picture. */
     fun turned(): PhotoEdit {
         // The mirror comes after the turns, so what is seen in it turns the other way.
         val turns = if (mirrored) quarterTurns + 3 else quarterTurns + 1
-        return copy(quarterTurns = turns % 4, crop = crop.turnedClockwise(), aspect = aspect.turned)
+        return copy(quarterTurns = turns % 4, crop = crop.turnedClockwise(), aspect = aspect.turned,
+            strokes = strokes.map(Stroke::turnedClockwise), labels = labels.map(Label::turnedClockwise))
     }
 
     /** Mirrored left to right; the crop keeps the same part of the picture, which leans the other way now. */
-    fun flipped(): PhotoEdit = copy(mirrored = !mirrored, crop = crop.mirrored(), tilt = if (tilt == 0f) 0f else -tilt)
+    fun flipped(): PhotoEdit = copy(
+        mirrored = !mirrored,
+        crop = crop.mirrored(),
+        tilt = if (tilt == 0f) 0f else -tilt,
+        strokes = strokes.map(Stroke::mirrored),
+        labels = labels.map(Label::mirrored),
+    )
 
     /** Straightened by [degrees] clockwise, up to [MAX_TILT] to either side. */
     fun tilted(degrees: Float): PhotoEdit = copy(tilt = degrees.coerceIn(-MAX_TILT, MAX_TILT))
@@ -134,54 +145,64 @@ data class PhotoEdit(
     /** The size of a [w] × [h] picture once turned (before cropping). */
     fun turnedSize(w: Int, h: Int): Pair<Int, Int> = if (quarterTurns % 2 == 1) h to w else w to h
 
-    /** [source] with the turn and mirror, the crop when [cropped], and the colours. */
-    fun apply(source: Pixels, cropped: Boolean = true): Pixels {
+    /**
+     * [source] with the turn and mirror, the crop when [cropped], the colours and what is drawn
+     * on it; labels only where [written] has their pictures, since words need a platform's fonts
+     * ([MediaSource.write]). With [mayChangeSource] the edits may be written into [source], which
+     * saves a large picture's memory.
+     */
+    fun apply(
+        source: Pixels,
+        cropped: Boolean = true,
+        mayChangeSource: Boolean = false,
+        written: Map<LabelLook, Pixels> = emptyMap(),
+    ): Pixels {
         var out = turn(source, quarterTurns)
         if (mirrored) out = mirror(out)
         val kept = if (cropped) crop else CropBox()
         if (tilt != 0f) out = straighten(out, tilt, kept) else if (!kept.isWhole) out = cut(out, kept)
-        if (hasColour) out = colour(out)
+        out = LightPass(this).run(out, reused = mayChangeSource || out !== source, crop = if (cropped) CropBox() else crop)
+        val (w, h) = turnedSize(source.width, source.height)
+        return marked(out, w, h, cropped, mayChangeIt = mayChangeSource || out !== source, written)
+    }
+
+    /**
+     * [plain], this edit's picture without its marks, with them: [w] × [h] is the turned
+     * picture's size before cropping. A new picture unless [mayChangeIt].
+     */
+    internal fun marked(plain: Pixels, w: Int, h: Int, cropped: Boolean, mayChangeIt: Boolean, written: Map<LabelLook, Pixels>): Pixels {
+        if (strokes.isEmpty() && labels.none { it.look in written }) return plain
+        val out = if (mayChangeIt) plain else Pixels(plain.width, plain.height, plain.argb.copyOf())
+        val kept = if (cropped) crop else CropBox()
+        val painter = MarkPainter(out, kept.x0(w), kept.y0(h), w, h, tilt)
+        for (stroke in strokes) painter.stroke(stroke)
+        for (label in labels) written[label.look]?.let { painter.label(label, it) }
         return out
     }
 
     /**
-     * The colour matrix of the sliders, four rows of five (red, green, blue, alpha, offset),
-     * offsets in 0..1: saturation around the pixel's luminance, then brightness as an offset, then
-     * contrast around the middle grey. Platforms that colour themselves can use it too.
+     * The colour matrix of the sliders that need no more than one, and of the filter: four rows
+     * of five (red, green, blue, alpha, offset), offsets in 0..1. Warmth and tint come first,
+     * then saturation around the pixel's luminance, brightness as an offset, contrast around the
+     * middle grey, and the filter over all of it.
      */
-    fun colourMatrix(): FloatArray {
-        val s = 1f + saturation
-        val lr = 0.2126f * (1f - s)
-        val lg = 0.7152f * (1f - s)
-        val lb = 0.0722f * (1f - s)
-        val k = 1f + contrast
-        val offset = k * brightness * 0.4f + (1f - k) / 2f
-        return floatArrayOf(
-            k * (lr + s), k * lg, k * lb, 0f, offset,
-            k * lr, k * (lg + s), k * lb, 0f, offset,
-            k * lr, k * lg, k * (lb + s), 0f, offset,
-            0f, 0f, 0f, 1f, 0f,
-        )
-    }
-
-    private fun colour(p: Pixels): Pixels {
-        val m = colourMatrix()
-        val out = IntArray(p.argb.size)
-        val offset = m[4] * 255f
-        for (i in out.indices) {
-            val c = p.argb[i]
-            val r = (c shr 16 and 0xFF).toFloat()
-            val g = (c shr 8 and 0xFF).toFloat()
-            val b = (c and 0xFF).toFloat()
-            val nr = clamp(m[0] * r + m[1] * g + m[2] * b + offset)
-            val ng = clamp(m[5] * r + m[6] * g + m[7] * b + offset)
-            val nb = clamp(m[10] * r + m[11] * g + m[12] * b + offset)
-            out[i] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+    internal fun colourMatrix(): FloatArray {
+        var m = NO_COLOUR_CHANGE
+        val warmth = value(Adjustment.Warmth)
+        val tint = value(Adjustment.Tint)
+        if (warmth != 0f || tint != 0f) {
+            m = gains(1f + 0.16f * warmth + 0.05f * tint, 1f + 0.02f * warmth - 0.12f * tint, 1f - 0.24f * warmth + 0.05f * tint)
         }
-        return Pixels(p.width, p.height, out)
+        val s = value(Adjustment.Saturation)
+        if (s != 0f) m = saturation(1f + s) after m
+        val brightness = value(Adjustment.Brightness)
+        if (brightness != 0f) m = gains(1f, 1f, 1f, lift = brightness * BRIGHTNESS) after m
+        val c = value(Adjustment.Contrast)
+        // Half as far down as up: all the way down there would be no picture left.
+        if (c != 0f) m = contrast(if (c > 0f) 1f + c else 1f + c / 2f) after m
+        if (filter != null && filterStrength > 0f) m = part(filter.matrix, filterStrength) after m
+        return m
     }
-
-    private fun clamp(v: Float): Int = if (v <= 0f) 0 else if (v >= 255f) 255 else (v + 0.5f).toInt()
 
     private companion object {
         fun turn(p: Pixels, quarters: Int): Pixels {
