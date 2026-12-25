@@ -1,0 +1,179 @@
+package dev.kpui.examples.messenger
+
+import dev.kpui.PickedFile
+import dev.kpui.SettingsStore
+import dev.kpui.backend.Backend
+import dev.kpui.backend.DeviceInfo
+import dev.kpui.backend.MemoryVault
+import dev.kpui.examples.apps.chat.Chat
+import dev.kpui.examples.apps.chat.ChatProblem
+import dev.kpui.examples.apps.chat.ChatServer
+import dev.kpui.examples.apps.chat.FakeChatBackend
+import dev.kpui.examples.apps.chat.NewMessage
+import dev.kpui.examples.apps.chat.Person
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The C9 check, with the Matrix server of [ServerSignInTest]: several users of one group, and how they see each other. */
+class ServerGroupsTest {
+    private val address = checkNotNull(System.getenv("KPUI_MATRIX_URL")) { "KPUI_MATRIX_URL is not set, see ServerSignInTest" }
+    private val open = ArrayList<MatrixChats>()
+
+    @AfterTest
+    fun close() = open.forEach { it.close() }
+
+    private suspend fun signedIn(user: String, vault: MemoryVault = MemoryVault()): MatrixChats {
+        val chats = MatrixChats(FakeChatBackend().dates, Backend(SettingsStore.inMemory(), DeviceInfo("Test", "linux"), MemoryVault()), vault = vault).also { open += it }
+        chats.signIn(ChatServer("probe.test", address, password = true, browser = false), user, TEST_PASSWORD)
+        chats.until("the chats") { it.chatsKnown }
+        chats.keyed()
+        return chats
+    }
+
+    /** Users who chose the [names], all signed in. */
+    private suspend fun people(vararg names: String): List<MatrixChats> = coroutineScope {
+        names.map { name -> name to account(address, name.lowercase()) }.map { (name, user) -> async { signedIn(user).also { it.rename(name) } } }.awaitAll()
+    }
+
+    private val MatrixChats.me get() = state.value.me
+
+    private suspend fun MatrixChats.join(id: String) {
+        accept(until("the invite") { state -> state.invites.any { it.id == id } }.invites.first { it.id == id })
+    }
+
+    private suspend fun MatrixChats.said(id: String, note: String): Chat = chat(id, "“$note”") { it.notes.any { one -> one.text == note } }
+
+    private fun Chat.names(): List<String> = people.map { it.name }
+
+    private fun picture(name: String) = redAndBlue(900, 600).let { PickedFile(name, it.size.toLong(), "image/jpeg") { it } }
+
+    @Test
+    fun aGroupChangesAndSaysSo() = runBlocking<Unit> {
+        val (anna, ben, cleo) = people("Anna", "Ben", "Cleo")
+        val id = anna.newGroup("Hikers", listOf(ben.me, cleo.me))
+        val made = anna.chat(id, "whom she asked") { it.asked.size == 2 }
+        assertEquals(listOf("Ben", "Cleo"), made.asked.map(Person::name))
+        assertEquals(emptyList(), made.people)
+        assertEquals(listOf("You made this group", "You asked Ben and Cleo to join"), anna.said(id, "You asked Ben and Cleo to join").notes.map { it.text })
+        ben.join(id)
+        cleo.join(id)
+        assertEquals(listOf("Ben", "Cleo"), anna.chat(id, "both") { it.people.size == 2 && it.asked.isEmpty() }.names())
+        val rights = assertNotNull(anna.chat(id, "her rights") { it.rights?.below?.size == 2 }.rights)
+        assertTrue(rights.change && rights.add && rights.appoint && rights.above)
+        assertEquals(setOf(anna.me.address), rights.admins)
+        val his = assertNotNull(ben.chat(id, "his rights") { it.rights?.admins?.isNotEmpty() == true }.rights)
+        assertFalse(his.change || his.appoint)
+        assertEquals(emptySet(), his.below)
+        assertEquals("The server does not allow this.", assertFailsWith<ChatProblem> { ben.renameGroup(id, "Ben's") }.message)
+        ben.said(id, "Anna made this group")
+
+        anna.send(id, NewMessage("Where to?"))
+        ben.message(id, "Where to?")
+        anna.renameGroup(id, "Climbers")
+        assertEquals("Climbers", anna.state.value.chats.single().name, "at once")
+        assertEquals("Climbers", ben.said(id, "Anna called the group “Climbers”").name)
+        anna.setGroupPicture(id, picture("peak.jpg"))
+        val shown = assertNotNull(ben.said(id, "Anna changed the group's picture").picture)
+        assertEquals(anna.state.value.chats.single().picture, shown)
+        assertNotNull(ben.face(shown, 96))
+        anna.setGroupPicture(id, null)
+        assertNull(ben.said(id, "Anna took the group's picture away").picture)
+
+        // Whoever is appointed can do the same, and the one who appointed them is still above.
+        anna.setAdmin(id, ben.me, true)
+        val now = assertNotNull(ben.said(id, "Anna made you an admin").rights)
+        assertTrue(now.change && now.appoint)
+        assertFalse(now.above)
+        assertEquals(setOf(anna.me.address, ben.me.address), now.admins)
+        ben.renameGroup(id, "Climbing club")
+        cleo.said(id, "Ben called the group “Climbing club”")
+        anna.setAdmin(id, ben.me, false)
+        assertFalse(ben.said(id, "You are no longer an admin").rights!!.change)
+
+        anna.removePerson(id, cleo.me)
+        assertEquals(listOf("Ben"), anna.state.value.chats.single().names())
+        cleo.until("no group") { it.chats.isEmpty() }
+        ben.said(id, "Anna removed Cleo")
+        ben.leave(id)
+        assertEquals(emptyList(), anna.said(id, "Ben left").people)
+    }
+
+    @Test
+    fun whoeverComesLaterSeesOnlyWhatIsWrittenFromThenOn() = runBlocking<Unit> {
+        val (anna, ben, dora) = people("Anna", "Ben", "Dora")
+        val id = anna.newGroup("Hikers", listOf(ben.me))
+        ben.join(id)
+        for (n in 1..5) anna.send(id, NewMessage("Before $n"))
+        ben.message(id, "Before 5")
+        ben.addAndMeet(dora, id)
+        anna.send(id, NewMessage("Welcome"))
+        dora.message(id, "Welcome")
+        var rounds = 0
+        while (dora.state.value.chats.single().older && rounds++ < 5) dora.loadOlder(id)
+        val hers = dora.chat(id, "an end of the older ones") { !it.older }
+        assertEquals(listOf("Soon there are more of us", "Welcome"), hers.messages.map { it.text }, "nothing that can't be read, and no word of it")
+        assertEquals("You joined", hers.notes.last().text)
+        assertEquals("Hikers", hers.name)
+        assertEquals(listOf("Anna", "Ben"), hers.names())
+        dora.send(id, NewMessage("Thanks"))
+        assertEquals("Dora", ben.message(id, "Thanks").sender?.name)
+
+        // Asked and taken back: nobody is left waiting.
+        val (eli) = people("Eli")
+        anna.addPeople(id, listOf(eli.me))
+        val invited = eli.until("the invite") { it.invites.isNotEmpty() }.invites.single()
+        assertEquals("Hikers", invited.group)
+        anna.removePerson(id, eli.me)
+        assertEquals(emptyList(), anna.state.value.chats.single().asked)
+        eli.until("no invite") { it.invites.isEmpty() }
+        ben.said(id, "Anna took back the invite for Eli")
+    }
+
+    private suspend fun MatrixChats.addAndMeet(one: MatrixChats, id: String) {
+        addPeople(id, listOf(one.me))
+        assertEquals(listOf(one.me.name), state.value.chats.single { it.id == id }.asked.map(Person::name))
+        // They can read this already: they have been asked.
+        send(id, NewMessage("Soon there are more of us"))
+        message(id, "Soon there are more of us")
+        one.join(id)
+        one.said(id, "You joined")
+        said(id, "You asked ${one.me.name} to join")
+        chat(id, "${one.me.name} here") { chat -> chat.people.any { it.address == one.me.address } && chat.asked.isEmpty() }
+    }
+
+    @Test
+    fun aPictureOfOnesOwnIsSeenByTheOthers() = runBlocking<Unit> {
+        val vault = MemoryVault()
+        val name = account(address, "anna")
+        val anna = signedIn(name, vault)
+        val (ben) = people("Ben")
+        val id = anna.meet(ben)
+        assertNull(anna.me.picture)
+        anna.setPicture(picture("me.jpg"))
+        val mine = assertNotNull(anna.me.picture)
+        val seen = ben.chat(id, "her picture") { it.picture != null }
+        assertEquals(mine, seen.picture)
+        assertEquals(mine, seen.people.single().picture)
+        val small = assertNotNull(ben.face(mine, 96))
+        assertTrue(small.width in 90..300, "${small.width}")
+        assertEquals(mine, ben.findPeople(name).single { it.address == anna.me.address }.picture)
+        // Another device of hers knows it, and one that starts again before the server answered.
+        assertEquals(mine, signedIn(name).until("the picture") { it.me.picture != null }.me.picture)
+        assertEquals(mine, MatrixSession.read(vault.read(MatrixChats.SESSION)!!)!!.picture)
+
+        anna.setPicture(null)
+        assertNull(anna.me.picture)
+        ben.chat(id, "no picture") { it.picture == null }
+        assertEquals("me.txt can't be shown here. Choose another picture.", assertFailsWith<ChatProblem> { anna.setPicture(PickedFile("me.txt", null) { "no".encodeToByteArray() }) }.message)
+    }
+}

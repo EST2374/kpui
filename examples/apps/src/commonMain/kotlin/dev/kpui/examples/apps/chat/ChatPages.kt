@@ -2,16 +2,14 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.tickCorners
 
 /** The people to write to: who is here already, and the contacts who could be invited. */
 internal class PeopleView(private val model: ChatModel) : View() {
     private var query by state("")
     private var grouping by state(false)
     private var groupName by state("")
-    private var members by state(emptySet<Person>())
+    private val picker = PeoplePicker(model)
 
     override fun render(): Element = div {
         col(); flex1(); minH(0.px)
@@ -31,7 +29,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     row(); gap(8.px); px(12.px); flexNone()
                     if (writes) tile("New group", ChatIcons.People, "new-group") {
                         groupName = ""
-                        members = emptySet()
+                        picker.begin()
                         grouping = true
                     }
                     if (model.inviteLink.isNotEmpty()) tile("Invite link", AppIcons.Copy, "invite-link") {
@@ -44,7 +42,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
             val contacts = model.contacts(query)
             if (here.isNotEmpty()) section("Already here")
             for (person in here) {
-                personRow(person, person.address) {
+                personRow(model, person, person.address) {
                     id("person-${person.address}"); cursorPointer(); role(Role.Button); focusable()
                     hover { bg(theme.palette.text.withAlpha(0.04f)) }
                     active { bg(theme.palette.text.withAlpha(0.08f)) }
@@ -54,14 +52,14 @@ internal class PeopleView(private val model: ChatModel) : View() {
             if (contacts.isNotEmpty()) section("From your contacts")
             for (person in contacts) {
                 val asked = person.name in model.invited
-                personRow(person, person.address) {
+                personRow(model, person, person.address) {
                     button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); h(44.px); onClick { model.invite(person) } }
                 }
             }
             val found = model.found
             if (found.isNotEmpty()) section("On your server")
             for (person in found) {
-                personRow(person, person.address) {
+                personRow(model, person, person.address) {
                     id("found-${person.address}"); cursorPointer(); role(Role.Button); focusable()
                     hover { bg(theme.palette.text.withAlpha(0.04f)) }
                     active { bg(theme.palette.text.withAlpha(0.08f)) }
@@ -94,37 +92,15 @@ internal class PeopleView(private val model: ChatModel) : View() {
     private fun Div.groupDialog() = dialog(grouping, onClose = { grouping = false }, title = "New group", style = { w(360.px) }) {
         id("group-form")
         textField(groupName, placeholder = "Name of the group", style = { id("group-name"); h(CONTROL.px); px(16.px); bg(theme.palette.window) }) { groupName = it }
-        div {
-            id("group-people"); col(); maxH(300.px); overflowYScroll(); mx((-8).px)
-            for (person in model.peopleHere("")) {
-                val chosen = person in members
-                div {
-                    id("member-${person.address}"); row(); itemsCenter(); gap(12.px); h(52.px); pl(8.px); pr(20.px); flexNone(); inside(14f)
-                    role(Role.Checkbox); label(person.name); checked(chosen); cursorPointer(); focusable()
-                    hover { bg(theme.palette.text.withAlpha(0.04f)) }
-                    onClick { members = if (chosen) members - person else members + person }
-                    avatar(person.name, person.hue, 36.px)
-                    text(person.name) { size(15.px); flex1(); ellipsis() }
-                    div {
-                        size(24.px); tickCorners(24f); row(); center(); flexNone()
-                        if (chosen) {
-                            bg(theme.palette.accent)
-                            icon(AppIcons.Check) { size(16.px); stroke(2.2f); color(theme.palette.onAccent) }
-                        } else {
-                            border(1.5f.px, theme.palette.borderStrong)
-                        }
-                    }
-                }
-            }
-        }
+        with(picker) { people(emptySet()) { notify() } }
         div {
             row(); justifyEnd(); gap(8.px)
             button("Cancel") { id("group-cancel"); onClick { grouping = false } }
-            button("Make group", ButtonVariant.Primary, enabled = members.isNotEmpty()) {
+            button("Make group", ButtonVariant.Primary, enabled = picker.chosen.isNotEmpty()) {
                 id("group-make")
                 onClick {
                     grouping = false
-                    model.newGroup(groupName, members.toList())
+                    model.newGroup(groupName, picker.chosen)
                 }
             }
         }
@@ -132,9 +108,9 @@ internal class PeopleView(private val model: ChatModel) : View() {
 }
 
 /** Someone with a second line under the name; [block] adds what stands at the end, or a click. */
-private fun ParentElement.personRow(person: Person, line: String, side: Float = 44f, block: Div.() -> Unit = {}) = div {
+private fun ParentElement.personRow(model: ChatModel, person: Person, line: String, side: Float = 44f, block: Div.() -> Unit = {}) = div {
     row(); itemsCenter(); gap(14.px); minH(60.px); px(20.px); flexNone()
-    avatar(person.name, person.hue, side.px)
+    face(model, person, side)
     div {
         col(); flex1(); minW(0.px); gap(2.px)
         text(person.name) { size(16.px); ellipsis() }
@@ -158,13 +134,13 @@ internal class YouView(private val model: ChatModel) : View() {
             id("you-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(12.px)
             div {
                 row(); itemsCenter(); gap(16.px); px(20.px); py(4.px); flexNone()
-                avatar(model.me.name, model.me.hue, 64.px)
+                face(model, model.me, 64f)
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
                     text(model.me.name) { size(18.px); weight(FontWeight.Medium); ellipsis() }
                     text(model.me.address) { size(14.px); color(theme.palette.textMuted); ellipsis() }
                 }
-                tool(AppIcons.Edit, "Change your name", "rename") {
+                tool(AppIcons.Edit, "Change your name and picture", "rename") {
                     name = model.me.name
                     renaming = true
                 }
@@ -203,21 +179,7 @@ internal class YouView(private val model: ChatModel) : View() {
                 settingRow(ChatIcons.Trash, "Delete account", "", "delete-account", danger = true, onClick = { deleting = true })
             }
         }
-        dialog(renaming, onClose = { renaming = false }, title = "Your name", style = { w(340.px) }) {
-            id("rename-form")
-            fun keep() {
-                model.rename(name)
-                renaming = false
-            }
-            textField(name, placeholder = "Name", style = {
-                id("own-name"); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { keep() }
-            }) { name = it }
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Cancel") { id("rename-cancel"); onClick { renaming = false } }
-                button("Save", ButtonVariant.Primary, enabled = name.isNotBlank()) { id("rename-save"); onClick { keep() } }
-            }
-        }
+        profileDialog(model, renaming, null, name, onName = { name = it }, onClose = { renaming = false })
         val waiting = when (val count = if (leaving) model.waiting else 0) {
             0 -> ""
             1 -> " A message that was not sent yet is lost."
@@ -255,13 +217,13 @@ private fun ParentElement.switchRow(icon: String, title: String, line: String, k
     settingRow(icon, title, line, key, onClick = { change(!on) }) { switch(on, style = { id("switch"); label(title) }) { change(it) } }
 
 /** Asks before something that can't be taken back. */
-private fun Div.confirm(open: Boolean, title: String, line: String, yes: String, onClose: () -> Unit, run: () -> Unit) =
+private fun Div.confirm(open: Boolean, title: String, line: String, yes: String, danger: Boolean = true, onClose: () -> Unit, run: () -> Unit) =
     dialog(open, onClose = onClose, title = title, style = { w(340.px) }) {
         text(line) { size(15.px); color(theme.palette.textMuted) }
         div {
             row(); justifyEnd(); gap(8.px); pt(4.px)
             button("Cancel") { id("confirm-no"); onClick { onClose() } }
-            button(yes, ButtonVariant.Danger) {
+            button(yes, if (danger) ButtonVariant.Danger else ButtonVariant.Primary) {
                 id("confirm-yes")
                 onClick {
                     onClose()
@@ -274,6 +236,19 @@ private fun Div.confirm(open: Boolean, title: String, line: String, yes: String,
 /** The page above the tabs, whichever [ChatModel.page] names. */
 internal class PageView(private val model: ChatModel) : View() {
     private var leaving by state(false)
+    private var changing by state(false)
+    private var name by state("")
+    private var adding by state(false)
+    private val picker = PeoplePicker(model)
+
+    /** Whose menu is open in a group, and who is about to be sent away. */
+    private var menuOf by state<String?>(null)
+    private var removes by state<Person?>(null)
+    private var removing by state(false)
+
+    /** Who is about to become an admin for good. */
+    private var appoints by state<Person?>(null)
+    private var appointing by state(false)
 
     override fun render(): Element = div {
         col(); flex1(); minW(0.px); minH(0.px)
@@ -309,14 +284,19 @@ internal class PageView(private val model: ChatModel) : View() {
         canvas({ absolute(); left(0.px); right(0.px); top(0.px); h(360.px) }) {
             soft(Rect(width / 2f - 150f, -20f, 300f, 300f), glow, 90f)
         }
-        topBar("", onBack = { model.closePage() })
+        topBar("", onBack = { model.closePage() }) {
+            if (chat.rights?.change == true) tool(AppIcons.Edit, "Change the name and picture", "change-group") {
+                name = chat.name
+                changing = true
+            }
+        }
         div {
             id("page-content"); col(); flex1(); minH(0.px); overflowYScroll()
             div {
                 col(); wFull(); maxW(PAGE.px); mxAuto(); pb(16.px)
                 div {
                     col(); itemsCenter(); gap(4.px); px(20.px); pb(18.px); flexNone()
-                    avatar(chat.name, chat.hue, 104.px)
+                    face(model, chat, 104f)
                     text(chat.name) { size(24.px); weight(FontWeight.Medium); textCenter(); role(Role.Heading); mt(12.px) }
                     text(if (chat.group) "${chat.people.size + 1} people" else chat.people.firstOrNull()?.address.orEmpty()) { size(14.px); color(palette.textMuted) }
                 }
@@ -349,20 +329,7 @@ internal class PageView(private val model: ChatModel) : View() {
                         }
                     }
                 }
-                if (chat.group) {
-                    section("People")
-                    sheetOfRows {
-                        personRow(model.me, "You", side = 40f) { px(16.px) }
-                        for (member in chat.people) {
-                            personRow(member, if (member.address in model.checked) "Checked in person" else member.address, side = 40f) {
-                                px(16.px); id("member-${member.address}"); cursorPointer(); role(Role.Button); focusable()
-                                hover { bg(palette.text.withAlpha(0.04f)) }
-                                active { bg(palette.text.withAlpha(0.08f)) }
-                                onClick { model.write(member) }
-                            }
-                        }
-                    }
-                }
+                if (chat.group) groupPeople(chat)
                 div { h(16.px); flexNone() }
                 sheetOfRows {
                     if (chat.group) settingRow(ChatIcons.Leave, "Leave group", "", "leave", danger = true, onClick = { leaving = true })
@@ -372,11 +339,87 @@ internal class PageView(private val model: ChatModel) : View() {
         }
         confirm(
             leaving, if (chat.group) "Leave ${chat.name}?" else "Delete this chat?",
-            if (chat.group) "You no longer get what is written there. Somebody in the group can let you in again."
+            if (chat.group) "You no longer get what is written there. Somebody in the group can let you in again." + onlyAdmin(chat)
             else "It goes from your devices. ${chat.firstName} keeps their copy.",
             if (chat.group) "Leave" else "Delete", onClose = { leaving = false },
         ) { model.remove(chat.id) }
+        if (!chat.group) return
+        profileDialog(model, changing, chat, name, onName = { name = it }, onClose = { changing = false })
+        dialog(adding, onClose = { adding = false }, title = "Add people", style = { w(360.px) }) {
+            id("add-form")
+            with(picker) { people((chat.people + chat.asked).mapTo(HashSet()) { it.address }) { notify() } }
+            div {
+                row(); justifyEnd(); gap(8.px)
+                button("Cancel") { id("add-cancel"); onClick { adding = false } }
+                button("Add", ButtonVariant.Primary, enabled = picker.chosen.isNotEmpty()) {
+                    id("add-yes")
+                    onClick {
+                        adding = false
+                        model.addPeople(chat.id, picker.chosen)
+                    }
+                }
+            }
+        }
+        val gone = removes
+        confirm(removing, "Remove ${gone?.name.orEmpty()}?", "They no longer get what is written in ${chat.name}. What they have, they keep.", "Remove", onClose = { removing = false }) {
+            if (gone != null) model.removePerson(chat.id, gone)
+        }
+        val next = appoints
+        confirm(appointing, "Make ${next?.name.orEmpty()} an admin?", "They can do everything you can here. You can't take it back later, only they can.", "Make admin", danger = false, onClose = { appointing = false }) {
+            if (next != null) model.setAdmin(chat.id, next, true)
+        }
     }
+
+    // A group without an admin can never be changed again.
+    private fun onlyAdmin(chat: Chat): String {
+        val admins = chat.rights?.admins.orEmpty()
+        return if (chat.people.isEmpty() || admins != setOf(model.me.address)) "" else " You are its only admin: make somebody else one first, or nobody can change the group any more."
+    }
+
+    private fun Div.groupPeople(chat: Chat) {
+        val rights = chat.rights ?: GroupRights()
+        section("People")
+        sheetOfRows {
+            if (rights.add) settingRow(AppIcons.Plus, "Add people", "", "add-people", onClick = { picker.begin(); adding = true })
+            personRow(model, model.me, "You", side = 40f) { px(16.px); if (model.me.address in rights.admins) admin() }
+            for (member in chat.people) {
+                val isAdmin = member.address in rights.admins
+                val below = member.address in rights.below
+                personRow(model, member, if (member.address in model.checked) "Checked in person" else member.address, side = 40f) {
+                    px(16.px); id("member-${member.address}"); cursorPointer(); role(Role.Button); focusable()
+                    hover { bg(theme.palette.text.withAlpha(0.04f)) }
+                    active { bg(theme.palette.text.withAlpha(0.08f)) }
+                    onClick { model.write(member) }
+                    if (isAdmin) admin()
+                    val mayAppoint = rights.appoint && (below || !isAdmin)
+                    if (mayAppoint || below) {
+                        val more = tool(AppIcons.MoreVertical, "More about ${member.name}", "manage-${member.address}", filled = true) { menuOf = member.address }.mr((-10).px)
+                        more.menu(menuOf == member.address, onClose = { menuOf = null }, placement = Placement.BelowEnd) {
+                            if (mayAppoint) item(if (isAdmin) "No longer an admin" else "Make admin") {
+                                if (isAdmin || rights.above) {
+                                    model.setAdmin(chat.id, member, !isAdmin)
+                                } else {
+                                    appoints = member
+                                    appointing = true
+                                }
+                            }
+                            if (below) item("Remove from the group", danger = true) { removes = member; removing = true }
+                        }
+                    }
+                }
+            }
+        }
+        if (chat.asked.isEmpty()) return
+        section("Asked, and not here yet")
+        sheetOfRows {
+            for (person in chat.asked) personRow(model, person, person.address, side = 40f) {
+                px(16.px); id("asked-${person.address}")
+                if (person.address in rights.below) tool(AppIcons.Close, "Take the invite of ${person.name} back", "take-back") { model.removePerson(chat.id, person) }.mr((-10).px)
+            }
+        }
+    }
+
+    private fun Div.admin() = text("Admin") { size(13.px); flexNone(); color(theme.palette.textMuted) }
 
     // -----------------------------------------------------------------------------------------
     // The user's devices and their server

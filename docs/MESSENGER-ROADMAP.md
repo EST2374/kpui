@@ -30,7 +30,7 @@ in the example.
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [x] C7 Pictures and files · Depends on: C3, K5
 - [x] C8 Notifications without Google · Depends on: C3, K6
-- [ ] C9 Groups, invites and profiles · Depends on: C3
+- [x] C9 Groups, invites and profiles · Depends on: C3
 - [x] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
 - [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
@@ -213,7 +213,6 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 - Left:
   - Simplified Sliding Sync: Trixnity 5.13 does not have it. The first sign-in on a device reads the
     end of every room, which many rooms make slow; later starts ask only for what is new (C5).
-  - The pictures people chose for themselves; everybody has their initials (C9).
 - Check: two accounts on C11's server, one on the desktop and one on the phone, write to each
   other. The ticks, typing and unread counts match on both sides.
 
@@ -364,11 +363,30 @@ Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a 
 
 ### C9 · Groups, invites and profiles
 
-- Starting a direct chat by Matrix id or by searching the server's user directory. Creating a
-  group with a name, a picture and members. Inviting, leaving, and accepting or rejecting
-  invites.
-- Own profile: display name and avatar. A room's info page: members, shared media, encryption
-  state, notification setting.
+Built: `ChatFaces` (pictures, the profile's dialog, `PeoplePicker`) and the group's page in `examples/apps`,
+`GroupNotes`, `MatrixRooms` and `MatrixFiles.face` in `examples/messenger-matrix`. Starting a chat, making
+a group, invites and leaving came with C3.
+
+- **Pictures** of the user, of others and of groups. One that is picked is made smaller, without what the
+  camera wrote into it. Matrix keeps these pictures unencrypted, and the dialog says that the server
+  sees them. Only addresses of chat servers (`mxc://`) are ever asked for one.
+- **A group's page** changes its name and picture, adds people (from the user's chats or the server's
+  search), removes them, takes invites back, and makes admins or ends that. It offers only what the
+  server would allow (`GroupRights`, from the room's power levels). Who is the only admin reads so before
+  leaving.
+- **What happened stands in the chat**: who made the group, came, left or was removed, its new name and
+  picture, new admins. These lines are `Chat.notes` and no messages: they are not unread, don't notify
+  and can't be answered. What several do in a row is one line. A chat of two has none.
+- **Whoever comes later** sees what is written from their invite on. New groups say so to the server
+  (`history_visibility: invited`), as the keys of what was before are not passed on, and it would only
+  stand there as unreadable. In other apps' groups such messages are left out.
+- Checked: `ChatTest` and `ChatLogTest` without a server; `ServerGroupsTest` with three and four accounts: a
+  group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves.
+- Left:
+  - A picture for a group while it is made; it is chosen on its page afterwards.
+  - Groups that anybody may join, links to them, and asking to be let in.
+  - Banning somebody, and levels between member and admin: other apps' moderators may do here what
+    their level allows, but are not named.
 - Check: make a group of three accounts, rename it, one leaves.
 
 ### C10 · Privacy and data protection

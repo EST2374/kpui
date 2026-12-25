@@ -56,6 +56,23 @@ class ReadyFile(
     class Small(val type: String, val bytes: ByteArray, val image: Image)
 }
 
+/** The [picture] of a person or a group. [missing] hears when it can't be had. */
+class FacePicture internal constructor(private val backend: ChatBackend, private val picture: String, private val missing: (Any) -> Unit) : ImageRequest() {
+    override val key: Key = Key(picture)
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        val image = try {
+            backend.face(picture, maxOf(width, height))
+        } catch (_: ChatProblem) {
+            null
+        }
+        if (image == null) missing(key)
+        return image
+    }
+
+    data class Key(val picture: String)
+}
+
 /** The picture of a [message]: small as in its bubble, or [whole]. [missing] hears when it can't be had. */
 class ChatPicture internal constructor(
     private val backend: ChatBackend, private val chatId: String, private val message: String, private val whole: Boolean, private val missing: (Any) -> Unit,

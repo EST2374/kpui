@@ -136,10 +136,20 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         address.takeIf { it.substringBefore('?') == returnTo }?.let { Url(it).parameters["loginToken"] }?.takeIf { it.isNotEmpty() }
             ?: throw ChatProblem(NOT_IN)
 
-    /** The name others see of the user of [session]; what they are called there when they chose none. */
-    suspend fun name(session: MatrixSession): String = open(session) { api ->
+    /** How others see a user: their name, or what they are called on the server when they chose none, and the address of their picture. */
+    class Profile(val name: String, val picture: String?)
+
+    /** How others see the user of [session]. */
+    suspend fun profile(session: MatrixSession): Profile = open(session) { api ->
         val user = UserId(session.userId)
-        api.user.getProfile(user).getOrThrow()[ProfileField.DisplayName]?.value?.takeIf { it.isNotBlank() } ?: user.localpart
+        val says = api.user.getProfile(user).getOrThrow()
+        Profile(says[ProfileField.DisplayName]?.value?.takeIf { it.isNotBlank() } ?: user.localpart, faceOf(says[ProfileField.AvatarUrl]?.value))
+    }
+
+    /** Has others see the picture at [address] beside the name of the user of [session], or none. */
+    suspend fun setPicture(session: MatrixSession, address: String?) = open(session) { api ->
+        // Not every server knows how to take a field away, and an empty address says the same.
+        api.user.setProfileField(UserId(session.userId), ProfileField.AvatarUrl(address.orEmpty())).getOrThrow()
     }
 
     suspend fun rename(session: MatrixSession, name: String) = open(session) { api ->
