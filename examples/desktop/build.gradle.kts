@@ -99,6 +99,19 @@ tasks.register<JavaExec>("appImages") {
     systemProperty("java.awt.headless", "true")
 }
 
+// Films a day on Isle's island for the top of the site's start page: the frames into
+// build/site-island, then the videos and their first pictures into site/images/island. Needs
+// ffmpeg. `-Pat=3,8.5` writes only the frames at those seconds, to look at.
+tasks.register<JavaExec>("siteIsland") {
+    group = "documentation"
+    description = "Films the island at the top of the project site into site/images/island."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.SiteIslandKt")
+    args(layout.buildDirectory.dir("site-island").get().asFile.absolutePath, rootProject.layout.projectDirectory.dir("site/images/island").asFile.absolutePath)
+    providers.gradleProperty("at").orNull?.let { args(it) }
+    systemProperty("java.awt.headless", "true")
+}
+
 // What the log viewer costs on a log of a million lines (roadmap W11): a Markdown table on the
 // console and in build/results/logs-bench.md. `-Plines=200000` measures a smaller log,
 // `-Psource=memory` one handed over as logcat's lines are, in place of a file.

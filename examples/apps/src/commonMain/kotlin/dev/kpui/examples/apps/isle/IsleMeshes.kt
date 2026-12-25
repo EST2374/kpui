@@ -412,10 +412,13 @@ internal object IsleMeshes {
 
     /**
      * The sea about the island, its waves where they are [phase] seconds in, [height] high:
-     * bright over the sand and deep further out, icy the more [cold] it is.
+     * bright over the sand and deep further out, icy the more [cold] it is. After [round] seconds,
+     * if that is not 0, the waves are where they were.
      */
-    fun sea(mesh: Mesh, phase: Float, height: Float, cold: Float) {
+    fun sea(mesh: Mesh, phase: Float, round: Float, height: Float, cold: Float) {
         mesh.clear()
+        val east = phase * inRounds(1.1f, round)
+        val south = phase * inRounds(0.9f, round)
         val shallow = rgb(0x62D0C8).mix(rgb(0xB7DDE6), cold)
         val deep = rgb(0x1F6FA8).mix(rgb(0x3F7393), cold)
         for (ring in seaRadii.indices) {
@@ -426,8 +429,8 @@ internal object IsleMeshes {
             for (step in 0..SEA_STEPS) {
                 val x = r * seaSines[step]
                 val z = r * seaCosines[step]
-                val a = x * 1.3f + phase * 1.1f
-                val b = z * 1.7f - phase * 0.9f + x * 0.6f
+                val a = x * 1.3f + east
+                val b = z * 1.7f - south + x * 0.6f
                 val y = SEA + h * (sin(a) + sin(b)) * 0.5f
                 // The slope of the waves, drawn steeper than it is: it is what catches the light.
                 val sx = h * 4f * (1.3f * cos(a) + 0.6f * cos(b))
@@ -445,19 +448,19 @@ internal object IsleMeshes {
         }
     }
 
-    /** Gulls: two wings each, that beat; both sides of a wing are drawn. */
-    fun gulls(mesh: Mesh, phase: Float) {
+    /** Gulls: two wings each, that beat; both sides of a wing are drawn. They are back after [round] seconds, if that is not 0. */
+    fun gulls(mesh: Mesh, phase: Float, round: Float) {
         mesh.clear()
         val color = rgb(0xF7F8FA)
         for (k in 0 until 4) {
-            val turn = phase * (0.16f + 0.03f * k) + k * 1.7f
+            val turn = phase * inRounds(0.16f + 0.03f * k, round) + k * 1.7f
             val r = 2.6f + 0.55f * k
             val x = r * sin(turn)
             val z = r * cos(turn)
-            val y = 2.5f + 0.35f * k + 0.2f * sin(phase * 0.7f + k)
+            val y = 2.5f + 0.35f * k + 0.2f * sin(phase * inRounds(0.7f, round) + k)
             // They fly along the circle and glide between a few beats.
             val fx = cos(turn); val fz = -sin(turn)
-            val beat = sin(phase * 7f + k * 2f) * (0.5f + 0.5f * sin(phase * 0.6f + k))
+            val beat = sin(phase * inRounds(7f, round) + k * 2f) * (0.5f + 0.5f * sin(phase * inRounds(0.6f, round) + k))
             val nose = Point3D(x + fx * 0.09f, y, z + fz * 0.09f)
             val tail = Point3D(x - fx * 0.09f, y, z - fz * 0.09f)
             for (side in intArrayOf(1, -1)) {
