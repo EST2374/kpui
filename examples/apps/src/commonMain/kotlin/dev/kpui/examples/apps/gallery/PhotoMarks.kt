@@ -47,6 +47,40 @@ class Stroke(val brush: Brush, val color: Int, val width: Float, val points: Flo
 
     internal fun mirrored(): Stroke = moved { x, y -> 1f - x to y }
 
+    /** Whether its end came back to its beginning, for a finger that draws a circle. */
+    internal val isClosed: Boolean by lazy {
+        val n = points.size
+        var way = 0f
+        for (i in 2 until n step 2) way += hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1])
+        n >= 12 && hypot(points[n - 2] - points[0], points[n - 1] - points[1]) <= way * 0.2f
+    }
+
+    // What it can surround, so that most of a photo needs no second look.
+    private val bounds by lazy {
+        floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE).also {
+            for (i in points.indices step 2) {
+                it[0] = min(it[0], points[i])
+                it[1] = min(it[1], points[i + 1])
+                it[2] = max(it[2], points[i])
+                it[3] = max(it[3], points[i + 1])
+            }
+        }
+    }
+
+    /** Whether it goes around ([x], [y]), its end joined to its beginning. */
+    internal fun surrounds(x: Float, y: Float): Boolean {
+        if (x < bounds[0] || y < bounds[1] || x > bounds[2] || y > bounds[3]) return false
+        var around = 0
+        var j = points.size - 2
+        for (i in points.indices step 2) {
+            val y0 = points[j + 1]
+            val y1 = points[i + 1]
+            if ((y0 <= y) != (y1 <= y) && x < points[j] + (y - y0) / (y1 - y0) * (points[i] - points[j])) around += if (y1 > y0) 1 else -1
+            j = i
+        }
+        return around != 0
+    }
+
     /** Whether a finger that went from ([x0], [y0]) to ([x1], [y1]) on a [w] × [h] picture came within [reach] of it, all in pixels. */
     internal fun touches(x0: Float, y0: Float, x1: Float, y1: Float, w: Float, h: Float, reach: Float): Boolean {
         val near = reach + width * max(w, h) / 2f
@@ -130,7 +164,8 @@ internal class Leaning(private val w: Float, private val h: Float, tilt: Float) 
     fun backY(px: Float, py: Float): Float = h / 2f + (-(px - w / 2f) * s + (py - h / 2f) * c) / scale
 }
 
-private fun distance(px: Float, py: Float, x0: Float, y0: Float, x1: Float, y1: Float): Float {
+/** How far (px, py) is from the line from (x0, y0) to (x1, y1). */
+internal fun distance(px: Float, py: Float, x0: Float, y0: Float, x1: Float, y1: Float): Float {
     val dx = x1 - x0
     val dy = y1 - y0
     val long = dx * dx + dy * dy

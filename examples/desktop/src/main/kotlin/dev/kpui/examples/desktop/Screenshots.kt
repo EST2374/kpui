@@ -2341,6 +2341,20 @@ private fun appShots(shot: Shot) {
         editor.pickColour(0.5f, 0.8f)
         editor.shift(dev.kpui.examples.apps.gallery.ColourShift(hue = -0.7f, saturation = -0.4f, brightness = 0.3f))
     }
+    photo("photos-edit-remove") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Remove)
+        // Painted over at the left, circled at the right.
+        editor.drawFrom(0.2f, 0.7f)
+        for (i in 1..20) editor.drawTo(0.2f + i * 0.01f, 0.7f + (i % 2) * 0.03f)
+        editor.endDrawing()
+        editor.reach = 0f
+        editor.drawFrom(0.85f, 0.3f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.13f * kotlin.math.cos(i * 0.157f), 0.3f + 0.17f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+    }
     photo("photos-edit-draw") { model, window ->
         window.click("viewer-edit")
         window.advance(0)

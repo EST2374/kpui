@@ -900,8 +900,18 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   its share of both (`aSunsetGetsNoEdges`), near-greys keep out of it, a turned hue stays as
   bright as it was. It comes before the filters, so a filter without colours can be given a dark
   sky. `PhotoColours.kt`, the screenshot `photos-edit-colours`.
-- Left for later: a filter of one's own taken from another photo, removing an object, and a
-  preview drawn by the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+- Taking things out (2026-12-25): on "Remove" a finger paints over a thing or circles it, and
+  the phone fills the gap from the rest of the photo, with no service and no model
+  (`PhotoRemoval.kt`): the best-fitting 7 × 7 patches ("PatchMatch"), found in a small picture
+  first and then in finer ones, neighbours made to come from the same place, their brightness
+  fitted to what is around. Kept is from where each pixel comes and not what it is, so the
+  search runs on the preview and the saved picture still gets the filling at its own sharpness
+  (`aLargePhotoIsFilledAsItsPreview`). On a laptop's JVM a tenth of the picture takes about a
+  second; it shows how far it is and can be cancelled. It is good at grass, sky, walls, water and
+  straight edges, and knows nothing of what a photo shows: where half a face or a wheel would
+  have to be made up, it cannot. `PhotoRemovalTest`, the screenshot `photos-edit-remove`.
+- Left for later: a filter of one's own taken from another photo, and a preview drawn by the GPU
+  instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
 

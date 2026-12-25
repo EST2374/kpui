@@ -5,6 +5,8 @@ import dev.kpui.Image
 import dev.kpui.Point
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -15,8 +17,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.withContext
 
-/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, drawing, words and stickers. */
-enum class EditTool { Crop, Filters, Adjust, Draw, Text }
+/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, taking things out, drawing, words and stickers. */
+enum class EditTool { Crop, Filters, Adjust, Remove, Draw, Text }
 
 /** The smallest side a drag leaves the crop box, as a fraction of the picture's. */
 private const val MIN_CROP = 0.08f
@@ -52,6 +54,8 @@ class PhotoEditor(
         if (tool == this.tool) return
         this.tool = tool
         mixing = false
+        if (!removing) marked = emptyList()
+        removeFailed = false
         render()
         makeSmall()
     }
@@ -106,9 +110,10 @@ class PhotoEditor(
     private val undone = ArrayList<PhotoEdit>()
     private val redone = ArrayList<PhotoEdit>()
 
+    private var hasSteps: Boolean by state(false)
+
     /** Whether there is a step to undo, or one undone to do again. */
-    var canUndo: Boolean by state(false)
-        private set
+    val canUndo: Boolean get() = hasSteps || marked.isNotEmpty()
     var canRedo: Boolean by state(false)
         private set
 
@@ -327,6 +332,82 @@ class PhotoEditor(
         return length * max(w, h) * Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale / (shown.width * w)
     }
 
+    // Taking things out.
+
+    /** What is painted over to be taken out, until [remove] does it. */
+    var marked: List<Stroke> by state(emptyList())
+        private set
+
+    // What was taken out and still is in the preview: it goes when the preview has it, too.
+    private var leaving: List<Stroke> by state(emptyList())
+
+    /** Whether [stroke] marks something to be taken out. */
+    fun isMark(stroke: Stroke): Boolean = stroke in marked || stroke in leaving
+
+    /** Whether it is being taken out, and how much of that is done, 0 to 1. */
+    var removing: Boolean by state(false)
+        private set
+    var removed: Float by state(0f)
+        private set
+
+    /** Whether the last [remove] found nothing to fill the hole with. */
+    var removeFailed: Boolean by state(false)
+        private set
+
+    /** How wide a finger marks, 0 to 1. */
+    var reach: Float by state(0.4f)
+
+    private var removal: Job? = null
+
+    // Counts the removals: one that was stopped has nothing to say about the next.
+    private var removals = 0
+
+    /**
+     * Takes out what is [marked] and fills the hole from the rest of the photo ([Removal]), as
+     * one step. Only the preview is looked at; what was found fits the full photo as well.
+     */
+    fun remove() {
+        val from = base ?: return
+        if (removing || marked.isEmpty()) return
+        val wanted = edit
+        val marks = marked.map(wanted::onFile)
+        removing = true
+        removed = 0f
+        removeFailed = false
+        val mine = ++removals
+        removal = launch {
+            val progress = MutableStateFlow(0f)
+            val shown = launch { progress.collect { removed = it } }
+            try {
+                val found = withContext(work) { removal(wanted.cleared(from), holeOf(marks, from.width, from.height)) { progress.value = it } }
+                if (found == null) {
+                    removeFailed = true
+                } else if (edit.removed == wanted.removed) {
+                    // Only in the photo it was found in.
+                    leaving = marked
+                    change(edit.copy(removed = edit.removed + found))
+                }
+                marked = emptyList()
+            } finally {
+                shown.cancel()
+                if (mine == removals) removing = false
+            }
+        }
+    }
+
+    /** Stops [remove]; what was marked stays marked. */
+    fun stopRemoving() {
+        if (!removing) return
+        removals++
+        removal?.cancel()
+        removing = false
+    }
+
+    /** Marks nothing any more. */
+    fun unmark() {
+        if (!removing) marked = emptyList()
+    }
+
     // Drawing.
 
     /** What a finger draws with, how thick (0 to 1), and its colour. */
@@ -344,7 +425,7 @@ class PhotoEditor(
     /** The strokes to draw over the preview: the finger's, and the last ones until the preview has them. */
     val strokesOver: List<Stroke>
         get() {
-            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } }
+            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } } + marked + leaving
             return drawing?.let { waiting + it } ?: waiting
         }
 
@@ -359,11 +440,17 @@ class PhotoEditor(
             return thin * (1f + thickness * thickness * 11f)
         }
 
+    private val erasing: Boolean get() = tool == EditTool.Draw && brush == Brush.Eraser
+
     /** A finger went down at ([x], [y]) in fractions of the preview. */
     fun drawFrom(x: Float, y: Float) {
+        if (removing) return
         val at = inPicture(x, y)
         drawing = null
-        if (brush == Brush.Eraser) {
+        if (tool == EditTool.Remove) {
+            removeFailed = false
+            drawing = Stroke(Brush.Marker, MARKED, (0.01f + reach * 0.09f) * max(shown.width, shown.height), floatArrayOf(at.x, at.y))
+        } else if (erasing) {
             erasedAt = at
             erase(at)
         } else {
@@ -376,7 +463,7 @@ class PhotoEditor(
     /** And moved to ([x], [y]). */
     fun drawTo(x: Float, y: Float) {
         val at = inPicture(x, y)
-        if (brush == Brush.Eraser) return erase(at)
+        if (erasing) return erase(at)
         val line = drawing ?: return
         val n = line.points.size
         // Closer together than anyone sees: a finger that rests would fill the stroke with them.
@@ -391,7 +478,7 @@ class PhotoEditor(
     fun endDrawing(cancelled: Boolean = false) {
         val line = drawing
         drawing = null
-        if (brush == Brush.Eraser) {
+        if (erasing) {
             erasedAt = null
             val start = dragStart ?: return
             dragStart = null
@@ -403,7 +490,8 @@ class PhotoEditor(
             }
             return
         }
-        if (line != null && !cancelled) change(edit.copy(strokes = edit.strokes + line))
+        if (line == null || cancelled) return
+        if (tool == EditTool.Remove) marked = marked + line else change(edit.copy(strokes = edit.strokes + line))
     }
 
     private var erasedAt: Point? = null
@@ -608,6 +696,12 @@ class PhotoEditor(
 
     /** Undoes the last step. */
     fun undo() {
+        if (removing) return stopRemoving()
+        // What is only marked has changed nothing yet.
+        if (marked.isNotEmpty()) {
+            marked = marked.dropLast(1)
+            return
+        }
         val previous = undone.removeLastOrNull() ?: return
         redone += edit
         set(previous)
@@ -615,6 +709,7 @@ class PhotoEditor(
 
     /** Does the last undone step again. */
     fun redo() {
+        if (removing) return
         val next = redone.removeLastOrNull() ?: return
         undone += edit
         set(next)
@@ -622,6 +717,8 @@ class PhotoEditor(
 
     /** Back to the original picture, as one step that can be undone. */
     fun reset() {
+        stopRemoving()
+        marked = emptyList()
         if (edit != PhotoEdit()) change(PhotoEdit())
     }
 
@@ -653,7 +750,7 @@ class PhotoEditor(
 
     // One at a time: [write] returns the id of the photo to show, or `null` when it failed.
     private fun saving(asks: Boolean = false, write: suspend () -> Long?) {
-        if (saving) return
+        if (saving || removing) return
         saving = true
         saveFailed = false
         launch {
@@ -725,7 +822,7 @@ class PhotoEditor(
         undone += previous
         redone.clear()
         dragging = null
-        canUndo = true
+        hasSteps = true
         canRedo = false
     }
 
@@ -734,7 +831,7 @@ class PhotoEditor(
         edit = next
         if (selected >= next.labels.size) selected = -1
         writeLabels()
-        canUndo = undone.isNotEmpty()
+        hasSteps = undone.isNotEmpty()
         canRedo = redone.isNotEmpty()
         render()
         makeSmall()
@@ -770,6 +867,7 @@ class PhotoEditor(
                     }
                     preview = source.image(out)
                     previewStrokes = wanted.strokes
+                    if (wanted.removed == edit.removed) leaving = emptyList()
                     previewWidth = out.width
                     previewHeight = out.height
                 }
@@ -798,6 +896,9 @@ class PhotoEditor(
     private companion object {
         const val TILT = "tilt"
         const val STRENGTH = "strength"
+
+        /** The colour over what will be taken out: none that a photo has much of. */
+        const val MARKED = 0xFFFF2D87.toInt()
 
         /** The longest side of [small]. */
         const val SMALL = 192

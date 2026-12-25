@@ -1570,7 +1570,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
         col(); sizeFull(); bg(Black)
-        onBack { if (editor.mixing) editor.mixing = false else leaveEditor(editor) }
+        onBack { if (editor.mixing) editor.mixing = false else if (editor.removing) editor.stopRemoving() else leaveEditor(editor) }
         confirmDialog(asking) { asking = null }
         val edit = editor.edit
         div {
@@ -1596,7 +1596,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 div {
                     id("edit-reset")
                     h(44.px); px(12.px); center(); cursorPointer()
-                    if (edit == PhotoEdit()) opacity(0.35f) else onClick { editor.reset() }
+                    if (edit == PhotoEdit() && editor.marked.isEmpty()) opacity(0.35f) else onClick { editor.reset() }
                     text("Reset") { size(15.px); color(White) }
                 }
             }
@@ -1605,7 +1605,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 h(44.px); px(18.px); center()
                 // Off is neutral on the editor's dark ground, as the components' disabled
                 // primary buttons are, not a faded accent whose text no longer reads.
-                val enabled = !edit.isNone && !editor.saving
+                val enabled = !edit.isNone && !editor.saving && !editor.removing
                 drop(if (enabled) theme.palette.accent else White.withAlpha(0.12f), radius = 22f)
                 if (enabled) cursorPointer()
                 onClick { if (enabled) { if (editor.canReplace) savingHow = true else editor.save() } }
@@ -1666,7 +1666,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                             }
                         }
                     }
-                    if (editor.tool == EditTool.Draw) drawLayer(editor, w, h)
+                    if (editor.tool == EditTool.Draw || editor.tool == EditTool.Remove) drawLayer(editor, w, h)
                     if (editor.tool == EditTool.Text) labelLayer(editor, w, h)
                 }
             }
@@ -1677,14 +1677,16 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 EditTool.Crop -> cropPanel(editor)
                 EditTool.Filters -> filterPanel(editor)
                 EditTool.Adjust -> if (editor.mixing) coloursPanel(editor) else adjustPanel(editor)
+                EditTool.Remove -> removePanel(editor)
                 EditTool.Draw -> drawPanel(editor)
                 EditTool.Text -> textPanel(editor)
             }
             div {
-                row(); justifyCenter(); gap(4.px)
+                row(); justifyCenter(); gap(3.px)
                 tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
                 tab("edit-tab-filters", GalleryIcons.Filters, "Filters", editor.tool == EditTool.Filters) { editor.show(EditTool.Filters) }
                 tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
+                tab("edit-tab-remove", GalleryIcons.Remove, "Remove", editor.tool == EditTool.Remove) { editor.show(EditTool.Remove) }
                 tab("edit-tab-draw", GalleryIcons.Draw, "Draw", editor.tool == EditTool.Draw) { editor.show(EditTool.Draw) }
                 if (editor.canWrite) tab("edit-tab-text", GalleryIcons.Text, "Text", editor.tool == EditTool.Text) { editor.show(EditTool.Text) }
             }
@@ -1695,7 +1697,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val tint = if (selected) theme.palette.accent else White
         div {
             id(key)
-            col(); center(); gap(3.px); size(66.px, 48.px); cursorPointer(); rounded(14.px)
+            col(); center(); gap(3.px); flex1(); minW(0.px); maxW(66.px); h(48.px); cursorPointer(); rounded(14.px)
             if (selected) bg(Chip)
             role(Role.Tab); label(label)
             onClick { onTap() }
@@ -1744,6 +1746,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val at = editor.inPreview(stroke.points[i], stroke.points[i + 1])
             path.lineTo(at.x * w, at.y * h)
         }
+        // A circle around a thing takes in all of it.
+        if (editor.isMark(stroke) && stroke.isClosed) path(path, fill = color)
         path(path, stroke = color, strokeWidth = thick)
     }
 
@@ -1752,7 +1756,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id("draw-layer")
             absolute(); inset(0.px); cursorPointer()
-            role(Role.Image); label("The photo, to draw on")
+            role(Role.Image); label(if (editor.tool == EditTool.Remove) "The photo, to mark what should go" else "The photo, to draw on")
             fun x(at: Float, stage: Float) = (at - (stage - w) / 2f) / w
             fun y(at: Float, stage: Float) = (at - (stage - h) / 2f) / h
             onDrag { drag ->
@@ -1850,6 +1854,44 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     div { size(24.px); roundedFull(); bg(Color(ink)); border(1.px, White.withAlpha(0.35f)) }
                 }
             }
+        }
+    }
+
+    private fun Div.removePanel(editor: PhotoEditor) {
+        val marked = editor.marked.isNotEmpty()
+        text(
+            when {
+                editor.removing -> "Filling the gap from the rest of the photo"
+                editor.removeFailed -> "There is too little around it to fill the gap with."
+                else -> "Paint over what should go, or circle it"
+            },
+        ) { size(14.px); color(White); textCenter() }
+        if (editor.removing) div {
+            row(); itemsCenter(); h(32.px); px(8.px)
+            progressBar(editor.removed) { flex1() }
+        } else {
+            slider(editor.reach, 0f..1f, step = 0.01f, style = { id("edit-reach"); label("Thickness") }) { editor.reach = it }
+        }
+        div {
+            row(); justifyCenter(); gap(8.px); pb(4.px)
+            if (editor.removing) {
+                pill("remove-stop", "Cancel", White.withAlpha(0.12f), White) { editor.stopRemoving() }
+            } else {
+                if (marked) pill("remove-clear", "Clear", White.withAlpha(0.12f), White) { editor.unmark() }
+                if (marked) pill("remove-go", "Remove", theme.palette.accent, theme.palette.onAccent) { editor.remove() }
+                else pill("remove-go", "Remove", White.withAlpha(0.12f), White.withAlpha(0.5f), onTap = null)
+            }
+        }
+    }
+
+    private fun Div.pill(key: String, name: String, ground: Color, ink: Color, onTap: (() -> Unit)?) {
+        div {
+            id(key)
+            h(44.px); px(22.px); center()
+            drop(ground, radius = 22f)
+            role(Role.Button); label(name)
+            if (onTap != null) { cursorPointer(); onClick { onTap() } }
+            text(name) { size(15.px); weight(FontWeight.Medium); color(ink) }
         }
     }
 
@@ -2266,6 +2308,7 @@ private object GalleryIcons {
     const val Vignette = "M3 5h18v14H3zM12 8c3.3 0 6 1.8 6 4s-2.7 4-6 4-6-1.8-6-4 2.7-4 6-4z"
     const val Grain = "M6 6v.01M12 5v.01M18 7v.01M8 11v.01M14 10v.01M19 13v.01M5 15v.01M11 15v.01M16 17v.01M8 19v.01M13 19.5v.01"
 
+    const val Remove = "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9l6 6M15 9l-6 6"
     const val Draw = "M4 20c2-6 6-1 8-5s-3-4-1-7M14 6l4 4M12.5 11.5 18 4l3 3-7.5 5.5z"
     const val Text = "M5 7V5h14v2M12 5v14M9 19h6"
     const val Pen = "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"
