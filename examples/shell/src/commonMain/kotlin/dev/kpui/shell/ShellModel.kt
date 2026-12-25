@@ -130,6 +130,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun close() {
         if (panel == null) return
         panel = null
+        monthsAway = 0
+        chosenDay = null
         if (bluetooth?.searching == true) system.searchBluetooth(false)
         system.closedPanel()
     }
@@ -215,6 +217,55 @@ class ShellModel(val system: ShellSystem) : Entity() {
         uses = uses + (app.name to (uses[app.name] ?: 0) + 1)
         system.save("uses", uses.entries.joinToString("\t") { "${it.key}=${it.value}" })
         system.launch(app)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The calendar
+    // -----------------------------------------------------------------------------------------
+
+    /** What the user's calendars hold for the [monthDays], or null without the calendar app. */
+    var entries by state<List<CalendarEntry>?>(null)
+
+    /** How many months the calendar's page is away from the current one. */
+    var monthsAway by state(0)
+        private set
+
+    /** The day chosen there, counted since 1970; null is today, or the first of another month. */
+    private var chosenDay by state<Long?>(null)
+
+    /** The year and the month (1 to 12) the page shows. */
+    val month: Pair<Int, Int> get() = (clock.year * 12 + clock.month - 1 + monthsAway).let { it.floorDiv(12) to it.mod(12) + 1 }
+
+    /** The days the page tells about: the month's, and two weeks more for what comes after a day at its end. */
+    val monthDays: LongRange
+        get() {
+            val (year, month) = month
+            val first = epochDay(year, month, 1).toLong()
+            return first..first + daysIn(year, month) + 13
+        }
+
+    /** The day whose entries the page lists. */
+    val listedDay: Long get() = chosenDay ?: if (monthsAway == 0) epochDay(clock.year, clock.month, clock.day).toLong() else monthDays.first
+
+    fun turnMonths(by: Int) {
+        monthsAway += by
+        chosenDay = null
+        system.readCalendar()
+    }
+
+    fun showThisMonth() = turnMonths(-monthsAway)
+
+    fun chooseDay(day: Long) { chosenDay = day }
+
+    /** The calendar app, where it is installed. */
+    val calendarApp: App? get() = apps.find { it.file == "kpui-calendar" }
+
+    /** Opens the calendar app, at [entry] if it can. */
+    fun openCalendar(entry: CalendarEntry? = null) {
+        val app = calendarApp ?: return
+        // The id is a file's name, which anybody who shares a calendar can choose, and the command goes through a shell.
+        val event = entry?.link?.let { " '--event=" + it.replace("'", "'\\''") + "'" }.orEmpty()
+        launch(app.copy(command = app.command + event))
     }
 
     fun session(action: SessionAction) {
@@ -388,7 +439,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
         followNight()
     }
 
-    /** Switches the night light if its time began or ended; the system's side calls this every minute. */
+    /** Switches the night light if its time began or ended. */
     fun followNight() {
         val (from, until) = when (nightPlan) {
             NightPlan.Manual -> return
@@ -418,13 +469,41 @@ class ShellModel(val system: ShellSystem) : Entity() {
         system.save("idle", "$lock $off")
     }
 
-    /** The name of the [Scheme] in use. */
+    /** The name of the [Scheme] in use, [WALLPAPER_SCHEME] for the one that follows the wallpaper. */
     var scheme by state(SCHEMES.first().name)
 
-    fun chooseScheme(which: Scheme, look: Themes) {
-        scheme = which.name
+    /** The colours in use. Those of a wallpaper that is not looked at yet, or not there, are kpui's own. */
+    val schemeInUse: Scheme
+        get() = (if (scheme == WALLPAPER_SCHEME) wallpaperColor?.let(::wallpaperScheme) else SCHEMES.find { it.name == scheme }) ?: SCHEMES.first()
+
+    fun chooseScheme(which: Scheme, look: Themes) = chooseScheme(which.name, look)
+
+    fun chooseScheme(name: String, look: Themes) {
+        scheme = name
         wear(look)
-        system.save("scheme", which.name)
+        system.save("scheme", name)
+        tellApps()
+        readWallpaperColor()
+    }
+
+    /** The colour of the wallpaper, looked for only while the scheme follows it. */
+    var wallpaperColor by state<Color?>(null)
+
+    /** Where several monitors have pictures of their own, the one for all of them gives the colour, else the first. */
+    private val colorSource: Wallpaper? get() = wallpaper ?: ownWallpapers.values.firstOrNull()
+
+    fun readWallpaperColor() {
+        if (scheme != WALLPAPER_SCHEME) return
+        val source = colorSource ?: return takeWallpaperColor(null)
+        // Another picture may have been chosen while this one was looked at.
+        system.findColor(source) { if (source == colorSource && scheme == WALLPAPER_SCHEME) takeWallpaperColor(it) }
+    }
+
+    private fun takeWallpaperColor(color: Color?) {
+        if (color == wallpaperColor) return
+        wallpaperColor = color
+        system.save("wallpaperColor", color?.hex().orEmpty())
+        worn?.let(::wear)
         tellApps()
     }
 
@@ -452,12 +531,18 @@ class ShellModel(val system: ShellSystem) : Entity() {
      * they watch: `shape`, and here the colour, which is empty for kpui's own. They have no schemes.
      */
     private fun tellApps() {
-        val own = SCHEMES.drop(1).find { it.name == scheme }?.light?.accent
+        val own = schemeInUse.takeIf { it !== SCHEMES.first() }?.light?.accent
         system.save("appColor", (accent ?: own)?.hex().orEmpty())
     }
 
     /** Gives [look] what was chosen here. */
-    fun wear(look: Themes) = look.use(SCHEMES.find { it.name == scheme } ?: SCHEMES.first(), accent, shape)
+    fun wear(look: Themes) {
+        worn = look
+        look.use(schemeInUse, accent, shape)
+    }
+
+    /** What was dressed last: a new wallpaper changes its colours without anybody choosing them. */
+    private var worn: Themes? = null
 
     fun chooseMode(mode: ThemeMode, look: Themes) {
         look.mode = mode
@@ -705,6 +790,34 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (on == null) { wallpaper = which; ownWallpapers = emptyMap() } else ownWallpapers = ownWallpapers + (on to which)
         system.save("wallpaper", wallpaper?.path.orEmpty())
         system.save("wallpapers", ownWallpapers.entries.joinToString("\t") { "${it.key}=${it.value.path}" })
+        waited = 0
+        readWallpaperColor()
+    }
+
+    /** Another picture for the monitor [on], or for all: then those with one of their own get one of their own again. */
+    fun nextWallpaper(on: String? = null) {
+        fun other(than: Wallpaper?) = (wallpapers - setOfNotNull(than)).randomOrNull()
+        if (on != null) return other(wallpaperOn(on))?.let { chooseWallpaper(it, on) } ?: Unit
+        val own = ownWallpapers
+        // Where every monitor has its own there may be none for all of them, and none is needed.
+        if (own.isEmpty() || wallpaper != null) other(wallpaper)?.let(::chooseWallpaper)
+        for ((screen, was) in own) other(was)?.let { chooseWallpaper(it, screen) }
+    }
+
+    /** After how many minutes the wallpaper changes by itself, 0 for never. */
+    var wallpaperMinutes by state(0)
+    private var waited = 0
+
+    fun changeWallpaperEvery(minutes: Int) {
+        wallpaperMinutes = minutes
+        waited = 0
+        system.save("wallpaperMinutes", minutes.toString())
+    }
+
+    /** What goes by the clock; the system's side calls this every minute. */
+    fun followMinute() {
+        followNight()
+        if (wallpaperMinutes > 0 && ++waited >= wallpaperMinutes) nextWallpaper()
     }
 
     companion object {

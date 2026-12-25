@@ -1,20 +1,68 @@
 package dev.kpui.shell
 
 import dev.kpui.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /** The background of the monitor [screen]: the picture chosen for it if there is one, else kpui's drops in the accent's colour. */
 class WallpaperView(private val model: ShellModel, private val look: Themes, private val screen: String = "", private val widgets: Boolean = false) : View() {
     /** Where a widget was taken hold of, and where it was then. */
     private var held: Pair<Point, Pair<Float, Float>>? = null
 
+    /** A background: a picture, or the drops without one. */
+    private class Ground(val picture: Wallpaper?)
+
+    private var ground by state(Ground(model.wallpaperOn(screen)))
+    /** The one before, on top until the new one is read, and then while it fades. */
+    private var leaving by state<Ground?>(null)
+    private var fading by state(false)
+    private var change: Job? = null
+
+    /** Whether the wallpaper before is still there, on top of the new one. */
+    internal val isChanging: Boolean get() = leaving != null
+
+    init {
+        observe(model) { if (it.wallpaperOn(screen) != ground.picture) turnTo(Ground(it.wallpaperOn(screen))) }
+    }
+
+    private fun turnTo(next: Ground) {
+        change?.cancel()
+        // One that never came up has nothing to show; what was there before it stays.
+        if (leaving == null || fading) leaving = ground
+        fading = false
+        ground = next
+        change = launch {
+            // Large pictures take a while, and some cannot be read at all.
+            val key = next.picture?.let { model.system.picture(it.path) }?.key
+            var tries = 0
+            while (key != null && Kpui.images.cached(key) == null && !Kpui.images.hasFailed(key) && tries++ < 300) delay(33)
+            fading = true
+            delay(FADE_MILLIS + 50L)
+            leaving = null
+        }
+    }
+
     override fun render(): Element = themed(look) {
+        sizeFull(); overflowHidden()
+        background(ground)
+        leaving?.let { last ->
+            div {
+                id("leaving"); absolute(); inset(0.px)
+                animate(if (fading) 0f else 1f, FADE_MILLIS) { opacity(it) }
+                background(last)
+            }
+        }
+        if (widgets) for ((widget, at) in model.desktop) widget(widget, at)
+    }
+
+    private fun Div.background(which: Ground) {
         val dark = theme.isDark
         val accent = theme.palette.accent
-        sizeFull(); overflowHidden()
-        val picture = model.wallpaperOn(screen)?.let { model.system.picture(it.path) }
+        val picture = which.picture?.let { model.system.picture(it.path) }
         if (picture != null) {
-            img(picture) { sizeFull() }
-        } else {
+            img(picture) { absolute(); inset(0.px) }
+        } else div {
+            absolute(); inset(0.px); overflowHidden()
             val ground = theme.palette.window
             bg(linearGradient(60f, ground.mix(accent, 0.02f), ground.mix(accent, if (dark) 0.11f else 0.14f)))
             // Large drops that run out of the lower right corner.
@@ -24,7 +72,6 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
                 bg(accent.withAlpha(if (dark) 0.07f + index * 0.03f else 0.10f + index * 0.04f))
             }
         }
-        if (widgets) for ((widget, at) in model.desktop) widget(widget, at)
     }
 
     private fun Div.widget(which: DesktopWidget, at: Pair<Float, Float>) {
@@ -71,3 +118,6 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         }
     }
 }
+
+/** How long one wallpaper takes to fade into the next. */
+internal const val FADE_MILLIS = 600

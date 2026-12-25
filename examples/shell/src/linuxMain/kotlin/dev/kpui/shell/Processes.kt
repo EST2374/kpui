@@ -51,6 +51,19 @@ internal fun listFiles(directory: String): List<String> {
     return names
 }
 
+/** Where the symbolic link [path] leads; null for anything else. */
+internal fun linkTarget(path: String): String? = memScoped {
+    val target = allocArray<ByteVar>(512)
+    val length = readlink(path, target, 511u).toInt()
+    if (length <= 0) null else target.readBytes(length).decodeToString()
+}
+
+/** When the file [path] was last written, in nanoseconds, and its size: what tells that it is still the same one. Null where there is none. */
+internal fun stampOf(path: String): Pair<Long, Long>? = memScoped {
+    val found = alloc<stat>()
+    if (stat(path, found.ptr) != 0) null else found.st_mtim.tv_sec * 1_000_000_000L + found.st_mtim.tv_nsec to found.st_size
+}
+
 /** A Unix socket connected to [path], or -1. */
 internal fun connectTo(path: String): Int = memScoped {
     val fd = socket(AF_UNIX, SOCK_STREAM or O_CLOEXEC, 0)

@@ -14,7 +14,7 @@ class WallpaperPanel(private val model: ShellModel) : View() {
         col(); gap(12.px); p(14.px); w(560.px); autoFocus()
         title("Wallpapers") {
             if (model.wallpapers.size > 1) iconButton(ShellIcons.Shuffle, "Random") {
-                id("random"); onClick { model.chooseWallpaper((model.wallpapers - setOfNotNull(current)).ifEmpty { model.wallpapers }.random(), screen) }
+                id("random"); onClick { model.nextWallpaper(screen) }
             }
         }
         if (model.screens.size > 1) segmentedButton(listOf(null) + model.screens.map { it.name }, screen, label = { it ?: "All monitors" }, style = { id("wallpaper screen"); wFull() }) { chosenScreen = it }
@@ -33,6 +33,11 @@ class WallpaperPanel(private val model: ShellModel) : View() {
                 muted(wallpaper.name) { size(11.px); ellipsis() }
                 onClick { model.chooseWallpaper(wallpaper, screen) }
             }
+        }
+        if (model.wallpapers.size > 1) div {
+            row(); itemsCenter(); gap(10.px)
+            text("Another one after minutes") { flex1() }
+            segmentedButton(WALLPAPER_MINUTES, model.wallpaperMinutes, label = { if (it == 0) "Off" else "$it" }, style = { id("wallpaper minutes"); label("Another one after minutes"); w(260.px) }) { model.changeWallpaperEvery(it) }
         }
     }
 }
