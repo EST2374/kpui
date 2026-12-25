@@ -4,8 +4,11 @@ import dev.kpui.*
 import dev.kpui.editor.model.BeforeConflict
 import dev.kpui.editor.model.Bookmark
 import dev.kpui.editor.model.ConflictSide
+import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Edit
+import dev.kpui.editor.model.EditorConfig
 import dev.kpui.editor.model.FileMark
+import dev.kpui.editor.model.FileStyle
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Indentation
 import dev.kpui.editor.model.PageSide
@@ -35,6 +38,7 @@ import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -235,6 +239,40 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Asks Git for that. */
     internal var annotating: Job? = null
 
+    /** How wide a tab is where the project's `.editorconfig` does not say it. */
+    var tabSize: Int = 4
+        set(value) {
+            field = value
+            follow(style)
+        }
+
+    // What the project's `.editorconfig` files say of the file, and how it was indented when it was read.
+    private var style = FileStyle()
+    private var foundIndentation: String? = null
+    private var readingStyle: Job? = null
+
+    /** Called after an `.editorconfig` was saved here, which may be about any file. */
+    internal var onStyleSaved: (() -> Unit)? = null
+
+    /** Reads again what the project's `.editorconfig` files say of this file. */
+    internal fun readStyle() {
+        val files = fs ?: return
+        val path = filePath ?: return
+        if (isNoText) return
+        readingStyle?.cancel()
+        readingStyle = launch {
+            val read = withContext(Dispatchers.Default) { EditorConfig.styleOf(files, path) }
+            if (filePath == path) follow(read)
+        }
+    }
+
+    private fun follow(style: FileStyle) {
+        this.style = style
+        code.tabSize = style.tabSize ?: tabSize
+        code.indentation = style.indentation(foundIndentation, code.tokenizer.indentation)
+        code.document.firstLineBreak = style.lineBreak
+    }
+
     private var opened = 0
     private var filePath: String? = null
 
@@ -285,7 +323,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var bookmarkOnOpen: Bookmark? = null
     private var breakpointsOnOpen: List<Breakpoint>? = null
 
-    private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null) {
+    private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null, style: FileStyle = FileStyle()) {
         val inFile = isFocused
         picture = shown
         if (pages == null && pdf != null) pdfView.letGo()
@@ -298,7 +336,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.filePath = from ?: name
         code.rope = rope
         code.documentKey = ++opened
-        code.indentation = Indentation.of(rope) ?: code.tokenizer.indentation
+        foundIndentation = Indentation.of(rope)
+        follow(style)
         filePath = from
         showPage(name, from, rope)
         fileName = name
@@ -552,13 +591,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     }
                 }
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
-                val rope = withContext(Dispatchers.Default) {
+                val (rope, style) = withContext(Dispatchers.Default) {
+                    val style = async { EditorConfig.styleOf(files, path) }
                     val text = files.read(path)
                     writing.withLock { onDisk = FileMark.of(text) }
                     damaged = '\uFFFD' in text
-                    Rope.of(text)
+                    Rope.of(text) to style.await()
                 }
-                show(name, rope, path)
+                show(name, rope, path, style = style)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -589,6 +629,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.tokenizer = Tokenizer.forFile(name)
         showPage(name, to, code.document.rope)
         connect(to)
+        readStyle()
         code.refresh()
         // What was to be saved under the old name is under the new one.
         saveSoon()
@@ -632,6 +673,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val files = fs ?: return
         val target = filePath ?: return
         val document = code.document
+        tidy(document, asked)
         val rope = document.rope
         val number = ++saves
         unschedule()
@@ -656,12 +698,26 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             language?.saved()
             changedOnDisk = false
             error = null
+            if (fileName == EditorConfig.NAME) onStyleSaved?.invoke()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             changedOnDisk = failure is ChangedOnDisk
             error = "Not saved: " + (failure.message ?: failure::class.simpleName)
         }
+    }
+
+    // What the project wants of every file that is saved. A save that nobody asked for comes while
+    // somebody types: the lines with a caret keep the spaces in front of what is typed next.
+    private suspend fun tidy(document: Document, asked: Boolean) {
+        val style = style
+        if (!style.tidies || document.isComposing) return
+        val rope = document.rope
+        val spared = if (asked) emptySet() else document.selections.mapTo(HashSet()) { rope.lineOf(it.head) }
+        val edits = withContext(Dispatchers.Default) { style.tidy(rope, spared) }
+        if (edits.isEmpty() || document.rope !== rope || document !== code.document) return
+        document.tidy(edits)
+        code.refresh()
     }
 
     private class ChangedOnDisk : Exception("the file changed on disk")

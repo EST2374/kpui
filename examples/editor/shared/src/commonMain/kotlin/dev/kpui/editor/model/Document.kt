@@ -306,8 +306,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         }
     }
 
+    /** What ends the first line of a text that has one only; others go on as they are. */
+    var firstLineBreak: String? = null
+
     // How the file ends its lines: a new line in a file from Windows ends as the others do.
-    private val lineBreak: String get() = Generate.lineBreakOf(rope)
+    private val lineBreak: String get() = firstLineBreak?.takeIf { rope.lineCount < 2 } ?: Generate.lineBreakOf(rope)
 
     // The spaces and tabs [line] starts with.
     private fun indentOfLine(line: Int): String {
@@ -919,6 +922,28 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     fun addToLastStep(ranges: List<IntRange>, texts: List<String>) {
         val steps = undoStack.size
         replaceRanges(ranges, texts)
+        joinLastStep(steps)
+    }
+
+    /**
+     * Makes [edits] (sorted, not overlapping) that saving the file brings, as spaces taken from
+     * the ends of lines: they belong to the last change for undo, a caret in front of them stays
+     * there, and [lastEditOffset] is still where the user was.
+     */
+    fun tidy(edits: List<Edit>) {
+        finishComposition()
+        val steps = undoStack.size
+        val place = lastEditOffset
+        val time = lastEditTime
+        val after = selections.map { Selection(mapThrough(it.anchor, edits, stickLeft = true), mapThrough(it.head, edits, stickLeft = true)) }
+        commit(edits, after, primaryIndex, Group.None)
+        joinLastStep(steps)
+        lastEditOffset = if (place < 0) place else mapThrough(place, edits, stickLeft = true)
+        lastEditTime = time
+    }
+
+    // Makes the step that was just added to [steps] others one with the last of them.
+    private fun joinLastStep(steps: Int) {
         if (steps == 0 || undoStack.size != steps + 1) return
         val added = undoStack.removeAt(steps)
         val step = undoStack[steps - 1]

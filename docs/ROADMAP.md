@@ -3222,7 +3222,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
     tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
     lines that show the levels. The status bar says which. The tab size of the settings counts
-    for files that have none yet, but for YAML, which begins with two. Not done: `.editorconfig`.
+    for files that have none yet, but for YAML, which begins with two.
+  - [x] The project's `.editorconfig` files say how its files are written (`EditorConfig`): spaces or
+    tabs, how wide a level and a tab are, what ends the first line of a new file, spaces at the ends
+    of lines and the line break at the end of the file when it is saved. That comes before what a
+    file's lines tell and before the settings. A file that saves itself keeps the spaces of the line
+    somebody types in. Not done: turning the line endings of a file that has some already into
+    others, `charset`, `max_line_length`, a file changed by another program before a file is opened
+    again.
   - [x] Markdown and AsciiDoc files show as pages beside their text: "Text", "Both" and
     "Page" over the file choose, and the choice is kept. The page follows the text as it is typed
     and scrolled, links open files, headings and the web, a task is ticked on the page, and

@@ -965,6 +965,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onNavigate = { navigate(it) }
                 editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
                 editor.browser = { onOpenUrl }
+                editor.onStyleSaved = { for (each in editors.values) each.readStyle() }
                 editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
@@ -1612,7 +1613,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     private fun apply(settings: EditorSettings, editor: EditorView) {
         editor.code.fontSize = settings.fontSize
-        editor.code.tabSize = settings.tabSize
+        editor.tabSize = settings.tabSize
         editor.autoSave = settings.autoSave
         editor.pageSide = settings.pageSide
     }
@@ -4786,7 +4787,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // A file from outside the project shows where it is, from the top.
             val relative = path?.let { if (PathText.isInside(it, root)) it.removePrefix(root).trimStart('/', '\\') else it }
             val failure = editor?.error
-            val size = settings
             serversChanged
             val server = path?.let { languages.stateFor(it) }
             return div {
@@ -4847,7 +4847,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     // A picture says over itself how large it is, and a PDF how many pages it has.
                     if (!editor.isNoText) {
                         fact(this, editor.status())
-                        fact(this, editor.code.indentation.let { if (it == "\t") "Tabs" else "${it?.length ?: size.tabSize} spaces" })
+                        fact(this, editor.code.indentation.let { if (it == "\t") "Tabs" else "${it?.length ?: editor.code.tabSize} spaces" })
                         fact(this, "UTF-8")
                     }
                 }
