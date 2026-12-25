@@ -154,6 +154,9 @@ class ScrollEvent(
     var deltaY: Float = deltaY
         internal set
 
+    /** The element that took the first step of the gesture this is a step of; `null` for the first. */
+    internal var takenBy: ElementId? = null
+
     override var point: Point?
         get() = position
         set(value) { if (value != null) position = value }

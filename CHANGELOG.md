@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: two fingers moving sideways on a touchpad, a wheel that tilts and Shift with the
+  wheel turn the pages of a `pager`, one page for each gesture. So far only a drag did.
 - `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
   page follows the finger, so the button that was pressed was still under it when it lifted.
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
