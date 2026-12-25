@@ -19,7 +19,13 @@ class ContentChange(val range: LspRange?, val text: String) {
  * asking. Notifications are queued in order (see [JsonRpc]), so a change made before a request
  * reaches the server before it.
  */
-class LspClient(transport: LspTransport, private val rootUri: String, private val rootName: String = rootUri.substringAfterLast('/')) {
+class LspClient(
+    transport: LspTransport,
+    private val rootUri: String,
+    private val rootName: String = rootUri.substringAfterLast('/'),
+    /** What to tell the server when it asks for settings, by section, as maps in maps. */
+    private val settings: Map<String, Any?> = emptyMap(),
+) {
     private val rpc = JsonRpc(transport)
 
     /** What the server can do; empty until [start] returns. */
@@ -49,6 +55,9 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     /** Called when the server asks for its semantic tokens to be fetched again (`workspace/semanticTokens/refresh`). */
     var onSemanticTokensRefresh: () -> Unit = {}
 
+    /** Called when the server asks for the problems of its files to be asked for again (`workspace/diagnostic/refresh`). */
+    var onDiagnosticsRefresh: () -> Unit = {}
+
     /** Called once when the connection ends, whether the server stopped or [stop] was called. */
     var onClose: () -> Unit
         get() = rpc.onClose
@@ -74,8 +83,11 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         }
         rpc.onRequest = { method, params ->
             when (method) {
-                // No settings of our own: the server's defaults, one null per item asked for.
-                "workspace/configuration" -> params["items"].asList()?.map { null } ?: emptyList<Any?>()
+                // Where there is no setting of ours, the server's own: null for the item asked for.
+                "workspace/configuration" -> params["items"].asList()?.map { item ->
+                    val section = item["section"].asString()
+                    if (section.isNullOrEmpty()) settings.takeIf { it.isNotEmpty() } else section.split('.').fold<String, Any?>(settings) { found, name -> found[name] }
+                } ?: emptyList<Any?>()
                 "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create" -> null
                 "workspace/workspaceFolders" -> listOf(mapOf("uri" to rootUri, "name" to rootName))
                 "workspace/applyEdit" -> {
@@ -84,6 +96,10 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 }
                 "workspace/semanticTokens/refresh" -> {
                     onSemanticTokensRefresh()
+                    null
+                }
+                "workspace/diagnostic/refresh" -> {
+                    onDiagnosticsRefresh()
                     null
                 }
                 else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unhandled method $method")
@@ -171,6 +187,15 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     }
 
     /**
+     * [item] with what the server leaves out of its list. TypeScript's proposes a thousand names
+     * from other files and works out the import of one of them only when asked for it.
+     */
+    suspend fun resolve(item: CompletionItem): CompletionItem {
+        if (!capabilities.resolveCompletion || item.json == null) return item
+        return CompletionItem.from(rpc.request("completionItem/resolve", item.json)) ?: item
+    }
+
+    /**
      * Runs [command] on the server, as a completion proposal asks; the edits it makes come back
      * as `workspace/applyEdit` before the answer (see [onApplyEdit]).
      */
@@ -247,6 +272,20 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     }
 
     /**
+     * The problems of the document at [uri], for a server that is asked for them
+     * ([ServerCapabilities.asksForDiagnostics]); `null` from one that is not. [previous] is the
+     * [AskedDiagnostics.resultId] of the answer before, so that the same problems need not come again.
+     */
+    suspend fun diagnostics(uri: String, previous: String? = null): AskedDiagnostics? {
+        if (!capabilities.asksForDiagnostics) return null
+        val params = HashMap<String, Any?>()
+        params["textDocument"] = mapOf("uri" to uri)
+        capabilities.diagnosticsIdentifier?.let { params["identifier"] = it }
+        previous?.let { params["previousResultId"] = it }
+        return AskedDiagnostics.from(rpc.request("textDocument/diagnostic", params))
+    }
+
+    /**
      * Asks the server to stop (`shutdown`, then `exit`) and ends the connection. A server that
      * does not answer is left behind: the transport's [LspTransport.close] stops it.
      */
@@ -276,6 +315,7 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 "applyEdit" to true,
                 "workspaceEdit" to mapOf("documentChanges" to true),
                 "semanticTokens" to mapOf("refreshSupport" to true),
+                "diagnostics" to mapOf("refreshSupport" to true),
             ),
             "textDocument" to mapOf(
                 "synchronization" to mapOf("didSave" to true, "dynamicRegistration" to false),
@@ -314,6 +354,7 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                     "multilineTokenSupport" to false,
                 ),
                 "publishDiagnostics" to mapOf("relatedInformation" to false),
+                "diagnostic" to mapOf("dynamicRegistration" to false, "relatedDocumentSupport" to false),
             ),
         )
     }

@@ -18,6 +18,9 @@ class LspException(val code: Int, message: String) : Exception(message) {
         /** The request was cancelled, by the client or because the content changed. */
         const val REQUEST_CANCELLED = -32800
 
+        /** The server gave up on a request that it could answer a little later, as while it still reads the project. */
+        const val SERVER_CANCELLED = -32802
+
         /** The connection ended before the answer came. */
         const val CONNECTION_CLOSED = -32099
     }

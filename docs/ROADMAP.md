@@ -3202,8 +3202,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
     line with a number as state, so a minified file costs its length. "Reformat code" no longer
     pushes a file to the left whose indentation has a meaning: it says that this needs a language
-    server. Pictures `language-*`. Not done: language servers for them, tags that close
-    themselves, folding by indentation and tags, Vue's and Razor's own code in a page.
+    server. Pictures `language-*`. Not done: tags that close themselves, folding by
+    indentation and tags, Vue's and Razor's own code in a page.
+  - [x] Language servers for JavaScript, TypeScript, Python, Rust and Go, started where they are
+    installed: `tsc` of TypeScript 7 (or `vtsls`, `typescript-language-server`), pyright (or
+    `basedpyright`, `pylsp`, `jedi-language-server`), `rust-analyzer`, `gopls`. For them the editor
+    asks for a file's problems (`textDocument/diagnostic`) where a server does not tell them by
+    itself, asks for the import of a proposal once it is chosen, and tells pyright of the packages
+    in the project's `.venv`. A project's own programs are never started (`InstalledServersTest`, each
+    skipped without its server). Not done: servers for shell scripts, YAML, JSON, HTML and CSS, the
+    packages of `.venv` for a phone in a computer's project.
   - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
     tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
     lines that show the levels. The status bar says which. The tab size of the settings counts

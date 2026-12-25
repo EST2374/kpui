@@ -16,12 +16,15 @@ import kotlin.time.TimeSource
  * [languages] (`".kt"`), each mapped to the protocol's language id for them (`"kotlin"`), with
  * a [name] to show. [connect] starts the server (or connects to it) and returns the
  * transport, or `null` when it is not there (not installed); it is called once, when the first
- * such file opens, and again when it is restarted. [help] says how to install it.
+ * such file opens, and again when it is restarted. [help] says how to install it. [settings]
+ * gives what the server is told when it asks for settings, by section (`"python"`), as maps in
+ * maps; what is not in there stays as the server has it.
  */
 class LanguageServerSpec(
     val name: String,
     val languages: Map<String, String>,
     val help: String? = null,
+    val settings: (rootPath: String) -> Map<String, Any?> = { emptyMap() },
     val connect: (rootPath: String) -> LspTransport?,
 ) {
     /** Whether this server is for the file at [path]. */
@@ -80,8 +83,8 @@ class LanguageService(
     var onApplyEdit: suspend (WorkspaceEdit) -> Boolean = { false }
 
     /**
-     * How long after a change the editor waits before asking for a file's colouring again, so
-     * that typing does not ask once per key. Tests set it to 0.
+     * How long after a change the editor waits before asking for a file's colouring and its
+     * problems again, so that typing does not ask once per key. Tests set it to 0.
      */
     var colourDelayMillis: Long = 250
 
@@ -92,7 +95,7 @@ class LanguageService(
     fun problems(): List<FileProblems> {
         val all = ArrayList<FileProblems>()
         for (server in servers.values) {
-            for ((uri, found) in server.diagnostics) if (found.isNotEmpty()) all += FileProblems(uri, uris.pathOf(uri), found)
+            for (uri in server.filesWithDiagnostics()) all += FileProblems(uri, uris.pathOf(uri), server.diagnosticsOf(uri))
         }
         all.sortBy { it.path ?: it.uri }
         return all
@@ -164,7 +167,29 @@ class LanguageService(
         private var pause = FIRST_PAUSE_MILLIS
 
         // The last diagnostics per URI: a file opened later shows those the server published already.
-        val diagnostics = HashMap<String, List<Diagnostic>>()
+        private val published = HashMap<String, List<Diagnostic>>()
+
+        // Those of the open files that the server said when it was asked, and the names of its answers.
+        private val asked = HashMap<String, List<Diagnostic>>()
+        private val answers = HashMap<String, String>()
+
+        // Whether the server publishes all by itself what it says when asked, as Kotlin's does
+        // although it wants to be asked: then it is not. The two come at different times, and
+        // while one is about the text before the last change, each mistake would show twice.
+        private var tellsAll = false
+
+        /** The files the server found something in. */
+        fun filesWithDiagnostics(): Set<String> = (published.keys + asked.keys).filterTo(LinkedHashSet()) { diagnosticsOf(it).isNotEmpty() }
+
+        /**
+         * What the server said about the file at [uri], on its own and when asked. rust-analyzer
+         * does both, and tells what the compiler said and what it found itself about one mistake.
+         */
+        fun diagnosticsOf(uri: String): List<Diagnostic> {
+            val told = published[uri] ?: return asked[uri] ?: emptyList()
+            val answered = asked[uri] ?: return told
+            return told + answered.filter { one -> told.none { it.range == one.range && it.code == one.code } }
+        }
 
         /** The scope the connection runs in, once it started. */
         val scope: CoroutineScope? get() = started
@@ -185,7 +210,10 @@ class LanguageService(
             val start = ++starts
             client = null
             lost = false
-            diagnostics.clear()
+            published.clear()
+            asked.clear()
+            answers.clear()
+            tellsAll = false
             for (document in documents) document.closed()
             onProblems()
             state = ServerState.Starting
@@ -222,14 +250,15 @@ class LanguageService(
                 state = ServerState.Failed("${spec.name} is not installed", spec.help, isMissing = true)
                 return
             }
-            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
+            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), spec.settings(rootPath))
             lsp.onDiagnostics = { uri, found ->
-                diagnostics[uri] = found
-                for (document in documents) if (document.uri == uri) document.publish(found)
-                onProblems()
+                published[uri] = found
+                compare(uri)
+                publish(uri)
             }
             lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
             lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
+            lsp.onDiagnosticsRefresh = { for (document in documents) document.checkSoon() }
             lsp.onClose = {
                 if (start == starts) {
                     val ran = state is ServerState.Running
@@ -262,22 +291,78 @@ class LanguageService(
             }
         }
 
+        private fun publish(uri: String) {
+            val found = diagnosticsOf(uri)
+            for (document in documents) if (document.uri == uri) document.publish(found)
+            onProblems()
+        }
+
+        // Whether what the server published about [uri] holds all it said when asked, word for word.
+        private fun compare(uri: String) {
+            val answered = asked[uri]
+            val told = published[uri]
+            if (answered.isNullOrEmpty() || told == null || !told.containsAll(answered)) return
+            tellsAll = true
+            asked.clear()
+            answers.clear()
+        }
+
+        /** Asks for the problems of the file at [uri] and shows them, for a server that wants to be asked. */
+        suspend fun check(uri: String) {
+            val lsp = client ?: return
+            if (tellsAll) return
+            var tries = 0
+            while (true) {
+                try {
+                    val answer = lsp.diagnostics(uri, answers[uri]) ?: return
+                    // Closed, restarted or known to publish it all while it answered.
+                    if (client !== lsp || tellsAll || documents.none { it.uri == uri }) return
+                    if (answer.resultId == null) answers.remove(uri) else answers[uri] = answer.resultId
+                    // Said again also where they stayed the same: the editor moved the old ones along
+                    // with what was typed since.
+                    answer.diagnostics?.let { asked[uri] = it }
+                    compare(uri)
+                    publish(uri)
+                    return
+                } catch (failure: LspException) {
+                    // It is busy and wants to be asked again. Any other failure is about a text
+                    // that changed meanwhile, and that change asks anew.
+                    if (failure.code != LspException.SERVER_CANCELLED || ++tries == MOST_TRIES) return
+                    delay(BUSY_MILLIS)
+                }
+            }
+        }
+
+        /** Asks again for the other open files' problems when what is in [changed] can matter to them. */
+        fun checkOthers(changed: LspDocument) {
+            if (!capabilities.problemsCrossFiles) return
+            for (document in documents) if (document.uri != changed.uri) document.checkSoon()
+        }
+
         fun add(document: LspDocument) {
             documents.add(document)
-            diagnostics[document.uri]?.let { document.publish(it) }
+            diagnosticsOf(document.uri).let { if (it.isNotEmpty()) document.publish(it) }
             if (isReady) document.opened() else comeBack()
         }
 
         fun remove(document: LspDocument) {
             documents.remove(document)
             // The same file may be open twice (in both editor groups); the server hears of it once.
-            if (isReady && documents.none { it.uri == document.uri }) client?.didClose(document.uri)
+            if (documents.any { it.uri == document.uri }) return
+            if (isReady) client?.didClose(document.uri)
+            // Nobody asks about a file that is not open, so what was said about it would stay for good.
+            answers.remove(document.uri)
+            if (!asked.remove(document.uri).isNullOrEmpty()) onProblems()
         }
     }
 
     private companion object {
         // How long a server that is restarted may take to say goodbye.
         const val GOODBYE_MILLIS = 2000L
+
+        // How often a server that is busy is asked for a file's problems, and how long is waited in between.
+        const val MOST_TRIES = 20
+        const val BUSY_MILLIS = 500L
 
         // How long a lost connection is left alone after it was made or tried, at first and at most.
         const val FIRST_PAUSE_MILLIS = 5_000L
@@ -305,6 +390,7 @@ class LspDocument internal constructor(
     private var isOpen = false
     private var attached = true
     private var colouring: Job? = null
+    private var checking: Job? = null
 
     /** The server's last diagnostics for this file, from before any change made since. */
     var diagnostics: List<Diagnostic> = emptyList()
@@ -342,6 +428,7 @@ class LspDocument internal constructor(
     internal fun closed() {
         isOpen = false
         colouring?.cancel()
+        checking?.cancel()
         if (semanticTokens.count > 0) {
             semanticTokens = SemanticTokens.Empty
             onSemanticTokens(semanticTokens)
@@ -355,6 +442,19 @@ class LspDocument internal constructor(
         version = 1
         server.client?.didOpen(uri, languageId, version, document.rope.toString())
         colourSoon()
+        checkSoon()
+    }
+
+    /** Asks the server for this file's problems after [LanguageService.colourDelayMillis], where it wants to be asked. */
+    internal fun checkSoon() {
+        checking?.cancel()
+        checking = null
+        if (!isReady || !capabilities.asksForDiagnostics) return
+        checking = server.scope?.launch {
+            val wait = server.colourDelayMillis
+            if (wait > 0) delay(wait)
+            server.check(uri)
+        }
     }
 
     /** Asks the server for this file's colouring after [LanguageService.colourDelayMillis], instead of an answer still to come. */
@@ -400,6 +500,7 @@ class LspDocument internal constructor(
         }
         client.didChange(uri, ++version, changes)
         colourSoon()
+        checkSoon()
     }
 
     /** Tells the server that the file was written. */
@@ -407,6 +508,9 @@ class LspDocument internal constructor(
         if (!isReady) return
         val text = document.rope
         server.client?.didSave(uri) { text.toString() }
+        // A linter that reads the file on the disk has something new to say only now.
+        checkSoon()
+        server.checkOthers(this)
     }
 
     /** Stops telling the server about this file. */
@@ -415,6 +519,7 @@ class LspDocument internal constructor(
         attached = false
         if (document.onEdit != null) document.onEdit = null
         colouring?.cancel()
+        checking?.cancel()
         server.remove(this)
         isOpen = false
     }
@@ -433,6 +538,9 @@ class LspDocument internal constructor(
     /** What could be typed at [offset]. */
     suspend fun completion(offset: Int): CompletionList =
         (if (!isReady) null else server.client?.completion(uri, position(offset))) ?: CompletionList(emptyList(), false)
+
+    /** [item] with the edits elsewhere in the file that come with it, from a server that tells them only for a chosen one. */
+    suspend fun resolve(item: CompletionItem): CompletionItem = (if (!isReady) null else server.client?.resolve(item)) ?: item
 
     /** Runs [command] on the server; what it edits arrives through [onApplyEdit]. */
     suspend fun executeCommand(command: LspCommand): Any? = if (!isReady) null else server.client?.executeCommand(command)

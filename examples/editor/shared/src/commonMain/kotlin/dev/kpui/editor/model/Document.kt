@@ -912,6 +912,24 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
+     * Like [replaceRanges], for edits that belong to the last change and came a moment after it,
+     * as the import of a name that was completed: one step of undo takes both back, and what
+     * was typed in between.
+     */
+    fun addToLastStep(ranges: List<IntRange>, texts: List<String>) {
+        val steps = undoStack.size
+        replaceRanges(ranges, texts)
+        if (steps == 0 || undoStack.size != steps + 1) return
+        val added = undoStack.removeAt(steps)
+        val step = undoStack[steps - 1]
+        step.after = added.after
+        step.afterSelections = added.afterSelections
+        step.afterPrimary = added.afterPrimary
+        step.time = added.time
+        step.fromOffset = min(step.fromOffset, added.fromOffset)
+    }
+
+    /**
      * Makes [edits] (sorted, not overlapping), which another program made to the file: the text
      * counts as saved, one step of undo brings back what was here, and the selections move with
      * the text around them. It is no edit of the user's: [lastEditOffset] stays where it was.

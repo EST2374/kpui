@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
+import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.MemoryTransport
 import dev.kpui.editor.model.lsp.asInt
@@ -288,6 +289,58 @@ class LanguageTest {
         window.window.keyDown(Keys.Escape)
         settle(window)
         assertFalse(code.completionOpen)
+    }
+
+    @Test
+    fun aProposalsImportComesWhenItIsChosen() {
+        // As TypeScript's server does: the list leaves the import out, and asked about the
+        // chosen proposal it tells it.
+        val (client, end) = MemoryTransport.pair()
+        val capabilities = mapOf("textDocumentSync" to mapOf("openClose" to true, "change" to 2), "completionProvider" to mapOf("resolveProvider" to true))
+        server = FakeLanguageServer(end, capabilities)
+        server.start(serverScope)
+        val item = mapOf("label" to "twice", "kind" to 3, "data" to mapOf("source" to "./lib"))
+        val import = mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "import lib.twice\n\n")
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/completion" -> listOf(item)
+                "completionItem/resolve" -> {
+                    assertEquals("./lib", params["data"]["source"], "the proposal goes back as it came")
+                    item + ("additionalTextEdits" to listOf(import))
+                }
+                else -> null
+            }
+        }
+        fs = project()
+        val ide = IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { client }))
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        val document = code.document
+        typeOnNewLine(window, "t")
+        window.window.textInput("w")
+        settle(window, 150)
+        val before = document.rope.toString()
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        val text = document.rope.toString()
+        assertEquals("import lib.twice\n\n" + before.replace("    tw\n", "    twice\n"), text)
+        assertEquals(text.indexOf("twice\n}") + 5, document.primary.head, "the caret stays behind the name")
+        assertEquals(text, server.texts[app])
+        window.window.keyDown("z", Modifiers(control = true))
+        settle(window)
+        assertEquals(before, document.rope.toString(), "one step for undo")
+
+        // The name taken back before the answer came: its import does not come alone.
+        server.unanswered += "completionItem/resolve"
+        window.window.keyDown(Keys.Space, Modifiers(control = true))
+        settle(window, 150)
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        val id = server.messages.last { it["method"] == "completionItem/resolve" }["id"]
+        window.window.keyDown("z", Modifiers(control = true))
+        runBlocking { end.send(Json.write(mapOf("jsonrpc" to "2.0", "id" to id, "result" to item + ("additionalTextEdits" to listOf(import))))) }
+        settle(window)
+        assertEquals(before, document.rope.toString())
     }
 
     @Test

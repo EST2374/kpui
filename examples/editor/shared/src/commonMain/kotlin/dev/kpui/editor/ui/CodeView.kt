@@ -68,6 +68,7 @@ import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.offsetOf
 import dev.kpui.editor.model.lsp.offsetsOf
 import dev.kpui.editor.model.lsp.positionOf
+import dev.kpui.editor.model.lsp.rangesOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2233,6 +2234,7 @@ class CodeView : View() {
         // Between the parentheses of a call: what goes there, as IntelliJ shows it.
         if (item.takesArguments) showParameterInfo(explicit = false)
         refresh(reveal = true)
+        if (item.additionalEdits.isEmpty()) askForImport(item, rope, from, text)
         // The server's own step: `kotlin-lsp` edits nothing above (what was typed since the
         // list was asked for is taken out, as the server expects) and inserts the name now.
         val command = item.command ?: return
@@ -2248,6 +2250,34 @@ class CodeView : View() {
             }
             if (document.version != before) intoParentheses(item)
             refresh(reveal = true)
+        }
+    }
+
+    // Asks for the import that [item] needs, from a server that tells it only for the chosen
+    // proposal, and adds it to the same step for undo. The name is there at once: it stands at
+    // [from] in place of what was typed, and before it the text is still that of [rope], which
+    // the server's edits are about.
+    private fun askForImport(item: CompletionItem, rope: Rope, from: Int, text: String) {
+        val lsp = language ?: return
+        if (item.json == null || !lsp.capabilities.resolveCompletion) return
+        launch {
+            val edits = try {
+                lsp.resolve(item).additionalEdits
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return@launch
+            }
+            if (edits.isEmpty() || language !== lsp) return@launch
+            // Undone or typed over meanwhile, or an edit behind the name, whose place moved.
+            val now = document.rope
+            if (now.length < from + text.length || now.substring(from, from + text.length) != text) return@launch
+            if ((rope.sharedEnds(now) ushr 32).toInt() < from) return@launch
+            val (ranges, texts) = rangesOf(rope, edits)
+            if (ranges.any { it.last >= from }) return@launch
+            if (document.isComposing) lastWindow?.endComposition()
+            document.addToLastStep(ranges, texts)
+            refresh()
         }
     }
 

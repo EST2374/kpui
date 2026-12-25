@@ -86,6 +86,20 @@ data class Diagnostic(
     }
 }
 
+/**
+ * A server's answer to being asked for a file's problems: its [diagnostics], or `null` when they
+ * are those of the answer before; [resultId] names this answer for the next time it is asked.
+ */
+class AskedDiagnostics(val diagnostics: List<Diagnostic>?, val resultId: String?) {
+    internal companion object {
+        fun from(json: Any?): AskedDiagnostics {
+            val unchanged = json["kind"].asString() == "unchanged"
+            val found = if (unchanged) null else json["items"].asList()?.mapNotNull { Diagnostic.from(it) } ?: emptyList()
+            return AskedDiagnostics(found, json["resultId"].asString())
+        }
+    }
+}
+
 /** What the server says about the code under the pointer: [text] to show, and the [range] it is about. */
 data class HoverInfo(val text: String, val range: LspRange?) {
     internal companion object {
@@ -211,6 +225,9 @@ data class CompletionItem(
     val takesArguments: Boolean
         get() = labelDetail != null && labelDetail.startsWith("(") && !labelDetail.startsWith("()")
 
+    // The proposal as the server sent it, for asking it about the rest (`completionItem/resolve`).
+    internal var json: Any? = null
+
     internal companion object {
         fun from(json: Any?): CompletionItem? {
             val label = json["label"].asString() ?: return null
@@ -229,7 +246,7 @@ data class CompletionItem(
                 additionalEdits = json["additionalTextEdits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList(),
                 command = LspCommand.from(json["command"]),
                 labelDetail = json["labelDetails"]["detail"].asString(),
-            )
+            ).also { it.json = json }
         }
 
         // `$1`, `${2:name}` and `$0` of a snippet: the names stay, the markers go.
@@ -374,6 +391,9 @@ class ServerCapabilities internal constructor(json: Any?) {
     val prepareRename: Boolean = json["renameProvider"]["prepareProvider"].asBoolean() ?: false
     val completion: Boolean = json["completionProvider"] != null
 
+    /** Whether the server tells more about a proposal once it is chosen (`completionItem/resolve`). */
+    val resolveCompletion: Boolean = json["completionProvider"]["resolveProvider"].asBoolean() ?: false
+
     /** Characters after which the server offers completion on its own, `.` for most languages. */
     val completionTriggers: Set<Char> =
         json["completionProvider"]["triggerCharacters"].asList()?.mapNotNull { it.asString()?.firstOrNull() }?.toSet() ?: emptySet()
@@ -386,6 +406,18 @@ class ServerCapabilities internal constructor(json: Any?) {
         val full = provider["full"]
         if (full == true || full is Map<*, *>) provider["legend"]["tokenTypes"].asList()?.map { it.asString() ?: "" } else null
     }
+
+    /**
+     * Whether the server wants to be asked for a file's problems (`textDocument/diagnostic`)
+     * instead of publishing them on its own; some do both, for different problems.
+     */
+    val asksForDiagnostics: Boolean = json["diagnosticProvider"] is Map<*, *>
+
+    /** What the server wants to be asked under, where it says so. */
+    internal val diagnosticsIdentifier: String? = json["diagnosticProvider"]["identifier"].asString()
+
+    /** Whether a change in one file can change the problems of another, for a server that is asked for them. */
+    val problemsCrossFiles: Boolean = json["diagnosticProvider"]["interFileDependencies"].asBoolean() ?: false
 
     private fun enabled(value: Any?): Boolean = value == true || value is Map<*, *>
 }
