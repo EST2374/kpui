@@ -181,7 +181,10 @@ class DesktopTest {
         model.media = null
         for (widget in listOf(DesktopWidget.Clock, DesktopWidget.Media)) model.toggleWidget(widget)
         val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
+        // It lies above, takes a press only while something is open, and has the keyboard then.
+        val bar = HeadlessWindow(1000, 600) { BarView(model, look()) }
         window.render()
+        bar.render()
         assertFalse(window.shows("What plays"))
         fun menu() {
             val clock = window.boundsOf("desktop-Clock")
@@ -190,10 +193,24 @@ class DesktopTest {
                 mouseDown(clock.x + 200f, clock.y + 60f, MouseButton.Right)
                 mouseUp(clock.x + 200f, clock.y + 60f, MouseButton.Right)
             }
-            window.picture("desktop-menu")
+            assertEquals(Panel.Widget, model.panel)
+            bar.picture("desktop-menu")
+            val shown = bar.find { it.text == "Hide" }.single().bounds
+            assertTrue(shown.y >= clock.y + clock.height && shown.x > clock.x && shown.right < clock.right, "$shown is not below $clock")
         }
         menu()
-        window.clickText("Arrange widgets")
+        bar.window.keyDown(Keys.Escape)
+        assertNull(model.panel)
+        menu()
+        bar.click("clock")
+        bar.render()
+        assertFalse(bar.shows("Arrange widgets"))
+        model.close()
+        menu()
+        bar.click(40f, 580f)
+        assertNull(model.panel)
+        menu()
+        bar.clickText("Arrange widgets")
         window.render()
         assertTrue(model.arranging)
         // What has nothing to show now can be put somewhere too.
@@ -201,7 +218,8 @@ class DesktopTest {
         model.arrangeWidgets(false)
         window.render()
         menu()
-        window.clickText("Hide")
+        bar.clickText("Hide")
+        assertNull(model.panel)
         assertEquals(setOf(DesktopWidget.Media), model.desktop.keys)
         model.arrangeWidgets(true)
         // Without a widget there is nothing to arrange, and nothing to end it with.
@@ -523,6 +541,62 @@ class DesktopTest {
         window.advance(FADE_MILLIS + 200L)
         assertFalse(view.isChanging)
         window.picture("wallpaper-after")
+        window.dispose()
+    }
+
+    /** Lets [millis] go by with a frame for each 16 of them, as on a screen. */
+    private fun HeadlessWindow.go(millis: Int) = repeat(millis / 16 + 1) { advance(16); renderFrame() }
+
+    /** One as large as it is asked for. */
+    private class Sized(override val key: String, private val color: Int) : ImageRequest() {
+        val asked = ArrayList<Int>()
+        var hold: CompletableDeferred<Unit>? = null
+        override suspend fun load(width: Int, height: Int): Image {
+            asked += width
+            hold?.await()
+            return Image(width, height, ByteArray(width * height * 4) { if (it % 4 == 3) -1 else (color shr (16 - it % 4 * 8)).toByte() })
+        }
+    }
+
+    @Test
+    fun aWallpaperChosenInThePanelFadesToo() {
+        val (sea, dunes) = listOf("seen-sea", "seen-dunes").map(::Wallpaper)
+        val pictures = listOf(Sized(sea.path, 0x3070D0), Sized(dunes.path, 0xD09030)).onEach { system.pictures[it.key] = it }
+        model.chooseWallpaper(sea)
+        lateinit var view: WallpaperView
+        val clock = VirtualClock()
+        val window = HeadlessWindow(320, 180, clock = clock) { WallpaperView(model, shellThemes(ThemeMode.Dark)).also { view = it } }
+        window.render()
+        window.go(200)
+        // The panel showed a small one.
+        val panel = HeadlessWindow(40, 20, clock = clock) { object : View() { override fun render() = img(pictures[1]) { size(32.px, 18.px) } } }
+        panel.render()
+        panel.go(100)
+        panel.dispose()
+        assertEquals(1, pictures[1].asked.size)
+        val large = CompletableDeferred<Unit>()
+        pictures[1].hold = large
+        fun middle(): Int = window.pixels.argb[90 * 320 + 160]
+        val blue = middle()
+        model.chooseWallpaper(dunes)
+        window.go(1_000)
+        assertEquals(2, pictures[1].asked.size)
+        assertEquals(blue, middle(), "the small one is not shown large")
+        large.complete(Unit)
+        window.go(FADE_MILLIS / 4)
+        val between = middle()
+        window.go(FADE_MILLIS * 2)
+        val sand = middle()
+        assertFalse(view.isChanging)
+        assertTrue(between != blue && between != sand, "$blue, $between, $sand")
+
+        // Back to one that is still there as large as it is needed.
+        model.chooseWallpaper(sea)
+        window.go(133 + FADE_MILLIS / 4)
+        assertTrue(middle() != blue && middle() != sand, "it jumped to ${middle()}")
+        window.go(FADE_MILLIS * 2)
+        assertEquals(blue, middle())
+        assertEquals(1, pictures[0].asked.size)
         window.dispose()
     }
 

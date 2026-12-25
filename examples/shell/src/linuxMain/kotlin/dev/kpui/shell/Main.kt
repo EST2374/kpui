@@ -48,7 +48,7 @@ fun main(args: Array<String>) {
 }
 
 private val PANELS: Map<String, (ShellModel) -> Unit> =
-    Panel.entries.filter { it != Panel.Control && it != Panel.Tray }.associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
+    (Panel.entries - setOf(Panel.Control, Panel.Tray, Panel.Widget)).associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
         Page.entries.associate { page -> page.name.lowercase() to { model: ShellModel -> model.toggle(page, if (page == Page.Calendar) "clock" else "status") } }
 
 private fun panelNamed(name: String) = PANELS[name.lowercase()]
@@ -192,6 +192,12 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     }
 
     private suspend fun fitToasts() {
+        if (shown.isEmpty() && model.toasts.isNotEmpty()) {
+            // A panel is in their place now. The compositor may fade a surface out as it was last drawn, and that
+            // would be over the panel: so they are drawn away before it goes.
+            kotlinx.coroutines.delay(50)
+            if (shown.isNotEmpty()) return
+        }
         if (shown.isEmpty() || model.toastCorner != corner) {
             toasts?.close()
             toasts = null

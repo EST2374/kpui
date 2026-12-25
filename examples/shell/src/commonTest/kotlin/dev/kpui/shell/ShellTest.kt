@@ -227,6 +227,13 @@ class ShellTest {
         assertTrue(window.shows("Applications"))
         window.click("page-System")
         assertTrue(window.shows("Processor"))
+        // The page that is open looks the same with the pointer on its icon and beside it.
+        val icon = window.boundsOf("page-System")
+        fun ground(): Int = window.render().argb[(icon.y + icon.height / 2).toInt() * window.width + (icon.x + 4f).toInt()]
+        val under = ground()
+        window.window.mouseMove(300f, 550f)
+        window.advance(500)
+        assertEquals(ground(), under)
         window.click(100f, 550f)
         assertNull(model.panel)
         window.dispose()

@@ -48,6 +48,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
             textColor(theme.palette.text); textSize(13.px)
             // A press beside a panel closes it, on the other monitors too.
             if (roomy && model.panel != null && !here) div { id("elsewhere"); absolute(); inset(0.px); onMouseDown { model.close() } }
+            if (roomy) widgetMenu()
             div {
                 id("bar"); row(); itemsCenter(); gap(8.px); h(BAR_HEIGHT.px); px(10.px); pt(4.px)
                 // Also the way back for whoever hid the button that leads to the settings.
@@ -64,6 +65,20 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
                     for ((panel, content) in panels) panel(panel, side, content)
                     panel(Panel.Control, side, controls[side.ordinal])
                 }
+            }
+        }
+    }
+
+    /** The menu of a widget on the desktop, over which this surface lies while a panel is open. */
+    private fun Div.widgetMenu() {
+        val which = model.widgetMenu ?: return
+        val at = model.desktop[which] ?: return
+        val size = windowSize()
+        div {
+            id("widget-menu"); placeWidget(which, at, size)
+            menu(open == Panel.Widget, model::close, Placement.BelowCenter) {
+                item("Arrange widgets") { model.close(); model.arrangeWidgets(true) }
+                item("Hide") { model.close(); model.toggleWidget(which) }
             }
         }
     }

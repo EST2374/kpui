@@ -5,7 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The panel that is open below the bar; one at a time. */
-enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray }
+enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray, Widget }
 
 /** The pages of the control center. */
 enum class Page(val title: String) {
@@ -359,6 +359,15 @@ class ShellModel(val system: ShellSystem) : Entity() {
         desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
         if (desktop.isEmpty()) arranging = false
         saveDesktop()
+    }
+
+    /** The widget whose menu is open while [panel] is [Panel.Widget], and which it was after that. */
+    var widgetMenu by state<DesktopWidget?>(null)
+        private set
+
+    fun openWidgetMenu(which: DesktopWidget, on: String = focusedScreen) {
+        widgetMenu = which
+        open(Panel.Widget, on)
     }
 
     /** Whether the widgets can be moved now; else the pointer goes over them without a grip on them. */
