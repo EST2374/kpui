@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -15,6 +16,9 @@ import android.util.Xml
 import dev.kpui.Image
 import dev.kpui.examples.apps.launcher.IconPack
 import dev.kpui.examples.apps.launcher.IconPackFilter
+import dev.kpui.examples.apps.launcher.IconPackPictures
+import dev.kpui.examples.apps.launcher.PackPictures
+import java.io.IOException
 import org.xmlpull.v1.XmlPullParser
 
 /** What icon packs answer to; most to all of these. The manifests name them too, or Android hides the packs. */
@@ -28,6 +32,65 @@ internal fun installedIconPacks(context: Context, side: Int): List<IconPack> {
         .distinctBy { it.packageName }
         .map { IconPack(it.packageName, it.loadLabel(packages).toString(), it.loadIcon(packages).toImage(side)) }
         .sortedBy { it.label.lowercase() }
+}
+
+/** The pictures the icon pack [id] names, and its own for the [app]; none if it cannot be read. */
+internal fun picturesOfPack(context: Context, id: String, app: String): PackPictures {
+    val pictures = IconPackPictures(app)
+    try {
+        val resources = context.packageManager.getResourcesForApplication(id)
+        // Not every pack has the list for pickers.
+        try {
+            readPackFile(resources, id, "drawable", pictures::add)
+        } catch (e: IOException) {
+            Log.i("kpui", "icon pack $id has no drawable.xml")
+        }
+        readPackFile(resources, id, "appfilter", pictures::add)
+    } catch (e: Exception) {
+        Log.w("kpui", "icon pack $id cannot be read", e)
+    }
+    return pictures.found
+}
+
+/** The picture [name] of the icon pack [id], or `null` when there is none. */
+internal fun pictureOfPack(context: Context, id: String, name: String): Drawable? = try {
+    packDrawable(context.packageManager.getResourcesForApplication(id), id, name)
+} catch (e: PackageManager.NameNotFoundException) {
+    null
+}
+
+// A pack may name pictures it does not have, or ones that do not load.
+private fun packDrawable(resources: Resources, id: String, name: String): Drawable? = try {
+    val number = resources.getIdentifier(name, "drawable", id).takeIf { it != 0 } ?: resources.getIdentifier(name, "mipmap", id)
+    if (number == 0) null else resources.getDrawable(number, null)
+} catch (e: Exception) {
+    Log.w("kpui", "icon pack $id: no picture $name", e)
+    null
+} catch (e: OutOfMemoryError) {
+    // A pack's picture of any size is somebody else's; the app's own icon will do.
+    Log.w("kpui", "icon pack $id: $name is too large", e)
+    null
+}
+
+// Compiled in `res/xml` in most packs, as plain text in `assets` or `res/raw` in others.
+private fun readPackFile(resources: Resources, id: String, file: String, add: (String, (String) -> String?) -> Unit) {
+    fun read(parser: XmlPullParser) {
+        while (true) {
+            when (parser.next()) {
+                XmlPullParser.END_DOCUMENT -> return
+                XmlPullParser.START_TAG -> add(parser.name) { parser.getAttributeValue(null, it) }
+            }
+        }
+    }
+    val compiled = resources.getIdentifier(file, "xml", id)
+    if (compiled != 0) return resources.getXml(compiled).use { read(it) }
+    val raw = resources.getIdentifier(file, "raw", id)
+    val stream = if (raw != 0) resources.openRawResource(raw) else resources.assets.open("$file.xml")
+    stream.use {
+        val parser = Xml.newPullParser()
+        parser.setInput(it, null)
+        read(parser)
+    }
 }
 
 /** The icon pack [id], read for the apps [wanted] ([dev.kpui.examples.apps.launcher.LauncherApp.id]). */
@@ -74,51 +137,18 @@ internal class AndroidIconPack private constructor(
         return Image(side, side, result)
     }
 
-    // A pack may name pictures it does not have, or ones that do not load.
-    private fun drawable(name: String): Drawable? = try {
-        val number = resources.getIdentifier(name, "drawable", id).takeIf { it != 0 } ?: resources.getIdentifier(name, "mipmap", id)
-        if (number == 0) null else resources.getDrawable(number, null)
-    } catch (e: Exception) {
-        Log.w("kpui", "icon pack $id: no picture $name", e)
-        null
-    } catch (e: OutOfMemoryError) {
-        // A pack's picture of any size is somebody else's; the app's own icon will do.
-        Log.w("kpui", "icon pack $id: $name is too large", e)
-        null
-    }
+    private fun drawable(name: String): Drawable? = packDrawable(resources, id, name)
 
     companion object {
         /** Opens the pack [id], or gives `null` when it is not there or cannot be read. */
         fun open(context: Context, id: String, wanted: Set<String>): AndroidIconPack? = try {
             val resources = context.packageManager.getResourcesForApplication(id)
             val filter = IconPackFilter(wanted)
-            read(resources, id, filter)
+            readPackFile(resources, id, "appfilter", filter::add)
             AndroidIconPack(id, wanted, resources, filter)
         } catch (e: Exception) {
             Log.w("kpui", "icon pack $id cannot be read", e)
             null
-        }
-
-        // Compiled in `res/xml` in most packs, as plain text in `assets` or `res/raw` in others.
-        private fun read(resources: Resources, id: String, filter: IconPackFilter) {
-            val compiled = resources.getIdentifier("appfilter", "xml", id)
-            if (compiled != 0) return resources.getXml(compiled).use { read(it, filter) }
-            val raw = resources.getIdentifier("appfilter", "raw", id)
-            val stream = if (raw != 0) resources.openRawResource(raw) else resources.assets.open("appfilter.xml")
-            stream.use {
-                val parser = Xml.newPullParser()
-                parser.setInput(it, null)
-                read(parser, filter)
-            }
-        }
-
-        private fun read(parser: XmlPullParser, filter: IconPackFilter) {
-            while (true) {
-                when (parser.next()) {
-                    XmlPullParser.END_DOCUMENT -> return
-                    XmlPullParser.START_TAG -> filter.add(parser.name) { parser.getAttributeValue(null, it) }
-                }
-            }
         }
     }
 }

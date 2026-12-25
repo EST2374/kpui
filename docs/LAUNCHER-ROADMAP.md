@@ -477,7 +477,13 @@ What the maintainer noticed with the launcher as their home app, and what change
   `appfilter.xml` and keeps only what is about installed apps; apps the pack does not know get
   its frame (back, mask, cover, scale) or stay as they are, and a calendar shows the day. A pack
   that is removed leaves the apps their own icons. Not read: icons that a pack draws anew every
-  minute (clocks), and picking another icon for one app.
+  minute (clocks).
+  **One app's name and icon:** "Name and icon" in an app's menu (`AppLook.kt`) gives it another
+  name, everywhere in the launcher, and an icon from any installed pack or from a picture on the
+  phone. A pack's pictures come from its `drawable.xml` and `appfilter.xml`, those that fit the
+  app first, with a search; only the ones on the screen are read. Saved as a `look` line. A
+  picture is kept as a copy in the launcher's files (`launcher-icons/`), a photo cut to the
+  icons' shape, and does not move along to the released launcher.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a

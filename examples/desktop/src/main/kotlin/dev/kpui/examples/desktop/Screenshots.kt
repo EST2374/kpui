@@ -324,6 +324,12 @@ private fun launcherShots(shot: Shot) {
         model.openHiddenApps()
         window.advance(600)
     }
+    // The page of one app, from its menu, with another name for it.
+    launcher("launcher-name-and-icon") { window, model ->
+        model.renameApp("sample.maps", "Atlas")
+        model.openAppLook(model.apps.first { it.id == "sample.maps" })
+        window.advance(600)
+    }
     // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()

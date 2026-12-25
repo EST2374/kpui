@@ -59,6 +59,9 @@ class IconPackFilter(private val wanted: Set<String>) {
      */
     fun picturesOf(id: String, day: Int): List<String> = listOfNotNull(calendars[id]?.let { "$it$day" }, pictures[id])
 
+    /** The picture for the app [id] that is the same every day. */
+    fun pictureOf(id: String): String? = pictures[id]
+
     private fun images(attribute: (String) -> String?, into: MutableList<String>) {
         attribute("img")?.takeIf { it.isNotBlank() }?.let { into.add(it) }
         // Counted from 1 without a gap, in every pack there is.
