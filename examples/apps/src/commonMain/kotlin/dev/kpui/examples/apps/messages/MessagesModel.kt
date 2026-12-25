@@ -87,6 +87,11 @@ sealed interface MessagesScreen {
 
     /** What showing chat messages (RCS) takes and what it cannot do, with the way to the access (S8). */
     data object Chats : MessagesScreen
+
+    /** Which screens are lists of conversations. */
+    companion object {
+        internal val Lists: Set<MessagesScreen> = setOf(Conversations, Archived, Spam)
+    }
 }
 
 /**
@@ -687,7 +692,7 @@ class MessagesModel(
 
     /** Shows what changes when kpui becomes the default SMS app. */
     fun showBecomeDefault() {
-        if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
+        showScreen(MessagesScreen.BecomeDefault)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -734,7 +739,7 @@ class MessagesModel(
     /** Shows what chat messages take and what they cannot do. */
     fun showChats() {
         if (!canShowChats) return
-        if (nav.top != MessagesScreen.Chats) nav.push(MessagesScreen.Chats)
+        showScreen(MessagesScreen.Chats)
     }
 
     /** Opens the system's page where the user gives kpui the notifications, or takes them back. */
@@ -881,7 +886,7 @@ class MessagesModel(
 
     /** Shows the conversations reported as spam. */
     fun showSpam() {
-        if (nav.top != MessagesScreen.Spam) nav.push(MessagesScreen.Spam)
+        showScreen(MessagesScreen.Spam)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -921,7 +926,7 @@ class MessagesModel(
 
     /** Shows the archived conversations. */
     fun showArchived() {
-        if (nav.top != MessagesScreen.Archived) nav.push(MessagesScreen.Archived)
+        showScreen(MessagesScreen.Archived)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -971,7 +976,7 @@ class MessagesModel(
     /** Shows the numbers that are blocked. */
     fun showBlocked() {
         if (!canBlock) return
-        if (nav.top != MessagesScreen.Blocked) nav.push(MessagesScreen.Blocked)
+        showScreen(MessagesScreen.Blocked)
     }
 
     // Reads the list again; only the default app may, so it is empty for any other.
@@ -1010,7 +1015,7 @@ class MessagesModel(
     /** Shows the page of backups and of switching to another app. */
     fun showBackup() {
         if (!canBackUp) return
-        if (nav.top != MessagesScreen.Backup) nav.push(MessagesScreen.Backup)
+        showScreen(MessagesScreen.Backup)
     }
 
     /** Whether the system's page of default apps can be opened from here. */
@@ -1149,7 +1154,19 @@ class MessagesModel(
         opened = conversation
         show(conversation.id)
         takeForwarded(conversation.id)
-        nav.push(MessagesScreen.Thread(conversation.id))
+        marked = null
+        // From a list it slides in. On a tablet the list stays beside what is open, so the
+        // conversation takes the place of whatever is over the list.
+        val lists = nav.stack.filter { it in MessagesScreen.Lists }
+        val thread = MessagesScreen.Thread(conversation.id)
+        if (lists.size == nav.stack.size) nav.push(thread) else nav.reset(lists + thread)
+    }
+
+    // Opens a list or a page from the list's menu. The menu is there beside an open conversation
+    // or page too: another list closes those, a page that is open already is not opened twice.
+    private fun showScreen(screen: MessagesScreen) {
+        if (screen in MessagesScreen.Lists) nav.popTo { it == MessagesScreen.Conversations }
+        if (screen in nav.stack) nav.popTo { it == screen } else nav.push(screen)
     }
 
     /**
@@ -1220,7 +1237,8 @@ class MessagesModel(
             }
         },
         restore = { screens ->
-            val thread = screens.last() as? MessagesScreen.Thread
+            // Under a page too: going back from it shows the conversation.
+            val thread = screens.lastOrNull { it is MessagesScreen.Thread } as? MessagesScreen.Thread
             if (thread != null) {
                 if (opened?.id != thread.id) opened = null
                 show(thread.id)
