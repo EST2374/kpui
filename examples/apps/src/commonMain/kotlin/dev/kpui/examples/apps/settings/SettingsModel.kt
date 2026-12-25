@@ -639,11 +639,23 @@ class SettingsModel(
     fun tap(setting: PhoneSetting) {
         missing = null
         if (hasPage(setting)) {
-            nav.push(SettingsScreen.Page(setting))
+            showFromList(SettingsScreen.Page(setting))
             load(setting)
         } else {
             open(setting)
         }
+    }
+
+    /**
+     * Opens [screen] from the list. On a tablet the list stays beside what is open, whose place
+     * it takes then; a sound that played there stops, and what was found nearby is not searched on.
+     */
+    fun showFromList(screen: SettingsScreen) {
+        if (!nav.canPop) return nav.push(screen)
+        if (nav.top is SettingsScreen.Tones) platform.preview(ToneKind.Ringtone, null)
+        if (nav.top is SettingsScreen.Schedule) draft = null
+        stopSearch()
+        nav.reset(listOf(SettingsScreen.List, screen))
     }
 
     /** How [knob] can be changed now. */

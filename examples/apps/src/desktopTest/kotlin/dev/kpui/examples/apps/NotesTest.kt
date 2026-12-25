@@ -390,7 +390,8 @@ class NotesTest {
 
     @Test
     fun aWideWindowShowsTwoColumns() {
-        val (window, _) = open(width = 900)
+        // Wider still, the open note is beside the list (SideBySideTest).
+        val (window, _) = open(width = 680)
         val a = window.boundsOf("note-trip.md")
         val b = window.boundsOf("note-ideas.md")
         assertEquals(a.y, b.y)

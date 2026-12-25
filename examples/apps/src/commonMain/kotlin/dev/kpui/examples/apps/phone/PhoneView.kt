@@ -4,7 +4,12 @@ import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
@@ -100,7 +105,10 @@ class PhoneView(
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window); pageColumn()
+        col(); bg(theme.palette.window)
+        // On a tablet the contacts stay beside the page of the one that is open.
+        val beside = listBeside()
+        if (!beside || model.editor != null || syncing) pageColumn()
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
@@ -117,6 +125,23 @@ class PhoneView(
             return@surface
         }
         val person = if (model.tab == PhoneTab.Contacts && model.showsContacts) model.openContact else null
+        if (beside) {
+            div {
+                row(); flex1(); minH(0.px)
+                listHalf {
+                    titleRow("Contacts")
+                    account?.note(this)
+                    contactList(model.contacts)
+                }
+                div {
+                    col(); flex1(); minW(0.px)
+                    if (person != null) { pageColumn(within = besideWidth()); contactPage(person) } else nothingOpen(AppIcons.Contacts, "Choose a contact.")
+                }
+            }
+            // As wide as under the other pages, so that it stays where it is.
+            if (!model.contactsOnly) div { col(); flexNone(); pageColumn(); tabBar() }
+            return@surface
+        }
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
         // A contact's page has its own top bar.
         val title = when {
@@ -125,17 +150,7 @@ class PhoneView(
             model.tab == PhoneTab.Recents -> "Recents"
             else -> "Contacts"
         }
-        if (title != null) {
-            div {
-                row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
-                text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
-                child(feedback)
-                if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
-                    roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
-                }
-            }
-        }
+        if (title != null) titleRow(title)
         if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
         div {
             col(); flex1(); minH(0.px)
@@ -146,6 +161,18 @@ class PhoneView(
             }
         }
         if (!model.contactsOnly) tabBar()
+    }
+
+    private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
+
+    private fun ParentElement.titleRow(title: String) = div {
+        row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
+        text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
+        child(feedback)
+        if (model.tab == PhoneTab.Contacts && model.showsContacts) {
+            if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+            roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+        }
     }
 
     private fun ParentElement.gate(content: Div.() -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content() } else accessGate(
@@ -389,8 +416,9 @@ class PhoneView(
     private fun Div.contactRow(contact: Contact, contacts: ContactsModel) {
         val palette = theme.palette
         id("contact-${contact.id}"); row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
+        if (contact.id == model.contactId && listBeside()) bg(openRow())
         active { bg(palette.surfacePressed) }
-        onClick { model.open(contact) }
+        onClick { copied = null; model.open(contact) }
         portrait(contact, 44.px)
         val first = contact.numbers.firstOrNull()
         div {
@@ -461,7 +489,7 @@ class PhoneView(
             onBack { copied = null; model.closeContact() }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
+                if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
                 div { flex1() }
                 roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }
