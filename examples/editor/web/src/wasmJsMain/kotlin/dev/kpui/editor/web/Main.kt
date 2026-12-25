@@ -17,6 +17,7 @@ import dev.kpui.editor.ui.IdeKeys
 import dev.kpui.editor.ui.NextTab
 import dev.kpui.editor.ui.PreviousTab
 import dev.kpui.editor.ui.Workbench
+import dev.kpui.examples.offline.keepForOffline
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow
 import dev.kpui.web.WebFonts
@@ -31,7 +32,9 @@ import kotlin.js.Promise
  * opens a sample project ([SampleProject]), a later one what was open last, where the browser
  * lets the page have it without asking.
  *
- * What needs a program beside it is not here: a terminal, Git, language servers.
+ * What needs a program beside it is not here: a terminal, Git, language servers. The page opens
+ * without a network once it was open with one ([keepForOffline]), and it can be installed
+ * (`manifest.webmanifest`).
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
@@ -62,6 +65,7 @@ fun main() {
             takeKeyboard()
             showMessage(null)
             exposeForTests()
+            keepForOffline(base)
         } catch (e: Throwable) {
             showMessage("The editor could not start: ${e.message}")
             throw e

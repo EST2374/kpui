@@ -122,6 +122,8 @@ examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
                    launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
                    sources that its build file lists
+examples/web-offline/  the service worker with which examples/isle-web and examples/editor/web start
+                   without a network, and how a page speaks to it; both compile it from here
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program), web/ (a web page, Kotlin/Wasm);
                    on Android it is EditorActivity in examples/android

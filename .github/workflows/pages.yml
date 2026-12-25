@@ -30,6 +30,7 @@ on:
       - "examples/isle-web/**"
       - "examples/editor/shared/src/commonMain/**"
       - "examples/editor/web/**"
+      - "examples/web-offline/**"
       - "examples/desktop/viewer-samples/**"
       - "examples/released-apps/fdroid/**"
       - "examples/released-apps/scripts/**"
