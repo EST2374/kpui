@@ -1,5 +1,6 @@
 package dev.kpui.shell
 
+import dev.kpui.Image
 import dev.kpui.Kpui
 import kotlinx.coroutines.*
 
@@ -76,39 +77,21 @@ internal class Notifier(
     // -----------------------------------------------------------------------------------------
 
     private fun notification(call: BusMessage): Pair<String, List<Any?>>? = when (call.member) {
-        "Notify" -> {
+        // A call with other arguments than the specification's is nobody's: sd-bus refuses it.
+        "Notify" -> if (!isNotify(call.args)) null else {
             val replaced = (call.args[1] as Long).toInt()
             val id = if (replaced > 0) replaced else ++lastId
             onUi { show(id, call.args) }
             "u" to listOf(id)
         }
-        "CloseNotification" -> { val id = (call.args[0] as Long).toInt(); onUi { model.leave(id, CloseReason.ClosedByApp) }; NOTHING }
+        "CloseNotification" -> (call.args.firstOrNull() as? Long)?.let { id -> onUi { model.leave(id.toInt(), CloseReason.ClosedByApp) }; NOTHING }
         "GetCapabilities" -> "as" to listOf(listOf("body", "actions", "icon-static", "persistence"))
         "GetServerInformation" -> "ssss" to listOf("kpui-shell", "kpui", "0.1", "1.2")
         else -> null
     }
 
     private fun show(id: Int, args: List<Any?>) {
-        val hints = args[6] as Map<*, *>
-        val named = (args[5] as List<*>).filterIsInstance<String>().chunked(2).filter { it.size == 2 }.map { it[0] to it[1] }
-        val entry = hints["desktop-entry"] as? String
-        val app = model.apps.find { it.name.equals(args[0] as String, ignoreCase = true) || entry != null && it.icon.equals(entry, ignoreCase = true) }
-        // (width, height, stride, alpha, bits, channels, bytes); a message's own picture beats its application's icon.
-        val image = ((hints["image-data"] ?: hints["image_data"] ?: hints["icon_data"]) as? List<*>)?.takeIf { it.size == 7 }?.let {
-            val channels = it[5] as Int
-            if (it[4] != 8 || channels !in 3..4) null
-            else Pictures.fromPixels(it[0] as Int, it[1] as Int, it[2] as Int, channels, it[6] as ByteArray, intArrayOf(0, 1, 2, if (channels == 4) 3 else -1))
-        }
-        val icon = image?.let { pictures.keep("notice-$id-${lastId}", it) }
-            ?: listOfNotNull(hints["image-path"] as? String, args[2] as String, app?.icon, entry).firstOrNull { it.isNotEmpty() }.orEmpty()
-        val urgency = hints["urgency"] as? Int ?: 1
-        val timeout = args[7] as Int
-        model.notify(
-            Notice(
-                id, args[0] as String, plainText(args[3] as String), plainText(args[4] as String), icon, urgency == 2, named,
-                millis = if (timeout < 0) null else if (timeout == 0) 0L else timeout.toLong().coerceAtLeast(1_500L),
-            ),
-        )
+        model.notify(noticeOf(id, args, model.apps) { pictures.keep("notice-$id-${lastId}", it) })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -121,6 +104,8 @@ internal class Notifier(
                 // Some name their service, some only the path of their icon.
                 val given = call.args.firstOrNull() as? String ?: return null
                 val item = if (given.startsWith("/")) call.sender + given else "$given/StatusNotifierItem"
+                // More icons than a bar holds: a program that registers without end would have each of them asked for its properties.
+                if (item !in registered && registered.size >= MOST_ICONS) return NOTHING
                 if (item !in registered) registered.add(item)
                 listener.emit(WATCHER_PATH, WATCHER, "StatusNotifierItemRegistered", "s", item)
                 refreshTray()
@@ -153,7 +138,7 @@ internal class Notifier(
                 val attention = all["Status"] == "NeedsAttention"
                 val tip = (all["ToolTip"] as? List<*>)?.getOrNull(2) as? String
                 val title = listOf(tip, all["Title"] as? String, all["Id"] as? String).firstOrNull { !it.isNullOrEmpty() } ?: "Application"
-                TrayItem(id, title, trayIcon(id, all, attention), (all["Menu"] as? String)?.takeIf { it.length > 1 }, attention)
+                TrayItem(id, title.shortened(), trayIcon(id, all, attention), (all["Menu"] as? String)?.takeIf { it.length > 1 }, attention)
             }
         }
     }
@@ -167,11 +152,8 @@ internal class Notifier(
             if (pictures.request(name) != null) return name
         }
         // Sizes to choose from, each (width, height, bytes) in ARGB; the largest shrinks best.
-        val pixmap = (all["${which}Pixmap"] as? List<*>)?.filterIsInstance<List<*>>()?.maxByOrNull { it[0] as Int } ?: return name
-        val bytes = pixmap[2] as ByteArray
-        val width = pixmap[0] as Int
-        val image = Pictures.fromPixels(width, pixmap[1] as Int, width * 4, 4, bytes, intArrayOf(1, 2, 3, 0)) ?: return name
-        return pictures.keep("tray-$id-${bytes.contentHashCode()}", image)
+        val image = pixmapOf(all["${which}Pixmap"]) ?: return name
+        return pictures.keep("tray-$id-${(image.platformImage as? ByteArray).contentHashCode()}", image)
     }
 
     suspend fun activate(item: TrayItem) {
@@ -187,20 +169,8 @@ internal class Notifier(
         // It may only now fill the menu.
         bus.call(name, menu, MENU, "AboutToShow", "i", 0, seconds = 1)
         val layout = bus.call(name, menu, MENU, "GetLayout", "iias", 0, -1, emptyList<String>())?.getOrNull(1) as? List<*> ?: return
-        val entries = (layout[2] as List<*>).mapNotNull(::entry)
+        val entries = (layout.getOrNull(2) as? List<*>).orEmpty().mapNotNull(::trayEntry)
         onUi { if (model.trayItem?.id == item.id) model.trayMenu = entries }
-    }
-
-    private fun entry(value: Any?): TrayEntry? {
-        val (id, properties, children) = value as? List<*> ?: return null
-        properties as Map<*, *>
-        if (properties["visible"] == false) return null
-        // An underscore marks the next letter as the key for the entry, two are one.
-        val label = (properties["label"] as? String).orEmpty().replace("__", "\u0000").replace("_", "").replace("\u0000", "_")
-        return TrayEntry(
-            id as Int, label, properties["enabled"] != false, (properties["toggle-state"] as? Int) == 1,
-            properties["type"] == "separator", (children as List<*>).mapNotNull(::entry),
-        )
     }
 
     suspend fun choose(item: TrayItem, entry: TrayEntry) {
@@ -214,6 +184,7 @@ internal class Notifier(
         const val WATCHER_PATH = "/StatusNotifierWatcher"
         const val ITEM = "org.kde.StatusNotifierItem"
         const val MENU = "com.canonical.dbusmenu"
+        const val MOST_ICONS = 64
         val NOTHING = "" to emptyList<Any?>()
         val WATCHED = listOf("RegisteredStatusNotifierItems", "IsStatusNotifierHostRegistered", "ProtocolVersion")
 
@@ -230,3 +201,63 @@ internal class Notifier(
 </interface></node>"""
     }
 }
+
+// What follows reads what any program on the session bus may send. Nothing in it trusts a value to be of the
+// type the specifications name: a cast that fails on the UI thread ends the shell, and with it the desktop's bar.
+
+/** Whether [args] are those of `Notify`: (susssasa{sv}i). */
+internal fun isNotify(args: List<Any?>): Boolean =
+    args.size == 8 && args[0] is String && args[1] is Long && args[2] is String && args[3] is String && args[4] is String &&
+        args[5] is List<*> && args[6] is Map<*, *> && args[7] is Int
+
+/** The notification the `Notify` call with [args] asks for, which [isNotify] has seen; [keep] takes its own picture and names it. */
+internal fun noticeOf(id: Int, args: List<Any?>, apps: List<App>, keep: (Image) -> String): Notice {
+    val name = args[0] as? String ?: ""
+    val hints = args[6] as? Map<*, *> ?: emptyMap<Any?, Any?>()
+    val named = (args[5] as? List<*>).orEmpty().filterIsInstance<String>().chunked(2).filter { it.size == 2 }.take(MOST_ACTIONS).map { it[0] to it[1].shortened(60) }
+    val entry = hints["desktop-entry"] as? String
+    val app = apps.find { it.name.equals(name, ignoreCase = true) || entry != null && it.icon.equals(entry, ignoreCase = true) }
+    // A message's own picture beats its application's icon.
+    val icon = pictureOf(hints["image-data"] ?: hints["image_data"] ?: hints["icon_data"])?.let(keep)
+        ?: listOfNotNull(hints["image-path"] as? String, args[2] as? String, app?.icon, entry).firstOrNull { it.isNotEmpty() }.orEmpty()
+    val urgency = hints["urgency"] as? Int ?: 1
+    val timeout = args[7] as? Int ?: -1
+    return Notice(
+        id, name.shortened(80), plainText((args[3] as? String).orEmpty().take(MOST_MARKUP)).shortened(), plainText((args[4] as? String).orEmpty().take(MOST_MARKUP)).shortened(MOST_BODY),
+        icon, urgency == 2, named, millis = if (timeout < 0) null else if (timeout == 0) 0L else timeout.toLong().coerceAtLeast(1_500L),
+    )
+}
+
+/** A notification's picture as its hint sends it: (width, height, row length, has alpha, bits, channels, bytes). */
+internal fun pictureOf(hint: Any?): Image? {
+    val parts = (hint as? List<*>)?.takeIf { it.size == 7 } ?: return null
+    val channels = parts[5] as? Int ?: return null
+    if (parts[4] != 8 || channels !in 3..4) return null
+    return Pictures.fromPixels(
+        parts[0] as? Int ?: return null, parts[1] as? Int ?: return null, parts[2] as? Int ?: return null, channels,
+        parts[6] as? ByteArray ?: return null, intArrayOf(0, 1, 2, if (channels == 4) 3 else -1),
+    )
+}
+
+/** A tray icon's own picture: of the sizes it sends, each (width, height, bytes) in ARGB, the largest that is a picture, which shrinks best. */
+internal fun pixmapOf(property: Any?): Image? = (property as? List<*>).orEmpty().mapNotNull { size ->
+    val (width, height, bytes) = (size as? List<*>)?.takeIf { it.size == 3 } ?: return@mapNotNull null
+    if (width !is Int || height !is Int || bytes !is ByteArray || width !in 1..1024) null else Pictures.fromPixels(width, height, width * 4, 4, bytes, intArrayOf(1, 2, 3, 0))
+}.maxByOrNull { it.width }
+
+/** An entry of a tray icon's menu as com.canonical.dbusmenu sends it: (id, properties, entries below it). */
+internal fun trayEntry(value: Any?): TrayEntry? {
+    val (id, properties, children) = (value as? List<*>)?.takeIf { it.size == 3 } ?: return null
+    if (id !is Int || properties !is Map<*, *> || properties["visible"] == false) return null
+    // An underscore marks the next letter as the key for the entry, two are one.
+    val label = (properties["label"] as? String).orEmpty().shortened(120).replace("__", "\u0000").replace("_", "").replace("\u0000", "_")
+    return TrayEntry(
+        id, label, properties["enabled"] != false, (properties["toggle-state"] as? Int) == 1,
+        properties["type"] == "separator", (children as? List<*>).orEmpty().mapNotNull(::trayEntry),
+    )
+}
+
+private const val MOST_ACTIONS = 8
+/** What a notification's history shows of a body, and how much of what was sent is read for it. */
+private const val MOST_BODY = 2_000
+private const val MOST_MARKUP = 20_000

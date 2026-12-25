@@ -8,8 +8,6 @@ import kotlinx.coroutines.delay
 class WallpaperView(private val model: ShellModel, private val look: Themes, private val screen: String = "", private val widgets: Boolean = false) : View() {
     /** Where a widget was taken hold of, and where it was then. */
     private var held: Pair<Point, Pair<Float, Float>>? = null
-    /** The widget whose menu is open. */
-    private var menu by state<DesktopWidget?>(null)
 
     /** A background: a picture, or the drops without one. */
     private class Ground(val picture: Wallpaper?)
@@ -36,8 +34,18 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         change = launch {
             // Large pictures take a while, and some cannot be read at all.
             val key = next.picture?.let { model.system.picture(it.path) }?.key
-            var tries = 0
-            while (key != null && Kpui.images.cached(key) == null && !Kpui.images.hasFailed(key) && tries++ < 300) delay(33)
+            if (key != null) {
+                // Perhaps only the small one from the panel, which would be a blur over the whole screen.
+                val before = Kpui.images.cached(key)
+                var tries = 0
+                while (!Kpui.images.hasFailed(key) && tries < 300) {
+                    val now = Kpui.images.cached(key)
+                    // It was large enough if nothing larger is on its way once it has been drawn.
+                    if (now != null && (now !== before || tries >= 4 && Kpui.images.pendingCount == 0 || tries >= 60)) break
+                    delay(33)
+                    tries++
+                }
+            }
             fading = true
             delay(FADE_MILLIS + 50L)
             leaving = null
@@ -50,7 +58,8 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         leaving?.let { last ->
             div {
                 id("leaving"); absolute(); inset(0.px)
-                animate(if (fading) 0f else 1f, FADE_MILLIS) { opacity(it) }
+                // From 1 also where the new one was there at once, and this was never drawn before.
+                animate(if (fading) 0f else 1f, FADE_MILLIS, from = 1f) { opacity(it) }
                 background(last)
             }
         }
@@ -91,12 +100,7 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
     }
 
     private fun Div.widget(which: DesktopWidget, at: Pair<Float, Float>) {
-        val screen = windowSize()
-        val (width, height) = when (which) {
-            DesktopWidget.Clock -> 420f to 150f
-            DesktopWidget.Weather -> 260f to 72f
-            DesktopWidget.Media -> 360f to 72f
-        }
+        val size = windowSize()
         val media = model.media
         val weather = model.weather
         val arranging = model.arranging
@@ -105,25 +109,21 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         if (empty && !arranging) return
         div {
             val palette = theme.palette
-            id("desktop-${which.name}"); absolute(); w(width.px); h(height.px)
-            left((at.first * screen.width - width / 2).px); top((at.second * screen.height - height / 2).px)
+            id("desktop-${which.name}"); placeWidget(which, at, size)
             textColor(palette.text); textSize(14.px)
             if (arranging) {
                 cursor(Cursor.Grab); shadow(palette.accent, blur = 0.px, spread = 2.px); drop(20f)
                 onMouseDown { held = it.position to at }
                 onMouseMove { event ->
                     val (from, was) = held ?: return@onMouseMove
-                    if (event.isDragging) model.move(which, moved(was, event.position.x - from.x, event.position.y - from.y, screen.width, screen.height))
+                    if (event.isDragging) model.move(which, moved(was, event.position.x - from.x, event.position.y - from.y, size.width, size.height))
                 }
                 onMouseUp { if (held != null) { held = null; model.saveDesktop() } }
                 onPressCancel { held = null }
             } else {
                 held = null
-                onContextMenu { menu = which }
-                menu(menu == which, { menu = null }, Placement.BelowCenter) {
-                    item("Arrange widgets") { menu = null; model.arrangeWidgets(true) }
-                    item("Hide") { menu = null; model.toggleWidget(which) }
-                }
+                // The bar shows it: this surface has no keyboard for Escape, and does not see a press anywhere else.
+                onContextMenu { model.openWidgetMenu(which, screen) }
             }
             if (empty) {
                 row(); center(); bg(palette.window.withAlpha(0.85f)); text(which.label)
@@ -149,6 +149,17 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
             }
         }
     }
+}
+
+/** Puts this where the widget [which] is on a screen of [size], its middle [at] these shares of it. */
+internal fun Div.placeWidget(which: DesktopWidget, at: Pair<Float, Float>, size: Size) {
+    val (width, height) = when (which) {
+        DesktopWidget.Clock -> 420f to 150f
+        DesktopWidget.Weather -> 260f to 72f
+        DesktopWidget.Media -> 360f to 72f
+    }
+    absolute(); w(width.px); h(height.px)
+    left((at.first * size.width - width / 2).px); top((at.second * size.height - height / 2).px)
 }
 
 /** How long one wallpaper takes to fade into the next. */

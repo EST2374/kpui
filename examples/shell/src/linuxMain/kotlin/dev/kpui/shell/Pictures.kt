@@ -68,7 +68,7 @@ internal class Pictures {
         override val key: Any get() = url
         override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) {
             val file = "$cache/web-${hash(url)}"
-            if (!exists(file)) output("curl -fsSL --proto =https --max-time 15 --max-filesize 8000000 -o ${quote("$file.part")} --url ${quote(url)}") ?: return@withContext null
+            if (!exists(file)) output(downloadCommand(url, "$file.part")) ?: return@withContext null
             if (!exists(file)) rename("$file.part", file)
             read(file, width, height)
         }
@@ -137,7 +137,8 @@ internal class Pictures {
 
         /** A picture from [bytes] as D-Bus sends them, [order] naming where red, green, blue and alpha are in a pixel (-1: opaque). */
         fun fromPixels(width: Int, height: Int, stride: Int, step: Int, bytes: ByteArray, order: IntArray): Image? {
-            if (width !in 1..1024 || height !in 1..1024 || stride < width * step || bytes.size < stride * (height - 1) + width * step) return null
+            // As a Long: a row length near the largest number wrapped around to a small one, and the rows were read past the bytes' end.
+            if (width !in 1..1024 || height !in 1..1024 || stride < width * step || bytes.size < stride.toLong() * (height - 1) + width * step) return null
             val out = ByteArray(width * height * 4)
             for (y in 0 until height) for (x in 0 until width) {
                 val from = y * stride + x * step
@@ -150,6 +151,14 @@ internal class Pictures {
         }
     }
 }
+
+/**
+ * The command that fetches the picture at [url] into the file [to]. A player names the address, and a web
+ * page or a podcast's feed may have given it to the player, so it is taken as it is: curl would read
+ * `[1-900000]` in it as that many addresses to ask one after another.
+ */
+internal fun downloadCommand(url: String, to: String): String =
+    "curl -fsSL --globoff --proto =https --max-time 15 --max-filesize 8000000 -o ${quote(to)} --url ${quote(url)}"
 
 /** A path as a URL writes it, "%20" for a space. */
 internal fun decoded(url: String): String {

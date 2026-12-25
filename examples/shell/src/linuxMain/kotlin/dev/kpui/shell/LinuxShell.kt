@@ -408,13 +408,14 @@ internal class LinuxShell : ShellSystem {
         val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
         val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
         val active = parseJson(hyprland.request("j/activewindow") ?: return)
-        val title = active.at("title") as? String ?: ""
+        // A web page names its window, and may do so anew many times a second.
+        val title = (active.at("title") as? String ?: "").shortened()
         // Only the dock shows them all the time.
         if (model.dock) readOpenWindows(hyprland, active.at("address") as? String)
         val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
         val screens = monitors.map { monitor ->
             val shown = number(monitor.at("activeWorkspace", "id"))
-            ScreenState(monitor.at("name") as? String ?: "", shown, workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "")
+            ScreenState(monitor.at("name") as? String ?: "", shown, (workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "").shortened())
         }
         val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return
         onUi {
@@ -432,7 +433,7 @@ internal class LinuxShell : ShellSystem {
             val id = it.at("address") as? String ?: return@mapNotNull null
             val app = it.at("class") as? String ?: ""
             if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
-            OpenWindow(id, app, it.at("title") as? String ?: "", number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
+            OpenWindow(id, app, (it.at("title") as? String ?: "").shortened(), number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
         }
         onUi { model.windows = windows }
     }
@@ -555,8 +556,8 @@ internal class LinuxShell : ShellSystem {
             val position = session.call(player, MPRIS_PATH, Bus.PROPERTIES, "Get", "ss", MPRIS_PLAYER, "Position", seconds = 1)?.firstOrNull()
             val art = data["mpris:artUrl"] as? String ?: ""
             data["mpris:trackid"] as? String to Media(
-                player, title, (data["xesam:artist"] as? List<*>).orEmpty().filterIsInstance<String>().joinToString(", "),
-                all["PlaybackStatus"] == "Playing", data["xesam:album"] as? String ?: "", art, seconds(data["mpris:length"]), seconds(position),
+                player, title.shortened(), (data["xesam:artist"] as? List<*>).orEmpty().filterIsInstance<String>().take(8).joinToString(", ").shortened(),
+                all["PlaybackStatus"] == "Playing", (data["xesam:album"] as? String ?: "").shortened(), art, seconds(data["mpris:length"]), seconds(position),
                 all["Shuffle"] == true, Media.Loop.entries.find { it.name == all["LoopStatus"] } ?: Media.Loop.None,
             )
         }
@@ -838,7 +839,7 @@ internal class LinuxShell : ShellSystem {
 
     private suspend fun readWeather(): Boolean {
         // The place somebody asked for, or else the time zone's city: no service is asked where this machine is.
-        val place = saved["place"]?.split('\t')?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1].toFloat(), it[2].toFloat()) }
+        val place = savedPlace(saved["place"])
             ?: placeOfZone(readText("/usr/share/zoneinfo/zone1970.tab").orEmpty(), zone()) ?: return false
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.second}&longitude=${place.third}&timezone=auto&forecast_days=7" +
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m" +
@@ -856,8 +857,10 @@ internal class LinuxShell : ShellSystem {
         val answer = output("curl -fsS --max-time 20 --url ${quote("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encoded(name)}")}")
         val found = parseJson(answer ?: return@aside onUi { model.weatherTrouble = "The place could not be looked up" }).at("results", 0)
         val latitude = found.at("latitude") as? Double ?: return@aside onUi { model.weatherTrouble = "No place called $name" }
-        val label = listOfNotNull(found.at("name") as? String, found.at("country") as? String).joinToString(", ")
-        onUi { save("place", "$label\t$latitude\t${found.at("longitude")}") }
+        val longitude = found.at("longitude") as? Double ?: return@aside onUi { model.weatherTrouble = "No place called $name" }
+        // Between tabs in the settings, so none in the name.
+        val label = listOfNotNull(found.at("name") as? String, found.at("country") as? String).joinToString(", ").replace('\t', ' ').shortened(120)
+        onUi { save("place", "$label\t$latitude\t$longitude") }
         readWeather()
     }
 

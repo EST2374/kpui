@@ -229,6 +229,13 @@ class ShellTest {
         assertTrue(window.shows("Applications"))
         window.click("page-System")
         assertTrue(window.shows("Processor"))
+        // The page that is open looks the same with the pointer on its icon and beside it.
+        val icon = window.boundsOf("page-System")
+        fun ground(): Int = window.render().argb[(icon.y + icon.height / 2).toInt() * window.width + (icon.x + 4f).toInt()]
+        val under = ground()
+        window.window.mouseMove(300f, 550f)
+        window.advance(500)
+        assertEquals(ground(), under)
         window.click(100f, 550f)
         assertNull(model.panel)
         window.dispose()
@@ -862,6 +869,56 @@ class ShellTest {
     @Test
     fun notificationTextLosesItsMarkup() {
         assertEquals("a & b\nlink <3", plainText("<b>a</b> &amp; b<br/><a href=\"x\">link</a> &lt;3"))
+    }
+
+    @Test
+    fun markupIsReadAsItWasByPatterns() {
+        assertEquals("a\nb\nc", plainText("a<br>b<BR />c"))
+        assertEquals("1 < 2 > 1, </ 3>", plainText("1 < 2 > 1, </ 3>"))
+        assertEquals("&lt; and <b>", plainText("&amp;lt; and &lt;b&gt;"))
+        // The line's end first, then what is a tag around it.
+        assertEquals("x", plainText("<a <br> >x"))
+        assertEquals("it's \"so\"", plainText("  it&apos;s &quot;so&#39; ".replace("&#39;", "&quot;")))
+        assertEquals("<br", plainText("<br"))
+    }
+
+    @Test
+    fun aTextOfTagsThatNeverEndIsReadAtOnce() {
+        // As patterns each "<a" looked to the text's end for its ">": this took most of a minute, and a hundred times as much ten times as long.
+        val text = "<a".repeat(8_000)
+        val began = kotlin.time.TimeSource.Monotonic.markNow()
+        assertEquals(text, plainText(text))
+        assertEquals("", plainText("<a href='".repeat(8_000) + ">"))
+        assertEquals("&".repeat(8_000), plainText("&".repeat(8_000)))
+        assertTrue(began.elapsedNow().inWholeSeconds < 5, "took ${began.elapsedNow()}")
+    }
+
+    @Test
+    fun whatOthersSayIsCutToWhatALineShows() {
+        assertEquals("abc", "abc".shortened(3))
+        assertEquals("ab…", "abc".shortened(2))
+        // Not between the halves of one sign.
+        assertEquals("a…", "a😀b".shortened(2))
+        assertEquals("a😀…", "a😀b".shortened(3))
+        assertEquals(301, "x".repeat(1_000_000).shortened().length)
+    }
+
+    @Test
+    fun jsonOfBracketsWithoutEndIsNoJson() {
+        // A native program does not survive running out of stack, which this did at some ten thousand.
+        assertNull(parseJson("[".repeat(200_000)))
+        assertNull(parseJson("{\"a\":".repeat(200_000)))
+        assertNull(parseJson("[".repeat(65) + "]".repeat(65)))
+        assertEquals(1.0, parseJson("[".repeat(64) + "1" + "]".repeat(64)).at(*Array<Any>(64) { 0 }))
+        // Side by side is not inside.
+        assertEquals(5_000, (parseJson("[" + "[[1]],".repeat(4_999) + "[[1]]]") as List<*>).size)
+    }
+
+    @Test
+    fun aSavedPlaceThatIsNoneIsNoPlace() {
+        assertEquals(Triple("Vienna, Austria", 48.2f, 16.4f), savedPlace("Vienna, Austria\t48.2\t16.4"))
+        // What an answer without a longitude once left in the settings: the shell ended at every start.
+        for (none in listOf(null, "", "Vienna\t48.2", "Vienna\t48.2\tnull", "Vienna\tnorth\t16.4", "Vienna\tNaN\t16.4", "a\tb\t1\t2")) assertNull(savedPlace(none), none)
     }
 
     private companion object {

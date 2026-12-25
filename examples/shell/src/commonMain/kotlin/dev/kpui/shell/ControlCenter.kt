@@ -37,7 +37,8 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
                 if (page == Page.Bluetooth && model.bluetooth == null || page == Page.Power && model.battery == null && model.profiles.isEmpty()) continue
                 iconButton(pageIcon(page), page.title, selected = page == model.page) {
                     id("page-${page.name}"); size(38.px); p(10.px); drop(12f)
-                    if (page == model.page) { bg(palette.accent); textColor(palette.onAccent) }
+                    // Also under the pointer, which is on it right after the click that opened the page.
+                    if (page == model.page) { bg(palette.accent); textColor(palette.onAccent); hover { bg(palette.accent) }; active { bg(palette.accent) } }
                     onClick { model.turnTo(page) }
                 }
             }
