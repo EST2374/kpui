@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.settings.SettingsIcons
 import dev.kpui.examples.apps.settings.card
@@ -37,6 +38,9 @@ enum class LauncherSettingsPage {
 
     /** The icon packs that are installed. */
     IconPacks,
+
+    /** The apps that the drawer leaves out. */
+    HiddenApps,
 }
 
 /**
@@ -76,6 +80,7 @@ internal class LauncherSettingsView(
                     appChoicesPage(model.choices, PAGE_WIDTH, glyph)
                 }
                 LauncherSettingsPage.IconPacks -> iconPacks()
+                LauncherSettingsPage.HiddenApps -> hiddenApps()
             }
         }
     }
@@ -154,6 +159,40 @@ internal class LauncherSettingsView(
         }
         text(label) { size(15.px); flex1(); minW(0.px) }
         if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
+    }
+
+    /** Every app, to pick the ones that the drawer leaves out. */
+    private fun Div.hiddenApps() {
+        id("hidden-apps")
+        topBar("Hidden apps", onBack = { model.settingsNav.pop() })
+        div {
+            id("hidden-apps-rows"); col(); flex1(); minH(0.px); overflowYScroll()
+            div {
+                col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
+                val palette = theme.palette
+                text("The app list and its search leave them out. The home screen keeps them.") {
+                    size(13.px); color(palette.textMuted); mx(24.px); mt(4.px); mb(12.px)
+                }
+                card { for (app in model.appsToHide) hiddenRow(app) }
+            }
+        }
+    }
+
+    private fun ParentElement.hiddenRow(app: LauncherApp) = div {
+        val palette = theme.palette
+        val hidden = app.id in model.settings.hiddenApps
+        id("hide-${app.id}"); role(Role.Checkbox); checked(hidden); label(app.label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { model.setHidden(app.id, !hidden) }
+        val icon = app.icon
+        if (icon != null) img(icon) { size(36.px); flexNone() } else cover(app.label, app.hue, app.hue + 40f, 36.px).rounded(10.px)
+        text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
+        div {
+            size(22.px); roundedFull(); flexNone(); row(); center()
+            if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
+            if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
+        }
     }
 
     private fun ParentElement.clockRows() {
@@ -241,6 +280,8 @@ internal class LauncherSettingsView(
                 model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
             }
         }
+        val hidden = model.hiddenCount
+        linkRow("hidden-apps-open", "Hidden apps", if (hidden == 0) "None" else "$hidden") { model.openHiddenApps() }
     }
 
     private fun ParentElement.screenRows() {

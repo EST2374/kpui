@@ -2955,6 +2955,65 @@ class LauncherTest {
         )
     }
 
+    @Test
+    fun hiddenAppsAreNotInTheDrawerNorItsSearch() {
+        val store = MemoryStore()
+        openWith(store, RecordingWidgets())
+        val home = model.pages
+        val all = model.visibleApps.size
+        model.openSettings()
+        host.advance(400)
+        host.renderPng()
+        host.scrollSettingsTo("hidden-apps-open")
+        window.click("hidden-apps-open")
+        host.advance(400)
+        host.renderPng()
+        window.click("hide-sample.calculator")
+        host.renderPng()
+        assertTrue(window.semantics().toString().contains("Checkbox \"Calculator\" checked"), window.semantics().toString())
+        window.click("hide-sample.browser")
+        picture("hidden-apps")
+        assertEquals("Browser", model.appsToHide[0].label, "the rows stay where they are under the finger")
+        window.back()
+        host.advance(400)
+        host.renderPng()
+        assertTrue(window.shows("Hidden apps") && model.hiddenCount == 2)
+
+        model.closeSettings()
+        assertEquals(all - 2, model.visibleApps.size)
+        assertEquals(listOf("calendar", "camera"), drawer(2))
+        model.search("calc")
+        assertTrue(model.visibleApps.none { it.id == "sample.calculator" }, "the search does not give it away")
+        model.search("")
+        assertEquals(home, model.pages)
+        assertTrue("sample.browser" in model.dockIds, "the dock keeps it")
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(setOf("sample.calculator", "sample.browser"), again.settings.hiddenApps, "saved")
+        again.openHiddenApps()
+        assertEquals(listOf("sample.browser", "sample.calculator"), again.appsToHide.take(2).map { it.id }, "the hidden ones first")
+        again.setHidden("sample.browser", false)
+        again.setHidden("sample.calculator", false)
+        assertEquals(all, again.visibleApps.size)
+        assertFalse("hidden-apps" in store.load().orEmpty())
+    }
+
+    @Test
+    fun aHiddenAppLeavesTheDrawersOrderAndItsFolder() {
+        openArrangedDrawer(MemoryStore())
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        assertEquals(listOf("browser", listOf("calculator", "terminal"), "calendar"), drawer(3))
+        model.setHidden("sample.terminal", true)
+        model.setHidden("sample.calendar", true)
+        assertEquals(listOf("browser", "calculator", "camera"), drawer(3), "a folder of one is that app")
+        lift("sample.camera")
+        liftFinger(moveBeside("drawer-cell-0-sample.browser"))
+        assertEquals(listOf("camera", "browser", "calculator"), drawer(3))
+        model.setHidden("sample.terminal", false)
+        assertEquals("terminal", drawer(99).last(), "it comes last again")
+        assertFalse("calendar" in drawer(99))
+    }
+
     /** Pulls the [edge] of widget [id] by [cells] cells and lets go; [before] looks at it while the finger is down. */
     private fun pullEdge(id: String, edge: String, cells: Float, before: () -> Unit = {}) {
         val spot = model.widgets.getValue(id)
