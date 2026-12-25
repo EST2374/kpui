@@ -101,6 +101,22 @@ class InstalledServersTest {
     }
 
     @Test
+    fun implementationsAndTypesAreFound() {
+        val source = "package main\n\ntype Shape interface{ Area() int }\n\ntype Box struct{}\n\nfunc (b Box) Area() int { return 1 }\n\nvar one Shape = Box{}\n"
+        withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to source)) { lsp ->
+            withTimeout(60_000) { while (!lsp.isReady) delay(50) }
+            assertEquals(listOf(4), withTimeout(60_000) { lsp.implementation(source.indexOf("Shape")) }.map { it.range.start.line })
+            assertEquals(listOf(2), lsp.typeDefinition(source.indexOf("one")).map { it.range.start.line })
+        }
+        val script = "interface Shape { area(): number }\nclass Box implements Shape { area() { return 1 } }\nconst one: Shape = new Box();\n"
+        withServer("TypeScript 7", "main.ts", mapOf("main.ts" to script)) { lsp ->
+            withTimeout(60_000) { while (!lsp.isReady) delay(50) }
+            assertTrue(lsp.implementation(script.indexOf("Shape")).any { it.range.start.line == 1 })
+            assertEquals(listOf(0), lsp.typeDefinition(script.indexOf("one")).map { it.range.start.line })
+        }
+    }
+
+    @Test
     fun csharpSaysWhatIsWrong() {
         val project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n"
         withServer("csharp-ls", "Main.cs", mapOf("x.csproj" to project, "Main.cs" to "class Program { static void Main() { int n = \"no\"; } }\n")) { lsp ->

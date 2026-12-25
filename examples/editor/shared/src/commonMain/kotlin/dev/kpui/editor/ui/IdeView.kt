@@ -968,6 +968,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onStyleSaved = { for (each in editors.values) each.readStyle() }
                 editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
+                editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
@@ -1105,9 +1106,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /**
      * Lists [found], the usages of [name], in the tool window under the editors, each with its
-     * line of code: from the editor where the file is open, else read from disk.
+     * line of code: from the editor where the file is open, else read from disk. They may be
+     * something else than usages, which [what] says.
      */
-    fun showUsages(name: String, found: List<LspLocation>) {
+    fun showUsages(name: String, found: List<LspLocation>, what: String = "usage") {
         launch {
             val lines = HashMap<LspLocation, String>()
             for ((uri, here) in found.groupBy { it.uri }) {
@@ -1125,7 +1127,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     if (line < text.lineCount) lines[location] = text.line(line).trim()
                 }
             }
-            usages = Usages(name, found, lines)
+            usages = Usages(name, found, lines, what)
             bottomSelected = null
             bottomTool = BottomTool.Usages
         }
@@ -2248,6 +2250,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     else debug?.takeIf { it.isAttached && it.state != null }?.let { tool -> onAction<StopRun> { tool.leave() } }
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
+                onAction<GoToImplementation> { activeEditor?.code?.goToImplementation() }
+                onAction<GoToType> { activeEditor?.code?.goToType() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
@@ -2544,7 +2548,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             if (usages != null) {
-                stripeButton(this, "U", "Usages (Alt+F7)", bottomTool == BottomTool.Usages) {
+                stripeButton(this, "U", if (usages?.what == "usage") "Usages (Alt+F7)" else "Implementations (Ctrl+Alt+B)", bottomTool == BottomTool.Usages) {
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
                 }
             }
@@ -2692,6 +2696,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 separator()
                 action(FileStructure, mnemonic = 't')
                 action(RecentFilesAction, mnemonic = 'r')
+                action(GoToImplementation, mnemonic = 'i')
+                action(GoToType, mnemonic = 'y')
                 action(FindUsages, mnemonic = 'u')
                 separator()
                 action(NavigateBack, mnemonic = 'b')
@@ -3018,7 +3024,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 row(); itemsCenter(); gap(4.px); h(30.px); px(8.px); shrink0()
                 textSize(12.px)
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
-                if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
+                if (found != null) bottomTab(this, "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
@@ -3034,7 +3040,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         if (all.isEmpty()) "" else "${count(errors, "error")}, ${count(warnings, "warning")} in ${count(files.size, "file")}"
                     }
                     BottomTool.Usages -> found?.let { u ->
-                        "${count(u.locations.size, "usage")} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
+                        "${count(u.locations.size, u.what)} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
                     } ?: ""
                     BottomTool.Find -> findResult?.takeIf { !finding }?.let { r ->
                         "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
@@ -3873,7 +3879,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     val (name, folder) = relativeName(key.uri)
                     text(name) { medium(); shrink0() }
                     if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
-                    text(count(key.count, "usage")) { textColor(palette.textMuted); shrink0() }
+                    text(count(key.count, found.what)) { textColor(palette.textMuted); shrink0() }
                 }
                 is UsageRow -> {
                     val start = key.location.range.start
@@ -4930,8 +4936,8 @@ private const val MAX_GENERATE_FILES = 2000
 // The most files read for the names a project offers to import.
 private const val MAX_IMPORT_FILES = 4000
 
-/** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
-class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())
+/** What Find usages found: the [name] looked for, its [locations], the line of code at each, where it could be read, and [what] they are. */
+class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap(), val what: String = "usage")
 
 // The keys of the rows of the tool windows' trees.
 private data class FileRow(val uri: String, val count: Int)

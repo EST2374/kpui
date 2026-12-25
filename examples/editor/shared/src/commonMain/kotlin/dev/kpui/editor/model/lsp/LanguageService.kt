@@ -592,6 +592,12 @@ class LspDocument internal constructor(
     /** Where what is at [offset] is declared. */
     suspend fun definition(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.definition(uri, position(offset)) ?: emptyList()
 
+    /** Where what is at [offset] is implemented. */
+    suspend fun implementation(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.implementation(uri, position(offset)) ?: emptyList()
+
+    /** Where the type of what is at [offset] is declared. */
+    suspend fun typeDefinition(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.typeDefinition(uri, position(offset)) ?: emptyList()
+
     /** Where what is at [offset] is used. */
     suspend fun references(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.references(uri, position(offset)) ?: emptyList()
 

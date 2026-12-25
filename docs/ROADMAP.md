@@ -3225,6 +3225,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     a build, a package manager (`workspace/didChangeWatchedFiles`, `ProjectWatch`). The project's
     folders are watched from when the first server asks for it, without what a build writes
     (`FileIndex.skipped`) and folders behind links. Not done: a phone in a computer's project.
+  - [x] Ctrl+Alt+B goes to what implements a type or a function, several are listed under the editors
+    as usages are, and the menus go to the type of a name (`textDocument/implementation`,
+    `typeDefinition`), where a language server says so.
   - [x] Language servers for HTML, CSS, JSON, YAML and shell scripts, those of VS Code, as extras: where
     one is missing the status bar says nothing. Their proposals have places to fill in that Tab goes
     through (`ServerSnippet`), and a `-` belongs to a name in these languages. Not done: the schemas

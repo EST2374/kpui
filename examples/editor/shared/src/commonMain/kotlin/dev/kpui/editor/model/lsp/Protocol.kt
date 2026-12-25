@@ -371,6 +371,8 @@ class ServerCapabilities internal constructor(json: Any?) {
     val hover: Boolean = enabled(json["hoverProvider"])
     val definition: Boolean = enabled(json["definitionProvider"])
     val references: Boolean = enabled(json["referencesProvider"])
+    val implementation: Boolean = enabled(json["implementationProvider"])
+    val typeDefinition: Boolean = enabled(json["typeDefinitionProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 
     /** Whether the server tells the signatures of a call (`textDocument/signatureHelp`). */

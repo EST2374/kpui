@@ -57,6 +57,8 @@ class FakeLanguageServer(
         "hoverProvider" to true,
         "definitionProvider" to true,
         "referencesProvider" to true,
+        "implementationProvider" to true,
+        "typeDefinitionProvider" to mapOf<String, Any?>(),
         "completionProvider" to mapOf("triggerCharacters" to listOf(".")),
         "signatureHelpProvider" to mapOf("triggerCharacters" to listOf("(", ",")),
         "renameProvider" to mapOf("prepareProvider" to true),

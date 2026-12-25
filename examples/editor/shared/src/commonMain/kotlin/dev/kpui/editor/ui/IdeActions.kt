@@ -292,6 +292,16 @@ object FindUsages : Action {
     override val label: String get() = "Find usages"
 }
 
+/** Goes to what implements the type or the function at the caret (IntelliJ's Ctrl+Alt+B). */
+object GoToImplementation : Action {
+    override val label: String get() = "Go to implementation"
+}
+
+/** Goes to where the type of the name at the caret is declared. */
+object GoToType : Action {
+    override val label: String get() = "Go to type declaration"
+}
+
 /** Renames the name at the caret, wherever the language server finds it. */
 object RenameSymbol : Action {
     override val label: String get() = "Rename"
@@ -449,6 +459,7 @@ object IdeKeys {
             bind("primary-shift-b", OpenBranches)
             bind("primary-t", PullCommits)
             bind("alt-f7", FindUsages)
+            bind("primary-alt-b", GoToImplementation)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)

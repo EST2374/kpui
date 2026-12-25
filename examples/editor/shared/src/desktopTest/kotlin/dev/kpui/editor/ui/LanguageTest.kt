@@ -729,6 +729,44 @@ class LanguageTest {
     }
 
     @Test
+    fun ctrlAltBGoesToTheImplementations() {
+        val ide = ide()
+        val window = open(ide)
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        val both = Modifiers(control = true, alt = true)
+        var places = listOf(Triple(app, 1, 12), Triple(util, 0, 4), Triple(app, 0, 4))
+        val before = server.answer
+        server.answer = { method, params ->
+            if (method == "textDocument/implementation" || method == "textDocument/typeDefinition") places.map { (uri, line, from) -> mapOf("uri" to uri, "range" to FakeLanguageServer.range(line, from, to = from + 4)) }
+            else before(method, params)
+        }
+        window.window.keyDown("b", both)
+        settle(window, 150)
+        // Where the caret is already is none of them.
+        assertEquals(BottomTool.Usages, ide.bottomTool)
+        assertTrue(window.shows("Implementations of twice") && window.shows("2 implementations in 2 files"))
+        // The only one is gone to.
+        places = places.take(2)
+        window.window.keyDown("b", both)
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        assertEquals(4, ide.activeEditor!!.code.document.primary.head)
+        // None, and a type, which has no key of its own.
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        places = emptyList()
+        val code = ide.activeEditor!!.code
+        code.goToImplementation(code.document.rope.toString().indexOf("twice"))
+        settle(window, 150)
+        assertTrue(window.shows("No implementations of twice"))
+        places = listOf(Triple(app, 0, 4))
+        code.goToType(code.document.rope.toString().indexOf("unknown"))
+        settle(window, 150)
+        assertEquals(4, code.document.primary.head)
+    }
+
+    @Test
     fun theServersColouringIsLaidOverTheTokenizers() {
         val ide = ide()
         val window = open(ide)

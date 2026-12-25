@@ -198,6 +198,18 @@ class LspClient(
         return LspLocation.list(rpc.request("textDocument/definition", at(uri, position)))
     }
 
+    /** Where what is at [position] is implemented: a type's subtypes, the functions that override one. */
+    suspend fun implementation(uri: String, position: LspPosition): List<LspLocation> {
+        if (!capabilities.implementation) return emptyList()
+        return LspLocation.list(rpc.request("textDocument/implementation", at(uri, position)))
+    }
+
+    /** Where the type of what is at [position] is declared. */
+    suspend fun typeDefinition(uri: String, position: LspPosition): List<LspLocation> {
+        if (!capabilities.typeDefinition) return emptyList()
+        return LspLocation.list(rpc.request("textDocument/typeDefinition", at(uri, position)))
+    }
+
     /** Where what is at [position] is used, with its declaration if [includeDeclaration]. */
     suspend fun references(uri: String, position: LspPosition, includeDeclaration: Boolean = true): List<LspLocation> {
         if (!capabilities.references) return emptyList()
@@ -362,6 +374,8 @@ class LspClient(
                 "synchronization" to mapOf("didSave" to true, "dynamicRegistration" to false),
                 "hover" to mapOf("contentFormat" to listOf("plaintext", "markdown")),
                 "definition" to mapOf("linkSupport" to true),
+                "implementation" to mapOf("linkSupport" to true),
+                "typeDefinition" to mapOf("linkSupport" to true),
                 "references" to emptyMap<String, Any?>(),
                 "completion" to mapOf(
                     "completionItem" to mapOf("snippetSupport" to snippets, "labelDetailsSupport" to true),

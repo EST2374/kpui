@@ -447,6 +447,9 @@ class CodeView : View() {
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
+    /** Shows the implementations Ctrl+Alt+B found, where there is more than one to go to. */
+    var onImplementations: ((name: String, found: List<LspLocation>) -> Unit)? = null
+
     /**
      * Starts what a line has to run ([RunPlaces]): with a handler, an arrow takes the place of
      * the line's number at a `main` function, a test and a class of tests.
@@ -2796,6 +2799,9 @@ class CodeView : View() {
             if (named) {
                 separator()
                 item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
+                val known = language?.capabilities
+                if (known?.implementation == true) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
+                if (known?.typeDefinition == true) command(GoToType, mnemonic = 'y') { goToType() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
                 if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
@@ -3222,11 +3228,49 @@ class CodeView : View() {
                 emptyList()
             }
             val target = found.firstOrNull()
-            when {
-                target == null -> note("Cannot find a declaration to go to", offset)
-                target.uri == lsp.uri -> showOffset(document.rope.offsetsOf(target.range).first)
-                onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", offset)
+            if (target == null) note("Cannot find a declaration to go to", offset) else goTo(target, offset)
+        }
+    }
+
+    /**
+     * Goes to what implements the type or the function at [offset], as Ctrl+Alt+B does; several
+     * go to [onImplementations]. Only a language server knows them.
+     */
+    fun goToImplementation(offset: Int = document.primary.head) {
+        findPlaces(offset, "No implementations of", { it.implementation(offset) }) { name, found ->
+            val show = onImplementations
+            if (found.size > 1 && show != null) show(name, found) else goTo(found[0], offset)
+        }
+    }
+
+    /** Goes to where the type of what is at [offset] is declared. */
+    fun goToType(offset: Int = document.primary.head) = findPlaces(offset, "No type found for", { it.typeDefinition(offset) }) { _, found -> goTo(found[0], offset) }
+
+    // Asks the server for places and does something with them; what is at [offset] already is none.
+    private fun findPlaces(offset: Int, nothing: String, ask: suspend (LspDocument) -> List<LspLocation>, then: (name: String, found: List<LspLocation>) -> Unit) {
+        val lsp = language ?: return
+        hideHover()
+        closeCompletion()
+        val (start, end) = document.wordAt(offset)
+        val name = document.rope.substring(start, end)
+        launch {
+            val found = try {
+                ask(lsp)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
             }
+            val rope = document.rope
+            val others = found.distinct().filter { it.uri != lsp.uri || rope.offsetsOf(it.range).let { place -> offset < place.first || offset > place.last + 1 } }
+            if (others.isEmpty()) note("$nothing $name", offset) else then(name, others)
+        }
+    }
+
+    private fun goTo(target: LspLocation, from: Int) {
+        when {
+            target.uri == language?.uri -> showOffset(document.rope.offsetsOf(target.range).first)
+            onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", from)
         }
     }
 
@@ -3852,7 +3896,7 @@ class CodeView : View() {
                 return
             }
             // F12 alone: Ctrl+F12 is the file structure.
-            (m.primary && event.key == "b" && !shift || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null) -> {
+            (m.primary && event.key == "b" && !shift && !m.alt || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null) -> {
                 goToDeclaration()
                 return
             }
