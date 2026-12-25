@@ -20,11 +20,11 @@ internal external interface DiskFolders : JsAny {
     /** Asks the user for a folder to be read; a handle that has its files as they are now and refuses changes, or null. */
     fun pickToRead(): Promise<JsAny>
 
-    /** The handle kept by [keep], or null. */
-    fun kept(): Promise<JsAny>
+    /** The handle that [app] kept with [keep], or null. */
+    fun kept(app: String): Promise<JsAny>
 
-    /** Keeps [handle] for the next visit in place of the one before. */
-    fun keep(handle: JsAny): Promise<JsAny>
+    /** Keeps [handle] for [app]'s next visit in place of the one before. */
+    fun keep(app: String, handle: JsAny): Promise<JsAny>
 
     /** `granted`, `denied` or `prompt`; with [ask] the browser asks the user where it is open yet. */
     fun permission(root: JsAny, ask: Boolean): Promise<JsAny>
@@ -44,11 +44,17 @@ internal external interface DiskFolders : JsAny {
     /** The browser's `File` at [path]. */
     fun file(root: JsAny, path: String): Promise<JsAny>
 
+    /** The first [size] bytes of each of the files at [paths] (an array), as `Uint8Array`s in their order; null for one that cannot be read. */
+    fun heads(root: JsAny, paths: JsAny, size: Int): Promise<JsAny>
+
     /** The text of a file. */
     fun read(root: JsAny, path: String): Promise<JsAny>
 
     /** Writes a file, which is made where it is missing. */
     fun write(root: JsAny, path: String, text: String): Promise<JsAny>
+
+    /** Writes a file from a `Blob`, as [write] does. */
+    fun writeBlob(root: JsAny, path: String, blob: JsAny): Promise<JsAny>
 
     /** Makes a folder and those above it. */
     fun makeFolder(root: JsAny, path: String): Promise<JsAny>
@@ -338,8 +344,8 @@ internal fun diskFolders(): DiskFolders = js(
                 document.body.appendChild(input);
                 input.click();
             })),
-            kept: () => kept(store('readonly', folders => folders.get('last')).then(handle => handle || null)),
-            keep: handle => kept(store('readwrite', folders => folders.put(handle, 'last')).then(() => null)),
+            kept: app => kept(store('readonly', folders => folders.get(app)).then(handle => handle || null)),
+            keep: (app, handle) => kept(store('readwrite', folders => folders.put(handle, app)).then(() => null)),
             permission: (root, ask) => kept((async () => {
                 if (!root.queryPermission) return 'granted';
                 const state = await root.queryPermission({ mode: 'readwrite' });
@@ -372,8 +378,23 @@ internal fun diskFolders(): DiskFolders = js(
                 throw e;
             })),
             file: (root, path) => kept(above(root, path).then(([folder, name]) => folder.getFileHandle(name)).then(handle => handle.getFile())),
+            heads: (root, paths, size) => kept((async () => {
+                // The way down to a folder is taken once for all the files in it.
+                const known = new Map();
+                return each(paths, async path => {
+                    const at = path.lastIndexOf('/'), above = path.slice(0, Math.max(at, 0));
+                    if (!known.has(above)) known.set(above, down(root, parts(above)));
+                    try {
+                        const file = await (await (await known.get(above)).getFileHandle(path.slice(at + 1))).getFile();
+                        return new Uint8Array(await file.slice(0, size).arrayBuffer());
+                    } catch (e) {
+                        return null;
+                    }
+                });
+            })()),
             read: (root, path) => kept(entry(root, path).then(handle => handle.getFile()).then(file => file.text())),
             write: (root, path, text) => kept(above(root, path).then(([folder, name]) => fill(folder, name, out => out.write(text))).then(() => null)),
+            writeBlob: (root, path, blob) => kept(above(root, path).then(([folder, name]) => fill(folder, name, out => out.write(blob))).then(() => null)),
             makeFolder: (root, path) => kept(down(root, parts(path), true).then(() => null)),
             copy: (root, from, to) => kept((async () => {
                 const source = await entry(root, from);
