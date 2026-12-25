@@ -3,6 +3,11 @@ package dev.kpui.examples.apps.chat
 import dev.kpui.*
 import dev.kpui.backend.SavePlace
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.messages.MessageAudio
+import dev.kpui.examples.apps.messages.MessagePart
+import dev.kpui.examples.apps.messages.VoiceListener
+import dev.kpui.examples.apps.messages.VoiceModel
+import dev.kpui.examples.apps.messages.VoicePlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +31,8 @@ class ChatModel(
     private val alerting: ChatAlerts? = null,
     /** Where a file with all chats can go; `null` where the user can't keep files. */
     private val place: SavePlace? = null,
+    /** What voice messages are recorded and played with; `null` where that can't be done. */
+    private val sound: ChatSound? = null,
 ) : Entity() {
     /** What [backend] held last. */
     private var held by state(backend.state.value)
@@ -82,6 +89,8 @@ class ChatModel(
         commands ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { commands = it }
 
     override fun release() {
+        cancelRecording()
+        voice.release()
         super.release()
         commands?.cancel()
         backend.close()
@@ -251,7 +260,7 @@ class ChatModel(
         cancelEditing()
         replyingTo = null
         cancelRecording()
-        playing = null
+        voice.stop()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -445,7 +454,7 @@ class ChatModel(
     fun delete(chatId: String, messageId: String) {
         if (editing == messageId) cancelEditing()
         if (replyingTo == messageId) replyingTo = null
-        if (playing == messageId) playing = null
+        if (voice.key == messageId) voice.stop()
         if (message(chatId, messageId)?.mine == true) ask { backend.delete(chatId, messageId) }
     }
 
@@ -572,7 +581,7 @@ class ChatModel(
         if (message.file != null) {
             ask {
                 val file = backend.again(from ?: return@ask, message.id)
-                post(chatId, NewMessage(message.text, file = file, forwarded = true))
+                post(chatId, NewMessage(message.text, file = file, voice = message.voice, forwarded = true))
             }
             return
         }
@@ -589,69 +598,180 @@ class ChatModel(
     // Voice messages
     // -----------------------------------------------------------------------------------------
 
-    /** The voice message that plays. */
-    var playing by state<String?>(null)
-        private set
+    /** The voice message that plays or was stopped, by the id of its message, and how far it is. */
+    val voice = VoiceModel(object : MessageAudio {
+        override fun player(key: String, listener: VoiceListener): VoicePlayer? {
+            val chat = selected ?: return null
+            val message = chat.messages.firstOrNull { it.id == key } ?: return null
+            if (message.file == null) return SilentPlayer(message.voice?.millis ?: 0, listener)
+            return FetchedPlayer(sound ?: return null, chat.id, message, listener)
+        }
+    })
 
-    /** How far [playing] is, in milliseconds. */
-    var playedMillis by state(0)
-        private set
+    /** Plays the voice message of the open chat, or stops it where it is. */
+    fun play(message: Message) {
+        // It may only have been the network.
+        if (voice.key == message.id && voice.failed) voice.stop()
+        voice.toggle(message.sound() ?: return)
+    }
+
+    /** Goes to [part] of the voice message, 0 its start and 1 its end. */
+    fun playFrom(message: Message, part: Float) {
+        val sound = message.sound() ?: return
+        val length = if (voice.key == message.id && voice.duration > 0) voice.duration else sound.durationMillis
+        voice.seek(sound, (part.coerceIn(0f, 1f) * length).toLong())
+    }
+
+    private fun Message.sound(): MessagePart.Audio? = voice?.let { MessagePart.Audio(id, durationMillis = it.millis) }
+
+    /** A sample has no sound: it only takes its time. */
+    private inner class SilentPlayer(private val millis: Long, private val listener: VoiceListener) : VoicePlayer {
+        override var position = 0L
+            private set
+        private var playing: Job? = null
+
+        override fun play() {
+            playing?.cancel()
+            playing = launch {
+                while (position < millis) {
+                    delay(SOUND_STEP)
+                    position = minOf(position + SOUND_STEP, millis)
+                }
+                listener.ended()
+            }
+        }
+
+        override fun pause() {
+            playing?.cancel()
+        }
+
+        override fun seekTo(millis: Long) {
+            position = millis
+        }
+
+        override fun release() = pause()
+    }
+
+    /** Gets the sound of [message] first, and then does what it was asked for meanwhile. */
+    private inner class FetchedPlayer(sound: ChatSound, chatId: String, message: Message, private val listener: VoiceListener) : VoicePlayer {
+        private var player: VoicePlayer? = null
+        private var wanted = false
+        private var from = 0L
+
+        private val fetching = launch {
+            val bytes = try {
+                backend.file(chatId, message.id)
+            } catch (problem: ChatProblem) {
+                listener.failed()
+                say(problem.message)
+                return@launch
+            }
+            player = sound.player(bytes, message.file?.type, listener).also {
+                if (from > 0) it.seekTo(from)
+                if (wanted) it.play()
+            }
+        }
+
+        override val position: Long get() = player?.position ?: from
+
+        override fun play() {
+            wanted = true
+            player?.play()
+        }
+
+        override fun pause() {
+            wanted = false
+            player?.pause()
+        }
+
+        override fun seekTo(millis: Long) {
+            from = millis
+            player?.seekTo(millis)
+        }
+
+        override fun release() {
+            fetching.cancel()
+            player?.release()
+        }
+    }
+
+    /** Whether voice messages can be recorded. */
+    val records: Boolean get() = sound != null || sendsMore
 
     /** Whether the microphone's bar stands where the composer was. */
     var recording by state(false)
         private set
 
-    /** How long the recording is, in seconds. */
-    var recordedSeconds by state(0)
+    /** How long the recording is. */
+    var recordedMillis by state(0L)
         private set
 
-    private var player: Job? = null
-    private var recorder: Job? = null
+    /** How loud it was lately, oldest first, each 0 to 1; empty for a sample, which nobody hears. */
+    var recordedWave by state(emptyList<Float>())
+        private set
 
-    /** Plays the voice message, or stops it. */
-    fun play(message: Message) {
-        val seconds = message.voice ?: return
-        player?.cancel()
-        if (playing == message.id) {
-            playing = null
-            return
-        }
-        playing = message.id
-        playedMillis = 0
-        player = launch {
-            while (playedMillis < seconds * 1_000 && playing == message.id) {
-                delay(PLAY_STEP)
-                playedMillis += PLAY_STEP.toInt()
+    private var recorder: Job? = null
+    private var heard: ChatSound.Recording? = null
+
+    fun startRecording() {
+        if (recorder != null) return
+        // It would be heard in the recording.
+        voice.pause()
+        recorder = launch {
+            try {
+                heard = sound?.record()
+            } catch (problem: ChatProblem) {
+                recorder = null
+                say(problem.message)
+                return@launch
             }
-            if (playing == message.id) playing = null
+            recordedMillis = 0
+            recordedWave = emptyList()
+            recording = true
+            while (true) {
+                delay(SOUND_STEP)
+                val heard = heard
+                if (heard == null) recordedMillis += SOUND_STEP
+                else if (heard.millis != recordedMillis) {
+                    recordedMillis = heard.millis
+                    recordedWave = (recordedWave + heard.loudness).takeLast(RECENT)
+                }
+            }
         }
     }
 
-    fun startRecording() {
-        if (recording) return
-        recording = true
-        recordedSeconds = 0
-        recorder = launch {
-            while (true) {
-                delay(1_000)
-                recordedSeconds++
-            }
-        }
+    /** Listens no longer, but keeps the recording: the app is out of sight, where the system lets nobody listen. */
+    fun holdRecording() {
+        heard?.hold()
+        // The user may be asked for the microphone still.
+        if (!recording) stopRecording()
     }
 
     fun cancelRecording() {
+        heard?.cancel()
+        stopRecording()
+    }
+
+    private fun stopRecording() {
         recorder?.cancel()
         recorder = null
+        heard = null
         recording = false
     }
 
     /** Ends the recording and sends it. One shorter than a second was a slip and is dropped. */
     fun sendRecording(chatId: String) {
-        val seconds = recordedSeconds
-        cancelRecording()
-        if (seconds < 1) return
-        post(chatId, NewMessage("", replyTo = replyingTo, voice = seconds))
+        val millis = recordedMillis
+        val said = heard
+        if (!recording || millis < 1_000) return cancelRecording()
+        val replyTo = replyingTo
+        stopRecording()
         replyingTo = null
+        if (said == null) return post(chatId, NewMessage("", replyTo = replyTo, voice = Voice(millis)))
+        ask {
+            val recorded = said.end()
+            post(chatId, NewMessage("", replyTo = replyTo, voice = recorded.voice, file = recorded.file))
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -673,7 +793,7 @@ class ChatModel(
     /** Whether a server only ever sees messages that it can't read. */
     val encrypts: Boolean get() = backend.encrypts
 
-    /** Whether voice messages and the samples' pictures can be sent, besides words, files and polls. */
+    /** Whether these are the samples, which have pictures of their own to send. */
     val sendsMore: Boolean get() = held.sendsMore
 
     /** The contacts who got an invitation from here. */
@@ -1178,8 +1298,11 @@ class ChatModel(
         /** How many files are sent at once. */
         const val MOST_ATTACHED = 10
 
-        /** How often a playing voice message says how far it is. */
-        const val PLAY_STEP = 100L
+        /** How often a recording says how long and how loud it is, and a sample how far it has played. */
+        const val SOUND_STEP = 100L
+
+        /** So many of them stand in [recordedWave]. */
+        const val RECENT = 60
         const val IMPORT_STEP = 40L
         const val SAID_MILLIS = 4_000L
 

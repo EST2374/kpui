@@ -748,6 +748,31 @@ private fun appShots(shot: Shot) {
         model.vote("2", id, 1)
         model.endPoll("2", id)
     }
+    phone("chat-phone-voice") { window, model ->
+        model.select("1")
+        window.renderPng()
+        model.play(model.chats.first { it.id == "1" }.messages.last { it.voice != null })
+        window.advance(8_000)
+    }
+    // A voice that gets louder and quieter, in place of a microphone.
+    val microphone = object : dev.kpui.examples.apps.chat.ChatSound {
+        override suspend fun record() = object : dev.kpui.examples.apps.chat.ChatSound.Recording {
+            private var parts = 1
+            override val millis get() = parts * 100L
+            override val loudness get() = (0.45f + 0.4f * kotlin.math.sin(++parts * 0.9f)) * if (parts / 9 % 3 == 2) 0.2f else 1f
+            override fun hold() {}
+            override suspend fun end() = throw dev.kpui.examples.apps.chat.ChatProblem("")
+            override fun cancel() {}
+        }
+
+        override fun player(bytes: ByteArray, type: String?, listener: dev.kpui.examples.apps.messages.VoiceListener) = throw UnsupportedOperationException()
+    }
+    val recorded = ChatModel(sound = microphone).apply { select("1") }
+    shot("chat-phone-recording", 390, 800, ThemeMode.Dark, { ChatView(recorded, chatThemes(it)) }) { window ->
+        window.renderPng()
+        window.click("record")
+        window.advance(7_300)
+    }
     phone("chat-phone-poll-new", ThemeMode.Dark) { window, model ->
         model.select("2")
         window.renderPng()

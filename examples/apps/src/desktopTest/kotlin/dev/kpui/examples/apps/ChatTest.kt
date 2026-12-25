@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.chat.ChatPage
 import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatServer
+import dev.kpui.examples.apps.chat.ChatSound
 import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
@@ -26,14 +27,19 @@ import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NeedsPassword
+import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.Poll
 import dev.kpui.examples.apps.chat.PollOption
 import dev.kpui.examples.apps.chat.Reaction
+import dev.kpui.examples.apps.chat.ReadyFile
+import dev.kpui.examples.apps.chat.Voice
 import dev.kpui.examples.apps.chat.dayLabel
 import dev.kpui.examples.apps.chat.listTime
+import dev.kpui.examples.apps.messages.VoiceListener
+import dev.kpui.examples.apps.messages.VoicePlayer
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -288,14 +294,178 @@ class ChatTest {
         window.click("send-recording")
         window.renderPng()
         val sent = chat("1").messages.last()
-        assertEquals(3, sent.voice)
+        assertEquals(3, sent.voice?.seconds)
         assertFalse(model.recording)
 
         model.play(sent)
         window.advance(1_500)
-        assertEquals(sent.id, model.playing)
+        assertTrue(model.voice.playing)
+        assertEquals(sent.id, model.voice.key)
         window.advance(2_000)
-        assertNull(model.playing, "it ends by itself")
+        assertFalse(model.voice.playing, "it ends by itself")
+    }
+
+    /** A microphone and a loudspeaker that only note what is asked of them. */
+    private class Sound(private val clock: () -> Long) : ChatSound {
+        var problem: String? = null
+        var recording: Recording? = null
+        val played = ArrayList<Player>()
+
+        inner class Recording : ChatSound.Recording {
+            private val began = clock()
+            var held = false
+            var cancelled = false
+            override var millis = 0L
+                get() = if (held) field else (clock() - began).also { field = it }
+            override val loudness = 0.5f
+
+            override fun hold() {
+                millis
+                held = true
+            }
+
+            override suspend fun end() = ChatSound.Recorded(Voice(millis, listOf(0f, 1f, 0.5f)), ReadyFile(ChatFile("Voice message.ogg", ChatFile.Kind.Sound, "audio/ogg", 3), byteArrayOf(1, 2, 3)))
+
+            override fun cancel() {
+                cancelled = true
+            }
+        }
+
+        class Player(val bytes: ByteArray, val listener: VoiceListener) : VoicePlayer {
+            override var position = 0L
+            var plays = false
+            var released = false
+
+            override fun play() {
+                plays = true
+            }
+
+            override fun pause() {
+                plays = false
+            }
+
+            override fun seekTo(millis: Long) {
+                position = millis
+            }
+
+            override fun release() {
+                released = true
+            }
+        }
+
+        override suspend fun record(): ChatSound.Recording {
+            problem?.let { throw ChatProblem(it) }
+            return Recording().also { recording = it }
+        }
+
+        override fun player(bytes: ByteArray, type: String?, listener: VoiceListener): VoicePlayer = Player(bytes, listener).also { played += it }
+    }
+
+    /** A server that takes sounds, and has no samples to send. */
+    private class SoundServer(private val chats: FakeChatBackend = FakeChatBackend()) : ChatBackend by chats {
+        override val state = MutableStateFlow(chats.state.value.copy(sendsMore = false))
+        var reachable = true
+
+        override fun send(chatId: String, message: NewMessage) {
+            chats.send(chatId, message)
+            state.value = chats.state.value.copy(sendsMore = false)
+        }
+
+        override suspend fun file(chatId: String, messageId: String): ByteArray =
+            if (reachable) chats.file(chatId, messageId) else throw ChatProblem("The server can't be reached")
+    }
+
+    /** A phone with a chat on [SoundServer] open, and a [Sound]. */
+    private fun withSound(test: (HeadlessWindow, ChatModel, SoundServer, Sound) -> Unit) {
+        val server = SoundServer()
+        val clock = VirtualClock()
+        val sound = Sound { clock.nowMillis }
+        val model = ChatModel(server, sound = sound)
+        val window = HeadlessWindow(390, 844, clock = clock) { ChatView(model) }.also { host = it }
+        model.select("1")
+        window.renderPng()
+        test(window, model, server, sound)
+    }
+
+    @Test
+    fun aRealVoiceMessageIsWhatTheMicrophoneHeard() = withSound { window, model, _, sound ->
+        window.click("record")
+        window.advance(4_000)
+        window.renderPng()
+        assertTrue(model.recordedWave.isNotEmpty() && model.recordedWave.all { it == 0.5f })
+        // Out of sight nobody listens, and what was said stays.
+        model.holdRecording()
+        val millis = model.recordedMillis
+        window.advance(3_000)
+        window.renderPng()
+        assertTrue(model.recording && model.recordedMillis - millis <= 100, "${model.recordedMillis} after $millis")
+        window.click("send-recording")
+        window.renderPng()
+        val sent = model.chats.first { it.id == "1" }.messages.last()
+        assertEquals(listOf(0f, 1f, 0.5f), sent.voice?.wave)
+        assertEquals("audio/ogg", sent.file?.type)
+        assertEquals("Voice message, 0:04", sent.summary)
+
+        // Play, which gets the sound first, go to the middle, stop, go on, and hear the end.
+        window.click(window.find { it.key == "play" && it.isVisible }.maxBy { it.bounds.y })
+        window.advance(300)
+        val player = sound.played.single()
+        assertContentEquals(byteArrayOf(1, 2, 3), player.bytes)
+        assertTrue(player.plays && model.voice.playing)
+        player.listener.prepared(4_100)
+        window.renderPng()
+        val wave = window.find { it.key == "wave" && it.isVisible }.maxBy { it.bounds.y }.bounds
+        window.window.mouseDown(wave.x + wave.width / 2, wave.y + 5f)
+        window.window.mouseUp(wave.x + wave.width / 2, wave.y + 5f)
+        assertEquals(2_050L, player.position)
+        model.play(sent)
+        assertFalse(player.plays)
+        model.play(sent)
+        assertTrue(player.plays, "where it was")
+        assertEquals(2_050L, player.position)
+        player.listener.ended()
+        assertFalse(model.voice.playing)
+        model.closeChat()
+        assertTrue(player.released)
+    }
+
+    @Test
+    fun aRecordingThatCannotBeIsSaid() = withSound { window, model, _, sound ->
+        sound.problem = "No microphone here."
+        window.click("record")
+        window.advance(200)
+        window.renderPng()
+        assertFalse(model.recording)
+        assertTrue(window.shows("No microphone here."))
+        sound.problem = null
+        window.click("record")
+        window.advance(2_000)
+        window.renderPng()
+        assertTrue(model.recording, "and the next try works")
+        val recording = sound.recording!!
+        model.closeChat()
+        assertTrue(recording.cancelled, "nobody listens once the chat is left")
+        assertFalse(model.recording)
+    }
+
+    @Test
+    fun aSoundThatCannotBeHadIsTriedAgainWithTheNextTap() = withSound { window, model, server, sound ->
+        val file = ReadyFile(ChatFile("a.ogg", ChatFile.Kind.Sound, "audio/ogg"), ByteArray(2))
+        server.send("1", NewMessage("", voice = Voice(5_000), file = file))
+        window.advance(100)
+        window.renderPng()
+        val sent = model.chats.first { it.id == "1" }.messages.last()
+        server.reachable = false
+        model.play(sent)
+        window.advance(200)
+        window.renderPng()
+        assertTrue(window.shows("Can't be played") && window.shows("The server can't be reached"))
+        server.reachable = true
+        model.play(sent)
+        window.advance(200)
+        window.renderPng()
+        assertTrue(sound.played.single().plays)
+        assertFalse(window.shows("Can't be played"))
     }
 
     @Test

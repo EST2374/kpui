@@ -38,6 +38,9 @@ kotlin {
             implementation(libs.ktor.okhttp)
             // Files in common code, for the pictures that are kept. OkHttp stands on it, so nothing new comes.
             implementation(libs.okio)
+            // Voice messages are Opus everywhere. The JVM has no encoder or decoder for it, and Android
+            // an encoder only since 10; this is one for both, so what is sent is the same.
+            implementation(libs.concentus)
         }
         // Neither Room nor Android's own SQLite encrypts. SQLCipher is the usual one on Android and
         // brings a driver for Room, but none for the JVM; there it is a build of sqlite-jdbc with

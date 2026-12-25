@@ -24,6 +24,8 @@ shizuku = "13.1.5"
 trixnity = "5.13.0"
 ktor = "3.5.2"
 okio = "3.18.1"
+# Opus, the format of voice messages, written in Java: nothing native to build for each platform.
+concentus = "1.0.2"
 android-compileSdk = "37"
 android-minSdk = "24"
 
@@ -46,6 +48,7 @@ sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "s
 trixnity-api = { module = "de.connect2x.trixnity:trixnity-clientserverapi-client", version.ref = "trixnity" }
 # OkHttp's own files and streams; the version is the one it brings along.
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+concentus = { module = "io.github.jaredmdobson:concentus", version.ref = "concentus" }
 ktor-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 

@@ -358,7 +358,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
                 }
             }
-            val records = empty && editing == null && model.sendsMore
+            val records = empty && editing == null && model.records
             div {
                 id(if (records) "record" else "send")
                 role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
@@ -422,8 +422,17 @@ internal class ConversationView(private val model: ChatModel) : View() {
             row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
             tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
             div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
-            text(clock(model.recordedSeconds)) { size(15.px); weight(FontWeight.Medium); flexNone() }
-            text("Recording") { size(14.px); color(palette.textMuted); flex1(); ellipsis() }
+            text(clock((model.recordedMillis / 1_000).toInt())) { size(15.px); weight(FontWeight.Medium); flexNone() }
+            val wave = model.recordedWave
+            // That it moves shows that the microphone hears something.
+            if (wave.isEmpty()) text("Recording") { size(14.px); color(palette.textMuted); flex1(); ellipsis() }
+            else div {
+                flex1(); minW(0.px); h(26.px); role(Role.Image); label("Recording")
+                canvas({ sizeFull() }) {
+                    val fit = (width / WAVE_STEP).toInt().coerceAtLeast(1)
+                    waves(List(maxOf(0, fit - wave.size)) { 0f } + wave.takeLast(fit), 0f, palette.accent, palette.accent)
+                }
+            }
         }
         div {
             id("send-recording"); role(Role.Button); label("Send the recording")
@@ -708,6 +717,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
         /** How long the message a jump led to stays ringed. */
         const val FOUND_MILLIS = 1_600L
         const val MOST_ANSWERS = 6
+
+        /** From one bar of a recording's loudness to the next. */
+        const val WAVE_STEP = 6f
 
         /** How many rows before the first one its older messages are asked for: more than a screen. */
         const val OLDER_AHEAD = 30

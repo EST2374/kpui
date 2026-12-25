@@ -43,6 +43,8 @@ class ServerChatActivity : Activity() {
     }
 
     override fun onStop() {
+        // Android lets nobody listen who is not seen.
+        model.holdRecording()
         chats.hidden(this)
         super.onStop()
     }

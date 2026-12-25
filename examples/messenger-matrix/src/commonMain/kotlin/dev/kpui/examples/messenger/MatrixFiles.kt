@@ -22,6 +22,7 @@ import dev.kpui.PickedFile
 import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ReadyFile
+import dev.kpui.examples.apps.chat.Voice
 import dev.kpui.examples.apps.files.formatSize
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
@@ -91,8 +92,8 @@ internal class MatrixFiles(private val client: MatrixClient) {
         if (size > most) throw ChatProblem("$name is too large. Files can have up to ${formatSize(most)} here.")
     }
 
-    /** Puts [file] into a message, with [words] about it. */
-    suspend fun MessageBuilder.put(file: ReadyFile, words: String) {
+    /** Puts [file] into a message, with [words] about it. In a voice message it is what was said. */
+    suspend fun MessageBuilder.put(file: ReadyFile, words: String, voice: Voice? = null) {
         val about = file.about
         val body = words.ifEmpty { about.name }
         val type = about.type?.let { runCatching { ContentType.parse(it) }.getOrNull() }
@@ -105,7 +106,7 @@ internal class MatrixFiles(private val client: MatrixClient) {
                 thumbnail = small?.bytes?.toByteArrayFlow(), thumbnailInfo = small?.let { ThumbnailInfo(width = it.image.width, height = it.image.height, mimeType = it.type, size = it.bytes.size.toLong()) },
             )
             ChatFile.Kind.Video -> video(body, content, fileName = about.name, type = type, size = size)
-            ChatFile.Kind.Sound -> audio(body, content, fileName = about.name, type = type, size = size)
+            ChatFile.Kind.Sound -> audio(body, content, fileName = about.name, type = type, size = size, formattedBody = voice?.packed(), duration = voice?.millis)
             ChatFile.Kind.Other -> file(body, content, fileName = about.name, type = type, size = size)
         }
     }
