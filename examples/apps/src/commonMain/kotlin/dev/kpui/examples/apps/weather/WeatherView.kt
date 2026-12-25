@@ -515,6 +515,8 @@ class WeatherView(
             textField(model.query, placeholder = "Find a place", style = {
                 includeComposition(); id("place-search"); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
                 border(0.px, Color.Transparent)
+                // Without a place yet, looking for one is all there is to do here.
+                if (model.places.isEmpty()) autoFocus()
             }) { model.search(it) }
         }
         val results = model.results

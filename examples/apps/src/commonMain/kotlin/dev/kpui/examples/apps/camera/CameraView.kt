@@ -80,8 +80,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.camera(ready: CameraState.Ready?) {
         val info = ready?.info
-        topBar(info)
         val size = windowSize()
+        val low = size.height < LOW && size.width > size.height
+        if (!low) topBar(info)
         // The preview as wide as the screen, as tall as its shape says, leaving room for the
         // shutter's row below.
         val aspect = info?.aspect ?: (4f / 3f)
@@ -92,6 +93,29 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         val previewHeight = minOf(room * aspect, size.height - safe.top - safe.bottom - CONTROLS - TOP_BAR - (if (modes) MODES else 0f)).coerceAtLeast(120f)
         // Narrower where the height runs out, so that the picture keeps its shape.
         val width = previewHeight / aspect
+        if (low) {
+            // Everything beside the picture, which lies on its side as the phone does.
+            val height = minOf(size.height - safe.top - safe.bottom - 2 * EDGE, (room - SIDE - CONTROLS) / aspect).coerceAtLeast(60f)
+            div {
+                row(); flex1(); minH(0.px); itemsCenter()
+                div {
+                    col(); itemsCenter(); justifyCenter(); gap(8.px); w(SIDE.px); hFull(); flexNone()
+                    topBar(info, low = true)
+                    if (modes) modeBar(low = true)
+                }
+                div { col(); center(); flex1(); minW(0.px); preview(ready, height * aspect, height) }
+                controls(info, low = true)
+            }
+            return
+        }
+        preview(ready, width, previewHeight)
+        if (modes) modeBar()
+        div { flex1() }
+        controls(info)
+    }
+
+    /** What the camera sees, with all that lies over it. */
+    private fun Div.preview(ready: CameraState.Ready?, width: Float, previewHeight: Float) {
         div {
             id("preview"); relative(); w(width.px); selfCenter(); h(previewHeight.px); flexNone(); overflowHidden()
             onDrag { drag ->
@@ -149,9 +173,6 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             if (steps.isNotEmpty()) zoomSteps(steps)
             model.code?.let { codeChip(it, raised = steps.isNotEmpty()) }
         }
-        if (modes) modeBar()
-        div { flex1() }
-        controls(info)
     }
 
     /**
@@ -204,10 +225,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    /** Photo or video, under the preview; hidden while filming. */
-    private fun Div.modeBar() {
+    /** Photo or video, under the preview, or one above the other beside a [low] one; hidden while filming. */
+    private fun Div.modeBar(low: Boolean = false) {
         div {
-            row(); justifyCenter(); itemsCenter(); gap(8.px); h(MODES.px); flexNone()
+            if (low) col() else row().h(MODES.px)
+            justifyCenter(); itemsCenter(); gap(8.px); flexNone()
             if (model.recording) return@div
             for (mode in CaptureMode.entries) {
                 val on = mode == model.mode
@@ -222,9 +244,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    private fun Div.topBar(info: CameraInfo?) {
+    /** The camera's switches in a row, or two by two beside a [low] preview. */
+    private fun Div.topBar(info: CameraInfo?, low: Boolean = false) {
         div {
-            row(); itemsCenter(); justifyAround(); h(TOP_BAR.px); flexNone(); px(16.px)
+            row(); itemsCenter(); flexNone()
+            if (low) wrap().justifyCenter().w((2 * BUTTON).px) else justifyAround().h(TOP_BAR.px).px(16.px)
             if (model.recording) {
                 recordingTime()
                 return@div
@@ -259,7 +283,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.barButton(key: String, path: String, name: String, badge: String? = null, lit: Boolean = false, onTap: () -> Unit) {
         div {
-            id(key); size(48.px); row(); center(); roundedFull(); cursorPointer(); relative(); flexNone()
+            id(key); size(BUTTON.px); row(); center(); roundedFull(); cursorPointer(); relative(); flexNone()
             role(Role.Button); label(name)
             active { bg(Chip) }
             onClick { onTap() }
@@ -343,9 +367,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    private fun Div.controls(info: CameraInfo?) {
+    /** The last photo, the shutter and the other side, in a row or one below the other beside a [low] preview. */
+    private fun Div.controls(info: CameraInfo?, low: Boolean = false) {
         div {
-            row(); itemsCenter(); justifyBetween(); h(CONTROLS.px); flexNone(); px(32.px)
+            if (low) col().w(CONTROLS.px).hFull().py(EDGE.px) else row().h(CONTROLS.px).px(32.px)
+            itemsCenter(); justifyBetween(); flexNone()
             val last = model.last
             div {
                 id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Chip); cursorPointer(); relative()
@@ -464,6 +490,12 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         const val TOP_BAR = 64f
         const val CONTROLS = 120f
         const val MODES = 44f
+        const val BUTTON = 48f
+
+        // A window lower than this and wider than high, as a phone on its side, has the controls beside the picture.
+        const val LOW = 480f
+        const val SIDE = 128f
+        const val EDGE = 12f
         const val FOCUS_RING = 72f
         const val SLIDER_WIDTH = 44f
         const val SLIDER_HEIGHT = 150f
