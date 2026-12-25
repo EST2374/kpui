@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.examples.apps.files.formatSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
@@ -176,6 +177,38 @@ class FilesTest {
         window.window.mouseUp(row.center.x, row.center.y, MouseButton.Right)
         window.settle()
         assertEquals(setOf("Download/train-tickets.pdf"), model.selected)
+    }
+
+    @Test
+    fun theRecentFilesHaveTheirPlaceBeforeTheStorageIsRead() {
+        SampleFiles.create(root, now)
+        val disk = DiskFiles(root, io = Dispatchers.Unconfined)
+        val read = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : dev.kpui.examples.apps.files.FileSource by disk {
+            override suspend fun all(): List<FileItem> {
+                read.await()
+                return disk.all()
+            }
+        }
+        val model = FilesModel(slow, SettingsStore.inMemory(), SampleDates())
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        kotlin.test.assertNull(model.index)
+        kotlin.test.assertNotNull(window.window.semantics().find("Looking through the storage"), "the placeholder")
+        val before = window.find { it.text == "Categories" }.single().bounds.y
+        window.advance(LOADING_FADE_MILLIS.toLong())
+        File("build/files").mkdirs()
+        window.screenshot(File("build/files/recent-loading.png"))
+        read.complete(Unit)
+        window.advance(0)
+        window.renderFrame()
+        kotlin.test.assertNotNull(model.index)
+        assertTrue(window.find { (it.key as? String)?.startsWith("recent-") == true && it.key != "recent-all" }.isNotEmpty())
+        val after = window.find { it.text == "Categories" }.single().bounds.y
+        assertEquals(before, after, 0.5f, "the categories stay where they were")
     }
 
     @Test

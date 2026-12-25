@@ -84,7 +84,9 @@ class PhoneContacts(private val bridge: PhoneBridge, private val asker: Platform
             val palette = theme.palette
             id("on-phone"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
             div {
-                row(); itemsCenter(); gap(12.px)
+                // The whole row takes the tap; the switch keeps its own for the keyboard.
+                id("on-phone-row"); row(); itemsCenter(); gap(12.px)
+                if (!busy) { cursorPointer(); onClick { turn(!on) } }
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
                     text("On this phone") { size(16.px); weight(FontWeight.SemiBold) }

@@ -273,7 +273,12 @@ class ContactsTest {
         window.click("editor-number-0")
         window.window.textInput("0660 1234567")
         window.click("editor-label-0-Work")
+        // The whole row takes the tap, and so does its switch.
+        window.click("editor-star-row")
+        assertTrue(editor.starred)
         window.click("editor-star")
+        assertFalse(editor.starred)
+        window.click("editor-star-row")
         assertTrue(editor.canSave)
         window.click("editor-save")
         window.advance(0)

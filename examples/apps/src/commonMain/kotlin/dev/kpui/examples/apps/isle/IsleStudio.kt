@@ -42,6 +42,14 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         content()
     }
 
+    /** A setting that is on or off: the whole row takes the tap, and its switch keeps its own for the keyboard. */
+    private fun Div.toggle(key: String, name: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
+        id("$key-row"); row(); itemsCenter(); gap(12.px); minH(44.px); cursorPointer()
+        onClick { onChange(!on) }
+        text(name) { flex1(); size(14.px) }
+        switch(on, style = { id(key); label(name) }, onChange = onChange)
+    }
+
     private fun Div.amount(key: String, name: String, value: Float, most: Float = 1f, onChange: (Float) -> Unit) = div {
         row(); itemsCenter(); gap(12.px); h(44.px)
         text(name) { w(76.px); flexNone(); size(14.px) }
@@ -68,7 +76,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         slider(model.minute.toFloat(), 0f..1439f, step = 1f, thumbSize = 22.px, style = { id("minute"); label("Time of day"); h(40.px) }) {
             model.minute = it.roundToInt()
         }
-        setting("Follow the real clock") { switch(model.followClock, style = { id("follow"); label("Follow the real clock") }) { model.followClock = it } }
+        toggle("follow", "Follow the real clock", model.followClock) { model.followClock = it }
     }
 
     private fun Div.weather() = group("Weather", "segmentedButton · datePicker") {
@@ -89,8 +97,8 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
     private fun Div.light() = group("Light and shadow", "PointLight · CastShadows") {
         amount("shadow", "Shadows", model.shadow) { model.shadow = it }
         amount("softness", "Softness", model.softness, IsleModel.MAX_SOFTNESS) { model.softness = it }
-        setting("Lighthouse") { switch(model.lighthouse, style = { id("lighthouse"); label("Lighthouse") }) { model.lighthouse = it } }
-        setting("Campfire") { switch(model.campfire, style = { id("campfire"); label("Campfire") }) { model.campfire = it } }
+        toggle("lighthouse", "Lighthouse", model.lighthouse) { model.lighthouse = it }
+        toggle("campfire", "Campfire", model.campfire) { model.campfire = it }
     }
 
     private fun Div.look() = group("Look and motion", "select · checkbox · themes") {

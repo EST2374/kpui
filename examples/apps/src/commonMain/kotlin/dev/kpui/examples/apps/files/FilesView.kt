@@ -5,6 +5,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.loadingBlock
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 
 /** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
@@ -51,6 +53,10 @@ private const val GRID_COLUMNS = 3
 
 /** The side of a file's picture in the grid. */
 private const val GRID_TILE = 88f
+
+// How high a card of the recent files is: a picture, a name of two lines and the day. Every card has this
+// height, and so has what stands in for them while the storage is read, so that nothing below moves.
+private const val RECENT_CARD = 166f
 
 /** A square with the kind's icon on its colour, as rows and cards show a file. */
 private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
@@ -160,7 +166,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             sectionTitle("Recent files", "recent-all") { model.openRecent() }
             val recent = model.recent(8)
             if (model.index == null) {
-                text("Looking through the storage...") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+                // Cards of the size the recent files have, so that the categories below stay where they are.
+                div {
+                    id("recent-loading"); row(); gap(10.px); px(16.px); py(4.px); overflowHidden()
+                    role(Role.Image); label("Looking through the storage")
+                    repeat(3) { loadingBlock { w(132.px); h(RECENT_CARD.px); drop(16f) } }
+                }
             } else if (recent.isEmpty()) {
                 text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
             } else {
@@ -199,14 +210,14 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.recentCard(item: FileItem) = div {
         val palette = theme.palette
-        id("recent-${item.path}"); col(); gap(8.px); w(132.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+        id("recent-${item.path}"); col(); gap(8.px); w(132.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
         active { opacity(0.7f) }
         onClick { model.tap(item) }
         val preview = model.preview(item)
         if (preview != null) {
             // A picture or a video shows itself, wide, as in Samsung's recent files.
             div {
-                h(84.px); relative(); mx((-4).px); mt((-4).px); drop(10f); bg(iconOf(item.kind).second.withAlpha(0.16f))
+                h(84.px); flexNone(); relative(); mx((-4).px); mt((-4).px); drop(10f); bg(iconOf(item.kind).second.withAlpha(0.16f))
                 img(preview) { absolute(); inset(0.px); fit(ObjectFit.Cover); drop(10f) }
                 if (item.kind == FileKind.Video) {
                     div {
@@ -221,7 +232,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         } else {
             kindTile(item.kind, 40f)
         }
-        text(item.name) { size(13.px); maxLines(2) }
+        // The name takes what is left, so that the day is at the card's foot: in one line across the cards,
+        // whatever stands above it.
+        div {
+            col(); flex1(); minH(0.px)
+            text(item.name) { size(13.px); maxLines(2) }
+        }
         text(whenText(item.modified)) { size(11.px); color(palette.textMuted) }
     }
 
@@ -437,10 +453,23 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val palette = theme.palette
         val items = model.itemsOf(screen)
         when {
-            items == null -> div {
-                col(); flex1(); center()
-                text("Reading...") { color(palette.textMuted) }
+            // What is being read has the place of its rows or tiles already.
+            items == null && model.grid -> div {
+                id("loading"); col(); flexNone()
+                role(Role.Image); label("Reading")
+                repeat(2) {
+                    div {
+                        row(); gap(8.px); px(12.px); pb(8.px)
+                        repeat(GRID_COLUMNS) {
+                            div {
+                                col(); itemsCenter(); flex1(); minW(0.px); p(6.px)
+                                loadingBlock { size(GRID_TILE.px); drop(GRID_TILE * 0.3f) }
+                            }
+                        }
+                    }
+                }
             }
+            items == null -> loadingRows("Reading", rows = 6, lead = 40.px) { gap(12.px); mx(8.px); px(12.px); h(64.px) }
             items.isEmpty() -> div {
                 col(); flex1(); center(); px(32.px)
                 text(empty) { color(palette.textMuted); textCenter() }

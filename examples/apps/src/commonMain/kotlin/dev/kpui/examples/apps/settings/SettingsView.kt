@@ -720,7 +720,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             false -> note("notifications-off", "The kpui apps may not show notifications.", "Allow notifications") {
                 model.allow(PermissionGroup.Notifications)
             }
-            true -> note("notifications-on", "The kpui apps may show notifications. How each kind sounds is set in Android's page for it.")
+            // Allowed is the rule and needs no sentence; each kind's row leads to Android's page for it.
+            true -> {}
             null -> {}
         }
         if (state.channels.isEmpty()) return
@@ -741,9 +742,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         card {
             for ((group, state) in model.permissions) {
                 val back = group in model.givenBack
+                // Allowed is the rule, and "Give back" says it: only what is not allowed gets the words.
                 val detail = when {
                     back -> "Given back at the next start"
-                    state == PermissionState.Granted -> "Allowed · ${group.detail}"
+                    state == PermissionState.Granted -> group.detail
                     else -> "Not allowed · ${group.detail}"
                 }
                 listRow("permission-${group.name}", group.title, detail, onTap = null) {
@@ -1060,10 +1062,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.everything() {
-        val palette = theme.palette
-        text("Changed here where Android lets an app; an arrow opens Android's own settings.") {
-            px(24.px); pt(4.px); size(13.px); color(palette.textMuted)
-        }
         for (group in SettingsGroup.entries) {
             if (group == SettingsGroup.Apps) continue
             heading(group.title)
