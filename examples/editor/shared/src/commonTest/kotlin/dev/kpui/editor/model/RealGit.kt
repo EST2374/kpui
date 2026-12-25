@@ -153,6 +153,68 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     checkRebase(git, fs, root, ::run)
     checkRemoteBranches(git, root, ::run)
     checkStash(git, fs, root, ::run)
+    checkRewrite(git, fs, root, ::run)
+}
+
+// The last commits in another order, with other messages, several in one, and without one.
+private suspend fun checkRewrite(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    run("git checkout -q -f --orphan anew && git rm -r -q -f --cached . && git clean -q -f -d && git config user.email 'me@example.org'")
+    for (name in listOf("a", "b", "c", "d")) run("echo $name > $name.txt && git add . && git commit -q -m '$name' -m 'Why $name'")
+    suspend fun plan(count: Int) = RewritePlan(git.log(root, count))
+    suspend fun RewritePlan.go() = git.rewrite(root, onto, steps)
+    suspend fun said() = git.log(root, 9).map { it.message }
+    val first = git.log(root, 9).last().id
+
+    // What is after a dollar sign, a quote or a hash is only text.
+    val odd = "Say \"b\" 'n' \$HOME `id` ü\n\n# no comment\n\\n"
+    assertNull(plan(3).say(2, odd).move(0, 1).go())
+    assertEquals(listOf("c\n\nWhy c", "d\n\nWhy d", odd, "a\n\nWhy a"), said())
+    assertEquals(first, git.log(root, 9).last().id, "what is older stays")
+    assertEquals(emptyMap(), git.files(root)!!.changes)
+
+    // Three in one, the last of them past one that goes away.
+    run("echo e > e.txt && git add . && git commit -q -m e && echo f > f.txt && git add . && git commit -q -m f")
+    assertNull(plan(5).decide(1, CommitFate.LeaveOut).decide(0, CommitFate.Join).decide(2, CommitFate.Join).go())
+    assertEquals(listOf("d\n\nWhy d\n\nc\n\nWhy c\n\nf", odd, "a\n\nWhy a"), said())
+    assertEquals(listOf("c.txt", "d.txt", "f.txt"), git.changes(root, git.log(root, 1).single()).map { PathText.name(it.path) }.sorted())
+    run("test ! -e e.txt")
+
+    // The very first one too, which has none before it.
+    assertNull(plan(3).decide(1, CommitFate.Join).say(2, "The first").go())
+    assertEquals(listOf("d\n\nWhy d\n\nc\n\nWhy c\n\nf", "The first"), said())
+
+    // Two that changed the same line do not change places by themselves, and the message is still there at the end.
+    run("printf '1\\n' > L.txt && git add . && git commit -q -m one && printf '2\\n' > L.txt && git commit -q -a -m two && printf '3\\n' > L.txt && git commit -q -a -m three")
+    val stopped = plan(2).move(0, 1).say(0, "Two, later").say(1, "Three, first")
+    assertEquals(true, stopped.go()?.contains("L.txt"))
+    assertEquals(listOf(1, 2), git.files(root)!!.rebasing.let { listOf(it?.step, it?.count) }, "the messages are no steps")
+    fs.write("$root/L.txt", "3\n")
+    assertEquals(true, git.continueRebase(root, emptyList(), git.files(root)!!)?.contains("L.txt"))
+    assertEquals(listOf(2, 2), git.files(root)!!.rebasing.let { listOf(it?.step, it?.count) })
+    fs.write("$root/L.txt", "2\n")
+    assertNull(git.continueRebase(root, emptyList(), git.files(root)!!))
+    assertEquals(listOf("Two, later", "Three, first", "one"), said().take(3))
+    // One that has nothing left once it is solved is gone, and its message with it.
+    assertEquals(true, plan(2).move(0, 1).say(0, "Three again").say(1, "Two again").go()?.contains("L.txt"))
+    fs.write("$root/L.txt", "1\n")
+    assertNull(git.continueRebase(root, emptyList(), git.files(root)!!))
+    assertEquals(listOf("Three again", "one"), said().take(2))
+
+    // What was looked at has to be what is there, and nothing is lost in a merge or in a changed file.
+    val old = plan(1).say(0, "Late")
+    run("git commit -q --allow-empty -m later")
+    assertEquals(true, old.go()?.contains("other commits"))
+    assertEquals(1, git.log(root, 1, search = "later").size)
+    run("echo mine >> a.txt")
+    assertEquals(true, plan(1).say(0, "Dirty").go()?.contains("unstaged"))
+    run("git checkout -q -- a.txt && git checkout -q -b aside HEAD~1 && git commit -q --allow-empty -m aside && git checkout -q anew && git merge -q --no-edit aside")
+    val merge = git.log(root, 1).single()
+    assertEquals(true, git.rewrite(root, merge.parents[0], git.log(root, 9).filter { it.id == merge.id || it.subject == "aside" }.map { RewriteStep(it.id) })?.contains("merge"))
+    assertNull(git.files(root)!!.rebasing)
+
+    // What a remote has is known by what was fetched.
+    run("git reset -q --hard HEAD~1 && rm -rf .git/away && git init -q --bare .git/away && git remote add away .git/away && git push -q away HEAD~1:refs/heads/x && git fetch -q away")
+    assertEquals(1, git.unpushed(root))
 }
 
 // A rebase that goes through, one that stops twice, one that is given up; and the push after it.

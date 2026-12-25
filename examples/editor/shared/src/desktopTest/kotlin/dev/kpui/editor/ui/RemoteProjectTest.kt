@@ -7,6 +7,8 @@ import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.RewritePlan
+import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.lsp.ContentLengthFraming
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
@@ -136,8 +138,10 @@ class RemoteProjectTest {
         assertTrue(far.commits)
         assertEquals(1 to "origin", answer { far.files(root) }!!.let { it.ahead to it.remote })
         val status = answer { near.files(root) }!!
-        // Each question gets the same answer from both.
-        fun <T> same(what: String, ask: suspend (Git) -> T): T = answer { ask(near) }.also { assertEquals(it, answer { ask(far) }, what) }
+        // Each question gets the same answer from both. A commit made just now is a second older when the second one is asked.
+        val age = Regex("\\d+ seconds? ago")
+        fun <T> same(what: String, ask: suspend (Git) -> T): T =
+            answer { ask(near) }.also { assertEquals(it.toString().replace(age, "now"), answer { ask(far) }.toString().replace(age, "now"), what) }
         same("status") { it.status(root) }
         same("files") { it.files(root) }
         same("committed") { it.committed(app, status) }
@@ -201,6 +205,17 @@ class RemoteProjectTest {
         assertEquals("half\n" to true, File(app).readText() to File(root, "Half.kt").exists())
         assertEquals("The stash is not there any more", answer { far.dropStash(root, away) })
         run("git checkout -q -- . && rm Half.kt")
+        // The last commit gets another message.
+        val last = same("the last ones") { it.log(root, 2) }
+        val unpushed = same("what is not pushed") { it.unpushed(root) }
+        assertTrue(unpushed > 0)
+        assertFailsWith<LspException> { answer { far.rewrite(root, last[1].id, listOf(RewriteStep("--root"))) } }
+        assertFailsWith<LspException> { answer { far.rewrite(root, "--exec=x", listOf(RewriteStep(last[0].id))) } }
+        val plan = RewritePlan(last).say(0, "b, said from the phone")
+        assertNull(answer { far.rewrite(root, plan.onto, plan.steps) })
+        assertEquals(listOf("b, said from the phone", last[1].subject), same("the new ones") { it.log(root, 2) }.map { it.subject })
+        assertEquals("There are other commits now. Look at them again.", answer { far.rewrite(root, plan.onto, plan.steps) })
+        run("git reset -q --hard ${last[0].id}")
         // A rebase the same way, commit by commit.
         assertEquals(3, same("replaced commits") { it.replacedBy(root, GitBranch("side")) })
         val before = answer { far.files(root) }!!

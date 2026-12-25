@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.ChangedLine
+import dev.kpui.editor.model.CommitFate
 import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
@@ -17,6 +18,7 @@ import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
@@ -91,7 +93,7 @@ class GitCommandsTest {
         val asked = ArrayList<String>()
 
         // More than one page of them.
-        val story = listOf(
+        var story = listOf(
             GitCommit("a1b2c3d4e5", listOf("b1", "b2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
             GitCommit("b1c2d3e4f5", listOf("c1"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
             GitCommit("c1d2e3f4a5", listOf("d1"), "Jon", "3 days ago", listOf("main", "v1.2"), "Name the items of the cart"),
@@ -100,6 +102,25 @@ class GitCommandsTest {
         override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
             story.filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
                 .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
+
+        var own = 2
+        var rewritten: Pair<String?, List<RewriteStep>>? = null
+
+        override suspend fun unpushed(root: String): Int = own
+
+        // The commit that is moved does not fit in its new place.
+        override suspend fun rewrite(root: String, onto: String?, steps: List<RewriteStep>): String? {
+            against?.let { return it }
+            rewritten = onto to steps
+            if (steps.first().id == "e2") {
+                beforeMerge = disk.contents.getValue(cart)
+                stopAt(1)
+                return "error: could not apply e2"
+            }
+            status = status.copy(commit = "f1")
+            story = listOf(GitCommit("f1", story.last().parents, "Mina", "now", subject = "Made anew"))
+            return null
+        }
 
         // The method that the open file changed is Mina's, the rest Jon's.
         override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
@@ -954,6 +975,96 @@ class GitCommandsTest {
         assertTrue(window.find { it.key == "beforeConflict" }.isEmpty())
     }
 
+    // Three commits that follow each other, on one that a merge made.
+    private fun lately() {
+        git.story = listOf(
+            GitCommit("e3", listOf("e2"), "Mina", "2 minutes ago", subject = "Fix a typo"),
+            GitCommit("e2", listOf("e1"), "Mina", "1 hour ago", subject = "Round the total", body = "To whole cents."),
+            GitCommit("e1", listOf("a1"), "Mina", "2 hours ago", subject = "Take the discount off the totl"),
+            GitCommit("a1", listOf("b1", "b2"), "Jon", "3 hours ago", subject = "Merge the coupons"),
+            GitCommit("b1", listOf("c1"), "Jon", "3 days ago", subject = "Name the items of the cart"),
+        )
+        git.status = git.status.copy(commit = "e3")
+    }
+
+    private fun edit(ide: IdeView, window: HeadlessWindow, subject: String): CommitRewriter {
+        ide.openLog()
+        until(window, "the commits") { window.shows(subject) }
+        window.clickText(subject)
+        until(window, "the commit") { window.find { it.key == "editCommits" }.isNotEmpty() }
+        window.click("editCommits")
+        until(window, "the dialog") { ide.rewriter?.busy == false }
+        return ide.rewriter!!
+    }
+
+    @Test
+    fun makesTheLastCommitsAnew() {
+        lately()
+        val (ide, window) = open(commit = false)
+        val tool = edit(ide, window, "Take the discount off the totl")
+        assertEquals(listOf("e3", "e2", "e1") to 2, tool.plan!!.commits.map { it.id } to tool.selected)
+        tool.rewrite()
+        assertTrue(tool.isOpen && !tool.busy, "nothing is changed yet")
+        tool.say("Take the discount off the total")
+        window.renderFrame()
+        assertTrue(window.shows("1 of these commits is pushed already."))
+        // The keys go through the list, and move with Alt.
+        window.press(Keys.Up)
+        window.press(Keys.Up)
+        assertEquals(0, tool.selected)
+        window.window.keyDown(Keys.Down, Modifiers(alt = true))
+        window.renderFrame()
+        assertEquals(listOf("e2", "e3", "e1") to 1, tool.plan!!.commits.map { it.id } to tool.selected)
+        window.click("rewriteJoin")
+        assertTrue(window.shows("The message of the 2 commits together"))
+        assertEquals("Take the discount off the total\n\nFix a typo", tool.plan!!.messageOf(1))
+        tool.say("Take the discount off the total")
+        window.window.keyDown(Keys.Up)
+        window.renderFrame()
+        window.click("rewriteLeaveOut")
+        assertTrue(window.shows("left out") && window.shows("What the commit changed is taken back."))
+        window.click("rewriteYes")
+        until(window, "the end") { !tool.isOpen }
+        assertEquals("a1" to listOf(RewriteStep("e1", message = "Take the discount off the total"), RewriteStep("e3", CommitFate.Join), RewriteStep("e2", CommitFate.LeaveOut)), git.rewritten)
+        until(window, "the log") { window.shows("Made anew") }
+    }
+
+    @Test
+    fun saysWhyCommitsCannotBeMadeAnew() {
+        lately()
+        val (ide, window) = open(commit = false)
+        val tool = edit(ide, window, "Name the items of the cart")
+        assertTrue(window.shows("A merge was made after this commit. Only what came after that can be changed."))
+        window.click("rewriteCancel")
+        window.clickText("Merge the coupons")
+        pass(window, 300)
+        assertTrue(window.find { it.key == "editCommits" }.isEmpty(), "not for a merge")
+        // What Git has against it is said, and nothing of the plan is lost.
+        edit(ide, window, "Fix a typo")
+        tool.say(" ")
+        window.renderFrame()
+        assertTrue(window.shows("A commit needs a message"))
+        window.click("rewriteYes")
+        assertFalse(tool.busy)
+        tool.say("Fix a word")
+        git.against = "error: You have unstaged changes."
+        window.renderFrame()
+        window.click("rewriteYes")
+        until(window, "what Git says") { window.shows("error: You have unstaged changes.") }
+        assertTrue(tool.isOpen && tool.plan!!.messageOf(0) == "Fix a word")
+        git.against = null
+        tool.close()
+        // One that stops goes on where the commits of a rebase are made.
+        edit(ide, window, "Round the total")
+        tool.toggle(CommitFate.LeaveOut)
+        window.renderFrame()
+        window.click("rewriteYes")
+        until(window, "the stop") { !tool.isOpen && ide.commitOpen && window.shows("Rebase, commit 1 of 3") }
+        git.status = git.status.copy(commit = "e3")
+        ide.editCommits(git.story[0])
+        until(window, "why not") { window.shows("A rebase waits for its next commit") }
+    }
+
     @Test
     fun showsTheCommitsAndWhatTheyChanged() {
         val (ide, window) = open(commit = false)
@@ -1482,6 +1593,34 @@ class GitCommandsTest {
             settle(window)
             window.screenshot(File(out, "git-phone-before-$name.png"))
             runBlocking { git.abortMerge(root) }
+        }
+    }
+
+    @Test
+    fun picturesOfCommitsMadeAnew() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) for (phone in listOf(false, true)) {
+            host?.dispose()
+            lately()
+            git.story = listOf(GitCommit("e5", listOf("e4"), "Mina", "now", subject = "Show the coupons in the list"), GitCommit("e4", listOf("e3"), "Mina", "now", subject = "Try another colour")) + git.story
+            git.status = git.status.copy(commit = "e5")
+            git.own = 4
+            val ide = IdeView(GitDisk(), root)
+            ide.mainMenu = !phone
+            val window = HeadlessWindow(if (phone) 412 else 1200, if (phone) 892 else 760, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            until(window, "Git") { ide.gitStatus != null }
+            val tool = edit(ide, window, "Take the discount off the totl")
+            tool.say("Take the discount off the total")
+            tool.select(1)
+            tool.toggle(CommitFate.LeaveOut)
+            tool.select(2)
+            tool.move(1)
+            tool.toggle(CommitFate.Join)
+            pass(window, 600)
+            window.window.mouseMove(5f, 5f)
+            pass(window, 600)
+            window.screenshot(File(out, "${if (phone) "git-phone-" else ""}rewrite-$name.png"))
         }
     }
 

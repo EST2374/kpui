@@ -113,6 +113,18 @@ interface Git {
     suspend fun abortRebase(root: String): String? =
         throw UnsupportedOperationException("Nothing can be rebased here")
 
+    /** How many of the last commits are on no remote yet, as far as was fetched. */
+    suspend fun unpushed(root: String): Int = 0
+
+    /**
+     * Makes the commits after [onto] anew (after none, where that is `null`), as [steps] say it, the
+     * first one first; a [RewritePlan] knows both. All of them have to be named, and none of them may
+     * be a merge. Returns what Git said against it, or `null`; one that is in conflict in its new place
+     * waits as in [rebase].
+     */
+    suspend fun rewrite(root: String, onto: String?, steps: List<RewriteStep>): String? =
+        throw UnsupportedOperationException("Commits cannot be made anew here")
+
     /** Gives [branch], one that is here, the name [name]; what it is pushed to keeps its own. Returns what Git said against it, or `null`. */
     suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         throw UnsupportedOperationException("Branches cannot be renamed here")
@@ -234,6 +246,9 @@ data class GitCommit(
 ) {
     /** The start of [id] that is enough to tell it from others. */
     val shortId: String get() = id.take(8)
+
+    /** All that it says. */
+    val message: String get() = if (body.isEmpty()) subject else subject + "\n\n" + body
 }
 
 /**
@@ -435,15 +450,19 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
             suspend fun said(name: String): String? = read(PathText.child(PathText.child(status.folder, folder), name))?.trim()
             val head = said("head-name") ?: continue
             val onto = said("onto").orEmpty()
+            // What gives a commit its new message is a step of its own to Git, but none to people.
+            val list = said("done")?.let { done -> steps(done) to steps(done) + steps(said("git-rebase-todo").orEmpty()) }
             val name = git(root, "for-each-ref", "--points-at=$onto", "--format=%(refname)", "refs/heads", "refs/remotes")?.lines()?.firstOrNull { it.isNotEmpty() }
             return status.copy(
                 // "detached HEAD" where it had no name before either.
                 branch = if (head.startsWith(HEADS)) head.removePrefix(HEADS) else status.branch,
-                rebasing = GitRebase(name?.removePrefix(HEADS)?.removePrefix(REMOTES) ?: onto.take(8), said(step)?.toIntOrNull() ?: 1, said(count)?.toIntOrNull() ?: 1),
+                rebasing = GitRebase(name?.removePrefix(HEADS)?.removePrefix(REMOTES) ?: onto.take(8), list?.first ?: said(step)?.toIntOrNull() ?: 1, list?.second ?: said(count)?.toIntOrNull() ?: 1),
             )
         }
         return status
     }
+
+    private fun steps(list: String): Int = list.lines().count { it.isNotBlank() && !it.startsWith('#') && !it.startsWith("exec ") && !it.startsWith("drop ") }
 
     override suspend fun committed(path: String, status: GitStatus): String? {
         val name = status.renamedFrom[path] ?: ("./" + PathText.name(path))
@@ -607,6 +626,49 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     }
 
     override suspend fun abortRebase(root: String): String? = refusal(root, "rebase", "--abort")
+
+    override suspend fun unpushed(root: String): Int = git(root, "rev-list", "--count", "HEAD", "--not", "--remotes")?.trim()?.toIntOrNull() ?: 0
+
+    override suspend fun rewrite(root: String, onto: String?, steps: List<RewriteStep>): String? {
+        // Each commit with its parents. What was chosen is from a moment ago, and what is not named in the
+        // list that Git gets would be lost.
+        val there = git(root, "rev-list", "--parents", if (onto == null) "HEAD" else "$onto..HEAD", "--").orEmpty().lines().filter { it.isNotEmpty() }.map { it.split(' ') }
+        if (there.size != steps.size || there.mapTo(HashSet()) { it[0] } != steps.mapTo(HashSet()) { it.id }) return "There are other commits now. Look at them again."
+        if (there.any { it.size > 2 }) return "A merge cannot be made anew"
+        if (there.last().getOrNull(1) != onto) return "These commits do not follow each other"
+        val todo = StringBuilder()
+        // The message for the commit that the list is at: it comes when all that goes into it is there.
+        var wording: String? = null
+        var begun = false
+        for (step in steps) {
+            if (step.fate == CommitFate.Keep) {
+                wording?.let { todo.append(it) }
+                val lines = step.message?.let { reworded(root, it, isFirst = onto == null && !begun) ?: return "The new message could not be kept" }
+                lines?.let { todo.append(it.first) }
+                wording = lines?.second
+            }
+            todo.append(if (step.fate == CommitFate.LeaveOut) "drop " else if (step.fate == CommitFate.Join && begun) "fixup " else "pick ").append(step.id).append('\n')
+            if (step.fate != CommitFate.LeaveOut) begun = true
+        }
+        wording?.let { todo.append(it) }
+        return refusal(
+            root, "rebase", "--interactive", "--quiet", "--no-autostash", "--no-autosquash", "--no-rebase-merges", "--empty=keep", onto ?: "--root",
+            // Git runs an "editor" on its list, with a shell; this one writes ours in its place.
+            environment = NO_EDITOR + mapOf("GIT_SEQUENCE_EDITOR" to "write() { printf %s \"\$KPUI_REBASE\" > \"\$1\"; }; write", "KPUI_REBASE" to todo.toString()),
+        )
+    }
+
+    // The lines of Git's list around a commit that gets the message [text]. They have to be right also when the
+    // rebase stops between them and goes on from a terminal, so the text waits in the repository. Where the
+    // commit was solved away meanwhile, the one before it is the last, and is to keep its own.
+    private suspend fun reworded(root: String, text: String, isFirst: Boolean): Pair<String, String>? {
+        val said = git(root, "hash-object", "-w", "--stdin", input = text.trim() + "\n")?.trim() ?: return null
+        val change = "git cat-file blob $said | git commit --amend --quiet --no-verify --cleanup=whitespace --file=-"
+        // Nothing is before the first commit of all.
+        if (isFirst) return "" to "exec $change\n"
+        val place = "\"\$(git rev-parse --git-path rebase-merge/kpui-before)\""
+        return "exec git rev-parse HEAD > $place\n" to "exec if test \"\$(git rev-parse HEAD^)\" = \"\$(cat $place)\"; then $change; fi\n"
+    }
 
     override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         refusal(root, "branch", "--move", "--", branch.name, name)
@@ -810,7 +872,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     // Runs a command that changes something; what it says when it fails, else null.
     private suspend fun refusal(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? {
         val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, input = input, environment = environment)) ?: return "The git program could not be started"
-        return if (answer.succeeded) null else answer.printed.trim()
+        return if (answer.succeeded) null else answer.printed.lineSequence().filterNot { OWN_STEP in it }.joinToString("\n").trim()
             // Git sets the files it lists in with a tab, which a text on the screen has no glyph for.
             .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }
     }
@@ -822,6 +884,9 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
         // The messages of the commits stay as they are: nobody could write in an editor that Git opens.
         private val NO_EDITOR = mapOf("GIT_EDITOR" to "true", "GIT_SEQUENCE_EDITOR" to "true")
+
+        // What Git says before it runs a line of [reworded], which nobody has asked about.
+        private const val OWN_STEP = "Executing: "
 
         // Id, parents, author, age, names, subject, body.
         private const val LOG_FORMAT = "--format=%H%x00%P%x00%an%x00%ar%x00%D%x00%s%x00%b%x00"

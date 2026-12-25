@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.remote
 
+import dev.kpui.editor.model.CommitFate
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
@@ -10,6 +11,7 @@ import dev.kpui.editor.model.GitRebase
 import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.asBoolean
 import dev.kpui.editor.model.lsp.asInt
@@ -77,6 +79,14 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 // The files that were looked at are those of one commit, and it takes all of them.
                 if (status.rebasing?.step != params["step"].asInt()) return "The rebase went on or ended on the computer meanwhile. Look at the files again."
                 git.continueRebase(root, paths, status)
+            }
+            "gitUnpushed" -> git.unpushed(root)
+            "gitRewrite" -> {
+                val steps = params["steps"].asList().orEmpty().map { step ->
+                    val fate = CommitFate.entries.firstOrNull { it.name == step["fate"].asString() } ?: throw invalid("Unknown fate")
+                    RewriteStep(id(step["id"]), fate, step["message"].asString())
+                }
+                git.rewrite(root, params["onto"]?.let { id(it) }, steps)
             }
             "gitStash" -> {
                 val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
@@ -188,6 +198,12 @@ internal class RemoteGit(
 
     override suspend fun abortRebase(root: String): String? = change("gitAbortRebase", mapOf("path" to root))
 
+    override suspend fun unpushed(root: String): Int = request("gitUnpushed", mapOf("path" to root)).asInt() ?: 0
+
+    override suspend fun rewrite(root: String, onto: String?, steps: List<RewriteStep>): String? = change(
+        "gitRewrite", mapOf("path" to root, "onto" to onto, "steps" to steps.map { mapOf("id" to it.id, "fate" to it.fate.name, "message" to it.message) }),
+    )
+
     override suspend fun renameBranch(root: String, branch: GitBranch, name: String): String? =
         change("gitRenameBranch", named(root, branch) + ("to" to name))
 
@@ -233,7 +249,11 @@ internal class RemoteGit(
     private suspend fun change(method: String, params: Map<String, Any?>): String? = try {
         once(method, params).asString()
     } catch (failure: LspException) {
-        if (failure.code == LspException.CONNECTION_CLOSED) "The connection to the computer was lost before it answered. Look whether it was done." else throw failure
+        when (failure.code) {
+            LspException.CONNECTION_CLOSED -> "The connection to the computer was lost before it answered. Look whether it was done."
+            LspException.METHOD_NOT_FOUND -> "The editor on the computer is an older one, which cannot do that"
+            else -> throw failure
+        }
     }
 }
 

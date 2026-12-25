@@ -623,6 +623,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 focusCode()
             }
             it.onClose = { hideLog() }
+            it.onRewrite = { commit -> editCommits(commit) }
             log = it
         }
         if (onPhone) closeCommit()
@@ -664,6 +665,22 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         paletteOpen = false
         picker.open()
+    }
+
+    /** The last commits while they are made anew, from the first time that is asked for. */
+    var rewriter: CommitRewriter? by state(null)
+        private set
+
+    /** Asks what is to become of the last commits, from [oldest] on: another message, another place, one with the one before, or none. */
+    fun editCommits(oldest: GitCommit) {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        val tool = rewriter ?: CommitRewriter(git, root).also {
+            it.save = { saved(editors.keys.toList()) }
+            it.onChanged = { otherFiles() }
+            it.onConflict = { openCommit() }
+            rewriter = it
+        }
+        tool.open(oldest)
     }
 
     // In a tab like a program's, but not one of [runs]: Shift+F10 is no key to push with.
@@ -1871,6 +1888,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             child(status)
             branches?.let { child(it) }
+            rewriter?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)
@@ -2026,6 +2044,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
             switcher(this)
             branches?.let { child(it) }
+            rewriter?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
             searchEverywhere(this)

@@ -3274,8 +3274,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     own commit has, though Git writes it as what comes in. Commits that are pushed already are
     asked about first; the push after it replaces what is there, only after a question and only
     where nobody else pushed since (`--force-with-lease --force-if-includes`). A branch on the
-    remote can be deleted there, always after a question. Not done: choosing, joining and
-    reordering commits (`rebase --interactive`). Pictures `branches-*`, `rebase-*`, `force-push-*`.
+    remote can be deleted there, always after a question. Pictures `branches-*`, `rebase-*`,
+    `force-push-*`.
   - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
     Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
     text goes from one place to the next and keeps mine, theirs or both of the one at the caret
@@ -3302,6 +3302,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     history" in the tree's menu and in the Git menu shows one file's commits, through its
     renames. Not done: the lines between the commits, other branches than the current one,
     taking a commit back. Pictures `log-*`.
+  - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
+    `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
+    another message, go into the one below, change its place or be left out. It says how many of them
+    are pushed already. Git does all of it in one go; a commit that does not fit in its new place
+    stops as in a rebase, and the new messages still come when it goes on, also from a terminal. Not
+    done: across a merge, splitting a commit. Pictures `rewrite-*`, `git-phone-rewrite-*`.
   - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
     column before the line numbers, which stay at their lines while something is typed; a line
     that no commit has yet is left empty. The commit's message shows under the pointer, and a

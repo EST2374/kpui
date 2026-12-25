@@ -320,6 +320,14 @@ class RemoteTest {
     }
 
     @Test
+    fun anOlderComputerSaysThatItCannotDoIt() = runTest {
+        val unknown: suspend (String, Map<String, Any?>) -> Any? = { method, _ -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method") }
+        val git = RemoteGit(commits = true, splits = true, unknown, unknown)
+        assertNull(git.beforeConflict("/work/app/A.kt"))
+        assertEquals("The editor on the computer is an older one, which cannot do that", git.rewrite("/work/app", null, emptyList()))
+    }
+
+    @Test
     fun theHostsGitAnswersThePhone() = runTest {
         val app = "/work/app/src/App.kt"
         // The project is a folder of a repository, whose own folder is outside it.

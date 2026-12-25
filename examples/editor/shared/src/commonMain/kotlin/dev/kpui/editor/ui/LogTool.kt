@@ -62,6 +62,9 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     /** Called to show a file in the editor. */
     internal var onOpen: (path: String) -> Unit = {}
 
+    /** Called to change the commits from the given one up to the last. */
+    internal var onRewrite: (GitCommit) -> Unit = {}
+
     /** Called to close the log. */
     internal var onClose: () -> Unit = {}
 
@@ -319,6 +322,11 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 div {
                     row(); itemsCenter(); gap(6.px); textColor(palette.textMuted)
                     text("${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); minW(0.px) }
+                    // Not a merge, whose two sides Git would have to put together once more.
+                    if (commit.parents.size < 2) button("Edit…", ButtonVariant.Ghost) {
+                        id("editCommits"); h(if (phone) 40.px else 22.px); textSize(12.px); shrink0(); keepFocus()
+                        tooltip("Change the message, join, move or leave out the commits from this one to the last"); onClick { onRewrite(commit) }
+                    }
                     button("Copy id", ButtonVariant.Ghost) { id("copyId"); h(if (phone) 40.px else 22.px); textSize(12.px); shrink0(); keepFocus(); onClick { it.window.clipboardText = commit.id } }
                 }
             }
