@@ -2287,7 +2287,7 @@ private fun appShots(shot: Shot) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
         shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -2331,6 +2331,41 @@ private fun appShots(shot: Shot) {
         editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
         editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
         editor.filterStrength(0.7f)
+    }
+    photo("photos-edit-draw") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        fun line(brush: dev.kpui.examples.apps.gallery.Brush, vararg at: Float) {
+            editor.brush = brush
+            editor.drawFrom(at[0], at[1])
+            for (i in 2 until at.size step 2) editor.drawTo(at[i], at[i + 1])
+            editor.endDrawing()
+        }
+        editor.thickness = 0.7f
+        line(dev.kpui.examples.apps.gallery.Brush.Mosaic, 0.08f, 0.55f, 0.35f, 0.55f)
+        editor.thickness = 0.3f
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        line(dev.kpui.examples.apps.gallery.Brush.Marker, 0.45f, 0.8f, 0.9f, 0.8f)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[0]
+        line(dev.kpui.examples.apps.gallery.Brush.Pen, *FloatArray(82) { i -> if (i % 2 == 0) 0.6f + 0.2f * kotlin.math.cos(i * 0.0785f) else 0.3f + 0.2f * kotlin.math.sin(i * 0.0785f) })
+    }
+    photo("photos-edit-text") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.renderFrame()
+        editor.addLabel("\uD83D\uDE0E", 0.18f)
+        editor.holdLabel()
+        editor.moveLabel(0.3f, -0.25f, last = true)
+        editor.labelColor(dev.kpui.examples.apps.gallery.INKS[4])
+        editor.select(-1)
+        editor.write("Christmas\n2026")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.pullLabel(50f, 20f, 50f, 8f, last = true)
     }
     photo("photos-viewer-details") { model, window ->
         model.openDetails()

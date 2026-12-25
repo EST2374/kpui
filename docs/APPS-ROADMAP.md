@@ -873,6 +873,15 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   that a saved copy looks like its preview (`aLargePictureLooksLikeItsPreview`), and the copy is
   coloured in the memory it already has. On a laptop's JVM each costs between 110 and 420 ms for
   12.6 megapixels. Nine cases more in `GalleryTest`, the screenshot `photos-edit-filters`.
+- Drawing, words and stickers (2026-12-25): "Draw" has a pen, a marker one sees through, a mosaic
+  for faces and number plates (it takes the mean of a block of the finished picture, so nothing
+  is left to read) and an eraser that takes a whole stroke; "Text" puts words, or one of twenty
+  emoji, on the photo, dragged with a finger, turned and sized by their corner, in nine inks and
+  on a coloured field. Marks are kept in fractions of the uncropped photo and turn, mirror and
+  lean with it, so a crop can still change after drawing; each stroke, move and word is one
+  "Undo". The letters come from the platform's own fonts (`MediaSource.write`), and are drawn
+  into the photo only when it is saved. `PhotoMarksTest`, the screenshots `photos-edit-draw` and
+  `photos-edit-text`. Left: in the browser there is no "Text" yet.
 - Left for later: changing the original (`createWriteRequest`), and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 

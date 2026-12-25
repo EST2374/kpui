@@ -79,7 +79,8 @@ const val MAX_TILT = 30f
  * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
  * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
  * (in the turned picture), then its [light] and colours changed, and last its [filter] laid over
- * it, as strong as [filterStrength] says (0 to 1). Straightening keeps the picture's size and enlarges it
+ * it, as strong as [filterStrength] says (0 to 1). Over that come the [strokes] and then the
+ * [labels], whose colours no filter changes. Straightening keeps the picture's size and enlarges it
  * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
  */
 data class PhotoEdit(
@@ -92,13 +93,18 @@ data class PhotoEdit(
     val filter: PhotoFilter? = null,
     val filterStrength: Float = 1f,
     val tilt: Float = 0f,
+    val strokes: List<Stroke> = emptyList(),
+    val labels: List<Label> = emptyList(),
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
-        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour
+        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks
 
     /** Whether the light or the colours change. */
     val hasColour: Boolean get() = light.isNotEmpty() || (filter != null && filterStrength > 0f)
+
+    /** Whether something is drawn or written on it. */
+    val hasMarks: Boolean get() = strokes.isNotEmpty() || labels.any { it.text.isNotBlank() }
 
     /** The value of [adjustment]. */
     fun value(adjustment: Adjustment): Float = light[adjustment] ?: 0f
@@ -110,18 +116,28 @@ data class PhotoEdit(
         return copy(light = if (v == 0f) light - adjustment else light + (adjustment to v))
     }
 
-    /** This edit without what it does to light and colours: what it is compared with. */
-    fun withoutColour(): PhotoEdit = copy(light = emptyMap(), filter = null, filterStrength = 1f)
+    /** Only its turn, its lean and its crop: the picture as it was, in the shape it has now. */
+    fun shapeOnly(): PhotoEdit = withoutMarks().copy(light = emptyMap(), filter = null, filterStrength = 1f)
+
+    /** This edit without what is drawn and written on it. */
+    fun withoutMarks(): PhotoEdit = if (strokes.isEmpty() && labels.isEmpty()) this else copy(strokes = emptyList(), labels = emptyList())
 
     /** Turned a quarter clockwise more; the crop and its aspect turn with the picture. */
     fun turned(): PhotoEdit {
         // The mirror comes after the turns, so what is seen in it turns the other way.
         val turns = if (mirrored) quarterTurns + 3 else quarterTurns + 1
-        return copy(quarterTurns = turns % 4, crop = crop.turnedClockwise(), aspect = aspect.turned)
+        return copy(quarterTurns = turns % 4, crop = crop.turnedClockwise(), aspect = aspect.turned,
+            strokes = strokes.map(Stroke::turnedClockwise), labels = labels.map(Label::turnedClockwise))
     }
 
     /** Mirrored left to right; the crop keeps the same part of the picture, which leans the other way now. */
-    fun flipped(): PhotoEdit = copy(mirrored = !mirrored, crop = crop.mirrored(), tilt = if (tilt == 0f) 0f else -tilt)
+    fun flipped(): PhotoEdit = copy(
+        mirrored = !mirrored,
+        crop = crop.mirrored(),
+        tilt = if (tilt == 0f) 0f else -tilt,
+        strokes = strokes.map(Stroke::mirrored),
+        labels = labels.map(Label::mirrored),
+    )
 
     /** Straightened by [degrees] clockwise, up to [MAX_TILT] to either side. */
     fun tilted(degrees: Float): PhotoEdit = copy(tilt = degrees.coerceIn(-MAX_TILT, MAX_TILT))
@@ -130,15 +146,38 @@ data class PhotoEdit(
     fun turnedSize(w: Int, h: Int): Pair<Int, Int> = if (quarterTurns % 2 == 1) h to w else w to h
 
     /**
-     * [source] with the turn and mirror, the crop when [cropped], and the colours. With
-     * [mayChangeSource] they may be written into it, which saves a large picture's memory.
+     * [source] with the turn and mirror, the crop when [cropped], the colours and what is drawn
+     * on it; labels only where [written] has their pictures, since words need a platform's fonts
+     * ([MediaSource.write]). With [mayChangeSource] the edits may be written into [source], which
+     * saves a large picture's memory.
      */
-    fun apply(source: Pixels, cropped: Boolean = true, mayChangeSource: Boolean = false): Pixels {
+    fun apply(
+        source: Pixels,
+        cropped: Boolean = true,
+        mayChangeSource: Boolean = false,
+        written: Map<LabelLook, Pixels> = emptyMap(),
+    ): Pixels {
         var out = turn(source, quarterTurns)
         if (mirrored) out = mirror(out)
         val kept = if (cropped) crop else CropBox()
         if (tilt != 0f) out = straighten(out, tilt, kept) else if (!kept.isWhole) out = cut(out, kept)
-        return LightPass(this).run(out, reused = mayChangeSource || out !== source, crop = if (cropped) CropBox() else crop)
+        out = LightPass(this).run(out, reused = mayChangeSource || out !== source, crop = if (cropped) CropBox() else crop)
+        val (w, h) = turnedSize(source.width, source.height)
+        return marked(out, w, h, cropped, mayChangeIt = mayChangeSource || out !== source, written)
+    }
+
+    /**
+     * [plain], this edit's picture without its marks, with them: [w] × [h] is the turned
+     * picture's size before cropping. A new picture unless [mayChangeIt].
+     */
+    internal fun marked(plain: Pixels, w: Int, h: Int, cropped: Boolean, mayChangeIt: Boolean, written: Map<LabelLook, Pixels>): Pixels {
+        if (strokes.isEmpty() && labels.none { it.look in written }) return plain
+        val out = if (mayChangeIt) plain else Pixels(plain.width, plain.height, plain.argb.copyOf())
+        val kept = if (cropped) crop else CropBox()
+        val painter = MarkPainter(out, kept.x0(w), kept.y0(h), w, h, tilt)
+        for (stroke in strokes) painter.stroke(stroke)
+        for (label in labels) written[label.look]?.let { painter.label(label, it) }
+        return out
     }
 
     /**

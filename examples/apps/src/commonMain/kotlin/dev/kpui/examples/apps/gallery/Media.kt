@@ -89,6 +89,16 @@ interface MediaSource {
      */
     suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = null
 
+    /**
+     * A picture of [look]'s words for the editor to lay over a photo: every line [lineHeight]
+     * pixels high, one under the other in the middle, clear around the letters, or `null` where
+     * this source has no fonts at hand ([canWrite]). Called on a background thread.
+     */
+    fun write(look: LabelLook, lineHeight: Int): Pixels? = null
+
+    /** Whether [write] works: the editor offers words and stickers only then. */
+    val canWrite: Boolean get() = false
+
     /** Whether [pixels] and [saveCopy] work: the editor is offered only then. */
     val canEdit: Boolean get() = false
 
@@ -244,6 +254,8 @@ class SampleMedia(
      * its [dev.kpui.VirtualClock]'s.
      */
     private val clock: () -> Long = realTime(),
+    /** Draws the editor's words; without it, it offers none. */
+    private val writer: ((LabelLook, Int) -> Pixels?)? = null,
 ) : MediaSource {
     override val need = Need(listOf(SamplePermissions.Photos), partly = listOf(SamplePermissions.SelectedPhotos))
 
@@ -347,6 +359,10 @@ class SampleMedia(
     }
 
     override fun image(pixels: Pixels): Image? = toImage?.invoke(pixels)
+
+    override fun write(look: LabelLook, lineHeight: Int): Pixels? = writer?.invoke(look, lineHeight)
+
+    override val canWrite: Boolean get() = writer != null
 
     override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
         val id = (items.maxOfOrNull { it.id } ?: 0L) + 1

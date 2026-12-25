@@ -3,7 +3,10 @@ package dev.kpui.examples.android
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -38,6 +41,7 @@ import dev.kpui.ImageRequest
 import dev.kpui.Subscription
 import dev.kpui.android.ContentImage
 import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.gallery.LabelLook
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
@@ -295,6 +299,36 @@ class AndroidMedia(
     override fun image(pixels: Pixels): Image {
         val bitmap = Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
         return Image(pixels.width, pixels.height, bitmap)
+    }
+
+    override val canWrite: Boolean get() = true
+
+    /** The editor's words in the phone's own font, which draws emoji too. */
+    override fun write(look: LabelLook, lineHeight: Int): Pixels? {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            textSize = lineHeight * 0.74f
+            typeface = Typeface.DEFAULT_BOLD
+            color = look.ink
+            textAlign = Paint.Align.CENTER
+        }
+        val lines = look.text.split('\n')
+        val beside = lineHeight * 0.3f
+        // A line longer than any photo is wide has no use for more pixels, and no bitmap holds it.
+        val width = (lines.maxOf(paint::measureText) + 2 * beside).toInt().coerceIn(1, 8192)
+        val height = lineHeight * lines.size
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (look.filled) {
+            val field = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.color }
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), beside, beside, field)
+        }
+        val metrics = paint.fontMetrics
+        val baseline = (lineHeight - metrics.ascent - metrics.descent) / 2f
+        for ((i, line) in lines.withIndex()) canvas.drawText(line, width / 2f, i * lineHeight + baseline, paint)
+        val argb = IntArray(width * height)
+        bitmap.getPixels(argb, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        return Pixels(width, height, argb)
     }
 
     /**

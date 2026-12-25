@@ -2,12 +2,21 @@ package dev.kpui.examples.apps.gallery
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.Point
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.withContext
 
-/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour. */
-enum class EditTool { Crop, Filters, Adjust }
+/** The editor's panels, as Samsung's has them: turn and crop, the filters, light and colour, drawing, words and stickers. */
+enum class EditTool { Crop, Filters, Adjust, Draw, Text }
 
 /** The smallest side a drag leaves the crop box, as a fraction of the picture's. */
 private const val MIN_CROP = 0.08f
@@ -66,7 +75,7 @@ class PhotoEditor(
     var filterPreviews: Map<PhotoFilter, Image> by state(emptyMap())
         private set
 
-    /** While `true`, [preview] is without the changes of light and colour, to compare. */
+    /** While `true`, [preview] is the picture as it was, in the shape it has now, to compare. */
     var comparing: Boolean by state(false)
         private set
 
@@ -102,6 +111,11 @@ class PhotoEditor(
     // What [balance] last set, while the sliders still say so.
     private var balance: Map<Adjustment, Float>? = null
     private var rendering = false
+
+    // The preview before anything is drawn on it, and what it was made of.
+    private var coloured: Pixels? = null
+    private var colouredOf: PhotoEdit? = null
+    private var colouredCropped = false
     private var renderAgain = false
 
     init {
@@ -192,7 +206,7 @@ class PhotoEditor(
         if (balanced) return change(edit.copy(light = emptyMap()))
         val from = small ?: return
         launch {
-            val wanted = edit.withoutColour()
+            val wanted = edit.shapeOnly()
             val light = withContext(work) { balancedLight(wanted.apply(from)) }
             balance = light
             change(edit.copy(light = light))
@@ -207,9 +221,9 @@ class PhotoEditor(
     /** How much of the filter shows, 0 to 1; the steps of one drag of the slider undo together. */
     fun filterStrength(strength: Float) = slideTo(edit.copy(filterStrength = strength.coerceIn(0f, 1f)), STRENGTH)
 
-    /** Shows the picture without the changes of light and colour while [on], as a finger rests on it. */
+    /** Shows the picture as it was while [on], as a finger rests on it. */
     fun compare(on: Boolean) {
-        if (on == comparing || (on && !edit.hasColour)) return
+        if (on == comparing || (on && !edit.hasColour && !edit.hasMarks)) return
         comparing = on
         render()
     }
@@ -218,11 +232,328 @@ class PhotoEditor(
         if (next == edit) return
         if (dragging == slider) {
             edit = next
+            writeLabels()
             render()
         } else {
             change(next)
             dragging = slider
         }
+    }
+
+    // Where the picture in the editor's stage is in the turned one: what every touch goes through.
+
+    private fun turned(): Pair<Int, Int> = base?.let { edit.turnedSize(it.width, it.height) } ?: (1 to 1)
+
+    /** What [preview] shows of the turned picture. */
+    private val shown: CropBox get() = if (tool == EditTool.Crop) CropBox() else edit.crop
+
+    /**
+     * The fractions of the turned picture that [Stroke]s and [Label]s count in, for the point
+     * ([x], [y]) in fractions of the preview.
+     */
+    fun inPicture(x: Float, y: Float): Point {
+        val (w, h) = turned()
+        val box = shown
+        val px = (box.left + x * box.width) * w
+        val py = (box.top + y * box.height) * h
+        val leaning = Leaning(w.toFloat(), h.toFloat(), edit.tilt)
+        return Point(leaning.backX(px, py) / w, leaning.backY(px, py) / h)
+    }
+
+    /** The other way around: where in the preview, in its fractions, a point of the turned picture shows. */
+    fun inPreview(x: Float, y: Float): Point {
+        val (w, h) = turned()
+        val box = shown
+        val leaning = Leaning(w.toFloat(), h.toFloat(), edit.tilt)
+        return Point(
+            (leaning.x(x * w, y * h) / w - box.left) / box.width,
+            (leaning.y(x * w, y * h) / h - box.top) / box.height,
+        )
+    }
+
+    /** How long, in fractions of the preview's width, a length in fractions of the longest side shows. */
+    fun lengthInPreview(length: Float): Float {
+        val (w, h) = turned()
+        return length * max(w, h) * Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale / (shown.width * w)
+    }
+
+    // Drawing.
+
+    /** What a finger draws with, how thick (0 to 1), and its colour. */
+    var brush: Brush by state(Brush.Pen)
+    var thickness: Float by state(0.3f)
+    var ink: Int by state(INKS[2])
+
+    /** The stroke under the finger, which the preview does not have yet. */
+    var drawing: Stroke? by state(null)
+        private set
+
+    /** The strokes that [preview] shows. */
+    private var previewStrokes: List<Stroke> by state(emptyList())
+
+    /** The strokes to draw over the preview: the finger's, and the last ones until the preview has them. */
+    val strokesOver: List<Stroke>
+        get() {
+            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } }
+            return drawing?.let { waiting + it } ?: waiting
+        }
+
+    /** How wide the brush draws, as a fraction of the picture's longest side. */
+    val brushWidth: Float
+        get() {
+            val thin = when (brush) {
+                Brush.Pen -> 0.003f
+                Brush.Marker -> 0.015f
+                Brush.Mosaic, Brush.Eraser -> 0.02f
+            }
+            return thin * (1f + thickness * thickness * 11f)
+        }
+
+    /** A finger went down at ([x], [y]) in fractions of the preview. */
+    fun drawFrom(x: Float, y: Float) {
+        val at = inPicture(x, y)
+        drawing = null
+        if (brush == Brush.Eraser) {
+            erasedAt = at
+            erase(at)
+        } else {
+            // In a part of the picture a brush keeps its size on the screen.
+            val width = brushWidth * max(shown.width, shown.height)
+            drawing = Stroke(brush, ink, width, floatArrayOf(at.x, at.y))
+        }
+    }
+
+    /** And moved to ([x], [y]). */
+    fun drawTo(x: Float, y: Float) {
+        val at = inPicture(x, y)
+        if (brush == Brush.Eraser) return erase(at)
+        val line = drawing ?: return
+        val n = line.points.size
+        // Closer together than anyone sees: a finger that rests would fill the stroke with them.
+        if (abs(line.points[n - 2] - at.x) + abs(line.points[n - 1] - at.y) < 0.0008f) return
+        val points = line.points.copyOf(n + 2)
+        points[n] = at.x
+        points[n + 1] = at.y
+        drawing = Stroke(line.brush, line.color, line.width, points)
+    }
+
+    /** The finger lifted: the stroke, or all that was erased with it, is one step. A cancelled one is none. */
+    fun endDrawing(cancelled: Boolean = false) {
+        val line = drawing
+        drawing = null
+        if (brush == Brush.Eraser) {
+            erasedAt = null
+            val start = dragStart ?: return
+            dragStart = null
+            if (cancelled) {
+                edit = start
+                render()
+            } else if (start != edit) {
+                record(start)
+            }
+            return
+        }
+        if (line != null && !cancelled) change(edit.copy(strokes = edit.strokes + line))
+    }
+
+    private var erasedAt: Point? = null
+
+    private fun erase(at: Point) {
+        val from = erasedAt ?: at
+        erasedAt = at
+        val (w, h) = turned()
+        val reach = brushWidth * max(w, h) / 2f
+        val left = edit.strokes.filterNot { it.touches(from.x * w, from.y * h, at.x * w, at.y * h, w.toFloat(), h.toFloat(), reach) }
+        if (left.size != edit.strokes.size) dragTo(edit.copy(strokes = left), last = false)
+    }
+
+    // Words and stickers.
+
+    /** Whether words can be laid over the picture here. */
+    val canWrite: Boolean get() = source.canWrite
+
+    /** Which of [PhotoEdit.labels] the text panel changes, or −1. */
+    var selected: Int by state(-1)
+        private set
+
+    /** The label the text panel changes. */
+    val selectedLabel: Label? get() = edit.labels.getOrNull(selected)
+
+    /** The labels' pictures, by what they look like. */
+    private var written: Map<LabelLook, WrittenLabel> by state(emptyMap())
+
+    // What was last shown for each label: a letter more has its picture a moment later, and the
+    // words must not blink until then.
+    private val lastWritten = HashMap<Int, WrittenLabel>()
+
+    /** The picture of the label at [index], or `null` until it is made. */
+    fun writtenLabel(index: Int): WrittenLabel? {
+        val label = edit.labels.getOrNull(index) ?: return null
+        if (label.text.isBlank()) return null
+        val made = written[label.look]
+        if (made != null) lastWritten[index] = made
+        return made ?: lastWritten[index]
+    }
+
+    /** Selects the label at [index] for the panel, or none with −1. */
+    fun select(index: Int) {
+        selected = if (index in edit.labels.indices) index else -1
+        dragging = null
+    }
+
+    /** Lays [text] over the middle of what is seen, selected, as high as [size] of the longest side. */
+    fun addLabel(text: String, size: Float = WORDS) {
+        val middle = inPicture(0.5f, 0.5f)
+        val box = shown
+        val label = Label(
+            text, labelInk, labelFilled, middle.x, middle.y,
+            size = size * max(box.width, box.height),
+            // Upright on a picture that was straightened, too.
+            angle = -edit.tilt,
+        )
+        change(edit.copy(labels = edit.labels + label))
+        select(edit.labels.lastIndex)
+        dragging = "text$selected"
+    }
+
+    /** The colour of the next label, and whether it stands on a field of it. */
+    var labelInk: Int by state(INKS[0])
+        private set
+    var labelFilled: Boolean by state(false)
+        private set
+
+    /** Writes [text] into the selected label, or into a new one; what is typed in one go is one step. */
+    fun write(text: String) {
+        val label = selectedLabel
+        if (label == null) {
+            if (text.isNotEmpty()) addLabel(text)
+        } else {
+            slideTo(with(label.copy(text = text)), "text$selected")
+        }
+    }
+
+    /** Gives the selected label and the next one [color]. */
+    fun labelColor(color: Int) {
+        labelInk = color
+        selectedLabel?.let { change(with(it.copy(color = color))) }
+    }
+
+    /** Puts the selected label and the next one on a field of their colour, or takes it away. */
+    fun labelField(filled: Boolean) {
+        labelFilled = filled
+        selectedLabel?.let { change(with(it.copy(filled = filled))) }
+    }
+
+    /** Takes the selected label off the picture. */
+    fun removeLabel() {
+        val index = selected
+        if (selectedLabel == null) return
+        // The ones after it move up a place, their pictures with them.
+        lastWritten.clear()
+        change(edit.copy(labels = edit.labels.filterIndexed { i, _ -> i != index }))
+        selected = -1
+    }
+
+    private fun with(label: Label): PhotoEdit =
+        edit.copy(labels = edit.labels.mapIndexed { i, old -> if (i == selected) label else old })
+
+    /** The label at ([x], [y]) in a preview [width] × [height] large, the topmost first, or −1. */
+    fun labelAt(x: Float, y: Float, width: Float, height: Float): Int {
+        for (i in edit.labels.indices.reversed()) {
+            val box = labelBox(i, width, height) ?: continue
+            val (dx, dy) = box.along(x, y)
+            // A finger is wider than a small word.
+            if (abs(dx) <= max(box.width / 2f, FINGER) && abs(dy) <= max(box.height / 2f, FINGER)) return i
+        }
+        return -1
+    }
+
+    /** Where the label at [index] is on a preview [width] × [height] large. */
+    fun labelBox(index: Int, width: Float, height: Float): LabelBox? {
+        val label = edit.labels.getOrNull(index) ?: return null
+        val picture = writtenLabel(index)
+        val at = inPreview(label.x, label.y)
+        val line = lengthInPreview(label.size) * width
+        val high = line * (picture?.lines ?: 1)
+        val wide = if (picture == null) line else high * picture.width / picture.height
+        return LabelBox(at.x * width, at.y * height, wide, high, label.angle + edit.tilt)
+    }
+
+    private var labelStart: Label? = null
+
+    /** A finger took hold of the selected label, to move it or by its corner. */
+    fun holdLabel() {
+        labelStart = selectedLabel
+    }
+
+    /** Moves the held label by ([dx], [dy]) in fractions of the preview from where it was. */
+    fun moveLabel(dx: Float, dy: Float, last: Boolean = false) {
+        val start = labelStart ?: return
+        val was = inPreview(start.x, start.y)
+        // Its middle stays on the picture, or it could not be taken hold of again.
+        val to = inPicture((was.x + dx).coerceIn(0f, 1f), (was.y + dy).coerceIn(0f, 1f))
+        dragTo(with(start.copy(x = to.x, y = to.y)), last)
+        if (last) labelStart = null
+    }
+
+    /**
+     * Pulls the held label by its corner: it was ([fromX], [fromY]) from its middle and is now
+     * ([toX], [toY]), in pixels of the screen. It grows and turns with the finger, and rests
+     * upright and at the quarters when it comes close.
+     */
+    fun pullLabel(fromX: Float, fromY: Float, toX: Float, toY: Float, last: Boolean = false) {
+        val start = labelStart ?: return
+        val before = hypot(fromX, fromY)
+        val now = hypot(toX, toY)
+        if (before > 0f && now > 0f) {
+            val turned = ((atan2(toY, toX) - atan2(fromY, fromX)) * 180 / PI).toFloat()
+            var angle = upTo180(start.angle + edit.tilt + turned)
+            val quarter = (angle / 90f).roundToInt() * 90f
+            if (abs(angle - quarter) < 4f) angle = quarter
+            val size = (start.size * now / before).coerceIn(0.015f, 0.8f)
+            dragTo(with(start.copy(size = size, angle = upTo180(angle - edit.tilt))), last)
+        } else if (last) {
+            dragTo(edit, last = true)
+        }
+        if (last) labelStart = null
+    }
+
+    // Makes the pictures of the labels that have none yet.
+    private fun writeLabels() {
+        if (!source.canWrite) return
+        val looks = edit.labels.filter { it.text.isNotBlank() }.map { it.look }.distinct()
+        val missing = looks.filter { it !in written && it !in writing }
+        if (missing.isEmpty()) return
+        writing += missing
+        launch {
+            val made = withContext(work) { missing.map { look -> look to source.write(look, LINE) } }
+            writing -= missing.toSet()
+            val now = edit.labels.map { it.look }.toSet()
+            // Without the ones nobody has any more: every letter typed made one.
+            written = buildMap {
+                for ((look, picture) in written) if (look in now) put(look, picture)
+                for ((look, pixels) in made) {
+                    if (pixels != null) put(look, WrittenLabel(source.image(pixels), pixels.width, pixels.height, look.lines))
+                }
+            }
+            // One that came back with an undo meanwhile.
+            if (looks.toSet() != now) writeLabels()
+        }
+    }
+
+    private val writing = HashSet<LabelLook>()
+
+    // The labels for a picture to be saved, as sharp as they will be in it.
+    private fun written(edit: PhotoEdit, full: Pixels): Map<LabelLook, Pixels> {
+        val (w, h) = edit.turnedSize(full.width, full.height)
+        val scale = Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale
+        val out = HashMap<LabelLook, Pixels>()
+        for (label in edit.labels.sortedByDescending { it.size }) {
+            if (label.text.isBlank() || label.look in out) continue
+            val line = (label.size * max(w, h) * scale).roundToInt().coerceIn(8, SHARPEST_LINE)
+            source.write(label.look, line)?.let { out[label.look] = it }
+        }
+        return out
     }
 
     /** Undoes the last step. */
@@ -256,7 +587,7 @@ class PhotoEditor(
         launch {
             val id = try {
                 val full = source.pixels(item, saveSide)
-                if (full == null) null else source.saveCopy(item, withContext(work) { wanted.apply(full, mayChangeSource = true) })
+                if (full == null) null else source.saveCopy(item, withContext(work) { wanted.apply(full, mayChangeSource = true, written = written(wanted, full)) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -328,6 +659,8 @@ class PhotoEditor(
     private fun set(next: PhotoEdit) {
         dragging = null
         edit = next
+        if (selected >= next.labels.size) selected = -1
+        writeLabels()
         canUndo = undone.isNotEmpty()
         canRedo = redone.isNotEmpty()
         render()
@@ -348,10 +681,22 @@ class PhotoEditor(
             try {
                 while (renderAgain) {
                     renderAgain = false
-                    val wanted = if (comparing) edit.withoutColour() else edit
+                    val wanted = if (comparing) edit.shapeOnly() else edit
                     val cropped = tool != EditTool.Crop
-                    val out = withContext(work) { wanted.apply(b, cropped) }
+                    val plain = wanted.withoutMarks()
+                    val kept = coloured.takeIf { plain == colouredOf && cropped == colouredCropped }
+                    val out = withContext(work) {
+                        // Kept without the strokes: a new one is no reason to colour it all again.
+                        val under = kept ?: plain.apply(b, cropped)
+                        coloured = under
+                        colouredOf = plain
+                        colouredCropped = cropped
+                        val (w, h) = wanted.turnedSize(b.width, b.height)
+                        // The labels lie over the preview as pictures of their own, to be moved.
+                        wanted.marked(under, w, h, cropped, mayChangeIt = false, written = emptyMap())
+                    }
                     preview = source.image(out)
+                    previewStrokes = wanted.strokes
                     previewWidth = out.width
                     previewHeight = out.height
                 }
@@ -366,7 +711,7 @@ class PhotoEditor(
 
     private fun makeSmall() {
         val from = small ?: return
-        val wanted = edit.copy(filter = null, filterStrength = 1f)
+        val wanted = edit.withoutMarks().copy(filter = null, filterStrength = 1f)
         if (tool != EditTool.Filters || wanted == smallOf) return
         smallOf = wanted
         launch {
@@ -383,5 +728,39 @@ class PhotoEditor(
 
         /** The longest side of [small]. */
         const val SMALL = 192
+
+        /** How high a line of a label is drawn for the preview, and at most for a saved picture. */
+        const val LINE = 120
+        const val SHARPEST_LINE = 480
+
+        /** How high new words are, as a fraction of the longest side. */
+        const val WORDS = 0.08f
+
+        /** Half of what a finger covers. */
+        const val FINGER = 22f
     }
+}
+
+/** The colours to draw and write with, as Samsung's editor offers them in a row. */
+val INKS: List<Int> = listOf(
+    0xFFFFFFFF, 0xFF000000, 0xFFF44336, 0xFFFF9800, 0xFFFFEB3B, 0xFF4CAF50, 0xFF2196F3, 0xFF9C27B0, 0xFFFF80AB,
+).map { it.toInt() }
+
+/** A [Label]'s words as a picture of [width] × [height] pixels with [lines] lines; no [image] where nothing is drawn. */
+class WrittenLabel(val image: Image?, val width: Int, val height: Int, val lines: Int)
+
+/** Where a label is on the screen: its middle, its size, and how far it is turned, clockwise. */
+class LabelBox(val x: Float, val y: Float, val width: Float, val height: Float, val angle: Float) {
+    private val c = cos(angle * PI / 180).toFloat()
+    private val s = sin(angle * PI / 180).toFloat()
+
+    /** How far ([px], [py]) is from the middle, along the label and across it. */
+    fun along(px: Float, py: Float): Pair<Float, Float> {
+        val dx = px - x
+        val dy = py - y
+        return dx * c + dy * s to -dx * s + dy * c
+    }
+
+    /** Where its bottom right corner is, the one it is pulled by. */
+    val corner: Point get() = Point(x + width / 2f * c - height / 2f * s, y + width / 2f * s + height / 2f * c)
 }
