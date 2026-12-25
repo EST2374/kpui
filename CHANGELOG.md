@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a column or a block that takes its width from its content, or from `minW`, lays its
+  children out as high as they are at that width. A `dialog` or a `popover` with a row whose text
+  is `flex1()` beside a button was as high as that text with a letter on each line, and had empty
+  room under its content; `maxLines(1)` on such a text or a width for the box, set to get round
+  it, can go.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

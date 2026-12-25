@@ -721,77 +721,111 @@ internal class LayoutEngine {
         pushLine(count)
         lineCount++
 
-        // --- 3. Resolve flexible lengths along the main axis --------------------------------
-        var contentMain = 0f
-        var from = 0
-        for (line in 0 until lineCount) {
-            val to = lineEnds[lineBase + line]
-            val gaps = gapMain * max(0, to - from - 1)
-            var hypotheticalSum = gaps
-            for (i in from until to) {
-                val item = item(base + i)
-                hypotheticalSum += item.hypothetical + item.marginMain
+        // A column, or a block, that takes its width from its content knows that width only
+        // after step 4, and a child it then stretches is no longer as high as it was when asked
+        // on its own: a row whose text takes the room left beside a button has none for it
+        // there, and is as high as the text with a letter on each line. Such children are asked
+        // again at the width they get, and the two steps run a second time with their heights.
+        var contentMain: Float
+        var innerMain: Float
+        var contentCross: Float
+        var innerCross: Float
+        var from: Int
+        var widthFound = isRow || wrap || !crossKnown.isNaN()
+        while (true) {
+            // --- 3. Resolve flexible lengths along the main axis --------------------------------
+            contentMain = 0f
+            from = 0
+            for (line in 0 until lineCount) {
+                val to = lineEnds[lineBase + line]
+                val gaps = gapMain * max(0, to - from - 1)
+                var hypotheticalSum = gaps
+                for (i in from until to) {
+                    val item = item(base + i)
+                    hypotheticalSum += item.hypothetical + item.marginMain
+                }
+                val target = if (!mainKnown.isNaN()) mainKnown else clamp(
+                    if (mainAvail.isFinite()) min(hypotheticalSum, mainAvail) else hypotheticalSum,
+                    minInnerMain, maxInnerMain,
+                )
+                resolveFlexible(base + from, base + to, target, gaps, hypotheticalSum, isRow, crossAvail, innerW, innerH)
+                var used = gaps
+                for (i in from until to) {
+                    val item = item(base + i)
+                    used += item.main + item.marginMain
+                }
+                contentMain = max(contentMain, used)
+                from = to
             }
-            val target = if (!mainKnown.isNaN()) mainKnown else clamp(
-                if (mainAvail.isFinite()) min(hypotheticalSum, mainAvail) else hypotheticalSum,
-                minInnerMain, maxInnerMain,
-            )
-            resolveFlexible(base + from, base + to, target, gaps, hypotheticalSum, isRow, crossAvail, innerW, innerH)
-            var used = gaps
-            for (i in from until to) {
-                val item = item(base + i)
-                used += item.main + item.marginMain
-            }
-            contentMain = max(contentMain, used)
-            from = to
-        }
-        val innerMain = if (!mainKnown.isNaN()) mainKnown else clamp(contentMain, minInnerMain, maxInnerMain)
+            innerMain = if (!mainKnown.isNaN()) mainKnown else clamp(contentMain, minInnerMain, maxInnerMain)
 
-        // --- 4. Cross sizes -----------------------------------------------------------------
-        var contentCross = gapCross * max(0, lineCount - 1)
-        from = 0
-        for (line in 0 until lineCount) {
-            val to = lineEnds[lineBase + line]
-            var extent = 0f
-            // Baseline-aligned items: the most any of them has above its baseline and below it.
-            var above = Float.NaN
-            var below = 0f
-            for (i in from until to) {
+            // --- 4. Cross sizes -----------------------------------------------------------------
+            contentCross = gapCross * max(0, lineCount - 1)
+            from = 0
+            for (line in 0 until lineCount) {
+                val to = lineEnds[lineBase + line]
+                var extent = 0f
+                // Baseline-aligned items: the most any of them has above its baseline and below it.
+                var above = Float.NaN
+                var below = 0f
+                for (i in from until to) {
+                    val item = item(base + i)
+                    item.cross = if (!item.knownCross.isNaN()) {
+                        item.knownCross
+                    } else {
+                        val size = measureItem(
+                            item, isRow, item.main, Float.NaN,
+                            item.main, max(0f, crossAvail - item.marginCross), innerW, innerH,
+                        )
+                        clamp(if (isRow) heightOf(size) else widthOf(size), item.minCross, item.maxCross)
+                    }
+                    if (item.align == Align.Baseline) {
+                        // An item without a baseline stands on its bottom edge.
+                        val b = baselineOf(item.node!!, item.main, item.cross, innerW, innerH)
+                        // Rounded as painting rounds positions. The line of baselines is on a pixel,
+                        // so the item's box is too, and whatever in it sits half a pixel off its top
+                        // (a text input's text, centred in its box) is rounded the way it was here.
+                        item.baseline = if (b.isNaN()) item.cross else floor(b / pixel + 0.5f) * pixel
+                        val top = item.marginCrossStart + item.baseline
+                        above = if (above.isNaN()) top else max(above, top)
+                        below = max(below, item.cross + item.marginCross - top)
+                    } else {
+                        extent = max(extent, item.cross + item.marginCross)
+                    }
+                }
+                if (!above.isNaN()) {
+                    // On a device pixel, with the items' baselines (see above).
+                    above = ceil(above / pixel) * pixel
+                    extent = max(extent, above + below)
+                }
+                lineBaselines[lineBase + line] = above
+                lineCross[lineBase + line] = extent
+                contentCross += extent
+                from = to
+            }
+            innerCross = if (!crossKnown.isNaN()) crossKnown else clamp(contentCross, minInnerCross, maxInnerCross)
+            if (widthFound) break
+            widthFound = true
+            var heightsChanged = false
+            for (i in 0 until count) {
                 val item = item(base + i)
-                item.cross = if (!item.knownCross.isNaN()) {
-                    item.knownCross
-                } else {
-                    val size = measureItem(
-                        item, isRow, item.main, Float.NaN,
-                        item.main, max(0f, crossAvail - item.marginCross), innerW, innerH,
-                    )
-                    clamp(if (isRow) heightOf(size) else widthOf(size), item.minCross, item.maxCross)
-                }
-                if (item.align == Align.Baseline) {
-                    // An item without a baseline stands on its bottom edge.
-                    val b = baselineOf(item.node!!, item.main, item.cross, innerW, innerH)
-                    // Rounded as painting rounds positions. The line of baselines is on a pixel,
-                    // so the item's box is too, and whatever in it sits half a pixel off its top
-                    // (a text input's text, centred in its box) is rounded the way it was here.
-                    item.baseline = if (b.isNaN()) item.cross else floor(b / pixel + 0.5f) * pixel
-                    val top = item.marginCrossStart + item.baseline
-                    above = if (above.isNaN()) top else max(above, top)
-                    below = max(below, item.cross + item.marginCross - top)
-                } else {
-                    extent = max(extent, item.cross + item.marginCross)
+                if (!item.stretch || !item.contentBased) continue
+                val cross = clamp(max(0f, innerCross - item.marginCross), item.minCross, item.maxCross)
+                if (abs(cross - item.cross) < 0.01f) continue
+                item.knownCross = cross
+                val size = measureItem(
+                    item, false, Float.NaN, cross,
+                    Float.POSITIVE_INFINITY, max(0f, crossAvail - item.marginCross), innerW, innerH,
+                )
+                val height = heightOf(size)
+                if (height != item.base) {
+                    item.base = height
+                    item.hypothetical = clamp(height, item.minMain, item.maxMain)
+                    heightsChanged = true
                 }
             }
-            if (!above.isNaN()) {
-                // On a device pixel, with the items' baselines (see above).
-                above = ceil(above / pixel) * pixel
-                extent = max(extent, above + below)
-            }
-            lineBaselines[lineBase + line] = above
-            lineCross[lineBase + line] = extent
-            contentCross += extent
-            from = to
+            if (!heightsChanged) break
         }
-        val innerCross = if (!crossKnown.isNaN()) crossKnown else clamp(contentCross, minInnerCross, maxInnerCross)
         if (!wrap) lineCross[lineBase] = innerCross
         from = 0
         for (line in 0 until lineCount) {
