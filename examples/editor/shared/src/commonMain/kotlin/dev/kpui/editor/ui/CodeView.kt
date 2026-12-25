@@ -1021,13 +1021,28 @@ class CodeView : View() {
                 )
                 // The caret's line stays in its side's colour: whose it is matters more there.
                 val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
-                if (fight != null) bg(conflictColor(fight, line, fight === here, colors))
-                else if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
-                if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
+                val behind = when {
+                    fight != null -> conflictColor(fight, line, fight === here, colors)
+                    hasFocus && marks.carets.isNotEmpty() -> colors.currentLine
+                    else -> null
+                }
+                if (behind != null) {
+                    // A short row ends at the list's width, which is too soon once it is scrolled.
+                    val colour = Pinned()
+                    colour.absolute(); colour.inset(0.px); colour.bg(behind)
+                    add(colour)
+                }
+                // The gutter lies over the code that scrolls under it, so it comes after it and is opaque.
+                val gutter = Pinned()
+                gutter.id("gutter")
+                gutter.absolute(); gutter.left(0.px); gutter.top(0.px); gutter.bottom(0.px); gutter.w(gutterWidth.px)
+                gutter.row(); gutter.itemsCenter()
+                gutter.bg(if (behind == null) theme.palette.window else theme.palette.window.mix(behind.withAlpha(1f), behind.alpha / 255f))
+                if (authorsWidth > 0f) authorOf(gutter, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 val place = if (runs == null) null else runPlaceAt(line, lines)
-                if (place != null) runMarker(this, place, numbers, colors) else text("${line + 1}") {
+                if (place != null) runMarker(gutter, place, numbers, colors) else gutter.text("${line + 1}") {
                     w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
@@ -1041,16 +1056,16 @@ class CodeView : View() {
                 // What a fold hides is marked at its row, as a change is.
                 if (bookmarks.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
-                    if (bookmarks.any { it in line..last }) bookmarkRibbon(this, authorsWidth, colors)
+                    if (bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
                 }
                 // The arrow that folds the block opening on the line, or opens the row's folds.
                 val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
-                val marker = foldMarker(this, line, foldable, segments != null, colors)
+                val marker = foldMarker(gutter, line, foldable, segments != null, colors)
                 if (changed.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
                     changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
                 }
-                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
+                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px); ml(gutterWidth.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
                 if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
                 if (segments == null) {
@@ -1070,6 +1085,7 @@ class CodeView : View() {
                         }
                     }
                 }
+                add(gutter)
             }
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
@@ -1100,6 +1116,16 @@ class CodeView : View() {
         }
         return box
     }
+
+    // What stays where it is while the code scrolls sideways, as in IntelliJ: the numbers, arrows and strips
+    // beside a line, and the colour behind it. It is painted by as much further right as the list is
+    // scrolled, which is read here because scrolling paints the rows again without building them.
+    private inner class Pinned : Div() {
+        override fun paint(origin: Point, cx: Window) = super.paint(Point(origin.x + cx.snap(scroll.scrollX), origin.y), cx)
+    }
+
+    // Whether the pointer is on the gutter, which the code scrolls under.
+    private fun inGutter(event: MouseEvent): Boolean = event.position.x - event.bounds.x < gutterWidth
 
     // The handles of a finger's selection, or of its caret, and the toolbar over them. They
     // hang from the caret as it is painted, so they follow the text when it scrolls.
@@ -2932,24 +2958,24 @@ class CodeView : View() {
     // The fold whose placeholder is under the pointer, or null.
     private fun placeholderUnder(event: MouseEvent): Fold? {
         val doc = document
-        if (doc.folds.isEmpty()) return null
+        if (doc.folds.isEmpty() || inGutter(event)) return null
         val row = ((event.position.y - event.bounds.y + scroll.scrollY) / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
         val layout = event.window.text.layout(doc.rowText(row), codeStyle())
-        if (x < 0f || x > layout.width) return null
+        if (x > layout.width) return null
         val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
         return doc.foldAtRowColumn(row, column)
     }
 
     // The offset of the character under the pointer, or null where there is none (past a line's end).
     private fun offsetUnderPointer(event: MouseEvent): Int? {
+        if (inGutter(event)) return null
         val doc = document
         val y = event.position.y - event.bounds.y + scroll.scrollY
         val row = (y / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
-        if (x < 0f) return null
         val layout = event.window.text.layout(doc.rowText(row), codeStyle())
         if (x > layout.width) return null
         // The character the pointer is on, not the gap nearest to it.
@@ -2975,7 +3001,7 @@ class CodeView : View() {
     private fun rectOf(spot: Spot, bounds: Rect): Rect? {
         val y = bounds.y + spot.row * lineHeight - scroll.scrollY
         if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
-        val x = (bounds.x + spot.x - scroll.scrollX).coerceIn(bounds.x, bounds.x + bounds.width)
+        val x = (bounds.x + spot.x - scroll.scrollX).coerceIn(bounds.x + min(gutterWidth, bounds.width), bounds.x + bounds.width)
         return Rect(x, y, 0f, lineHeight)
     }
 
@@ -3691,6 +3717,9 @@ class CodeView : View() {
         val y = event.position.y - event.bounds.y + scroll.scrollY
         val row = (y / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
+        // A press on a line's number means its start, not the text that is scrolled under the number.
+        // A drag that came from the code goes on under it, and the code scrolls back for it.
+        if (!dragging && wordStart < 0 && inGutter(event)) return doc.offsetAtRowColumn(row, 0)
         val column = event.window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, x), 0f)
         return doc.offsetAtRowColumn(row, column)
     }

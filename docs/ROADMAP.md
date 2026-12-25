@@ -3044,6 +3044,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     A mark goes along with its line, also when the line is moved or another program changes
     the file, and outlives a restart (`Bookmarks`, `IdeSession`). Pictures
     `ide-bookmarks`, `ide-bookmarks-gutter`.
+  - [x] The gutter stays at the left edge while long lines scroll sideways, and what is pressed
+    there means the line, not the code under it (`GutterTest`; pictures `gutter-light`,
+    `gutter-dark`).
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

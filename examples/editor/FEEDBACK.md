@@ -21,7 +21,10 @@ and what would have helped. When a framework change resolves a point, mark it *D
    the `uniformList`, plus `itemsStart()` so rows are as wide as their text; found by trying),
    and the gutter scrolls away with them, where an IDE keeps it in place. *Would help:* a
    sticky element (CSS `position: sticky; left: 0`), or two scroll containers that share an
-   offset.
+   offset. *Since then:* the editor keeps it in place itself, with a `Div` over the code whose
+   `paint` moves its origin by the list's `ScrollHandle` (`Pinned` in `CodeView.kt`). It works
+   because the box is painted again while scrolling; a sticky element would still spare the
+   opaque background, the order of the children and the hit tests by hand.
 4. **The scroll width comes from the rows built.** With `itemsStart()` the list is as wide as
    the widest row in view, so the horizontal range changes while scrolling down. An editor
    knows its longest line; *would help:* a content width that the caller can give a
