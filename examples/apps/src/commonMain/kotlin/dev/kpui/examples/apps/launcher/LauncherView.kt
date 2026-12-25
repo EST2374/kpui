@@ -106,6 +106,21 @@ private const val FOLDER_TOP = 6
  */
 private const val WIDGET_INSET = 14f
 
+/** How much of a home page's cell an icon of the usual size fills at most, from side to side. */
+private const val CELL_FILL = 0.72f
+
+/** What stands above and below the pages' rows at most: the dots, the edit mode's bar, the dock and the space between. */
+private const val AROUND_ROWS = 236f
+
+/** The same on a phone on its side, whose dock stands beside the pages. */
+private const val LANDSCAPE_AROUND_ROWS = 116f
+
+/** What an app's name takes of a home page's row, with the gap above it and some air. */
+private const val LABEL_ROOM = 25f
+
+/** The least a low screen makes of an icon: a finger still finds it. */
+private const val LEAST_ICON = 36f
+
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
 
@@ -247,7 +262,7 @@ class LauncherView(
     val themes: Themes = launcherThemes(),
     val systemWallpaper: Boolean = false,
 ) : View() {
-    private val settings = LauncherSettingsView(model)
+    private val settings = LauncherSettingsView(model) { app, side -> appGlyph(app, side) }
 
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
@@ -653,23 +668,19 @@ class LauncherView(
         // No onScrollWheel for the mouse wheel: on Android it would turn every swipe here into
         // scroll events, and the rest of the swipe would scroll the drawer that just opened
         // (FEEDBACK.md, launcher 2).
-        // The surface keeps out of the bars and a camera's cutout: on a phone on its side they
-        // are at the sides, and a page as wide as the window would reach under the dock.
-        val width = windowSize().width - SystemAppearance.safeArea.horizontal
         if (landscape) {
             // The pages take the room the dock leaves at the side.
             row(); py(4.px)
-            val dockWidth = LANDSCAPE_DOCK_WIDTH + 16f
             div {
                 flex1(); col(); minW(0.px)
-                pager(width - dockWidth, ink)
+                pager(pagesWidth(), ink)
                 homeDots(ink)
                 if (model.editing) editBar(ink) else allApps(ink)
             }
             dock(ink)
         } else {
             col(); py(if (compact) 12.px else 24.px)
-            pager(width, ink)
+            pager(pagesWidth(), ink)
             homeDots(ink)
             if (model.editing) editBar(ink) else allApps(ink)
             dock(ink)
@@ -745,10 +756,10 @@ class LauncherView(
         if (landscape) {
             // Both halves have room for the same number of rows, so that all rows are as high.
             val split = landscapeSplit(index)
-            val slots = maxOf(split, LauncherModel.ROWS - split)
+            val slots = maxOf(split, model.grid.rows - split)
             div {
                 flex1(); row(); py(4.px)
-                for ((from, to) in listOf(0 to split, split to LauncherModel.ROWS)) div {
+                for ((from, to) in listOf(0 to split, split to model.grid.rows)) div {
                     flex1(); col(); minW(0.px)
                     pageRows(index, from, to, cells, ink, split)
                     val empty = slots - (to - from)
@@ -758,7 +769,7 @@ class LauncherView(
         } else {
             div {
                 flex1(); col(); py(4.px)
-                pageRows(index, 0, LauncherModel.ROWS, cells, ink, LauncherModel.ROWS)
+                pageRows(index, 0, model.grid.rows, cells, ink, model.grid.rows)
             }
         }
     }
@@ -773,7 +784,7 @@ class LauncherView(
         while (row < to) {
             val end = bandEnd(items, row).coerceAtMost(to)
             val inBand = items.filter { it.second.row in row until end }
-            val single = inBand.singleOrNull()?.takeIf { (_, spot) -> spot.wide && spot.row == row && spot.rows == end - row }
+            val single = inBand.singleOrNull()?.takeIf { (_, spot) -> spot.spans(model.grid.columns) && spot.row == row && spot.rows == end - row }
             when {
                 inBand.isEmpty() -> gridRow(index, row, cells, split)
                 single != null -> when (val id = single.first) {
@@ -834,11 +845,12 @@ class LauncherView(
         flexWeight((to - from).toFloat()); col(); relative()
         for (r in from until to) gridRow(page, r, cells, split)
         val rows = (to - from).toFloat()
+        val columns = model.grid.columns.toFloat()
         for ((id, spot) in items) {
             val box = Div()
             box.apply {
                 absolute(); col()
-                left(Fraction(spot.col.toFloat() / LauncherModel.COLUMNS)); w(Fraction(spot.cols.toFloat() / LauncherModel.COLUMNS))
+                left(Fraction(spot.col / columns)); w(Fraction(spot.cols / columns))
                 top(Fraction((spot.row - from) / rows)); h(Fraction(spot.rows / rows))
             }
             when (id) {
@@ -859,19 +871,20 @@ class LauncherView(
      */
     private fun landscapeSplit(page: Int): Int {
         // The rows where a band begins: a row of apps, or the rows of widgets.
-        val starts = BooleanArray(LauncherModel.ROWS + 1)
+        val rows = model.grid.rows
+        val starts = BooleanArray(rows + 1)
         val items = bandItems(page)
         var row = 0
-        while (row < LauncherModel.ROWS) {
+        while (row < rows) {
             starts[row] = true
             row = bandEnd(items, row)
         }
-        val middle = (LauncherModel.ROWS + 1) / 2
-        for (distance in 0 until LauncherModel.ROWS) {
+        val middle = (rows + 1) / 2
+        for (distance in 0 until rows) {
             if (middle - distance > 0 && starts[middle - distance]) return middle - distance
-            if (middle + distance < LauncherModel.ROWS && starts[middle + distance]) return middle + distance
+            if (middle + distance < rows && starts[middle + distance]) return middle + distance
         }
-        return LauncherModel.ROWS
+        return rows
     }
 
     /**
@@ -881,24 +894,26 @@ class LauncherView(
      */
     private fun shownCell(index: Int, split: Int): Int {
         if (!landscape) return index
-        val row = index / LauncherModel.COLUMNS
-        val column = index % LauncherModel.COLUMNS
+        val columns = model.grid.columns
+        val row = index / columns
+        val column = index % columns
         return if (row < split) {
-            row * 2 * LauncherModel.COLUMNS + column
+            row * 2 * columns + column
         } else {
-            (row - split) * 2 * LauncherModel.COLUMNS + LauncherModel.COLUMNS + column
+            (row - split) * 2 * columns + columns + column
         }
     }
 
     /** How wide the grid of [shownCell] is. */
-    private val shownColumns: Int get() = if (landscape) 2 * LauncherModel.COLUMNS else LauncherModel.COLUMNS
+    private val shownColumns: Int get() = if (landscape) 2 * model.grid.columns else model.grid.columns
 
     private fun ParentElement.gridRow(page: Int, row: Int, cells: List<HomeCell>, split: Int) = div {
         flex1(); row()
-        for (column in 0 until LauncherModel.COLUMNS) {
-            val cell = row * LauncherModel.COLUMNS + column
+        val columns = model.grid.columns
+        for (column in 0 until columns) {
+            val cell = row * columns + column
             cell(DropSlot.Page(page, cell), "cell-$page-$cell", cells[cell], DragSource.Home, split)
-                .w(Fraction(1f / LauncherModel.COLUMNS))
+                .w(Fraction(1f / columns))
         }
     }
 
@@ -915,27 +930,28 @@ class LauncherView(
      * app, the outline of the place the dragged app would land on, or nothing. A page's cell
      * stands in the half that [split] gives it on a phone on its side.
      */
-    private fun ParentElement.cell(slot: DropSlot, key: String, content: HomeCell, source: DragSource, split: Int = LauncherModel.ROWS) = div {
+    private fun ParentElement.cell(slot: DropSlot, key: String, content: HomeCell, source: DragSource, split: Int = model.grid.rows) = div {
         id(key)
         col(); itemsCenter(); justifyCenter(); minW(0.px)
         // An app or a folder on a page is a place to drop onto, by its icon, too.
         val onto = (slot as? DropSlot.Page)?.let { DropSlot.Folder(it.page, it.index) }
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
+        val side = if (slot is DropSlot.Page) pageIconSide(split) else homeIconSide()
         when (content) {
             is HomeCell.App if slot is DropSlot.Page -> shifting(shownAt, content.app.id, slot.page, shownCell(slot.index, split), shownColumns) {
-                appIcon(content.app, source, label = model.settings.homeLabels, onto = onto)
+                appIcon(content.app, source, label = model.settings.homeLabels, onto = onto, side = side)
             }
             // The dock is one row (a column on a phone on its side): its apps glide along it.
             is HomeCell.App if slot is DropSlot.Dock -> shifting(dockShownAt, content.app.id, 0, slot.index, DOCK_LINE, vertical = landscape) {
-                appIcon(content.app, source, label = false, onto = onto)
+                appIcon(content.app, source, label = false, onto = onto, side = side)
             }
-            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home && model.settings.homeLabels, onto = onto)
+            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home && model.settings.homeLabels, onto = onto, side = side)
             is HomeCell.Folder if slot is DropSlot.Page -> shifting(shownAt, content.folder.id, slot.page, shownCell(slot.index, split), shownColumns) {
-                folderIcon(content, source, onto)
+                folderIcon(content, source, onto, side)
             }
-            is HomeCell.Folder -> folderIcon(content, source, onto)
-            HomeCell.Landing -> landingGap(source)
+            is HomeCell.Folder -> folderIcon(content, source, onto, side)
+            HomeCell.Landing -> landingGap(source, side = side)
             HomeCell.Free, is HomeCell.Widget, is HomeCell.WidgetLanding -> {}
         }
     }
@@ -959,15 +975,16 @@ class LauncherView(
         // The dragged app lands where the finger leaves it, not from where it started: while it
         // is lifted, where it was is forgotten.
         model.drag?.let { shown.remove(it.app.id) }
-        // Where the icon is (page, cell) and the cell it glides from. A move starts a glide; once
+        // Where the icon is (page, cell), the cell it glides from and how wide the grid was: in
+        // another grid (the settings, a phone turned) the same number is another place. A move starts a glide; once
         // that is over, the old cell is forgotten: an icon built anew later (the edit mode's
         // outline moves the grid in the tree, coming back keys the pages anew) must not glide
         // over again from where it was before (apps moved on a long press, for no reason;
         // FEEDBACK.md, launcher 19).
         var record = shown[itemId]
-        if (record == null || record[0] != page || record[1] != index) {
-            val from = if (record == null || record[0] != page) index else record[1]
-            val placed = intArrayOf(page, index, from)
+        if (record == null || record[0] != page || record[1] != index || record[3] != columns) {
+            val from = if (record == null || record[0] != page || record[3] != columns) index else record[1]
+            val placed = intArrayOf(page, index, from, columns)
             shown[itemId] = placed
             record = placed
             if (from != index) forgetGlidesLater()
@@ -1063,10 +1080,10 @@ class LauncherView(
     }
 
     /** Where the dragged app would land: an outline of its size. */
-    private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home) = div {
+    private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home, side: Px = iconSide(label)) = div {
         col(); itemsCenter(); gap(6.px)
         div {
-            size(iconSide(label)); rounded(18.px)
+            size(side); rounded(18.px)
             border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         }
         if (label) div { h(15.px) }
@@ -1328,7 +1345,7 @@ class LauncherView(
         }
         // While dragging, the dock's free room takes an app at its end.
         if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
-            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(iconSide(false))
+            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(homeIconSide())
         }
     }
 
@@ -1670,7 +1687,7 @@ class LauncherView(
      */
     private fun ParentElement.firstGuide(drawerShown: Boolean) {
         val resting = model.menu == null && model.openFolder == null && model.drag == null && model.widgetDrag == null &&
-            !model.editing && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
+            !model.editing && !model.settingsOpen && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
         val visible = resting && (!drawerShown || model.guide.step == GuideStep.AllApps)
         // Over the dock, whose apps are there to be held, and "All apps".
         val bottom = SystemAppearance.safeArea.bottom + if (landscape) 12f else 160f
@@ -1758,7 +1775,7 @@ class LauncherView(
                     div {
                         row(); itemsCenter(); gap(8.px)
                         text(provider.label) { size(15.px); flex1(); ellipsis() }
-                        text("${provider.cols} × ${provider.rows}") { size(12.px); color(Color.White.withAlpha(0.6f)) }
+                        text("${model.columnsOf(provider)} × ${provider.rows}") { size(12.px); color(Color.White.withAlpha(0.6f)) }
                     }
                 }
             }
@@ -1788,7 +1805,7 @@ class LauncherView(
     // One app
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null) = div {
+    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null, side: Px = iconSide(label)) = div {
         id(app.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -1815,7 +1832,6 @@ class LauncherView(
         // of a glyph followed by the name.
         this.label(if (count > 0) "${app.label}, $count new" else app.label)
 
-        val side = iconSide(label)
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
@@ -1824,7 +1840,8 @@ class LauncherView(
         }
         if (label) {
             // In the colour of the text around it: dark on a light wallpaper, white in the drawer.
-            text(app.label) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+            // The room at its sides keeps two long names beside each other apart.
+            text(app.label) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
         }
         if (model.editing && source != DragSource.Drawer) {
             removeBadge("remove", app.label) { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
@@ -1869,7 +1886,7 @@ class LauncherView(
      * A folder on a page: up to four of its apps small, in a frosted square, and its name. A tap
      * opens it, a long press lifts it as an app would be.
      */
-    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?) = div {
+    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?, side: Px) = div {
         val folder = cell.folder
         id(folder.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
@@ -1885,14 +1902,13 @@ class LauncherView(
         val what = "folder with ${cell.apps.size} apps"
         label((if (name == LauncherModel.DEFAULT_FOLDER_NAME) what.replaceFirstChar { it.uppercase() } else "$name, $what") +
             if (count > 0) ", $count new" else "")
-        val side = iconSide(true)
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
             folderGlyph(cell.apps, side)
             if (count > 0) countBadge(count)
         }
-        if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+        if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
         if (model.editing) {
             removeBadge("remove", name) { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
@@ -2029,6 +2045,37 @@ class LauncherView(
         // A phone on its side is wide, not large: its cells are a little narrower than upright.
         val base = if (compact || landscape || !label) 56f else 60f
         return Px(kotlin.math.round(base * model.settings.iconSize.scale))
+    }
+
+    /**
+     * How wide the home screen's pages are. The surface keeps out of the bars and a camera's
+     * cutout: on a phone on its side they are at the sides, and so is the dock, which a page as
+     * wide as the window would reach under.
+     */
+    private fun pagesWidth(): Float =
+        windowSize().width - SystemAppearance.safeArea.horizontal - if (landscape) LANDSCAPE_DOCK_WIDTH + 16f else 0f
+
+    /**
+     * [iconSide] on the home pages and in the dock: smaller where the grid's columns are narrow,
+     * so that five icons beside each other keep the room between them that four have.
+     */
+    private fun homeIconSide(): Px {
+        val side = iconSide(label = !compact && !landscape)
+        val room = pagesWidth() / shownColumns * CELL_FILL * model.settings.iconSize.scale
+        return Px(kotlin.math.round(minOf(side.value, room)))
+    }
+
+    /**
+     * [homeIconSide] in a page's cell, where the name stands below: no higher than the row
+     * leaves it, on a low screen with six rows. [split] as in [pageRows].
+     */
+    private fun pageIconSide(split: Int): Px {
+        val around = if (landscape) LANDSCAPE_AROUND_ROWS else AROUND_ROWS
+        val rows = if (landscape) maxOf(split, model.grid.rows - split) else model.grid.rows
+        // The keyboard covers the pages and takes none of their height (the root of the home screen).
+        val height = windowSize().height + SystemAppearance.keyboardHeight - SystemAppearance.safeArea.vertical - around
+        val room = height / rows - if (model.settings.homeLabels) LABEL_ROOM else 4f
+        return Px(kotlin.math.round(minOf(homeIconSide().value, maxOf(room, LEAST_ICON))))
     }
 
     /** Marks a press on this element as one on a control: holding it starts no edit mode. */

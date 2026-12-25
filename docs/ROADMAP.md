@@ -3326,6 +3326,8 @@ item makes the list and the switch. Each entry says what it can do and what it c
 each app can become the phone's default (the roles in U1). Data stays where it is: a kpui app
 reads the phone's own stores (contacts, media, call log, SMS), so switching back is always
 possible.
+The choice between an app and its replacement is the launcher's page "Your apps"
+([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md), H18).
 
 **X3 · Moving from WhatsApp to the messenger, contacts included.** Only if the user wants to;
 WhatsApp stays installed as long as they like. A switch must not cost anything the person had,

@@ -313,7 +313,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore, guideNewUsers = true)
+            val model = LauncherModel(SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "isle" -> run {

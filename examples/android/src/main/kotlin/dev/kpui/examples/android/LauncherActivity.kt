@@ -46,6 +46,7 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.LauncherApp
@@ -149,7 +150,7 @@ class LauncherActivity : Activity() {
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
     }
 
     /**
@@ -361,7 +362,14 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val shortcutSide = (24 * context.resources.displayMetrics.density).toInt()
     private val icons = HashMap<String, Image>()
 
-    override fun apps(): List<LauncherApp> =
+    // As last read, for the page "Your apps", which asks for each job.
+    private var listed: List<LauncherApp> = emptyList()
+
+    private val jobs = JobApps(context, { listed }) { info -> info.loadIcon(context.packageManager).toImage(iconSide) }
+
+    override fun apps(): List<LauncherApp> = readApps().also { listed = it }
+
+    private fun readApps(): List<LauncherApp> =
         launcherApps.getActivityList(null, user)
             // Not the launcher itself: starting it from itself would do nothing. The one in another
             // APK (the development build's beside the released app) is an app like any other.
@@ -549,17 +557,27 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }
 
-    // kpui's own clock (W1), where the APK carries it or it is installed as an app of its own: the
-    // system would ask which clock to open, since Samsung's answers the same intent.
-    override fun showClock() {
+    override fun appsFor(job: AppJob): List<LauncherApp> = jobs.appsFor(job)
+    override fun isKpui(app: LauncherApp): Boolean = jobs.isKpui(app)
+    override fun systemChoice(job: AppJob): String? = jobs.systemChoice(job)
+    override fun canAskFor(job: AppJob, app: LauncherApp): Boolean = jobs.canAskFor(job, app)
+    override fun openSystemChoice(job: AppJob) = jobs.openSystemChoice(job)
+    override fun chose(apps: Map<String, String>) = ChosenApps.keep(apps)
+
+    // The clock the user chose ("Your apps"). Without one, kpui's own (W1), where the APK carries
+    // it or it is installed as an app of its own: the system would ask which clock to open,
+    // since Samsung's answers the same intent.
+    override fun showClock(app: LauncherApp?) {
         val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        if (app != null && jobs.open(app, alarms)) return
         val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
         if (!opened) tell(context, "This device has no clock app")
     }
 
-    // kpui's own calendar (W12), as the tap on the time opens kpui's own clock; without it, as in
-    // the released launcher, the phone's.
-    override fun showCalendar() {
+    // The calendar the user chose; without one kpui's own (W12), and without that, as in the
+    // released launcher, the phone's.
+    override fun showCalendar(app: LauncherApp?) {
+        if (app != null && jobs.open(app)) return
         val opened = startFirst(
             context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
             Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),

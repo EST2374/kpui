@@ -32,6 +32,7 @@ workaround in the example that hides the gap.
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
 - [ ] H17 A status bar of kpui's own (a prototype, off by default)
+- [ ] H18 Which app does what: kpui's or the phone's own · Depends on: H11, H14 (built; tried on an Android 11 emulator, not yet on a phone)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -124,6 +125,10 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   light or dark signs by its own. Where it may not, or a strip is light in one half only, the
   white signs above get a soft shade that ends just below the status bar and leaves the rest of
   the wallpaper as it is.
+- **The user has the last word.** Samsung's live wallpapers report no colours and cannot be read
+  at all, and white signs were hard to see on a light pink one. "Status bar symbols" in the
+  settings (Auto, White, Dark) picks the colour for the home screen, for the system's bar and for
+  kpui's own; the drawer and the settings stay dark with white signs.
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -439,7 +444,12 @@ What the maintainer noticed with the launcher as their home app, and what change
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
-  the grid's size, the dock's number of apps and the icon's shape.
+  the dock's number of apps and the icon's shape.
+  **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
+  version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
+  pages along: everything keeps its row and column, what lost its cell moves to the next free
+  one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
+  columns or six rows leave no room for them.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a
@@ -666,7 +676,7 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
 - **On the home screen the wallpaper shows through.** The launcher hides the system's bar there
   itself. The signs are dark or white after the strip of the wallpaper behind them; Android
   shows an app that picture only with the access to all files, without it the tone of the
-  whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
+  whole picture decides, and white signs lie on a soft shade unless the strip is known to be dark. Android brings a hidden bar in
   with every swipe from the edge, so from the finger on the bar to the end of the panel the
   bar is opaque with the system's below it, as in apps.
 - **What plays** stands beside the clock, as in One UI's bar: a drop with the cover and the
@@ -698,6 +708,32 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
   a player's buttons on a real phone (built and tested without one).
 - Tests: `StatusBarTest` (the wallpaper behind the bar, the player, pull, flick, back, tiles,
   notifications, groups, a player's buttons, the switch).
+
+### H18 · Which app does what
+
+Whoever installs kpui has a phone that already does everything. The launcher lets them swap it
+piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
+
+- **Where.** A step of the guide (H14), only on phones where kpui has an app to offer, and
+  "Your apps" at the top of the launcher's settings, the same page.
+- **The page.** A row per job, thirteen of them, with the user's own app and kpui's side by side,
+  the one in use lit; a tap on the other switches, and back again. A tap on the row lists every
+  app that can do it and says what comes along and what does not. "Use kpui for all" and "Back to
+  mine" do it in one go. No app is uninstalled.
+- **Who decides.** Home screen, phone, messages and keyboard are Android's: it asks in its own
+  dialog, or on its own page where an app cannot ask (the keyboard, an app in another package,
+  after a refusal). The icons follow once Android has changed it. The other nine are the
+  launcher's: the tap on the clock and the date opens the chosen app, and the icons change places
+  on the home screen, in the dock and in folders.
+- **What is kept.** Someone new starts with the phone's apps, also where kpui's are installed.
+  A launcher from before this page goes on opening kpui's clock and calendar, unless only the
+  other one is on the home screen.
+- **kpui's other apps follow.** A place in the calendar, a place or a date in a message or a QR
+  code, and the camera's last photo open in the app chosen here (`ChosenApps`). Without a choice
+  each goes on as before, as it does when the chosen app does not answer.
+- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1); an
+  app in a package of its own does not hear the choice, but none of those opens another app yet.
+- Tests: `AppChoicesTest`.
 
 ## How each item is checked
 

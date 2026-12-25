@@ -268,7 +268,11 @@ class StatusBarTest {
         assertTrue(light.clock().max() <= behind + 2)
 
         model.backdrop = Backdrop(light = false)
-        assertTrue(shot("bar-dark-wallpaper").clock().max() > 200, "white signs on a dark wallpaper")
+        val shaded = shot("bar-dark-wallpaper")
+        assertTrue(shaded.clock().max() > 200, "white signs on a dark wallpaper")
+        assertTrue(shaded.luminance(300, 6) < behind, "with a shade, since it may be bright there")
+        model.backdrop = Backdrop(light = false, uneven = false)
+        assertEquals(behind, shot("bar-dark-strip").luminance(300, 6), "none where it is known to be dark")
 
         model.backdrop = null
         window.renderFrame()
@@ -503,11 +507,13 @@ class StatusBarTest {
     fun itIsOffUntilTurnedOnInTheLaunchersSettings() {
         assertFalse(StatusBarSwitch.isOn(SettingsStore.inMemory()))
         val model = LauncherModel(SampleCatalog().apply { lockAccess = false }, LauncherClock { "09:41" to "Monday" }, store = MemoryStore())
-        val window = HeadlessWindow(390, 844, scale = 2f, clock = VirtualClock()) { LauncherView(model) }
+        // As high as the settings are down to this row.
+        val window = HeadlessWindow(390, 1100, scale = 2f, clock = VirtualClock()) { LauncherView(model) }
         host = window
         window.renderPng()
         assertEquals(false, model.statusBar)
         model.openSettings(); window.settle()
+        window.scrollSettingsTo("status-bar-on")
         window.click("status-bar-on"); window.settle()
         assertEquals(true, model.statusBar)
         // Without its service the settings say what is missing.

@@ -33,8 +33,11 @@ private const val BAR_GLYPHS = 4
 /** The widest the panel's content gets: a phone on its side, a tablet. */
 private const val PANEL_WIDTH = 560f
 
-/** How dark the shade behind white signs on the wallpaper is, at the screen's edge. */
-private const val SHADE = 0.32f
+/**
+ * How dark the shade behind white signs on the wallpaper is, at the screen's edge: as light as
+ * the launcher's own below the system's bar.
+ */
+private const val SHADE = 0.2f
 
 /** How long the bar takes to let the wallpaper through. */
 private const val FADE_MILLIS = 180
@@ -68,7 +71,7 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
         val clear = model.backdrop != null
         if (!clear) solid = theme.palette.window
         val window = solid ?: Color.Transparent
-        val shade = if (model.backdrop?.light == false) SHADE else 0f
+        val shade = if (model.backdrop?.uneven == true) SHADE else 0f
         animate(if (clear) 0f else 1f, if (clear) FADE_MILLIS else 0) { t ->
             // White signs get a shade behind them that fades out downwards: a dark wallpaper can
             // still have a bright sky.

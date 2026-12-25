@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.IconSize
 import dev.kpui.examples.apps.launcher.BadgeStyle
 import dev.kpui.examples.apps.launcher.SearchBarPlace
+import dev.kpui.examples.apps.launcher.StatusBarSigns
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
@@ -714,6 +715,40 @@ class LauncherTest {
         model.ownStatusBar = false
         model.behindStatusBar = BarGround.Dark
         assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theUserCanPickTheStatusBarsColourWhereTheWallpaperTellsNothing() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        // A light pink live wallpaper, of which Android says nothing.
+        model.wallpaperTone = WallpaperTone.Unknown
+        assertFalse(model.darkSigns)
+        model.startEditing()
+        model.openSettings()
+        settle()
+        host.scrollSettingsTo("status-bar-signs-dark")
+        window.click("status-bar-signs-dark")
+        assertFalse(model.darkSigns, "the settings' page is dark")
+        model.closeSettings()
+        model.stopEditing()
+        settle()
+        assertTrue(model.darkSigns)
+        assertFalse(model.shadesStatusBar, "dark signs need no shade")
+        assertFalse(model.darkButtons, "the buttons lie on another part of the picture")
+        openDrawer()
+        assertFalse(model.darkSigns, "the drawer is dark as well")
+        model.closeDrawer()
+
+        // White is kept on a light picture too, with the shade that makes it readable.
+        model.wallpaperTone = WallpaperTone.Light
+        model.changeSettings { it.copy(statusBarSigns = StatusBarSigns.White) }
+        assertFalse(model.darkSigns)
+        assertTrue(model.shadesStatusBar)
+        assertEquals(StatusBarSigns.White, LauncherSettings.of(LauncherLayout.parse(store.load())!!.settings).statusBarSigns)
+        assertEquals(StatusBarSigns.Auto, LauncherSettings.of(mapOf("status-bar-signs" to "pink")).statusBarSigns)
     }
 
     @Test
@@ -2596,16 +2631,16 @@ class LauncherTest {
         assertTrue(gliding < before && gliding > after, "on its way: $before, $gliding, $after")
         assertEquals(WidgetSpot(0, 0, 2, 0, 2), model.shownWidgets(page)[id])
         val shown = model.shownWidgets(page).getValue(id)
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && shown.covers(it) }, "the weather stands aside while the clock is over it: $shown")
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && shown.covers(it, LauncherModel.COLUMNS) }, "the weather stands aside while the clock is over it: $shown")
         host.renderPng()
         model.drop()
         val weather = model.widgets.getValue(id)
         assertEquals(shown, weather, "it stays where it was shown")
         assertEquals(over, model.widgets.getValue(LauncherModel.CLOCK))
-        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && weather.covers(it) })
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it, LauncherModel.COLUMNS) && weather.covers(it, LauncherModel.COLUMNS) })
         // Every app is still on a page, none under a widget.
         for ((i, cell) in model.pages[page].withIndex()) {
-            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i) }, "app at $i under a widget")
+            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i, LauncherModel.COLUMNS) }, "app at $i under a widget")
         }
     }
 
