@@ -132,13 +132,10 @@ internal object IsleMeshes {
     /**
      * The lighthouse's beam, as one sees light in the air: bright at the lamp and gone at the far
      * end. A flat fan seen from above and below and an upright one, which make a beam from any
-     * side. Several, from faint to bright: a mesh cannot be tinted while it is drawn.
+     * side.
      */
-    val beams: List<Mesh> = List(BEAMS) { k -> beam(0.46f * (k + 1) / BEAMS) }
-    private const val BEAMS = 6
-
-    private fun beam(strength: Float) = Mesh().apply {
-        val near = rgb(0xFFE9A8).withAlpha(strength)
+    val beam = Mesh().apply {
+        val near = rgb(0xFFE9A8).withAlpha(0.46f)
         val far = near.withAlpha(0f)
         fun fan(ux: Float, uy: Float) {
             for (side in intArrayOf(1, -1)) {
@@ -152,8 +149,8 @@ internal object IsleMeshes {
         fan(0f, 0.62f)
     }
 
-    /** Smoke, from just out of the chimney to nearly gone. */
-    val puffs: List<Mesh> = List(8) { k -> Mesh.sphere(1f, rgb(0xE8E8EC).withAlpha(0.62f * (1f - k / 8f)), 7, 4) }
+    /** A puff of smoke, just out of the chimney. */
+    val puff = Mesh.sphere(1f, rgb(0xE8E8EC).withAlpha(0.62f), 7, 4)
 
     /** The two tongues of a flame, one inside the other. */
     val flame = Mesh.cone(0.13f, 0.42f, rgb(0xFF7A2E), 6, smooth = false)

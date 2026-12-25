@@ -1479,6 +1479,10 @@ between bands: a decal in a higher layer stays over the wall it lies on, as in t
 `Scene.triangles` keeps them as a third array (`depths`); renderers without a depth buffer
 never look at them. The shadows cast lie flat in their layer and get none.
 
+`mesh(m, t, tint = c)` multiplies the mesh's colours by `c` where its vertices are lit, so a thing
+that fades is one mesh. The tint is part of what tells whether a call can be copied from the last
+frame: a mesh that fades is worked out again, its shadow is not.
+
 A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
 `Lighting.shadows`) goes through the same steps a second time, but each of its points first
 slides along the sunlight onto the ground plane, and the result is coloured with the shadows'

@@ -9,6 +9,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core` on Android: a 3D scene in which something without a picture is drawn after
   something with one, such as a glTF model of which only some parts have a texture, no longer
   ends the app.
+- `kpui-core`: `mesh(..., tint = )` in a 3D scene multiplies the mesh's colours, or its picture's,
+  by a colour as it is drawn: `Color.White.withAlpha(0.5f)` fades it to half. So far a mesh that
+  faded needed a copy for every step.
 - `kpui-core`: `Mesh.picture(image, width, height)`, an image on a flat rectangle in a 3D scene: a
   sign, an icon, a photo in its frame. It takes the scene's light and shows what is behind it
   where it is clear. Before Android 10 it shows one colour instead.

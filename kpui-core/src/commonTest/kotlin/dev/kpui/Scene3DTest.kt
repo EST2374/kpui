@@ -99,6 +99,56 @@ class Scene3DTest {
     }
 
     @Test
+    fun aMeshIsTintedAndFadedAsItIsDrawn() {
+        val camera = Camera(Point3D(0f, 0f, 5f), fieldOfView = 60f)
+        val lighting = Lighting(color = Color.Black, ambient = rgb(0x808080))
+        val half = Color.White.withAlpha(0.5f)
+        val card = Mesh.box(1f, 1f, 1f, rgb(0xC86432))
+        fun colors(tint: Color, mesh: Mesh = card, lit: Boolean = false) =
+            triangles(camera, lighting) { mesh(mesh, lit = lit, tint = tint) }.single().colors.distinct().map { Color(it) }
+
+        assertEquals(listOf(rgb(0xC86432)), colors(Color.White))
+        assertEquals(listOf(rgb(0xC86432).withAlpha(0.5f)), colors(half))
+        assertEquals(listOf(rgb(0xC80000)), colors(rgb(0xFF0000)))
+        assertEquals(listOf(rgb(0x643219).withAlpha(0.5f)), colors(half, lit = true), "the light falls on the tinted colour")
+        assertEquals(emptyList(), triangles(camera, lighting) { mesh(card, tint = Color.White.withAlpha(0f)) }, "faded to nothing")
+
+        // A picture and a finish are worked out by the renderer, from colours that go with them.
+        card.finish = Finish(metallic = 1f)
+        val shiny = triangles(camera, lighting) { mesh(card, tint = half) }.single().pictures!!
+        assertEquals(rgb(0xC86432).withAlpha(0.5f).argb, shiny.tints[0])
+        val picture = Mesh.box(1f, 1f, 1f, Color.White).also(::paint)
+        val whole = triangles(camera, lighting) { mesh(picture, lit = false) }.single().pictures!!.light
+        val faded = triangles(camera, lighting) { mesh(picture, lit = false, tint = half) }.single().pictures!!.light
+        assertEquals(Color(whole[0]).withAlpha(0.5f).argb, faded[0])
+    }
+
+    @Test
+    fun aMeshThatFadesIsWorkedOutAnewAndItsShadowIsNot() {
+        var tint = Color.White
+        var scope: Scene3DScope? = null
+        val card = Mesh.box(1f, 1f, 1f, rgb(0x808080))
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            mesh(card, lit = false, castsShadow = true, tint = tint)
+        }
+        val view = SceneView(draw, { Camera(Point3D(0f, 3f, 5f), fieldOfView = 60f) }, { Lighting.Default })
+        val window = Window(FakeHost(), view)
+        fun drawn(): List<DrawOp.Triangles> {
+            view.frame++
+            window.draw(100f, 100f)
+            return window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+        }
+        repeat(3) { drawn() }
+        assertEquals(2, scope!!.copiedCalls)
+        tint = Color.White.withAlpha(0.5f)
+        assertEquals(rgb(0x808080).withAlpha(0.5f).argb, drawn().last().colors[0])
+        assertEquals(1, scope!!.copiedCalls)
+        tint = Color.White.withAlpha(0f)
+        assertEquals(1, drawn().size, "the shadow alone")
+    }
+
+    @Test
     fun aFinishGoesWithItsTrianglesAsTheCameraSeesThem() {
         val gold = Finish(metallic = 1f, roughness = 0.2f)
         fun ball(finish: Finish?) = Mesh.sphere(1f, rgb(0xE0B050), segments = 12, rings = 8).also { it.finish = finish }

@@ -1514,6 +1514,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the smoke fade, so there are six and eight copies of their meshes in steps of alpha.
     *Would help:* a `color` or `opacity` on `mesh(...)`; `Scene3DScope` has a tint inside
     already, for `softShadow`.
+    *Done:* `mesh(..., tint = )`; the beam and the smoke are one mesh each and fade evenly.
 182. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
     24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
     help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
