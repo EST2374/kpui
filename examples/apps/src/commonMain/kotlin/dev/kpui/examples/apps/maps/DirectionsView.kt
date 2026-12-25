@@ -47,19 +47,47 @@ internal fun LegMode.icon(): String = when (this) {
 }
 
 /** A line's badge: its kind's icon and its short name, in its own colours; [large] for a journey's card. */
-internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false) = lineBadge(leg.mode, leg.line, leg.color, leg.textColor, large)
+internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false, widest: Float = if (large) LARGE_BADGE else BADGE) =
+    lineBadge(leg.mode, leg.line, leg.color, leg.textColor, large, widest)
 
-/** The badge of [line], of the kind [mode], in [color] with type in [ink]. */
-internal fun Div.lineBadge(mode: LegMode, line: String?, color: Color, ink: Color, large: Boolean = false) = div {
+/**
+ * The badge of [line], of the kind [mode], in [color] with type in [ink]. Some lines are called
+ * "Hammersmith & City" or "IC 17106/7 Lubuszanin": a badge ends such a name in dots at
+ * [widest] rather than take the room of the destination beside it.
+ */
+internal fun Div.lineBadge(
+    mode: LegMode,
+    line: String?,
+    color: Color,
+    ink: Color,
+    large: Boolean = false,
+    widest: Float = if (large) LARGE_BADGE else BADGE,
+) = div {
     row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(color)
+    maxW(widest.px); readAs(spokenLine(mode, line))
     if (large) {
         px(9.px); py(5.px)
     } else {
         px(6.px); py(2.px)
     }
-    icon(mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); color(ink) }
-    text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); color(ink) }
+    icon(mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); flexNone(); color(ink) }
+    text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); minW(0.px); ellipsis(); color(ink) }
 }
+
+/** How tall the row of a saved route is, its "Undo" included: nothing below it moves. */
+private const val SAVED_ROW = 68f
+
+/** How many saved routes are offered at first while an end is typed. */
+private const val FEW_SAVED = 3
+
+/** The widest a line's badge gets: on a phone's row the destination keeps as much again. */
+private const val BADGE = 132f
+
+/** The same for the badge beside a journey's headline. */
+private const val LARGE_BADGE = 150f
+
+/** In a route's details, the one place that says a line's name in full if it can. */
+private const val DETAIL_BADGE = 168f
 
 // -------------------------------------------------------------------------------------------------
 // The route on the map
@@ -83,7 +111,7 @@ internal fun Div.routeOnMap(camera: MapCamera, width: Float, height: Float, rout
         for (pass in 0..1) {
             for (leg in route.legs) {
                 if (leg.mode == LegMode.Walk) continue
-                val line = legPath(leg, camera, world, middleX, middleY) ?: continue
+                val line = linePath(leg.mercatorX, leg.mercatorY, camera, world, middleX, middleY) ?: continue
                 if (pass == 0) path(line, stroke = Color.White, strokeWidth = 9f) else path(line, stroke = leg.color, strokeWidth = 5.5f)
             }
         }
@@ -110,11 +138,12 @@ internal fun Div.routeOnMap(camera: MapCamera, width: Float, height: Float, rout
     }
 }
 
-// A leg's line in the canvas's pixels; points closer than a pixel to the last one are left out,
-// so a train's thousands of points cost little when the map is far out.
-private fun legPath(leg: RouteLeg, camera: MapCamera, world: Double, middleX: Float, middleY: Float): Path? {
-    val xs = leg.mercatorX
-    val ys = leg.mercatorY
+/**
+ * The line through [xs] and [ys], points of the projection's square, in the canvas's pixels.
+ * Points closer than a pixel to the last one are left out, so a train's thousands of points
+ * cost little when the map is far out.
+ */
+internal fun linePath(xs: DoubleArray, ys: DoubleArray, camera: MapCamera, world: Double, middleX: Float, middleY: Float): Path? {
     if (xs.size < 2) return null
     val path = Path()
     var lastX = 0f
@@ -189,6 +218,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     /** How tall the card with the ends is: about, until it was laid out. */
     var cardHeight by state(TOP_CARD)
         private set
+
+    // Whether every saved route is listed under an empty field, not only the newest.
+    private var allSaved by state(false)
 
     private val fromFocus = FocusHandle()
     private val toFocus = FocusHandle()
@@ -278,7 +310,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 if (start) border(3.px, palette.textMuted) else bg(palette.text)
             }
             textField(directions.words(end), placeholder = empty, style = {
-                id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); flex1(); minW(0.px); h(42.px); px(12.px)
+                id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); includeComposition(); flex1(); minW(0.px); h(42.px); px(12.px)
                 onSubmit { directions.submit(end) }
                 onFocusChange { focused -> if (focused) directions.edit(end) }
             }) { directions.type(end, it) }
@@ -293,45 +325,118 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         // As tall as what it offers, up to the box it is in: on a phone that box is as tall as its content.
         id("route-suggestions"); col(); minH(0.px); overflowYScroll(); py(4.px)
         if (model.canLocate) {
-            suggestion("suggest-here", "Your location", "Where the phone is", MapsIcons.Locate) { directions.useHere(end) }
+            suggestion("suggest-here", "Your location", { directions.useHere(end) }) {
+                icon(MapsIcons.Locate) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+                rowWords("Your location", "Where the phone is")
+            }
         }
-        val results = directions.results
+        // As in the map's search: what fits the words, the places chosen before first.
+        val typed = directions.typed(end)
+        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
+        val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
+        val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = directions.searchNote
-        when {
-            directions.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
-            note != null -> text(note) { p(16.px); size(14.px); color(palette.textMuted) }
-            results != null -> for ((index, place) in results.withIndex()) {
-                suggestion("suggest-$index", place.name, place.detail, MapsIcons.Pin) { directions.pick(end, place) }
-            }
-            else -> {
-                text("Type a place and press Enter, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
-                for ((index, place) in model.recents.withIndex()) {
-                    suggestion("suggest-recent-$index", place.name, place.detail, MapsIcons.Recent) { directions.pick(end, place) }
-                }
-            }
+        val here = model.fix?.point
+        if (typed.isEmpty()) {
+            text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
-        if (results != null && results.isNotEmpty()) {
-            model.searchCredit?.let { credit ->
+        for (place in recents) {
+            suggestion("suggest-recent-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = true) }
+        }
+        for (place in results) {
+            suggestion("suggest-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = false) }
+        }
+        if (note != null) {
+            text(note) { p(16.px); size(14.px); color(palette.textMuted) }
+        } else if (directions.searching && results.isEmpty()) {
+            text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+        }
+        if (results.isNotEmpty()) {
+            directions.searchCredit?.let { credit ->
                 text(credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
             }
         }
     }
 
-    private fun Div.suggestion(key: String, name: String, detail: String, symbol: String, onTap: () -> Unit) = div {
+    private fun Div.suggestion(key: String, spoken: String, onTap: () -> Unit, content: Div.() -> Unit) = div {
         val palette = theme.palette
         id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone(); cursorPointer()
-        role(Role.Button); label(name)
+        role(Role.Button); label(spoken)
         hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
         active { bg(palette.surfacePressed) }
         onClick { event ->
             event.window.blur()
             onTap()
         }
-        icon(symbol) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+        content()
+    }
+
+    // ---- routes saved for where there is no connection ----
+
+    // At most [most] of them: the places chosen before are wanted more often.
+    private fun Div.savedRoutes(most: Int = SavedRoutes.MOST) {
+        val routes = model.savedRoutes.list
+        if (routes.isEmpty()) return
+        val palette = theme.palette
+        text("Saved routes") { px(16.px); pt(8.px); pb(2.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted); role(Role.Heading) }
+        for (route in routes.take(most)) savedRow(route)
+        if (routes.size > most) button("Show all ${routes.size}", ButtonVariant.Ghost) { id("saved-all"); selfStart(); ml(8.px); flexNone(); onClick { allSaved = true } }
+    }
+
+    private fun Div.savedRow(route: SavedRoute) {
+        val palette = theme.palette
+        val origin = "from ${route.origin ?: "where you were"}"
+        if (route.id == model.savedRoutes.removed) {
+            div {
+                id("saved-${route.id}"); row(); itemsCenter(); gap(12.px); pl(16.px); pr(8.px); minH(SAVED_ROW.px); flexNone(); liveRegion()
+                text("Removed the route to ${route.destination}") { flex1(); minW(0.px); ellipsis(); size(14.px); color(palette.textMuted) }
+                button("Undo", ButtonVariant.Ghost) { id("saved-undo"); flexNone(); onClick { model.savedRoutes.undo() } }
+            }
+            return
+        }
+        val time = "${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}"
+        val day = directions.dayOf(route.start)
+        val detail = if (route.direct) "${route.lines} · ${Directions.duration(route.end - route.start)}" else "$day, $time · ${route.lines}"
+        val aloud = if (route.direct) spoken(route.lines, Directions.duration(route.end - route.start)) else {
+            spoken("$day from ${directions.clockTime(route.start)} to ${directions.clockTime(route.end)}", route.lines)
+        }
         div {
-            col(); flex1(); minW(0.px)
-            text(name) { size(15.px); ellipsis() }
-            if (detail.isNotEmpty()) text(detail) { size(12.px); color(palette.textMuted); ellipsis() }
+            row(); itemsCenter(); pr(4.px); flexNone()
+            div {
+                id("saved-${route.id}"); row(); itemsCenter(); gap(12.px); pl(16.px); minH(SAVED_ROW.px); flex1(); minW(0.px); cursorPointer()
+                role(Role.Button); label(spoken("Saved route to ${route.destination}", origin, aloud))
+                hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
+                active { bg(palette.surfacePressed) }
+                onClick { event ->
+                    event.window.blur()
+                    directions.openSaved(route.id)
+                }
+                icon(RouteIcons.Directions) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text(route.destination) { size(15.px); ellipsis() }
+                    text(origin) { size(12.px); ellipsis(); color(palette.textMuted) }
+                    text(detail) { size(12.px); ellipsis(); color(palette.textMuted) }
+                }
+            }
+            iconTap("saved-remove-${route.id}", AppIcons.Close, "Remove the saved route to ${route.destination}") { model.savedRoutes.remove(route.id) }
+        }
+    }
+
+    // What the times of a saved route are worth: as old as they are until the server answered.
+    private fun Div.savedNote(savedAt: Long) = div {
+        val palette = theme.palette
+        val note = directions.savedNote
+        val over = directions.savedIsOver
+        id("route-saved-note"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(52.px); borderB(1.px); borderColor(palette.border)
+        div {
+            col(); flex1(); minW(0.px); liveRegion()
+            text(note ?: "Asking how it runs now...") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
+            text("Times as of ${directions.momentOf(savedAt)}") { size(12.px); ellipsis(); color(palette.textMuted) }
+        }
+        when {
+            over -> button("Look for new ones", ButtonVariant.Ghost) { id("route-look-anew"); flexNone(); onClick { directions.lookAnew() } }
+            !directions.checking -> button("Try again", ButtonVariant.Ghost) { id("route-check"); flexNone(); onClick { directions.check() } }
         }
     }
 
@@ -379,7 +484,14 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
                 id("routes-sheet-top"); col(); flexNone()
-                role(Role.Button); label(if (collapsed) "Show the routes" else "Routes")
+                val words = if (chosen != null) {
+                    spoken("Route from ${directions.clockTime(chosen.start)} to ${directions.clockTime(chosen.end)}", Directions.duration(chosen.duration), if (chosen.direct) null else chosen.spokenChanges())
+                } else {
+                    listTitle
+                }
+                role(Role.Button); label(if (collapsed) spoken(words, "show") else words)
+                // How many were found is said when they are there: the search takes a while.
+                if (chosen == null) liveRegion()
                 drag.dragZone(this) { pull, velocity ->
                     // Below its header the sheet gives only a little, whatever the finger's speed.
                     if (rest + pull > full - PEEK) drag.stand()
@@ -405,12 +517,18 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
+    private val listTitle: String
+        get() = when (val count = directions.options.size) {
+            0 -> "Routes"
+            1 -> "1 route"
+            else -> "$count routes"
+        }
+
     // The list's header: what it is, and the way out of the directions.
     private fun Div.listHeader() = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(4.px); pl(16.px); pr(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
-        val count = directions.options.size
-        text(if (count == 0) "Routes" else if (count == 1) "1 route" else "$count routes") { flex1(); size(16.px); weight(FontWeight.Medium) }
+        text(listTitle) { flex1(); size(16.px); weight(FontWeight.Medium) }
         closeButton()
     }
 
@@ -431,9 +549,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
         if (note != null) {
             div {
-                id("route-note"); px(16.px); py(12.px); col(); gap(2.px)
+                id("route-note"); liveRegion(); px(16.px); py(12.px); col(); gap(2.px)
                 text(note) { size(14.px); color(if (kept != null || directions.plan == null) palette.danger else palette.textMuted) }
-                if (kept != null) text("Showing the routes found at ${directions.clockTime(kept)}.") { size(12.px); color(palette.textMuted) }
+                if (kept != null) text("Showing the routes found at ${directions.momentOf(kept)}.") { size(12.px); color(palette.textMuted) }
             }
         }
         if (directions.planning && directions.plan != null) text("Looking for routes...") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
@@ -446,6 +564,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             }
         }
         for ((index, route) in directions.options.withIndex()) routeRow(index, route)
+        // Without an answer, what was saved for just that.
+        if (note != null && directions.options.isEmpty()) savedRoutes()
         if (directions.options.isNotEmpty()) credit()
     }
 
@@ -466,7 +586,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.message(words: String) {
+    private fun Div.message(words: String) = div {
+        liveRegion()
         text(words) { p(16.px); size(14.px); color(theme.palette.textMuted) }
     }
 
@@ -474,7 +595,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val palette = theme.palette
         id("route-$index"); col(); gap(6.px); px(16.px); py(12.px); flexNone(); cursorPointer()
         borderB(1.px); borderColor(palette.border)
-        role(Role.Button); label("${directions.clockTime(route.start)} to ${directions.clockTime(route.end)}, ${Directions.duration(route.duration)}")
+        role(Role.Button); label(route.spoken(directions::clockTime))
         hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
         active { bg(palette.surfacePressed) }
         onClick { directions.choose(index) }
@@ -550,13 +671,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
             text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
         }
-        // The map along it, saved for where there is no connection.
-        val offline = model.offline
-        if (offline.available && offline.state != OfflineState.Unknown) {
-            val kept = offline.state == OfflineState.Kept
-            iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Map saved for offline" else "Save the map for offline") {
-                if (!drag.wasDrag) offline.save()
-            }
+        // It and the map along it, saved for where there is no connection.
+        val state = model.offline.state
+        val kept = directions.isSaved && state != OfflineState.Missing && state != OfflineState.Saving
+        iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Saved for offline" else "Save for offline") {
+            if (!drag.wasDrag) directions.save()
         }
         // Travelling it: the map follows the phone along the route, a leg at a time.
         button(variant = ButtonVariant.Primary) {
@@ -572,7 +691,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.details(route: Itinerary) = div {
         val palette = theme.palette
         id("route-details"); col(); flex1(); minH(0.px)
-        if (model.offline.told) offlineMap()
+        directions.savedAt?.let { savedNote(it) }
+        if (directions.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
             for (index in route.legs.indices) step(route, index)
@@ -609,7 +729,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, name, null, theme.palette.text, filled = true)
     }
 
-    // What becomes of saving the map along the route, once the button in the header was pressed.
+    // What becomes of saving the route and the map along it, once the button in the header was pressed.
     private fun Div.offlineMap() = div {
         val palette = theme.palette
         val offline = model.offline
@@ -620,7 +740,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val words = when {
             saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
             trouble != null -> trouble
-            else -> "Map saved for offline · ${OfflineMap.size(offline.bytes)}"
+            !offline.available -> "Route saved, its map needs a connection"
+            offline.state != OfflineState.Kept -> "Route saved, its map not all"
+            else -> "Route and map saved · ${OfflineMap.size(offline.bytes)}"
         }
         text(words) { size(13.px); flex1(); minW(0.px); ellipsis(); color(if (trouble != null) palette.danger else palette.textMuted) }
         when {
@@ -644,8 +766,8 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             div {
                 col(); flex1(); minW(0.px); gap(4.px); py(8.px)
                 div {
-                    row(); itemsCenter(); gap(6.px)
-                    lineBadge(leg)
+                    row(); itemsCenter(); gap(6.px); readAs(spokenLine(leg.mode, leg.line, leg.headsign))
+                    lineBadge(leg, widest = DETAIL_BADGE)
                     leg.headsign?.let { text("→ $it") { size(13.px); ellipsis(); flex1(); minW(0.px) } }
                 }
                 leg.agency?.let { text(it) { size(11.px); color(palette.textMuted); ellipsis() } }
@@ -666,7 +788,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                     val open = index in directions.expanded
                     div {
                         id("stops-$index"); row(); itemsCenter(); gap(4.px); cursorPointer()
-                        role(Role.Button); label(if (open) "Hide the stops" else "Show the stops")
+                        role(Role.Button); label(spoken(label, if (open) "hide the stops" else "show the stops"))
                         onClick { directions.toggleStops(index) }
                         text(label) { size(12.px); color(palette.accent) }
                         text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
@@ -690,9 +812,10 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val open = key in directions.opened
         div {
             id("notices-$key"); row(); itemsCenter(); gap(4.px); cursorPointer()
-            role(Role.Button); label(if (open) "Hide the notices about the stops" else "Show the notices about the stops")
+            val words = if (notices.quiet.size == 1) "1 notice about the stops" else "${notices.quiet.size} notices about the stops"
+            role(Role.Button); label(spoken(words, if (open) "hide" else "show"))
             onClick { directions.toggleNotice(key) }
-            text(if (notices.quiet.size == 1) "1 notice about the stops" else "${notices.quiet.size} notices about the stops") { size(12.px); color(palette.textMuted) }
+            text(words) { size(12.px); color(palette.textMuted) }
             text(if (open) "▴" else "▾") { size(12.px); color(palette.textMuted) }
         }
         if (open) for ((index, alert) in notices.quiet.withIndex()) notice("$key-$index", alert, loud = false)
@@ -704,6 +827,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
         row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
         val at = stop.departure ?: stop.arrival
+        readAs(spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null))
         text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
         text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
@@ -728,6 +852,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(10.px)
+        readAs(spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null))
         div {
             col(); w(TIME_WIDTH.px); flexNone()
             text(time) { size(14.px); weight(FontWeight.Medium); color(if (late > 0) palette.danger else palette.text) }
@@ -842,7 +967,8 @@ internal fun Div.noticeBox(key: String, alert: ServiceAlert, loud: Boolean, open
     val more = alert.text != null || alert.link != null
     id("notice-$key"); row(); gap(6.px); px(8.px); py(6.px); rounded(8.px); bg(ink.withAlpha(0.12f))
     if (more) {
-        cursorPointer(); role(Role.Button); label(alert.title)
+        // Open, the button has the rest of the notice in it, which is what it was opened for.
+        cursorPointer(); role(Role.Button); label(listOfNotNull(alert.title, alert.text.takeIf { open }).joinToString(". "))
         onClick { onToggle() }
     }
     icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }

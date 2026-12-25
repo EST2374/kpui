@@ -1696,8 +1696,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     of its 111 files did not compile, most of them only because they name one that does not.
     Workaround: `examples/isle-web` compiles a list of the sources as they are and brings
     stand-ins for the Java classes they use, `BigDecimal` on JavaScript's `BigInt` (1,626
-    results held to the JVM's), later also `File` on a disk in memory, `TimeZone`, `Calendar` and
-    zip archives, with which all but the maps and the editor run. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
+    results held to the JVM's), later also `File` on a disk in memory, `TimeZone`, `Calendar`,
+    zip archives and a little of `java.time`, with which all but the editor run. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
     library, and `examples/apps` with a real browser target once fewer branches touch it.
 208. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
     GPU renderers make a text's blurred shadow from 17 copies of its glyphs in two rings
@@ -2071,3 +2071,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 249. **A test cannot pick something up (calendar).** `HeadlessWindow.drag` starts at once, which
     scrolls; `onDragAfterLongPress` needs a finger that waits, so the test presses, advances, draws a
     frame, moves and lifts by itself. *Would help:* `drag(..., pressMillis = 600)`.
+250. **Nobody says whether a screen reader listens (maps).** The stops of the map are drawn on a
+    canvas, and for a screen reader each is an element of its own that draws nothing. The window
+    knows whether a host asks for semantics, an app does not, so they are made for everybody and
+    left out only while a finger drags the map (15 of them are 38 KB a frame). *Would help:*
+    `cx.window.readsAloud`, a state, or semantics for parts of a `canvas`: a rectangle, a label
+    and an action, asked for only when somebody listens.

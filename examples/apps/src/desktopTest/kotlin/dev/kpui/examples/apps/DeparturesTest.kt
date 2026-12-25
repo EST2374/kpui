@@ -2,19 +2,24 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.Departure
 import dev.kpui.examples.apps.maps.Departures
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HttpAnswer
 import dev.kpui.examples.apps.maps.LegMode
+import dev.kpui.examples.apps.maps.LineRun
 import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapHttp
 import dev.kpui.examples.apps.maps.MapPlace
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.Mercator
 import dev.kpui.examples.apps.maps.Nominatim
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.RouteException
+import dev.kpui.examples.apps.maps.RouteLeg
+import dev.kpui.examples.apps.maps.RouteStop
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
 import dev.kpui.examples.apps.maps.TilePicture
@@ -129,6 +134,21 @@ class DeparturesTest {
         assertNull(board.later)
         assertFailsWith<IOException> { Transitous.readDepartures("<html>busy</html>") }
         assertFailsWith<IOException> { Transitous.readDepartures("{\"error\":\"x\"}") }
+    }
+
+    @Test
+    fun aLineIsCalledWhatTheStopsSignsCallIt() {
+        fun line(display: String, short: String = "") = Transitous.readDepartures(
+            "{\"stopTimes\":[{\"mode\":\"REGIONAL_RAIL\",\"displayName\":\"$display\",\"routeShortName\":\"$short\"," +
+                "\"place\":{\"name\":\"A\",\"lat\":1.0,\"lon\":2.0,\"departure\":\"2026-12-23T12:00:00Z\"}}]}",
+        ).departures.single().line
+        // Berlin's, Prague's and Warsaw's trains on 24 December 2026.
+        assertEquals("RB14", line("RB14 (18623)", "RB14"))
+        assertEquals("S61", line("S61 (Os 28251)", "S61"))
+        assertEquals("IC 17106/7 Lubuszanin", line("IC 17106/7 Lubuszanin (Px04)", "IC"))
+        // A number that is no aside stays: it is how one finds the train.
+        assertEquals("ICE 129", line("ICE 129", "ICE"))
+        assertEquals("(12)", line("(12)"))
     }
 
     @Test
@@ -297,6 +317,20 @@ class DeparturesTest {
     }
 
     @Test
+    fun aMapOpenedAgainStillKnowsItsNamesAndStops() {
+        open()
+        assertTrue(host!!.shows("Element Avenue 1"))
+        host?.dispose()
+        // The app was closed and opened once more: its tiles' pictures are still in memory.
+        val again = open()
+        assertTrue(again.window.shows("Element Avenue 1"))
+        assertTrue(again.window.shows("Sample map"), "whose map it is")
+        assertEquals(emptyList(), again.server.asked, "nothing is fetched for it")
+        again.tapAt(300.0, 0.0)
+        assertEquals("Element Avenue 1", again.model.place?.name)
+    }
+
+    @Test
     fun aTapOnAStopShowsWhatLeavesIt() {
         val opened = open()
         assertTrue(opened.window.shows("Element Avenue 1"))
@@ -338,6 +372,21 @@ class DeparturesTest {
         opened.tapAt(350.0, 250.0)
         assertEquals("Canvas Museum", opened.model.place?.name)
         assertEquals("Underground station", opened.model.place?.detail)
+    }
+
+    @Test
+    fun aLongLineNameLeavesTheDestinationItsRoom() {
+        val opened = open()
+        val window = opened.window
+        opened.server.lineNames = mapOf("1" to "Hammersmith & City")
+        opened.tapAt(300.0, 0.0)
+        val names = window.find { it.isVisible && it.text.orEmpty().startsWith("Hammersmith") }
+        val destinations = window.find { it.isVisible && (it.text == "Lighthouse" || it.text == "West Beach") }
+        assertTrue(names.isNotEmpty() && names.size == destinations.size, "${names.size} names, ${destinations.size} destinations: ${window.find { it.isVisible && it.text != null }.map { it.text }}")
+        for ((name, destination) in names zip destinations) {
+            assertTrue(name.bounds.right < destination.bounds.x, "${name.bounds} covers ${destination.bounds}")
+            assertTrue(destination.bounds.width > 60f, "the destination is cut to ${destination.bounds.width}")
+        }
     }
 
     @Test
@@ -460,5 +509,239 @@ class DeparturesTest {
         opened.tapAt(300.0, 0.0)
         assertNull(opened.model.place)
         assertEquals(emptyList(), opened.server.departuresAsked)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The way of a line
+    // -----------------------------------------------------------------------------------------
+
+    private fun HeadlessWindow.has(key: String) = find { it.key == key }.isNotEmpty()
+
+    @Test
+    fun aTapOnADepartureShowsItsWayAndItsStops() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val departures = model.departures
+        opened.tapAt(300.0, 0.0)
+        window.scrollDown("departures")
+        window.window.scroll(195f, 600f, 0f, -4_000f)
+        window.settle()
+        assertEquals(emptyList(), opened.server.tripsAsked, "no way is asked for ahead")
+        val before = model.camera
+        val index = departures.coming.indexOfFirst { it.headsign == "Lighthouse" }
+        val tapped = departures.coming[index]
+        window.click("departure-$index")
+        window.answered()
+        assertEquals(1, opened.server.tripsAsked.size)
+        val run = assertNotNull(departures.way)
+        // From one end of the avenue to the other, and this stop where the tram is now due.
+        assertEquals(20, run.calls.size)
+        assertEquals(10, run.here)
+        assertEquals("Element Avenue 1", run.calls[run.here].name)
+        assertEquals(tapped.time, run.calls[run.here].departure)
+        assertTrue(window.has("line-way-map"))
+        assertTrue(window.shows("Null Island Transport"))
+        assertTrue(window.shows("Element Avenue 1"))
+        assertTrue(window.shows("Render Bridge"))
+        assertTrue(window.shows(departures.clockTime(tapped.time)))
+        assertTrue(window.shows(departures.clockTime(tapped.scheduled)), "it is late")
+        // What lies ahead is all in sight between the search bar and the card.
+        for (call in run.calls.drop(run.here)) {
+            val x = 195f + model.camera.screenX(call.point)
+            val y = 400f + model.camera.screenY(call.point)
+            assertTrue(x in 0f..(390f - 64f), "${call.name} is at $x")
+            assertTrue(y > MapsModel.SEARCH_BAR && y < window.boundsOf("stop-header").top, "${call.name} is at $y")
+        }
+
+        // The stops before wait behind one line.
+        assertFalse(window.has("way-stop-9"))
+        assertTrue(window.shows("10 stops before · from Element Avenue -9"))
+        window.click("way-earlier")
+        window.settle()
+        assertTrue(window.has("way-stop-9") && window.has("way-stop-0"))
+
+        // A minute later the live data is asked for again, and the map stays where it is.
+        model.panBy(30f, 20f)
+        val moved = model.camera
+        now += Transitous.KEEP_MILLIS
+        opened.server.tramDelay = 7
+        window.click("departures-refresh")
+        window.answered()
+        assertEquals(2, opened.server.tripsAsked.size)
+        assertEquals(1, opened.server.departuresAsked.size)
+        assertEquals(tapped.scheduled + 7 * 60_000L, departures.way?.let { it.calls[it.here].departure })
+        assertEquals(moved, model.camera)
+
+        // Back to the list, to where the map was, and only then does the card close.
+        assertTrue(model.back())
+        window.settle()
+        assertNull(departures.way)
+        assertFalse(window.has("line-way-map"))
+        assertTrue(window.has("departure-$index"))
+        assertEquals(before, model.camera)
+        assertEquals(1, opened.server.departuresAsked.size)
+        assertTrue(model.back())
+        assertNull(model.place)
+    }
+
+    @Test
+    fun aStopOnTheWayOpensItsOwnDepartures() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        opened.tapAt(300.0, 0.0)
+        window.click("departure-${model.departures.coming.indexOfFirst { it.headsign == "Lighthouse" }}")
+        window.answered()
+        window.click("way-stop-12")
+        window.answered()
+        assertEquals("Element Avenue 3", model.place?.name)
+        assertNull(model.departures.followed)
+        assertFalse(window.has("line-way-map"))
+        assertEquals(2, opened.server.departuresAsked.size)
+        assertTrue(window.has("departure-0"))
+
+        // The card's cross closes all of it, and the same stop starts with its list again.
+        window.click("departure-0")
+        window.answered()
+        assertTrue(window.has("line-way-map"))
+        val shown = model.camera
+        window.click("place-close")
+        window.settle()
+        assertNull(model.place)
+        assertFalse(window.has("line-way-map"))
+        assertEquals(shown, model.camera)
+        model.choose(MapPlace("Element Avenue 3", "Stop", SampleTown.point(900.0, 0.0), kind = PlaceKind.Stop))
+        window.answered()
+        assertNull(model.departures.followed)
+        assertTrue(window.has("departure-0"))
+    }
+
+    @Test
+    fun aWayThatDoesNotComeSaysSo() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        opened.tapAt(300.0, 0.0)
+        val before = model.camera
+        opened.server.offline = true
+        window.click("departure-0")
+        window.answered()
+        assertTrue(window.shows("The timetable did not answer. Is there a connection?"))
+        assertEquals(before, model.camera)
+        opened.server.offline = false
+        window.click("departures-refresh")
+        window.answered()
+        assertNotNull(model.departures.way)
+        assertFalse(window.shows("The timetable did not answer. Is there a connection?"))
+        window.click("way-back")
+        window.settle()
+        assertTrue(window.has("departure-0"))
+        assertEquals(before, model.camera)
+    }
+
+    @Test
+    fun aRunIsCutWhereItsStopIs() {
+        fun stop(name: String, east: Double, north: Double, minute: Int) =
+            RouteStop(name, SampleTown.point(east, north), arrival = now + minute * 60_000L, departure = now + minute * 60_000L, scheduledDeparture = now + minute * 60_000L)
+
+        fun leg(calls: List<RouteStop>, path: List<GeoPoint>) =
+            RouteLeg(LegMode.Tram, calls.first(), calls.last(), now, now, now, now, stops = calls.subList(1, calls.size - 1), path = path)
+
+        fun leaving(stop: RouteStop, name: String = stop.name) = Departure(LegMode.Tram, "1", "Loop", name, stop.departure!!)
+
+        // Round a square and through its first stop once more.
+        val calls = listOf(stop("Gate", 0.0, 0.0, 0), stop("Mill", 1000.0, 0.0, 3), stop("Hill", 1000.0, 1000.0, 6), stop("Gate", 0.0, 0.0, 12), stop("End", -500.0, 0.0, 14))
+        val corners = listOf(0.0 to 0.0, 1000.0 to 0.0, 1000.0 to 1000.0, 0.0 to 1000.0, 0.0 to 0.0, -500.0 to 0.0).map { (x, y) -> SampleTown.point(x, y) }
+        val loop = leg(calls, corners)
+        assertEquals(0, LineRun(loop, leaving(calls[0]), calls[0].point).here)
+        val second = LineRun(loop, leaving(calls[3]), calls[3].point)
+        assertEquals(3, second.here)
+        val gate = Mercator.x(calls[0].point.longitude)
+        assertTrue(second.aheadX.all { it <= gate + 1e-9 }, "the loop is behind")
+        assertEquals(Mercator.x(calls[1].point.longitude), second.passedX.max(), 1e-9)
+        // Another name at the same minute, and the cut between two corners.
+        val mid = stop("Mill", 400.0, 10.0, 1)
+        val between = LineRun(leg(listOf(calls[0], mid, calls[4]), corners), leaving(mid, "Mill, platform 2"), mid.point)
+        assertEquals(1, between.here)
+        assertEquals(2, between.passedX.size)
+        assertEquals(Mercator.x(mid.point.longitude), between.aheadX.first(), 1e-9)
+        // Without a shape the line goes from stop to stop.
+        val plain = LineRun(leg(calls, emptyList()), leaving(calls[2]), calls[2].point)
+        assertEquals(3, plain.aheadX.size)
+        assertEquals(4, plain.passedX.size)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Read aloud
+    // -----------------------------------------------------------------------------------------
+
+    private fun HeadlessWindow.read(): List<String> = window.semantics().dump().lines().map { it.trim() }
+
+    private fun HeadlessWindow.press(label: String) {
+        val tree = window.semantics()
+        assertTrue(window.performAccessibilityAction(assertNotNull(tree.find(label), "no \"$label\" in\n${tree.dump()}").id, AccessibilityAction.Default))
+        settle()
+    }
+
+    @Test
+    fun aScreenReaderFindsTheStopsOnTheMap() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        assertTrue("Button \"Element Avenue 1, Tram stop\"" in window.read(), "${window.read()}")
+        // Not while the map is dragged, and then where it came to rest.
+        window.window.mouseDown(195f, 300f)
+        window.window.mouseMove(195f, 330f)
+        window.renderFrame()
+        assertTrue(window.read().none { "Tram stop" in it })
+        window.window.mouseUp(195f, 330f)
+        window.settle()
+        val button = window.window.semantics().find("Element Avenue 1, Tram stop")!!.bounds
+        val point = SampleTown.point(300.0, 0.0)
+        assertEquals(195f + model.camera.screenX(point), button.x + button.width / 2f, 1f)
+        assertEquals(400f + model.camera.screenY(point), button.y + button.height / 2f, 1f)
+        window.press("Element Avenue 1, Tram stop")
+        assertEquals("Element Avenue 1", model.place?.name)
+        assertEquals(1, opened.server.departuresAsked.size)
+        // The card says what came up, and its stop is the pin on the map now.
+        val tree = window.window.semantics()
+        val card = tree.nodes.single { it.liveRegion == LiveRegion.Polite && "Element Avenue 1" in tree.spokenText(it.id) }
+        assertEquals("Element Avenue 1 Departures, as of 21:00", tree.spokenText(card.id))
+        assertNull(tree.find("Element Avenue 1, Tram stop"))
+        assertTrue("Heading \"Element Avenue 1\"" in window.read())
+        // With the directions open a stop is only a part of the map, for a finger as well.
+        window.click("place-directions")
+        window.settle()
+        assertTrue(window.read().none { "Tram stop" in it }, "${window.read()}")
+    }
+
+    @Test
+    fun aLinesWayIsReadAStopAtATime() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        opened.tapAt(300.0, 0.0)
+        val tram = model.departures.coming.first { it.headsign == "Lighthouse" }
+        window.press("Tram 1 to Lighthouse, platform 1, ${model.departures.whenText(tram)}, 3 min late, show its stops")
+        window.answered()
+        val read = window.read()
+        assertTrue("Heading \"Tram 1 to Lighthouse\"" in read, "$read")
+        assertTrue("Text \"This stop, Element Avenue 1, ${model.departures.clockTime(tram.time)}, 3 min late, platform 1\"" in read, "$read")
+        assertTrue(read.any { it.startsWith("Button \"Render Bridge, ") && it.endsWith("3 min late, show its departures\"") }, "$read")
+        assertTrue(read.any { "the last stop" in it })
+        window.press("10 stops before, from Element Avenue -9, show")
+        assertTrue(window.has("way-stop-9"))
+        window.press("Back to the departures")
+        assertNull(model.departures.followed)
+    }
+
+    @Test
+    fun anOpenNoticeIsReadToItsEnd() {
+        val opened = open()
+        val window = opened.window
+        opened.server.notices = true
+        opened.model.choose(MapPlace("Town Hall", "Stop", SampleTown.point(0.0, 0.0), kind = PlaceKind.Stop))
+        window.answered()
+        window.press(window.window.semantics().nodes.first { it.label.startsWith("2 notices, about ") }.label)
+        assertTrue(window.window.semantics().nodes.none { "5 minutes longer" in it.label })
+        window.press("Bus 7: works on View Street")
+        assertTrue(window.window.semantics().nodes.any { it.label.startsWith("Bus 7: works on View Street. ") && "5 minutes longer" in it.label })
+        assertNotNull(window.window.semantics().find("The operator's page"))
     }
 }

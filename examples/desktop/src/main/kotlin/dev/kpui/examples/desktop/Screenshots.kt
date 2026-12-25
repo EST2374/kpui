@@ -2011,6 +2011,17 @@ private fun appShots(shot: Shot) {
         model.submit()
         window.advance(0)
     }
+    // Places while they are typed, without Enter: one chosen before, then the suggestions.
+    maps("maps-suggestions", ThemeMode.Light) { model, window ->
+        dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }.let(model::choose)
+        model.closePlace()
+        // How far each is, now that the phone's place is known.
+        model.locate()
+        window.advance(0)
+        model.type("isl")
+        window.advance(400)
+        window.renderFrame()
+    }
     maps("maps-place", ThemeMode.Light) { model, window ->
         model.type("museum")
         model.submit()
@@ -2081,6 +2092,12 @@ private fun appShots(shot: Shot) {
         route(model, window)
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
     }
+    maps("maps-route-suggestions-dark", ThemeMode.Dark) { model, window ->
+        route(model, window)
+        model.directions.type(dev.kpui.examples.apps.maps.RouteEnd.To, "sta")
+        window.advance(400)
+        window.renderFrame()
+    }
     // The phone's place stays the start, and its field is empty for what is typed instead.
     maps("maps-route-here", ThemeMode.Light) { model, window ->
         route(model, window)
@@ -2115,20 +2132,44 @@ private fun appShots(shot: Shot) {
             }
         }
         wait(dev.kpui.examples.apps.maps.OfflineState.Missing)
-        model.offline.save()
+        model.directions.save()
         wait(dev.kpui.examples.apps.maps.OfflineState.Kept)
     }
     saved.deleteRecursively()
+    // The routes saved, offered when a place is about to be typed; and one of them a little later,
+    // opened where there is no connection.
+    fun savedRoutes(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        route(model, window)
+        for (index in listOf(2, 1, 0)) {
+            model.directions.choose(index)
+            model.directions.save()
+        }
+        model.directions.close()
+        window.renderFrame()
+    }
+    maps("maps-saved-routes", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        savedRoutes(model, window)
+        model.savedRoutes.remove(model.savedRoutes.list[1].id)
+        model.directions.start()
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+    maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->
+        savedRoutes(model, window)
+        cut.offline = true
+        mapsLater = 5 * 60_000L
+        model.directions.openSaved(model.savedRoutes.list.first().id)
+    }
     // What leaves a tram stop, and the station with its trains, tapped on the map.
     fun departures(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, east: Double, north: Double) {
+        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
         // The stops' names come with the map's tiles.
         for (attempt in 0 until 400) {
             window.advance(0)
             window.renderFrame()
-            if (Kpui.images.pendingCount == 0) break
+            if (model.stopAt(model.camera.screenX(stop), model.camera.screenY(stop)) != null) break
             Thread.sleep(10)
         }
-        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
         check(model.tapStop(model.camera.screenX(stop), model.camera.screenY(stop))) { "no stop there" }
         repeat(3) {
             window.advance(0)
@@ -2141,6 +2182,49 @@ private fun appShots(shot: Shot) {
     maps("maps-departures-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window ->
         model.panBy(150f, 60f)
         departures(model, window, -900.0, 300.0)
+    }
+    // The way of one of them: a tram that is late, and the bus with the stops before listed.
+    fun follow(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, headsign: String) {
+        model.departures.follow(model.departures.coming.first { it.headsign == headsign })
+        window.advance(dev.kpui.examples.apps.maps.Transitous.GAP_MILLIS)
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        window.advance(400)
+        window.renderFrame()
+    }
+    maps("maps-line-way", ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24) { model, window ->
+        departures(model, window, 300.0, 0.0)
+        follow(model, window, "Lighthouse")
+    }
+    maps("maps-line-way-dark", ThemeMode.Dark, width = 384, height = 832, zoom = 16f, safe = s24) { model, window ->
+        val hall = dev.kpui.examples.apps.maps.SampleTown.point(0.0, 0.0)
+        model.choose(dev.kpui.examples.apps.maps.MapPlace("Town Hall", "Stop", hall, kind = dev.kpui.examples.apps.maps.PlaceKind.Stop))
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        follow(model, window, "Harbour")
+        model.departures.toggleEarlier()
+    }
+    // Lines with a long name instead of a number, as London's Underground and Poland's trains have.
+    val longNames = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also {
+        it.lineNames = mapOf("1" to "Hammersmith & City", "7" to "IC 17106/7 Lubuszanin")
+    }
+    maps("maps-departures-long-names", ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24, server = longNames) { model, window ->
+        val hall = dev.kpui.examples.apps.maps.SampleTown.point(0.0, 0.0)
+        model.choose(dev.kpui.examples.apps.maps.MapPlace("Town Hall", "Stop", hall, kind = dev.kpui.examples.apps.maps.PlaceKind.Stop))
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        window.advance(400)
+    }
+    maps("maps-route-long-names-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = longNames) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        window.renderFrame()
     }
     // The same with works on the bus's line, behind their one line and listed.
     for (open in listOf(false, true)) {
@@ -2201,6 +2285,10 @@ private fun appShots(shot: Shot) {
         }
         check(model.journey.getsOff) { "not told to get off" }
     }
+    maps(
+        "maps-journey-long-names", ThemeMode.Light, width = 384, height = 832, safe = s24, server = longNames,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(305.0, 12.0), 8f, 270f),
+    ) { model, window -> journey(model, window) }
     maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
     // The island's operator has notices, and on the way a bus is cancelled.
     fun noticing() = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true }

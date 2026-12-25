@@ -288,6 +288,25 @@ class MapsJourneyTest {
     }
 
     @Test
+    fun aLongLineNameLeavesTheHeadlineItsRoom() {
+        val server = SampleMapServer { pixel }
+        server.lineNames = mapOf("1" to "IC 17106/7 Lubuszanin")
+        val opened = open(null, width = 360, server = server)
+        val window = opened.window
+        opened.travel()
+        window.click("journey-next")
+        window.settle()
+        val card = window.boundsOf("journey-card")
+        val name = window.find { it.isVisible && it.text.orEmpty().startsWith("IC 17106/7") }.first { it.bounds.y < card.bottom }
+        // It may take a second line, but it stays whole.
+        assertEquals("towards Lighthouse", opened.model.journey.headline)
+        val headline = window.find { it.isVisible && it.text.orEmpty().startsWith("towards") }.first { it.bounds.y < card.bottom }
+        assertTrue(name.bounds.right < headline.bounds.x, "${name.bounds} covers ${headline.bounds}")
+        assertTrue(card.right - headline.bounds.x > 130f, "only ${card.right - headline.bounds.x} are left for it")
+        assertTrue(headline.bounds.right <= card.right, "${headline.bounds} leaves $card")
+    }
+
+    @Test
     fun withoutThePhonesPlaceNextMovesOnAndBackEnds() {
         val opened = open(null)
         val (window, model) = opened.window to opened.model

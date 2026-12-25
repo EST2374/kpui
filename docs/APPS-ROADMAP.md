@@ -2221,8 +2221,41 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   pictures, whose names nobody knows. Nine cases in `DeparturesTest`, one of them reading an
   answer recorded once from the real server (Wien Hauptbahnhof, 23 December),
   `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
-  platforms lie further than 150 m from its name on the map shows only a part of its lines;
-  the tap on a departure, which could show the line's way and its stops.
+  platforms lie further than 150 m from its name on the map shows only a part of its lines.
+- **A tap on a departure shows its line's way.** The stop's card then lists the run's stops
+  from this one on, each with its time (a delay in red beside the timetable's), the ones
+  before behind a line of their own, and the map shows the way in the line's colour, all of
+  what lies ahead in sight and what lies behind in grey. A tap on one of its stops opens that
+  stop's departures; back leads to the list and to where the map was. One request a tap
+  (MOTIS's `trip`), and one for "Refresh", which brings the live times (`LineWay.kt`). A line
+  that comes by twice is cut where the timetable's time says. Four cases in `DeparturesTest`,
+  `maps-line-way*` screenshots; the stop was found in the run for fifteen lines of the real
+  server (Vienna, Berlin, London, 24 December). Left: the look at it on the S24.
+- **Maps can be used without seeing it.** For a screen reader the map was one picture. Now the
+  stops on it are buttons, the nearest to its middle first, which open their card; the card,
+  the way of a line, how many places or routes were found and what went wrong say so when they
+  come. A route in the list is read with its lines, its changes and how late it is, a stop's
+  row as one sentence ("08:52, 3 min late, Element Avenue 1, platform 1") instead of four, a
+  line as "Tram 1" instead of "1", and an opened notice to its end, which was not read at all.
+  The words are in `Spoken.kt`. Three cases in `DeparturesTest`, more in `RoutesTest`. Left:
+  going through it with TalkBack on a phone; the search bar is read after the map's buttons
+  and a card, since that is the order they lie over one another.
+- **A route saved for offline is there without a connection.** The button beside "Start" kept
+  the map along a route, but not the route: after a restart its lines, times and platforms were
+  gone, unless it was being travelled. Now it keeps both, or the route alone where the map's
+  server does not allow a download. The saved routes are offered under an empty field and where
+  a search got no answer, with a cross that can be undone. One that is opened shows the times it
+  was saved with and says so, and the server is asked once how it runs now: with an answer the
+  times are live ones and are kept, without one there is "Try again". A connection that has run
+  leads to new ones, a walk starts when it is opened. The ten newest are kept, in the app's
+  settings (`SavedRoutes`), their ways to two metres. Four cases in `RoutesTest`, screenshots
+  `maps-saved-routes` and `maps-saved-offline-dark`. Left: saving an
+  area without a route.
+- **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
+  app's cache of images; the names, which lie over them, belonged to the screen. Closed and
+  opened again in the same process, as the launcher's is, the map stood there without a name
+  and without a stop to tap on, until it was moved to tiles not seen yet. The names and the
+  server's credit are now kept beside the pictures (`TileNames`). A case in `DeparturesTest`.
 - **Back closes what lies over the map.** The system's back left the app with a route open: a
   `navHost` asks its `back` only while a screen lies below the one shown, and the map is the
   first (FEEDBACK 235). The map has its own `onBack` now, while a journey, the directions, the
@@ -2307,7 +2340,28 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. A stop whose
   name finds no room shows its mark alone, once every name has its place, and says its name when
   tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
-  and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
+  and on Vienna's canal. Trains and an underground under one name (Berlin's Alexanderplatz)
+  share it, each with its mark, where there is room for the second one; close in, each stands
+  where it is.
+- **Places while they are typed** (EST: "it should filter and search at once"). The search and
+  both ends of a route show places from the third letter on, without Enter (`PlaceFinder`). Last
+  places that fit show with the key, and what was found is sifted with each further one;
+  `PlaceSuggestions` is asked once the typing pauses for 300 ms. Nominatim's policy forbids
+  search as you type, and Photon's public server is meant for "very occasional searches", so the
+  suggestions come from the MOTIS server that finds the routes, whose `geocode` is made for it:
+  one request a second at most, 32 answers kept, a minute's silence after a refusal, the place on
+  the map sent to a kilometre. It knows stops, towns, addresses and named places. Enter still asks
+  Nominatim, which finds more. A switch in the settings turns the suggestions off; they are off by
+  themselves with a search server of one's own. Against the real server (24 December) the places
+  stood there 0.4 to 0.8 s after the last key, one request for a word typed without a pause.
+  Left: a phone's keyboard, and the battery.
+- **What a hit is, and how far.** Under one name the search finds a station, a square and a car
+  park. A stop now has the map's mark for what stops there, a train's before the underground's, a
+  tram's and a bus's, with the others small beside where it is (`PlaceRow.kt`, the same rows under
+  the map's field and a route's). Once the phone's place is known, each row ends in how far the
+  place is as the crow flies, but not from within a town that was found. A screen reader hears all
+  of it; before, it heard the name alone. Nominatim does not say whether a "station" is one of
+  trains or of the underground: such a row has a plain sign. Left: the look at it on the S24.
 
 ### W9 · Settings (maybe)
 
