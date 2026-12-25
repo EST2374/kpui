@@ -75,7 +75,12 @@ object Reformat {
         return ranges to texts
     }
 
-    private fun indent(level: Int, unit: String): String = if (level <= 0) "" else unit.repeat(level)
+    private fun indent(level: Int, unit: String): String = if (level <= 0) "" else unit.repeat(minOf(level, DEEPEST))
+
+    // No code is in more brackets than this. A file of brackets that only open, one a line, has
+    // every line one level deeper than the one before: twenty thousand such lines were as many
+    // million blanks, more than the editor has memory for.
+    private const val DEEPEST = 100
 
     private fun String.trimEndUnless(keep: Boolean): String = if (keep) this else trimEnd(' ', '\t')
 
