@@ -16,20 +16,26 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
     /** The one before, on top until the new one is read, and then while it fades. */
     private var leaving by state<Ground?>(null)
     private var fading by state(false)
+    /** How many changes there were, so that each one's fade is an animation of its own. */
+    private var changes = 0
     private var change: Job? = null
 
     /** Whether the wallpaper before is still there, on top of the new one. */
     internal val isChanging: Boolean get() = leaving != null
 
     init {
-        observe(model) { if (it.wallpaperOn(screen) != ground.picture) turnTo(Ground(it.wallpaperOn(screen))) }
+        observe(model) { follow() }
+    }
+
+    private fun follow() {
+        // A change halfway through another would jump: the one that fades is over in a moment, and looks again.
+        if (!fading && model.wallpaperOn(screen) != ground.picture) turnTo(Ground(model.wallpaperOn(screen)))
     }
 
     private fun turnTo(next: Ground) {
         change?.cancel()
         // One that never came up has nothing to show; what was there before it stays.
-        if (leaving == null || fading) leaving = ground
-        fading = false
+        if (leaving == null) { leaving = ground; changes++ }
         ground = next
         change = launch {
             // Large pictures take a while, and some cannot be read at all.
@@ -49,6 +55,8 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
             fading = true
             delay(FADE_MILLIS + 50L)
             leaving = null
+            fading = false
+            follow()
         }
     }
 
@@ -57,7 +65,7 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         background(ground)
         leaving?.let { last ->
             div {
-                id("leaving"); absolute(); inset(0.px)
+                id("leaving-$changes"); absolute(); inset(0.px)
                 // From 1 also where the new one was there at once, and this was never drawn before.
                 animate(if (fading) 0f else 1f, FADE_MILLIS, from = 1f) { opacity(it) }
                 background(last)

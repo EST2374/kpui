@@ -600,6 +600,33 @@ class DesktopTest {
         window.dispose()
     }
 
+    @Test
+    fun wallpapersChosenOneRightAfterAnotherDoNotJump() {
+        val all = listOf("quick-sea" to 0x3070D0, "quick-dunes" to 0xD09030, "quick-wood" to 0x207040).map { (name, color) -> Sized(name, color) }
+        for (one in all) system.pictures[one.key] = one
+        val (sea, dunes, wood) = all.map { Wallpaper(it.key) }
+        model.chooseWallpaper(sea)
+        lateinit var view: WallpaperView
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) { WallpaperView(model, shellThemes(ThemeMode.Dark)).also { view = it } }
+        window.render()
+        window.go(200)
+        var was = window.pixels.argb[90 * 320 + 160]
+        // The next while the one before still fades, then another one before that is over.
+        for (next in listOf(dunes, wood, sea, null)) {
+            next?.let { model.chooseWallpaper(it) }
+            repeat(if (next == null) 150 else 16) {
+                window.go(1)
+                val now = window.pixels.argb[90 * 320 + 160]
+                val step = listOf(0, 8, 16).maxOf { abs((now shr it and 0xFF) - (was shr it and 0xFF)) }
+                assertTrue(step < 24, "from ${was.toUInt().toString(16)} to ${now.toUInt().toString(16)} in one frame")
+                was = now
+            }
+        }
+        assertFalse(view.isChanging)
+        assertEquals(0x3070D0, was and 0xFFFFFF)
+        window.dispose()
+    }
+
     private class Panelled(private val panel: View, private val look: Themes) : View() {
         override fun render() = themed(look) { sizeFull(); bg(theme.palette.window); textColor(theme.palette.text); textSize(13.px); child(panel) }
     }
