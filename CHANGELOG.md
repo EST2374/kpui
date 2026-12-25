@@ -11,6 +11,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
   way, also when the app was too busy to hear of the last moves, and a flick that catches a `pager`
   still gliding turns the page after the one it was going to.
+- `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
+  tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
+  mouse's back button; that one works now.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
