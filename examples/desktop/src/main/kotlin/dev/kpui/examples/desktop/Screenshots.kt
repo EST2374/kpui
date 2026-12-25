@@ -2324,6 +2324,14 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
+    photo("photos-edit-filters") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        editor.filterStrength(0.7f)
+    }
     photo("photos-viewer-details") { model, window ->
         model.openDetails()
         window.advance(0)

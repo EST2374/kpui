@@ -72,16 +72,14 @@ data class CropBox(val left: Float = 0f, val top: Float = 0f, val right: Float =
     }
 }
 
-/** The adjustments the editor's sliders change, each from −1 to 1, 0 leaving the picture alone. */
-enum class Adjustment(val label: String) { Brightness("Brightness"), Contrast("Contrast"), Saturation("Saturation") }
-
 /** How far the editor straightens a photo to either side, in degrees: more is a quarter turn's business. */
 const val MAX_TILT = 30f
 
 /**
  * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
  * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
- * (in the turned picture), then coloured. Straightening keeps the picture's size and enlarges it
+ * (in the turned picture), then its [light] and colours changed, and last its [filter] laid over
+ * it, as strong as [filterStrength] says (0 to 1). Straightening keeps the picture's size and enlarges it
  * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
  */
 data class PhotoEdit(
@@ -89,34 +87,31 @@ data class PhotoEdit(
     val mirrored: Boolean = false,
     val crop: CropBox = CropBox(),
     val aspect: Aspect = Aspect.Free,
-    val brightness: Float = 0f,
-    val contrast: Float = 0f,
-    val saturation: Float = 0f,
+    /** The sliders that are not at 0. */
+    val light: Map<Adjustment, Float> = emptyMap(),
+    val filter: PhotoFilter? = null,
+    val filterStrength: Float = 1f,
     val tilt: Float = 0f,
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
         get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour
 
-    /** Whether one of the sliders moved. */
-    val hasColour: Boolean get() = brightness != 0f || contrast != 0f || saturation != 0f
+    /** Whether the light or the colours change. */
+    val hasColour: Boolean get() = light.isNotEmpty() || (filter != null && filterStrength > 0f)
 
     /** The value of [adjustment]. */
-    fun value(adjustment: Adjustment): Float = when (adjustment) {
-        Adjustment.Brightness -> brightness
-        Adjustment.Contrast -> contrast
-        Adjustment.Saturation -> saturation
-    }
+    fun value(adjustment: Adjustment): Float = light[adjustment] ?: 0f
 
     /** This edit with [adjustment] at [value]. */
     fun with(adjustment: Adjustment, value: Float): PhotoEdit {
-        val v = value.coerceIn(-1f, 1f)
-        return when (adjustment) {
-            Adjustment.Brightness -> copy(brightness = v)
-            Adjustment.Contrast -> copy(contrast = v)
-            Adjustment.Saturation -> copy(saturation = v)
-        }
+        val v = value.coerceIn(adjustment.from, 1f)
+        // One at 0 is left out, so that moving a slider there and back is no change.
+        return copy(light = if (v == 0f) light - adjustment else light + (adjustment to v))
     }
+
+    /** This edit without what it does to light and colours: what it is compared with. */
+    fun withoutColour(): PhotoEdit = copy(light = emptyMap(), filter = null, filterStrength = 1f)
 
     /** Turned a quarter clockwise more; the crop and its aspect turn with the picture. */
     fun turned(): PhotoEdit {
@@ -134,54 +129,41 @@ data class PhotoEdit(
     /** The size of a [w] × [h] picture once turned (before cropping). */
     fun turnedSize(w: Int, h: Int): Pair<Int, Int> = if (quarterTurns % 2 == 1) h to w else w to h
 
-    /** [source] with the turn and mirror, the crop when [cropped], and the colours. */
-    fun apply(source: Pixels, cropped: Boolean = true): Pixels {
+    /**
+     * [source] with the turn and mirror, the crop when [cropped], and the colours. With
+     * [mayChangeSource] they may be written into it, which saves a large picture's memory.
+     */
+    fun apply(source: Pixels, cropped: Boolean = true, mayChangeSource: Boolean = false): Pixels {
         var out = turn(source, quarterTurns)
         if (mirrored) out = mirror(out)
         val kept = if (cropped) crop else CropBox()
         if (tilt != 0f) out = straighten(out, tilt, kept) else if (!kept.isWhole) out = cut(out, kept)
-        if (hasColour) out = colour(out)
-        return out
+        return LightPass(this).run(out, reused = mayChangeSource || out !== source, crop = if (cropped) CropBox() else crop)
     }
 
     /**
-     * The colour matrix of the sliders, four rows of five (red, green, blue, alpha, offset),
-     * offsets in 0..1: saturation around the pixel's luminance, then brightness as an offset, then
-     * contrast around the middle grey. Platforms that colour themselves can use it too.
+     * The colour matrix of the sliders that need no more than one, and of the filter: four rows
+     * of five (red, green, blue, alpha, offset), offsets in 0..1. Warmth and tint come first,
+     * then saturation around the pixel's luminance, brightness as an offset, contrast around the
+     * middle grey, and the filter over all of it.
      */
-    fun colourMatrix(): FloatArray {
-        val s = 1f + saturation
-        val lr = 0.2126f * (1f - s)
-        val lg = 0.7152f * (1f - s)
-        val lb = 0.0722f * (1f - s)
-        val k = 1f + contrast
-        val offset = k * brightness * 0.4f + (1f - k) / 2f
-        return floatArrayOf(
-            k * (lr + s), k * lg, k * lb, 0f, offset,
-            k * lr, k * (lg + s), k * lb, 0f, offset,
-            k * lr, k * lg, k * (lb + s), 0f, offset,
-            0f, 0f, 0f, 1f, 0f,
-        )
-    }
-
-    private fun colour(p: Pixels): Pixels {
-        val m = colourMatrix()
-        val out = IntArray(p.argb.size)
-        val offset = m[4] * 255f
-        for (i in out.indices) {
-            val c = p.argb[i]
-            val r = (c shr 16 and 0xFF).toFloat()
-            val g = (c shr 8 and 0xFF).toFloat()
-            val b = (c and 0xFF).toFloat()
-            val nr = clamp(m[0] * r + m[1] * g + m[2] * b + offset)
-            val ng = clamp(m[5] * r + m[6] * g + m[7] * b + offset)
-            val nb = clamp(m[10] * r + m[11] * g + m[12] * b + offset)
-            out[i] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+    internal fun colourMatrix(): FloatArray {
+        var m = NO_COLOUR_CHANGE
+        val warmth = value(Adjustment.Warmth)
+        val tint = value(Adjustment.Tint)
+        if (warmth != 0f || tint != 0f) {
+            m = gains(1f + 0.16f * warmth + 0.05f * tint, 1f + 0.02f * warmth - 0.12f * tint, 1f - 0.24f * warmth + 0.05f * tint)
         }
-        return Pixels(p.width, p.height, out)
+        val s = value(Adjustment.Saturation)
+        if (s != 0f) m = saturation(1f + s) after m
+        val brightness = value(Adjustment.Brightness)
+        if (brightness != 0f) m = gains(1f, 1f, 1f, lift = brightness * BRIGHTNESS) after m
+        val c = value(Adjustment.Contrast)
+        // Half as far down as up: all the way down there would be no picture left.
+        if (c != 0f) m = contrast(if (c > 0f) 1f + c else 1f + c / 2f) after m
+        if (filter != null && filterStrength > 0f) m = part(filter.matrix, filterStrength) after m
+        return m
     }
-
-    private fun clamp(v: Float): Int = if (v <= 0f) 0 else if (v >= 255f) 255 else (v + 0.5f).toInt()
 
     private companion object {
         fun turn(p: Pixels, quarters: Int): Pixels {

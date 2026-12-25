@@ -1617,20 +1617,39 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     val w = editor.previewWidth * scale
                     val h = editor.previewHeight * scale
                     div {
+                        id("edit-picture")
                         size(w.px, h.px); flexNone()
+                        if (editor.tool != EditTool.Crop) {
+                            // Held, the picture shows how it was.
+                            onMouseDown { editor.compare(true) }
+                            onMouseUp { editor.compare(false) }
+                            onPressCancel { editor.compare(false) }
+                        }
                         val picture = editor.preview
                         if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
                         if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
+                        if (editor.comparing) div {
+                            absolute(); top(12.px); left(0.px); w(w.px); row(); justifyCenter()
+                            div {
+                                h(30.px); px(12.px); center(); rounded(15.px); bg(Black.withAlpha(0.6f))
+                                text("Before") { size(13.px); color(White) }
+                            }
+                        }
                     }
                 }
             }
         }
         div {
             col(); h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
-            if (editor.tool == EditTool.Crop) cropPanel(editor) else adjustPanel(editor)
+            when (editor.tool) {
+                EditTool.Crop -> cropPanel(editor)
+                EditTool.Filters -> filterPanel(editor)
+                EditTool.Adjust -> adjustPanel(editor)
+            }
             div {
-                row(); justifyCenter(); gap(8.px)
+                row(); justifyCenter(); gap(4.px)
                 tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
+                tab("edit-tab-filters", GalleryIcons.Filters, "Filters", editor.tool == EditTool.Filters) { editor.show(EditTool.Filters) }
                 tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
             }
         }
@@ -1640,12 +1659,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val tint = if (selected) theme.palette.accent else White
         div {
             id(key)
-            row(); itemsCenter(); gap(6.px); h(44.px); px(16.px); cursorPointer()
-            if (selected) drop(Chip, radius = 22f)
+            col(); center(); gap(3.px); size(72.px, 48.px); cursorPointer(); rounded(14.px)
+            if (selected) bg(Chip)
             role(Role.Tab); label(label)
             onClick { onTap() }
             icon(path) { size(20.px); stroke(1.8f); color(tint) }
-            text(label) { size(14.px); color(tint) }
+            text(label) { size(12.px); color(tint) }
         }
     }
 
@@ -1725,28 +1744,89 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    private fun Div.adjustPanel(editor: PhotoEditor) {
-        val value = editor.edit.value(editor.adjustment)
+    // What a slider does and where it is; a tap puts it back, which is hard to hit with the slider.
+    private fun Div.sliderTitle(text: String, changed: Boolean, back: String, onBack: () -> Unit) {
         div {
             row(); justifyCenter()
-            val shown = (value * 100).toInt()
-            text("${editor.adjustment.label}  ${if (shown > 0) "+$shown" else "$shown"}") { size(14.px); color(White) }
+            div {
+                id("slider-title")
+                h(22.px); px(12.px); center()
+                if (changed) { cursorPointer(); role(Role.Button); label(back); onClick { onBack() } }
+                text(text) { size(14.px); color(White) }
+            }
         }
+    }
+
+    private fun Div.adjustPanel(editor: PhotoEditor) {
+        val chosen = editor.adjustment
+        val value = editor.edit.value(chosen)
+        val shown = (value * 100).roundToInt()
+        sliderTitle("${chosen.label}  ${if (shown > 0) "+$shown" else "$shown"}", value != 0f, "${chosen.label} back to 0") {
+            editor.adjust(chosen, 0f)
+        }
+        slider(value, chosen.from..1f, step = 0.01f, style = { id("edit-adjust"); label(chosen.label) }) { editor.adjust(chosen, it) }
         div {
-            row(); justifyCenter(); gap(14.px)
+            id("adjustments")
+            row(); gap(2.px); mx((-16).px); px(12.px); overflowXScroll()
+            choice("adjust-auto", GalleryIcons.Auto, "Auto", editor.balanced, changed = false) { editor.balance() }
             for (adjustment in Adjustment.entries) {
-                val selected = editor.adjustment == adjustment
-                div {
-                    id("adjust-${adjustment.name}")
-                    size(48.px); center(); cursorPointer(); roundedFull()
-                    bg(if (selected) White else Chip)
-                    role(Role.Button); label(adjustment.label)
-                    onClick { editor.adjustment = adjustment }
-                    icon(GalleryIcons.of(adjustment)) { size(22.px); stroke(1.8f); color(if (selected) Black else White) }
+                choice("adjust-${adjustment.name}", GalleryIcons.of(adjustment), adjustment.label, chosen == adjustment, editor.edit.value(adjustment) != 0f) {
+                    editor.adjustment = adjustment
                 }
             }
         }
-        slider(value, -1f..1f, step = 0.01f) { editor.adjust(editor.adjustment, it) }
+    }
+
+    // One round button of a row that scrolls, its name below; a dot says that it changes something.
+    private fun Div.choice(key: String, path: String, name: String, selected: Boolean, changed: Boolean, onTap: () -> Unit) {
+        div {
+            id(key)
+            col(); itemsCenter(); gap(4.px); w(66.px); flexNone(); cursorPointer()
+            role(Role.Button); label(if (changed) "$name, changed" else name); selected(selected)
+            onClick { onTap() }
+            div {
+                size(44.px); center(); roundedFull(); bg(if (selected) White else Chip)
+                icon(path) { size(22.px); stroke(1.8f); color(if (selected) Black else White) }
+                if (changed) div { absolute(); right(1.px); top(1.px); size(9.px); roundedFull(); bg(theme.palette.accent) }
+            }
+            text(name) { size(11.px); color(if (selected) White else Dim); singleLine() }
+        }
+    }
+
+    private fun Div.filterPanel(editor: PhotoEditor) {
+        val chosen = editor.edit.filter
+        if (chosen != null) {
+            val strength = editor.edit.filterStrength
+            sliderTitle("${chosen.label}  ${(strength * 100).roundToInt()}", strength != 1f, "${chosen.label} at its full strength") {
+                editor.filterStrength(1f)
+            }
+            slider(strength, 0f..1f, step = 0.01f, style = { id("edit-strength"); label("Strength of ${chosen.label}") }) { editor.filterStrength(it) }
+        }
+        div {
+            id("filters")
+            row(); gap(8.px); mx((-16).px); px(16.px); overflowXScroll()
+            filterChoice(editor, null)
+            for (filter in PhotoFilter.entries) filterChoice(editor, filter)
+        }
+    }
+
+    private fun Div.filterChoice(editor: PhotoEditor, filter: PhotoFilter?) {
+        val selected = editor.edit.filter == filter
+        val name = filter?.label ?: "None"
+        div {
+            id("filter-${filter?.name ?: "None"}")
+            col(); itemsCenter(); gap(4.px); w(60.px); flexNone(); cursorPointer()
+            role(Role.Button); label(name); selected(selected)
+            onClick { editor.filter(filter) }
+            div {
+                size(60.px); center(); rounded(14.px); overflowHidden(); bg(Chip)
+                val picture = filter?.let { editor.filterPreviews[it] }
+                if (picture != null) img(picture) { size(60.px); fit(ObjectFit.Cover) }
+                if (filter == null) icon(GalleryIcons.None) { size(22.px); stroke(1.8f); color(White) }
+                if (selected) div { absolute(); left(0.px); top(0.px); size(60.px); rounded(14.px); border(2.px, theme.palette.accent) }
+            }
+            text(name) { size(11.px); color(if (selected) White else Dim) }
+        }
     }
 }
 
@@ -1833,7 +1913,7 @@ private const val ALBUM_PAD = 16f
 private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
 private const val MIN_ALBUM = 170f
-private const val PANEL = 190f
+private const val PANEL = 214f
 private const val HANDLE = 36f
 private val Black = rgb(0x000000)
 private val White = rgb(0xFFFFFF)
@@ -1867,12 +1947,33 @@ private object GalleryIcons {
     const val Rotate = "M20 12a8 8 0 1 1-2.3-5.7M20 3v4h-4"
     const val Flip = "M12 3v18M9 6 3 18h6zM15 6l6 12h-6z"
     const val Brightness = Adjust
+    const val Filters = "M12 3.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM16 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"
+    const val Auto = "M5 19 15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"
+    const val None = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.3 6.3l11.4 11.4"
+    const val Exposure = "M4 4h16v16H4zM4 20 20 4M7 8.5h4M9 6.5v4M13.5 16h4"
     const val Contrast = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 3v18a9 9 0 0 0 0-18z"
+    const val Highlights = "M13 5a7 7 0 0 1 0 14zM9.5 6H4M8.5 10H3M8.5 14H3M9.5 18H4"
+    const val Shadows = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7h7.5M12 11h9M12 15h8.5M12 3v18"
     const val Saturation = "M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"
+    const val Warmth = "M14 14V5a2 2 0 0 0-4 0v9a4 4 0 1 0 4 0zM12 9v8"
+    const val Tint = "M20 4a2.8 2.8 0 0 0-4 0l-2.5 2.5-1-1L11 7l6 6 1.5-1.5-1-1L20 8a2.8 2.8 0 0 0 0-4zM12.5 8.5 5 16v3h3l7.5-7.5"
+    const val Sharpness = "M12 4 21 20H3z"
+    const val Definition = "M3 18 9 7l4 7 2.5-4L21 18z"
+    const val Vignette = "M3 5h18v14H3zM12 8c3.3 0 6 1.8 6 4s-2.7 4-6 4-6-1.8-6-4 2.7-4 6-4z"
+    const val Grain = "M6 6v.01M12 5v.01M18 7v.01M8 11v.01M14 10v.01M19 13v.01M5 15v.01M11 15v.01M16 17v.01M8 19v.01M13 19.5v.01"
 
     fun of(adjustment: Adjustment): String = when (adjustment) {
         Adjustment.Brightness -> Brightness
+        Adjustment.Exposure -> Exposure
         Adjustment.Contrast -> Contrast
+        Adjustment.Highlights -> Highlights
+        Adjustment.Shadows -> Shadows
         Adjustment.Saturation -> Saturation
+        Adjustment.Warmth -> Warmth
+        Adjustment.Tint -> Tint
+        Adjustment.Sharpness -> Sharpness
+        Adjustment.Definition -> Definition
+        Adjustment.Vignette -> Vignette
+        Adjustment.Grain -> Grain
     }
 }

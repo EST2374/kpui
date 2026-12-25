@@ -862,7 +862,18 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
   against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
   `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
-- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
+- Light, colour and filters (2026-12-25), what Samsung Gallery's editor has under "Tone" and
+  "Filters": twelve sliders where there were three (brightness, exposure, contrast, highlights,
+  shadows, saturation, warmth, tint, sharpness, definition, vignette, grain), "Auto", which sets
+  them by the picture's own histogram as one step, and twelve filters, each previewed on the
+  picture itself and as strong as its slider says. A dot marks the sliders that were moved; a tap
+  on a slider's name takes it back. A finger that rests on the picture shows it as it was. All of
+  it in common code (`PhotoLight.kt`): curves by a pixel's brightness, one colour matrix, and two
+  blurs of the brightness for the edges. What depends on a size takes it from the picture's, so
+  that a saved copy looks like its preview (`aLargePictureLooksLikeItsPreview`), and the copy is
+  coloured in the memory it already has. On a laptop's JVM each costs between 110 and 420 ms for
+  12.6 megapixels. Nine cases more in `GalleryTest`, the screenshot `photos-edit-filters`.
+- Left for later: changing the original (`createWriteRequest`), and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
