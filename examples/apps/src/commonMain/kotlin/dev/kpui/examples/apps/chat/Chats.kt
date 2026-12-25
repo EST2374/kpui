@@ -55,6 +55,7 @@ data class Message(
     val replyTo: String? = null,
     val reactions: List<Reaction> = emptyList(),
     val picture: SamplePicture? = null,
+    val file: ChatFile? = null,
     /** The length of a voice message, in seconds. */
     val voice: Int? = null,
     val poll: Poll? = null,
@@ -79,12 +80,13 @@ data class Message(
             poll != null -> "Poll: ${poll.question}"
             voice != null -> "Voice message, ${clock(voice)}"
             picture != null && text.isEmpty() -> "Picture"
+            file != null && text.isEmpty() -> if (file.kind == ChatFile.Kind.Other) file.name else file.kind.label
             else -> text.replace('\n', ' ')
         }
 
     /** Whether [query] is found in what the message says. */
     fun matches(query: String): Boolean = !deleted &&
-        (text.contains(query, ignoreCase = true) || poll?.question?.contains(query, ignoreCase = true) == true)
+        (text.contains(query, ignoreCase = true) || file?.name?.contains(query, ignoreCase = true) == true || poll?.question?.contains(query, ignoreCase = true) == true)
 }
 
 /** A conversation with one person or a group. */

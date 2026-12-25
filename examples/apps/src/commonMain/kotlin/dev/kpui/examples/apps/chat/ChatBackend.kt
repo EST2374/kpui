@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.chat
 
+import dev.kpui.Image
+import dev.kpui.PickedFile
 import dev.kpui.View
 import dev.kpui.examples.apps.Dates
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +53,24 @@ interface ChatBackend {
      * what becomes of the message is in its state.
      */
     fun send(chatId: String, message: NewMessage)
+
+    /**
+     * Makes [file] ready to be sent. A picture gets smaller, and what its camera wrote beside it is
+     * left out: where it was taken above all. As an [original] everything goes as it is.
+     */
+    suspend fun prepare(file: PickedFile, original: Boolean): ReadyFile
+
+    /** The file of a message, to be sent to another chat. */
+    suspend fun again(chatId: String, messageId: String): ReadyFile
+
+    /** What is in the file of a message. */
+    suspend fun file(chatId: String, messageId: String): ByteArray
+
+    /**
+     * The picture of a message, decoded so that it covers [width] × [height] pixels where it has
+     * as many: the small one that came along, or the [whole] one. `null` when it can't be shown.
+     */
+    suspend fun picture(chatId: String, messageId: String, whole: Boolean, width: Int, height: Int): Image?
 
     /** Sends a [MessageState.Failed] message again, as the newest of its chat. */
     fun retry(chatId: String, messageId: String)
@@ -203,7 +223,7 @@ data class ChatState(
     val offline: Boolean = false,
     /** What the user has to do before the chats can be here, in words, such as closing another window with them. */
     val waitsFor: String? = null,
-    /** Whether pictures, voice messages and polls can be sent, besides words. */
+    /** Whether voice messages and polls can be sent, besides words and files. */
     val sendsMore: Boolean = true,
     /** Everybody this device talks to for the chats. */
     val contacted: List<Contacted> = emptyList(),
@@ -286,6 +306,7 @@ class NewMessage(
     val text: String,
     val replyTo: String? = null,
     val picture: SamplePicture? = null,
+    val file: ReadyFile? = null,
     /** The length of a voice message, in seconds. */
     val voice: Int? = null,
     val poll: Poll? = null,

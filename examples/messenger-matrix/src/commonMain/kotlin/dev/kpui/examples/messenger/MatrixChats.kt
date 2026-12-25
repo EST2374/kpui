@@ -7,12 +7,13 @@ import de.connect2x.trixnity.client.MediaStoreModule
 import de.connect2x.trixnity.client.RepositoriesModule
 import de.connect2x.trixnity.client.create
 import de.connect2x.trixnity.client.cryptodriver.vodozemac.vodozemac
-import de.connect2x.trixnity.client.media.inMemory
 import de.connect2x.trixnity.clientserverapi.client.ClassicMatrixClientAuthProviderData
 import de.connect2x.trixnity.core.ErrorResponse
 import de.connect2x.trixnity.core.MatrixServerException
 import de.connect2x.trixnity.core.model.events.m.Presence
+import dev.kpui.Image
 import dev.kpui.Kpui
+import dev.kpui.PickedFile
 import dev.kpui.SecretsUnavailableException
 import dev.kpui.Subscription
 import dev.kpui.View
@@ -36,6 +37,7 @@ import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.ReadyFile
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpStatusCode
@@ -65,6 +67,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
 
 /**
  * The chats on a Matrix homeserver: the one that belongs to the user's kpui account ([account]),
@@ -197,11 +200,11 @@ class MatrixChats(
         while (true) {
             try {
                 if (begins) store.forget()
-                store.use(Base64.decode(of.storeKey)) { repositories ->
+                store.use(Base64.decode(of.storeKey)) { repositories, media ->
                     // Nothing of the client may use the store once this is over, and it only ends by itself.
                     val life = SupervisorJob()
                     try {
-                        val client = client(of, repositories, life, begins)
+                        val client = client(of, repositories, media, life, begins)
                         if (begins) withContext(Kpui.uiDispatcher) { keepStore(of) }
                         begins = false
                         wait = LATER_WAIT
@@ -271,16 +274,18 @@ class MatrixChats(
      * The client with what [repositories] hold, which needs no network. Where it [begins] they are
      * empty, and the server is told of this device first.
      */
-    private suspend fun client(of: MatrixSession, repositories: RepositoriesModule, life: Job, begins: Boolean): MatrixClient {
+    private suspend fun client(of: MatrixSession, repositories: RepositoriesModule, media: MediaStoreModule, life: Job, begins: Boolean): MatrixClient {
         // Others would go on writing for the keys that are lost, and never see why nobody reads it.
         if (begins && matrix.hasKeys(of)) throw DeviceLost()
         // With the token the client would ask the server about it again, and not start offline.
         val token = if (begins) ClassicMatrixClientAuthProviderData(Url(of.address), of.token, accessTokenExpiresInMs = null, refreshToken = null) else null
-        val client = MatrixClient.create(repositories, MediaStoreModule.inMemory(), CryptoDriverModule.vodozemac(), token, Dispatchers.Default + life) {
+        val client = MatrixClient.create(repositories, media, CryptoDriverModule.vodozemac(), token, Dispatchers.Default + life) {
             name = "chats"
             httpClientEngine = engine
             httpClientConfig = MatrixServer.limits
             deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
+            // Kpui.images keeps what is shown; the files would stay in memory a second time.
+            cacheExpireDurations = cacheExpireDurations.copy(media = Duration.ZERO)
         }
         client.onSuccess { return it }
         val e = client.exceptionOrNull()!!
@@ -608,6 +613,11 @@ class MatrixChats(
     override fun send(chatId: String, message: NewMessage) {
         rooms?.send(chatId, message)
     }
+
+    override suspend fun prepare(file: PickedFile, original: Boolean): ReadyFile = inRooms { files.prepare(file, original) }
+    override suspend fun again(chatId: String, messageId: String): ReadyFile = inRooms { again(chatId, messageId) }
+    override suspend fun file(chatId: String, messageId: String): ByteArray = inRooms { file(chatId, messageId) }
+    override suspend fun picture(chatId: String, messageId: String, whole: Boolean, width: Int, height: Int): Image? = inRooms { picture(chatId, messageId, whole, width, height) }
 
     override fun retry(chatId: String, messageId: String) {
         rooms?.retry(chatId, messageId)

@@ -9,6 +9,7 @@ import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
+import okio.FileSystem
 import java.io.File
 
 /**
@@ -19,6 +20,8 @@ fun AndroidChatStore(context: Context): ChatStore =
     PhoneChatStore(context.applicationContext, File(context.noBackupFilesDir, "chats/chats.db"))
 
 private class PhoneChatStore(private val context: Context, private val file: File) : DatabaseChatStore(file.path) {
+    override val system get() = FileSystem.SYSTEM
+
     init {
         System.loadLibrary("sqlcipher")
     }

@@ -18,6 +18,7 @@ import de.connect2x.trixnity.core.model.events.m.RelatesTo
 import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import de.connect2x.trixnity.core.model.events.m.room.bodyWithoutFallback
+import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.Person
@@ -126,7 +127,7 @@ internal class ChatLog {
             val content = waiting.content as? RoomMessageEventContent ?: continue
             if (content.relatesTo is RelatesTo.Replace) continue
             messages += Message(
-                waiting.eventId?.full ?: waiting.transactionId, words(content, me, person), mine = true, at = waiting.createdAt.toEpochMilliseconds(),
+                waiting.eventId?.full ?: waiting.transactionId, words(content, me, person), mine = true, at = waiting.createdAt.toEpochMilliseconds(), file = file(content),
                 state = if (waiting.sendError != null) MessageState.Failed else if (waiting.sentAt != null) MessageState.Sent else MessageState.Sending,
                 replyTo = content.relatesTo?.replyTo?.eventId?.full,
             )
@@ -160,7 +161,7 @@ internal class ChatLog {
                 content.relatesTo is RelatesTo.Replace -> null
                 content is RoomMessageEventContent.VerificationRequest -> null
                 deleted -> Message(id, "", mine, at, deleted = true)
-                else -> Message(id, words(edit ?: content, event.sender, person), mine, at, replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null)
+                else -> Message(id, words(edit ?: content, event.sender, person), mine, at, file = file(content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null)
             }
             // It says what it is about, but not what it is. Without a content nobody has tried to open
             // it yet.
@@ -174,13 +175,11 @@ internal class ChatLog {
     private fun words(content: RoomMessageEventContent, from: UserId, person: (UserId) -> Person): String = when (content) {
         is RoomMessageEventContent.TextBased.Emote -> "* ${person(from).firstName} ${content.bodyWithoutFallback}"
         is RoomMessageEventContent.TextBased -> content.bodyWithoutFallback
-        // They come with MESSENGER-ROADMAP C7; until then the chat says at least that there is something.
-        is RoomMessageEventContent.FileBased.Image -> "Picture (not shown here yet)"
-        is RoomMessageEventContent.FileBased.Video -> "Video (not shown here yet)"
-        is RoomMessageEventContent.FileBased.Audio -> "Sound (not played here yet)"
-        is RoomMessageEventContent.FileBased.File -> "File “${content.fileName ?: content.body}” (not opened here yet)"
+        is RoomMessageEventContent.FileBased -> MatrixFiles.words(content)
         else -> content.body
     }
+
+    private fun file(content: RoomMessageEventContent): ChatFile? = (content as? RoomMessageEventContent.FileBased)?.let(MatrixFiles::about)
 
     private companion object {
         const val MESSAGE = "m.room.message"

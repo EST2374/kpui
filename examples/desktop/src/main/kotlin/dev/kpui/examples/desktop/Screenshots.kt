@@ -12,8 +12,10 @@ import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
+import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.FakeChatBackend
@@ -621,6 +623,36 @@ private fun appShots(shot: Shot) {
         }
         window.renderPng()
     }
+    // Pictures and files: sent, waiting beside the draft, and a picture large.
+    fun files(name: String, mode: ThemeMode, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        fun attach(vararg files: Pair<String, ByteArray>, originals: Boolean = false) {
+            model.attach("2", files.map { (file, bytes) -> PickedFile(file, bytes.size.toLong()) { bytes } }, originals)
+            // They are read on another thread, which the shot's clock doesn't move.
+            while (model.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+        }
+        model.select("2")
+        attach("program.pdf" to ByteArray(482_000), originals = true)
+        model.send("2")
+        attach("lake.png" to lake())
+        model.setDraft("2", "This is where we'll swim")
+        model.send("2")
+        attach("lake-2.png" to lake(), "list.txt" to ByteArray(2_100))
+        window.advance(3_000)
+        window.renderPng()
+        act(window, model)
+        val id = model.chats.first { it.id == "2" }.messages.last { it.file?.kind == ChatFile.Kind.Picture }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.advance(1_000)
+    }
+    files("chat-phone-files", ThemeMode.Light) { _, _ -> }
+    files("chat-phone-files-dark", ThemeMode.Dark) { _, _ -> }
+    files("chat-phone-picture", ThemeMode.Light) { window, _ -> window.click("picture") }
     phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
     phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
     phone("chat-phone-info") { _, model ->
@@ -769,20 +801,6 @@ private fun appShots(shot: Shot) {
 
     // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
     // a group conversation, writing as the default app, and a voice message being recorded.
-    fun lake(): Image {
-        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
-        val canvas = surface.canvas
-        val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
-        canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
-        val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
-        val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
-        canvas.drawCircle(160f, 360f, 150f, hills)
-        canvas.drawCircle(470f, 380f, 190f, hills)
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
-        return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-    }
     fun messages(
         name: String,
         mode: ThemeMode,
@@ -814,7 +832,7 @@ private fun appShots(shot: Shot) {
             dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
         ) else emptyList()
         val store = SampleMessages(simCards = simCards).apply {
-            pictures["lake"] = lake()
+            pictures["lake"] = decodeImage(lake())
             // The parcel service's message and the stranger's code reported as spam (S6).
             if (spam) spamThreads += listOf(4L, 5L)
             // Jonas's conversation and the parcel service's archived (S1), as of now.
@@ -823,7 +841,7 @@ private fun appShots(shot: Shot) {
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
-                store.pictures[it] = lake()
+                store.pictures[it] = decodeImage(lake())
                 dev.kpui.examples.apps.messages.Attachment(it)
             }
             override fun show(key: String) {}
@@ -859,7 +877,7 @@ private fun appShots(shot: Shot) {
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
         if (picked) {
-            store.pictures["vid"] = lake()
+            store.pictures["vid"] = decodeImage(lake())
             store.receive(3, dev.kpui.examples.apps.messages.Message(
                 "clip", listOf(dev.kpui.examples.apps.messages.MessagePart.Video("vid", "clip.mp4", 5_000)),
                 dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
@@ -917,7 +935,7 @@ private fun appShots(shot: Shot) {
             links = if (links || finds) object : dev.kpui.examples.apps.messages.LinkReader {
                 override fun open(target: dev.kpui.examples.apps.messages.TextTarget) {}
                 override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
-                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
+                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", decodeImage(lake()),
                 )
             } else null,
         )
@@ -2648,4 +2666,20 @@ private fun fileSwatch(seed: Int, width: Int, height: Int): Image {
     val sun = org.jetbrains.skia.Paint().apply { color = 0xFFFFF1B8.toInt() }
     canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
     return Image(width, height, surface.makeImageSnapshot())
+}
+
+/** A drawn lake between hills, as somebody's photo. */
+private fun lake(): ByteArray {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
+    val canvas = surface.canvas
+    val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
+    canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
+    val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
+    val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
+    canvas.drawCircle(160f, 360f, 150f, hills)
+    canvas.drawCircle(470f, 380f, 190f, hills)
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
+    return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }

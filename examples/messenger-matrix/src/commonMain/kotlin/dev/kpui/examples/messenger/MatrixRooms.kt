@@ -3,6 +3,7 @@ package dev.kpui.examples.messenger
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flatten
 import de.connect2x.trixnity.client.flattenNotNull
+import de.connect2x.trixnity.client.media
 import de.connect2x.trixnity.client.room
 import de.connect2x.trixnity.client.room.getAccountData
 import de.connect2x.trixnity.client.room.getState
@@ -42,6 +43,7 @@ import de.connect2x.trixnity.core.model.events.m.room.Membership
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import de.connect2x.trixnity.core.model.push.PushCondition
 import de.connect2x.trixnity.core.model.push.PushRuleKind
+import dev.kpui.Image
 import dev.kpui.examples.apps.chat.Chat
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatState
@@ -49,6 +51,7 @@ import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.ReadyFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -476,6 +479,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
      * chats that were kept count as told of: they are shown at once, and brought up to date behind that.
      */
     suspend fun listen() {
+        dropLost()
         if (client.di.get<AccountStore>().getAccount()?.syncBatchToken != null) announced.value = client.room.getAll().first().keys
         client.api.sync.subscribe { sync ->
             val said = sync.syncResponse.room
@@ -494,19 +498,46 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     suspend fun whole(chatId: String): Chat = (kept.value[RoomId(chatId)] ?: throw NotReached()).whole()
 
     fun send(chatId: String, message: NewMessage) {
-        if (message.text.isBlank()) return
+        val file = message.file
+        if (message.text.isBlank() && file == null) return
         // One after the other, in the order they were written.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             sending.withLock {
                 client.room.sendMessage(RoomId(chatId)) {
                     message.replyTo?.let { reply(EventId(it), null) }
-                    text(message.text)
+                    if (file == null) text(message.text) else with(files) { put(file, message.text) }
                 }
             }
         }
     }
 
     private val sending = Mutex()
+
+    /** What the file of a message is, which may still wait to be sent. */
+    private suspend fun fileOf(chatId: String, messageId: String): RoomMessageEventContent.FileBased {
+        val id = RoomId(chatId)
+        val content = if (messageId.startsWith("$")) client.room.getTimelineEvent(id, EventId(messageId)) { allowReplaceContent = false }.filterNotNull().first { it.content != null }.content?.getOrNull()
+        else client.room.getOutbox(id, messageId).first()?.content
+        return content as? RoomMessageEventContent.FileBased ?: throw ChatProblem("This file is gone.")
+    }
+
+    suspend fun again(chatId: String, messageId: String): ReadyFile = files.again(fileOf(chatId, messageId))
+
+    suspend fun file(chatId: String, messageId: String): ByteArray = files.bytes(fileOf(chatId, messageId))
+
+    suspend fun picture(chatId: String, messageId: String, whole: Boolean, width: Int, height: Int): Image? = files.picture(fileOf(chatId, messageId), whole, width, height)
+
+    val files = MatrixFiles(client)
+
+    // Trixnity tries for ever to send a file that is no longer here, and nothing gets past it. It
+    // is gone where no store keeps the files, or after the disk was full.
+    private suspend fun dropLost() {
+        for (message in client.room.getOutbox().first().mapNotNull { it.first() }) {
+            val content = message.content as? RoomMessageEventContent.FileBased ?: continue
+            val url = content.file?.url ?: content.url ?: continue
+            if (!client.media.isMediaCached(url)) client.room.cancelSendMessage(message.roomId, message.transactionId)
+        }
+    }
 
     fun retry(chatId: String, messageId: String) {
         scope.launch { client.room.retrySendMessage(RoomId(chatId), messageId) }

@@ -5,12 +5,14 @@ import dev.kpui.backend.SavePlace
 import dev.kpui.examples.apps.Dates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
@@ -46,7 +48,9 @@ class ChatModel(
     }
 
     private fun take() {
+        val wasOffline = held.offline
         held = backend.state.value
+        if (wasOffline && !held.offline) picturesAgain()
         openWanted()
         opened?.let(::markNew)
         // What comes into the open chat is read there.
@@ -317,6 +321,7 @@ class ChatModel(
      */
     fun send(chatId: String) {
         val text = draft(chatId).trim()
+        if (editing == null && attached(chatId).isNotEmpty()) return sendAttached(chatId, text)
         if (text.isEmpty()) return
         val edited = editing
         if (edited != null) {
@@ -336,6 +341,60 @@ class ChatModel(
         if (editing == null) drafts = drafts - chatId
         post(chatId, NewMessage(caption, replyTo = replyingTo, picture = picture))
         replyingTo = null
+    }
+
+    /** A file that is picked and not sent yet. It is [ready] once it was read. */
+    data class Attached(val id: Int, val chatId: String, val name: String, val ready: ReadyFile? = null)
+
+    private var attached by state(emptyList<Attached>())
+    private var attachedIds = 0
+
+    /** What goes into [chatId] with the next message. */
+    fun attached(chatId: String): List<Attached> = attached.filter { it.chatId == chatId }
+
+    /** Has the user pick files over [window], pictures and videos or, as [originals], any file. */
+    fun attach(chatId: String, window: Window, originals: Boolean) {
+        ask { attach(chatId, window.pickFiles(if (originals) emptyList() else listOf("image/*", "video/*"), multiple = true), originals) }
+    }
+
+    /** Puts [files] beside the draft of [chatId]; as [originals] nothing is changed or left out of them. */
+    fun attach(chatId: String, files: List<PickedFile>, originals: Boolean) {
+        val room = MOST_ATTACHED - attached(chatId).size
+        if (files.size > room) say("Up to $MOST_ATTACHED files go at once")
+        val new = files.take(room).map { it to Attached(attachedIds++, chatId, it.name) }
+        attached = attached + new.map { it.second }
+        ask {
+            // One after the other: a photo of a phone takes a hundred megabytes while it is made smaller.
+            for ((file, one) in new) {
+                if (attached.none { it.id == one.id }) continue
+                try {
+                    val ready = backend.prepare(file, originals)
+                    attached = attached.map { if (it.id == one.id) it.copy(ready = ready) else it }
+                } catch (problem: ChatProblem) {
+                    detach(one.id)
+                    say(problem.message)
+                }
+            }
+        }
+    }
+
+    fun detach(id: Int) {
+        attached = attached.filter { it.id != id }
+    }
+
+    /** Whether something is still read that the next message to [chatId] takes along. */
+    fun attaching(chatId: String): Boolean = attached(chatId).any { it.ready == null }
+
+    // The words are those of a single picture. Several come first, and then what is said about them.
+    private fun sendAttached(chatId: String, text: String) {
+        val files = attached(chatId).map { it.ready ?: return }
+        val reply = replyingTo
+        attached = attached.filter { it.chatId != chatId }
+        replyingTo = null
+        drafts = drafts - chatId
+        if (files.size == 1) return post(chatId, NewMessage(text, replyTo = reply, file = files[0]))
+        for (file in files) post(chatId, NewMessage("", file = file))
+        if (text.isNotEmpty()) post(chatId, NewMessage(text, replyTo = reply))
     }
 
     /** Asks the chat [question]; empty [answers] are left out. `false` when that leaves nothing to pick from. */
@@ -385,28 +444,114 @@ class ChatModel(
     /** Picks an answer of a poll, or takes the pick back. */
     fun vote(chatId: String, messageId: String, option: Int) = ask { backend.vote(chatId, messageId, option) }
 
+    /** The picture of [message], small as in its bubble or [whole]. */
+    internal fun picture(chatId: String, message: Message, whole: Boolean) = ChatPicture(backend, chatId, message.id, whole) {
+        missing += it
+        notify()
+    }
+
+    // The pictures that could not be had. The loader of the pictures asks for each only once.
+    private val missing = HashSet<Any>()
+
+    /** Tries the pictures again that could not be had. */
+    internal fun picturesAgain() {
+        if (missing.isEmpty()) return
+        missing.forEach(Kpui.images::forget)
+        missing.clear()
+        notify()
+    }
+
+    /** Whether [save] can keep a file here. */
+    val saves: Boolean get() = place != null
+
+    /** The messages whose file is on its way to a place of the user's. */
+    var saving by state(emptySet<String>())
+        private set
+
+    /** Keeps the file of [message] where the user says over [window]. */
+    fun save(chatId: String, message: Message, window: Window) {
+        val place = place ?: return
+        val file = message.file ?: return
+        if (message.id in saving) return
+        ask {
+            try {
+                val written = place.save(window, file.name) { out ->
+                    saving = saving + message.id
+                    val bytes = backend.file(chatId, message.id)
+                    withContext(Dispatchers.Default) { out.write(bytes) }
+                }
+                if (written) say("Saved")
+            } catch (_: IOException) {
+                say("The file could not be written. Is there enough room for it?")
+            } finally {
+                saving = saving - message.id
+            }
+        }
+    }
+
+    /** Files from another app, while the list asks which chat they go to. */
+    var sharing by state<List<PickedFile>>(emptyList())
+        private set
+
+    /** Asks the list for the chat [files] go to. */
+    fun share(files: List<PickedFile>) {
+        if (files.isEmpty()) return
+        askForChat()
+        forwarding = null
+        sharing = files
+    }
+
+    /** Whether the list asks for a chat that something goes to. */
+    val asksForChat: Boolean get() = forwarding != null || sharing.isNotEmpty()
+
+    /** What goes to the chat that the list asks for, in one line. */
+    val goesOn: String get() = forwarding?.summary ?: sharing.singleOrNull()?.name ?: "${sharing.size} files"
+
     /** The message on its way to another chat, while the list asks which. */
     var forwarding by state<Message?>(null)
         private set
 
+    private var forwardingFrom: String? = null
+
     /** Asks the list for the chat [message] goes to. */
     fun forward(message: Message) {
+        forwardingFrom = chats.firstOrNull { chat -> chat.messages.any { it.id == message.id } }?.id
+        askForChat()
+        sharing = emptyList()
+        forwarding = message
+    }
+
+    private fun askForChat() {
         closeChat()
         show(ChatTab.Chats)
         search = ""
         filter = ChatFilter.All
-        forwarding = message
     }
 
     fun cancelForwarding() {
         forwarding = null
+        sharing = emptyList()
     }
 
-    /** Sends the message being forwarded to [chatId] and opens it. */
+    /** Sends the message being forwarded to [chatId] and opens it. Files from another app wait there for the user's words. */
     fun forwardTo(chatId: String) {
+        val files = sharing
+        sharing = emptyList()
+        if (files.isNotEmpty()) {
+            select(chatId)
+            return attach(chatId, files, originals = false)
+        }
         val message = forwarding ?: return
         forwarding = null
+        val from = forwardingFrom
         select(chatId)
+        if (message.file != null) {
+            ask {
+                val file = backend.again(from ?: return@ask, message.id)
+                post(chatId, NewMessage(message.text, file = file, forwarded = true))
+            }
+            return
+        }
         post(
             chatId,
             NewMessage(
@@ -504,7 +649,7 @@ class ChatModel(
     /** Whether a server only ever sees messages that it can't read. */
     val encrypts: Boolean get() = backend.encrypts
 
-    /** Whether pictures, voice messages and polls can be sent, besides words. */
+    /** Whether voice messages and polls can be sent, besides words and files. */
     val sendsMore: Boolean get() = held.sendsMore
 
     /** The contacts who got an invitation from here. */
@@ -915,6 +1060,11 @@ class ChatModel(
         closeChat()
         show(ChatTab.Chats)
         drafts = emptyMap()
+        attached = emptyList()
+        sharing = emptyList()
+        forwarding = null
+        // They would lie in memory for whoever comes next.
+        Kpui.images.clear()
         search = ""
         aboutServer = null
     }
@@ -967,6 +1117,9 @@ class ChatModel(
     }
 
     private companion object {
+        /** How many files are sent at once. */
+        const val MOST_ATTACHED = 10
+
         /** How often a playing voice message says how far it is. */
         const val PLAY_STEP = 100L
         const val IMPORT_STEP = 40L

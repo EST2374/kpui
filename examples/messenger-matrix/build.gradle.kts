@@ -36,6 +36,8 @@ kotlin {
             // One engine for both: it is the only one of Ktor's that Android and the desktop share
             // and that speaks HTTP/2.
             implementation(libs.ktor.okhttp)
+            // Files in common code, for the pictures that are kept. OkHttp stands on it, so nothing new comes.
+            implementation(libs.okio)
         }
         // Neither Room nor Android's own SQLite encrypts. SQLCipher is the usual one on Android and
         // brings a driver for Room, but none for the JVM; there it is a build of sqlite-jdbc with

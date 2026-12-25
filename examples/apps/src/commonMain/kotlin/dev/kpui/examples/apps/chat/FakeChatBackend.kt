@@ -1,9 +1,13 @@
 package dev.kpui.examples.apps.chat
 
+import dev.kpui.Image
 import dev.kpui.Kpui
+import dev.kpui.PickedFile
+import dev.kpui.decodeImage
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.SampleDates
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -13,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Made-up chats whose other side answers: what the app shows without a server, in the tests and
@@ -90,10 +95,29 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
     override fun send(chatId: String, message: NewMessage) {
         val sent = Message(
             newId(), message.text, mine = true, at = dates.now(), state = MessageState.Sending, replyTo = message.replyTo,
-            picture = message.picture, voice = message.voice, poll = message.poll, forwarded = message.forwarded,
+            picture = message.picture, voice = message.voice, poll = message.poll, forwarded = message.forwarded, file = message.file?.about,
         )
+        message.file?.let { files[sent.id] = it }
         deliver(chatId, sent)
     }
+
+    // What is in the files that were sent, by their messages.
+    private val files = HashMap<String, ReadyFile>()
+
+    override suspend fun prepare(file: PickedFile, original: Boolean): ReadyFile {
+        val type = file.type ?: ChatFile.typeOf(file.name)
+        val bytes = file.read()
+        val kind = if (original) ChatFile.Kind.Other else ChatFile.kindOf(type)
+        val image = if (kind == ChatFile.Kind.Picture) withContext(Dispatchers.Default) { runCatching { decodeImage(bytes) }.getOrNull() } else null
+        val about = ChatFile(file.name, kind, type, bytes.size.toLong(), image?.width ?: 0, image?.height ?: 0)
+        return ReadyFile(about, bytes, image?.let { ReadyFile.Small(type!!, bytes, it) })
+    }
+
+    override suspend fun again(chatId: String, messageId: String): ReadyFile = files[messageId] ?: throw ChatProblem("This file is gone.")
+
+    override suspend fun file(chatId: String, messageId: String): ByteArray = again(chatId, messageId).bytes
+
+    override suspend fun picture(chatId: String, messageId: String, whole: Boolean, width: Int, height: Int): Image? = files[messageId]?.small?.image
 
     override fun retry(chatId: String, messageId: String) {
         val message = held.value.chats.firstOrNull { it.id == chatId }?.messages?.firstOrNull { it.id == messageId } ?: return
@@ -145,7 +169,7 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
                 when {
                     message.id != messageId || !message.mine -> message
                     message.state == MessageState.Failed -> null
-                    else -> message.copy(text = "", deleted = true, picture = null, voice = null, poll = null, reactions = emptyList(), replyTo = null)
+                    else -> message.copy(text = "", deleted = true, picture = null, file = null, voice = null, poll = null, reactions = emptyList(), replyTo = null)
                 }
             },
         )

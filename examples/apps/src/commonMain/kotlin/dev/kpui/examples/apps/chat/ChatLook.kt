@@ -190,6 +190,8 @@ internal class ChatColors(
 
 /** The glyphs only the messenger uses, as outlines on a 24-unit grid like [AppIcons]. */
 internal object ChatIcons {
+    const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"
+    const val File = "M6 3.5h8l4 4v13H6zM14 3.5v4h4"
     const val People = "M9 5a3.2 3.2 0 1 1 0 6.4A3.2 3.2 0 0 1 9 5zM3 19.5a6 6 0 0 1 12 0M15.5 5.3a3.2 3.2 0 0 1 0 5.8M17.5 14a6 6 0 0 1 3.5 5.5"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
     const val BellOff = "M6 16.5V11a6 6 0 0 1 9.5-4.9M18 11v5.5l1.5 1.5h-11M10 20.5h4M4 4l16 16"

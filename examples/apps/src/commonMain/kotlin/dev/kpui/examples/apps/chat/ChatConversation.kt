@@ -4,6 +4,9 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
+import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.fitted
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -44,7 +47,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             timeline(chat)
             composerBar(chat)
             messageMenu(chat)
-            pictureViewer()
+            pictureViewer(chat)
             pollDialog(chat)
         }
     }
@@ -183,7 +186,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 allEmoji = false
                 menuOn = message.id to bounds
             },
-            jump = ::jump, view = { viewing = it },
+            jump = ::jump, view = { zoom = PhotoZoom(); viewing = it }, save = { message, window -> model.save(chat.id, message, window) },
             marks = if (searching == chat.id) words.trim() else "", found = found,
         )
         val rows = rows(chat)
@@ -289,15 +292,18 @@ internal class ConversationView(private val model: ChatModel) : View() {
         val answered = model.replyingTo?.let { model.message(chat.id, it) }
         if (editing != null) aboutBar("Edit message", editing.text, "Stop editing") { model.cancelEditing() }
         else if (answered != null) aboutBar(if (answered.mine) "Reply to yourself" else "Reply to ${chat.author(answered)}", answered.summary, "Stop replying") { model.cancelReply() }
+        val attached = if (editing == null) model.attached(chat.id) else emptyList()
+        if (attached.isNotEmpty()) attached(attached)
         val draft = model.draft(chat.id)
-        val empty = draft.isBlank()
+        val empty = draft.isBlank() && attached.isEmpty()
+        val waits = editing == null && model.attaching(chat.id)
         val atDesk = !compact
         div {
             row(); itemsEnd(); gap(8.px)
             div {
                 id("composer-field")
                 row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
-                val attaches = editing == null && model.sendsMore
+                val attaches = editing == null
                 if (attaches) {
                     val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
@@ -328,6 +334,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 id(if (records) "record" else "send")
                 role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
                 size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
+                if (waits) opacity(0.5f)
                 // The field keeps the focus, and with it the keyboard and the word being typed.
                 keepFocus()
                 hover { bg(palette.accent.mix(palette.text, 0.08f)) }
@@ -338,6 +345,32 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     editing != null -> icon(AppIcons.Check) { size(22.px); stroke(2f); color(palette.onAccent) }
                     else -> icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
                 }
+            }
+        }
+    }
+
+    /** The files that go with the next message, each with a cross that takes it out again. */
+    private fun Div.attached(files: List<ChatModel.Attached>) = div {
+        val palette = theme.palette
+        id("attached"); row(); gap(8.px); py(4.px); flexNone(); overflowXScroll()
+        for (one in files) div {
+            val image = one.ready?.small?.image
+            id("attached-${one.id}"); relative(); h(72.px); w(if (one.ready == null || image != null) 72.px else 160.px); flexNone(); overflowHidden(); drop(14f); bg(palette.surface)
+            role(Role.Image); label(one.name)
+            when {
+                image != null -> img(image) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+                one.ready == null -> div { absolute(); inset(0.px); row(); center(); icon(AppIcons.Clock) { size(20.px); stroke(1.8f); color(palette.textMuted) } }
+                else -> div {
+                    absolute(); inset(0.px); col(); justifyCenter(); gap(2.px); pl(12.px); pr(34.px)
+                    text(one.name) { size(13.px); ellipsis() }
+                    text(one.ready.about.details) { size(12.px); color(palette.textMuted); ellipsis() }
+                }
+            }
+            div {
+                id("detach-${one.id}"); absolute(); top(4.px); right(4.px); size(26.px); roundedFull(); row(); center(); cursorPointer(); keepFocus(); focusable()
+                role(Role.Button); label("Leave out ${one.name}"); bg(Color.Black.withAlpha(0.55f))
+                onClick { model.detach(one.id) }
+                icon(AppIcons.Close) { size(14.px); stroke(2.4f); color(Color.White) }
             }
         }
     }
@@ -375,10 +408,18 @@ internal class ConversationView(private val model: ChatModel) : View() {
         }
     }
 
-    /** Pictures to pick from, and a poll: what goes into a chat besides words. */
+    /** What goes into a chat besides words. */
     private fun Div.attachments(chat: Chat) {
         id("attachments"); col(); gap(4.px); w(300.px); p(10.px); drop(18f); bg(theme.palette.surface); raisedEdge()
-        text("Pictures") { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+        attachment("attach-pictures", AppIcons.Photo, "Pictures and videos") {
+            attachOpen = false
+            model.attach(chat.id, it.window, originals = false)
+        }
+        attachment("attach-files", ChatIcons.File, "Files, as they are") {
+            attachOpen = false
+            model.attach(chat.id, it.window, originals = true)
+        }
+        if (!model.sendsMore) return
         div {
             row(); wrap(); gap(6.px); py(4.px)
             for (picture in SamplePicture.entries) {
@@ -395,19 +436,21 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 }
             }
         }
-        div {
-            id("new-poll"); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); inside(12f); cursorPointer(); focusable(); role(Role.Button)
-            hover { bg(theme.palette.text.withAlpha(0.05f)) }
-            active { bg(theme.palette.text.withAlpha(0.10f)) }
-            onClick {
-                attachOpen = false
-                question = ""
-                answers = listOf("", "")
-                pollFor = chat.id
-            }
-            icon(ChatIcons.Poll) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
-            text("Ask a question") { size(15.px); color(theme.palette.text) }
+        attachment("new-poll", ChatIcons.Poll, "Ask a question") {
+            attachOpen = false
+            question = ""
+            answers = listOf("", "")
+            pollFor = chat.id
         }
+    }
+
+    private fun Div.attachment(key: String, sign: String, words: String, pick: (MouseEvent) -> Unit) = div {
+        id(key); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); flexNone(); inside(12f); cursorPointer(); focusable(); role(Role.Button)
+        hover { bg(theme.palette.text.withAlpha(0.05f)) }
+        active { bg(theme.palette.text.withAlpha(0.10f)) }
+        onClick { pick(it) }
+        icon(sign) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text(words) { size(15.px); color(theme.palette.text) }
     }
 
     private var question by state("")
@@ -444,6 +487,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     /** Sends the draft and shows it, even when the conversation was scrolled up. */
     private fun send(chatId: String) {
         val changes = model.editing != null
+        if (!changes && model.attaching(chatId)) return
         model.send(chatId)
         if (!changes) messages.scrollToEnd()
     }
@@ -510,10 +554,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
         if (failed) add(Entry("again", "Try again", AppIcons.Send) { model.retry(chat.id, message.id) })
         if (message.isOut) add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
         if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
-        add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
+        if (message.file != null && message.isOut && model.saves) add(Entry("save", "Save", ChatIcons.Save) { model.save(chat.id, message, it) })
+        if (message.file == null || message.isOut) add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
         if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
         else if (message.mine && message.isOut) {
-            if (message.text.isNotEmpty() && message.picture == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
+            if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
             add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
         }
     }
@@ -557,21 +602,63 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     // -----------------------------------------------------------------------------------------
 
-    /** A picture as large as the window has room for. */
-    private fun Div.pictureViewer() {
+    // How the picture shown large lies on the screen, and how large it is there.
+    private var zoom by state(PhotoZoom())
+
+    /** A picture as large as the window has room for. Two taps, two fingers or the wheel bring it closer. */
+    private fun Div.pictureViewer(chat: Chat) {
         val message = viewing
         val size = windowSize()
+        val safe = SystemAppearance.safeArea
         popover(message != null, onClose = { viewing = null }, placement = Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(0.94f)) {
-            val picture = message?.picture ?: return@popover
-            id("viewer"); col(); gap(12.px); itemsCenter()
-            val width = minOf(size.width - 24f, 960f, (size.height - 160f) / 0.6f)
+            if (message == null) return@popover
+            val stage = Size(size.width - safe.horizontal - 2 * EDGE, size.height - safe.vertical - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
+            val sample = message.picture
+            val fit = if (sample != null) fitted(5, 3, stage) else fitted(message.file?.width ?: 0, message.file?.height ?: 0, stage)
+            // Where a pointer is, from the middle of the stage.
+            fun Point.from(bounds: Rect) = Point(x - bounds.left - stage.width / 2, y - bounds.top - stage.height / 2)
+            id("viewer"); col(); itemsCenter()
             div {
-                id("large"); relative(); w(width.px); h((width * 0.6f).px); overflowHidden(); drop(18f); role(Role.Image); label(picture.label)
-                canvas({ absolute(); inset(0.px) }) { paint(picture) }
+                id("large"); relative(); w(stage.width.px); h(stage.height.px); flexNone(); overflowHidden(); role(Role.Image); label(sample?.label ?: "Picture")
+                onDrag { zoom = zoom.panned(it.deltaX, it.deltaY, fit, stage).first }
+                onPinch { event ->
+                    if (event.phase != GesturePhase.Move) return@onPinch
+                    val at = event.position.from(event.bounds)
+                    zoom = zoom.about(at.x, at.y, zoom.scale * event.scale, fit, stage).panned(event.panX, event.panY, fit, stage).first
+                }
+                onScrollWheel(fingers = false) { event ->
+                    val at = event.position.from(event.bounds)
+                    zoom = zoom.about(at.x, at.y, zoom.scale * if (event.deltaY < 0) WHEEL_STEP else 1 / WHEEL_STEP, fit, stage)
+                }
+                onClick { event ->
+                    val at = event.position.from(event.bounds)
+                    if (event.clickCount == 2) zoom = if (zoom.zoomed) PhotoZoom() else zoom.about(at.x, at.y, DOUBLE_TAP_ZOOM, fit, stage)
+                }
+                div {
+                    val width = fit.width * zoom.scale
+                    val height = fit.height * zoom.scale
+                    absolute(); left(((stage.width - width) / 2 + zoom.x).px); top(((stage.height - height) / 2 + zoom.y).px); w(width.px); h(height.px)
+                    if (sample != null) canvas({ absolute(); inset(0.px) }) { paint(sample) } else {
+                        // The small one until the whole one is here.
+                        Kpui.images.cached(model.picture(chat.id, message, whole = false).key)?.let { img(it) { absolute(); inset(0.px); fit(ObjectFit.Contain) } }
+                        chatPicture(model, model.picture(chat.id, message, whole = true), ObjectFit.Contain)
+                    }
+                }
             }
-            if (message.text.isNotEmpty()) text(message.text) { size(15.px); color(Color.White); textCenter() }
-            button("Close") { id("close-viewer"); bg(Color.White.withAlpha(0.16f)); textColor(Color.White); hover { bg(Color.White.withAlpha(0.24f)) }; onClick { viewing = null } }
+            if (message.text.isNotEmpty()) {
+                div { h(VIEWER_WORDS.px); row(); center(); flexNone(); text(message.text) { size(15.px); color(Color.White); textCenter(); maxLines(2) } }
+            }
+            div {
+                row(); itemsCenter(); gap(8.px); h(VIEWER_FOOT.px); flexNone()
+                if (message.file != null && message.isOut && model.saves) viewerButton("save-picture", if (message.id in model.saving) "Saving…" else "Save") { model.save(chat.id, message, it.window) }
+                viewerButton("close-viewer", "Close") { viewing = null }
+            }
         }.motion(theme.motion.dialog)
+    }
+
+    private fun Div.viewerButton(key: String, words: String, press: (MouseEvent) -> Unit) = button(words) {
+        id(key); bg(Color.White.withAlpha(0.16f)); textColor(Color.White); hover { bg(Color.White.withAlpha(0.24f)) }
+        onClick { press(it) }
     }
 
     private companion object {
@@ -592,6 +679,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
         /** How far a popover stays from the window's edges. */
         const val EDGE = 8f
+
+        /** The room under a picture shown large, for its words and for the buttons. */
+        const val VIEWER_WORDS = 52f
+        const val VIEWER_FOOT = 60f
+        const val WHEEL_STEP = 1.15f
         const val GAP = 8f
         const val EMOJI_BAR = 56f
         const val EMOJI_HEIGHT = 5 * 44f + 16f
