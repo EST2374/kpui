@@ -2326,8 +2326,8 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
-	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
-	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
+	public final fun mesh-fHICWn0 (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZI)V
+	public static synthetic fun mesh-fHICWn0$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZIILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
 	public final fun setMendOverlaps (Z)V
 	public final fun setSmoothEdges (Z)V

@@ -568,9 +568,10 @@ internal class IsleStage {
 
     private fun Scene3DScope.put(
         mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = ISLAND, shadow: Boolean = false,
+        opacity: Float = 1f,
     ) {
         triangles += mesh.triangleCount
-        mesh(mesh, transform, lit, layer, castsShadow = shadow)
+        mesh(mesh, transform, lit, layer, castsShadow = shadow, tint = Color.White.withAlpha(opacity))
     }
 
     private fun Scene3DScope.put(model: Model3D, transform: Transform3D? = null, lit: Boolean = true, layer: Int = ISLAND) {
@@ -603,9 +604,9 @@ internal class IsleStage {
         val burns = world.lighthouse && sky.dark > 0.02f
         if (burns) {
             put(m.lampLit, at, lit = false)
-            val beam = m.beams[(sky.dark * (m.beams.size - 1)).roundToInt()]
             for (side in 0 until 2) {
-                put(beam, part.reset().translate(tower.x, m.LAMP, tower.z).rotateY(phase * 26f + 180f * side), lit = false, layer = DECALS)
+                val turned = part.reset().translate(tower.x, m.LAMP, tower.z).rotateY(phase * 26f + 180f * side)
+                put(m.beam, turned, lit = false, layer = DECALS, opacity = sky.dark)
             }
         }
 
@@ -628,7 +629,7 @@ internal class IsleStage {
             at.reset().translate(
                 home.x + m.Chimney.x + blow * 1.5f * t * t + 0.05f * sin(k + t * 7f), m.Chimney.y + 1.35f * t * (1f - 0.35f * blow), home.z + m.Chimney.z,
             ).scale(size)
-            put(m.puffs[min(m.puffs.size - 1, (t * m.puffs.size).toInt())], at)
+            put(m.puff, at, opacity = 1f - t)
         }
 
         val fire = m.FireAt
