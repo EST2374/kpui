@@ -2438,6 +2438,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **What stays Android's** (2026-12-23, SE6): rows for SIM cards, accessibility, the software
   update, the lock screen and biometrics, privacy and accounts, each opening its own page in
   Android's settings, and Do not disturb access on kpui's own page.
+- **Shizuku** (2026-12-23, SE5): where it is installed, Wi-Fi, mobile data, airplane mode, NFC and
+  dark mode are switched in kpui, Bluetooth also turns off there, and location, power saving
+  and the automatic time are unlocked without a computer.
 
 ### W10 · Keyboard
 

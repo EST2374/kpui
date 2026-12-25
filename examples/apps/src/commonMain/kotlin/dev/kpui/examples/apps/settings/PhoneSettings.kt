@@ -146,7 +146,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
 
     /** The knob a switch in this setting's row changes, where the row has one. */
     val main: Knob? get() = when (this) {
+        Wifi -> Knob.WifiOn
         Bluetooth -> Knob.BluetoothOn
+        MobileData -> Knob.MobileDataOn
+        AirplaneMode -> Knob.AirplaneModeOn
+        Nfc -> Knob.NfcOn
+        DarkMode -> Knob.DarkModeOn
         Location -> Knob.LocationOn
         DoNotDisturb -> Knob.DoNotDisturb
         else -> null
@@ -187,6 +192,15 @@ enum class Grant(val title: String, val why: String) {
             "through a computer with adb, once; it stays until kpui is uninstalled. Connect the phone with " +
             "USB debugging on and run:",
     ),
+
+    /** The shell's rights through Shizuku; gone after each restart until Shizuku runs again. */
+    Shell(
+        "Shizuku",
+        "Lets kpui Settings switch Wi-Fi, mobile data, airplane mode, NFC and dark mode, and turn Bluetooth off. " +
+            "Shizuku gives an app the rights a computer has over adb, more than Android gives any app; kpui uses " +
+            "them only for what you change here. Shizuku has to be started again each time the phone restarts. " +
+            "Start it, then allow kpui.",
+    ),
 }
 
 /** The kind of control a [Knob] is shown as. */
@@ -210,6 +224,12 @@ enum class Knob(
     val needs: Grant? = null,
     val choices: List<String> = emptyList(),
 ) {
+    // The switches Android keeps from every app: only a shell turns them (Grant.Shell).
+    WifiOn(PhoneSetting.Wifi, "Wi-Fi", KnobKind.Switch, Grant.Shell),
+    MobileDataOn(PhoneSetting.MobileData, "Mobile data", KnobKind.Switch, Grant.Shell),
+    AirplaneModeOn(PhoneSetting.AirplaneMode, "Airplane mode", KnobKind.Switch, Grant.Shell),
+    NfcOn(PhoneSetting.Nfc, "NFC", KnobKind.Switch, Grant.Shell),
+    DarkModeOn(PhoneSetting.DarkMode, "Dark mode", KnobKind.Switch, Grant.Shell),
     BluetoothOn(PhoneSetting.Bluetooth, "Bluetooth", KnobKind.Switch),
     LocationOn(PhoneSetting.Location, "Use location", KnobKind.Switch, Grant.SecureSettings),
     RingVolume(PhoneSetting.Volume, "Ring", KnobKind.Level),
@@ -289,6 +309,12 @@ interface PhoneSettings {
      * [Grant.SecureSettings], which only a computer gives.
      */
     fun unlock(grant: Grant): Boolean = false
+
+    /**
+     * Gives kpui [Grant.SecureSettings] through the shell ([Grant.Shell]) in place of a
+     * computer; [Change.Needs] without the shell.
+     */
+    suspend fun unlockSecureSettings(): Change = Change.Needs(Grant.Shell)
 
     /**
      * Calls [changed] whenever a setting changes elsewhere (the quick settings, the volume
@@ -451,6 +477,11 @@ fun PhoneState.isOn(setting: PhoneSetting): Boolean? = when (setting) {
 fun PhoneState.value(knob: Knob): Int? {
     fun Boolean?.bit() = this?.let { if (it) 1 else 0 }
     return when (knob) {
+        Knob.WifiOn -> wifi.bit()
+        Knob.MobileDataOn -> mobileData.bit()
+        Knob.AirplaneModeOn -> airplaneMode.bit()
+        Knob.NfcOn -> nfc.bit()
+        Knob.DarkModeOn -> darkMode.bit()
         Knob.BluetoothOn -> bluetooth.bit()
         Knob.LocationOn -> location.bit()
         Knob.RingVolume -> volume
@@ -478,6 +509,11 @@ fun PhoneState.value(knob: Knob): Int? {
 fun PhoneState.with(knob: Knob, value: Int): PhoneState {
     val on = value != 0
     return when (knob) {
+        Knob.WifiOn -> copy(wifi = on)
+        Knob.MobileDataOn -> copy(mobileData = on)
+        Knob.AirplaneModeOn -> copy(airplaneMode = on)
+        Knob.NfcOn -> copy(nfc = on)
+        Knob.DarkModeOn -> copy(darkMode = on)
         Knob.BluetoothOn -> copy(bluetooth = on)
         Knob.LocationOn -> copy(location = on)
         Knob.RingVolume -> copy(volume = value)
@@ -588,8 +624,10 @@ class SamplePhoneSettings(
     var now: PhoneState = sample,
     val missing: Set<PhoneSetting> = emptySet(),
     val granted: MutableSet<Grant> = mutableSetOf(),
-    /** The knobs this phone lets an app change; all of them unless told otherwise. */
-    val knobs: Set<Knob> = Knob.entries.toSet(),
+    /** Whether Shizuku is installed: only then are the knobs that need a shell offered. */
+    val shizuku: Boolean = false,
+    /** The knobs this phone lets an app change; all that it can offer unless told otherwise. */
+    val knobs: Set<Knob> = Knob.entries.filterTo(HashSet()) { shizuku || it.needs != Grant.Shell },
 ) : PhoneSettings {
     val opened = ArrayList<PhoneSetting>()
     val unlocked = ArrayList<Grant>()
@@ -615,7 +653,7 @@ class SamplePhoneSettings(
         if (knob == Knob.Ringer && value == RingerMode.Silent.ordinal && Grant.DoNotDisturb !in granted) {
             return Change.Needs(Grant.DoNotDisturb)
         }
-        if (knob == Knob.BluetoothOn && value == 0) {
+        if (knob == Knob.BluetoothOn && value == 0 && Grant.Shell !in granted) {
             opened.add(PhoneSetting.Bluetooth)
             return Change.Opened
         }
@@ -627,6 +665,12 @@ class SamplePhoneSettings(
         if (grant == Grant.SecureSettings) return false
         unlocked.add(grant)
         return true
+    }
+
+    override suspend fun unlockSecureSettings(): Change {
+        if (Grant.Shell !in granted) return Change.Needs(Grant.Shell)
+        granted.add(Grant.SecureSettings)
+        return Change.Done
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {

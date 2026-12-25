@@ -298,13 +298,40 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
         if (UsageAccess.allowed(context)) add(Grant.UsageAccess)
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
+        if (ShizukuShell.allowed()) add(Grant.Shell)
     }
 
     override fun offers(grant: Grant): Boolean = true
 
     override fun supports(knob: Knob): Boolean = when (knob) {
         Knob.BluetoothOn -> bluetooth() != null
+        // Without Shizuku on the phone these rows keep opening Android's pages.
+        Knob.WifiOn, Knob.MobileDataOn -> ShizukuShell.installed(context)
+        // The commands came with Android 11 and 10.
+        Knob.AirplaneModeOn -> Build.VERSION.SDK_INT >= 30 && ShizukuShell.installed(context)
+        Knob.DarkModeOn -> Build.VERSION.SDK_INT >= 29 && ShizukuShell.installed(context)
+        Knob.NfcOn -> quiet { NfcAdapter.getDefaultAdapter(context) } != null && ShizukuShell.installed(context)
         else -> true
+    }
+
+    private suspend fun shell(vararg command: String): Change = when {
+        !ShizukuShell.allowed() -> Change.Needs(Grant.Shell)
+        ShizukuShell.run(context, *command) == 0 -> Change.Done
+        else -> Change.Failed
+    }
+
+    override suspend fun unlockSecureSettings(): Change =
+        shell("pm", "grant", context.packageName, Manifest.permission.WRITE_SECURE_SETTINGS)
+
+    /**
+     * `svc nfc` calls itself the package "android", which One UI 9 on Android 17 does not believe
+     * of the shell: it ends with a SecurityException. `cmd nfc` goes to the service itself, but
+     * where it does not exist yet it says so and still ends with 0, so it comes second.
+     */
+    private suspend fun nfc(on: Boolean): Change {
+        val change = shell("svc", "nfc", if (on) "enable" else "disable")
+        if (change != Change.Failed) return change
+        return if (on) shell("cmd", "nfc", "enable-nfc") else shell("cmd", "nfc", "disable-nfc", "persist")
     }
 
     private fun bluetooth(): BluetoothAdapter? = quiet { context.getSystemService(BluetoothManager::class.java)?.adapter }
@@ -314,6 +341,11 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         val on = value != 0
         return try {
             when (knob) {
+                Knob.WifiOn -> shell("svc", "wifi", if (on) "enable" else "disable")
+                Knob.MobileDataOn -> shell("svc", "data", if (on) "enable" else "disable")
+                Knob.AirplaneModeOn -> shell("cmd", "connectivity", "airplane-mode", if (on) "enable" else "disable")
+                Knob.NfcOn -> nfc(on)
+                Knob.DarkModeOn -> shell("cmd", "uimode", "night", if (on) "yes" else "no")
                 Knob.BluetoothOn -> bluetooth(on)
                 Knob.RingVolume -> volume(AudioManager.STREAM_RING, value)
                 Knob.NotificationVolume -> volume(AudioManager.STREAM_NOTIFICATION, value)
@@ -390,6 +422,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     private suspend fun bluetooth(on: Boolean): Change {
+        // The shell turns it either way, without a dialog.
+        if (ShizukuShell.allowed()) return shell("svc", "bluetooth", if (on) "enable" else "disable")
         // An app may not turn Bluetooth off since Android 13; the system's page can.
         if (!on) return if (open(PhoneSetting.Bluetooth)) Change.Opened else Change.Failed
         if (Build.VERSION.SDK_INT >= 31) {
@@ -858,6 +892,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                 Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
             )
             Grant.SecureSettings -> return false
+            Grant.Shell -> return ShizukuShell.ask(context)
         }
         for (page in pages) {
             try {
@@ -901,7 +936,10 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         // The system sends all of these; exported so that each arrives on every version.
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, actions, Context.RECEIVER_EXPORTED)
         else context.registerReceiver(receiver, actions)
+        // Shizuku started, stopped, or answered whether kpui may.
+        val shellGone = ShizukuShell.watch(changed)
         return {
+            shellGone()
             quiet { resolver.unregisterContentObserver(observer) }
             quiet { context.unregisterReceiver(receiver) }
         }

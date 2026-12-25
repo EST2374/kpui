@@ -554,6 +554,73 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun withoutShizukuTheShellsSettingsStayAndroids() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        for (setting in listOf(PhoneSetting.AirplaneMode, PhoneSetting.Nfc, PhoneSetting.DarkMode)) {
+            assertFalse(model.hasPage(setting), setting.title)
+        }
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertFalse(window.shows("Needs Shizuku, running"), "nothing advertises an app that is not there")
+        assertTrue(window.find { it.id?.key == "toggle-WifiOn" }.isEmpty())
+    }
+
+    @Test
+    fun withShizukuTheShellsSettingsAreSwitchedHere() {
+        val phone = SamplePhoneSettings(shizuku = true)
+        val (window, model) = open(phone)
+        // Installed but not running or not allowed: a page that says what it waits for.
+        assertTrue(window.find { it.id?.key == "row-toggle-AirplaneMode" }.isEmpty())
+        window.click("setting-AirplaneMode")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "no jump to Android any more")
+        window.click("needs-Shell")
+        window.slideDone()
+        window.click("unlock-open")
+        assertEquals(listOf(Grant.Shell), phone.unlocked)
+        // Shizuku answers while kpui shows, without a way to the back and forth again.
+        phone.granted.add(Grant.Shell)
+        phone.changeElsewhere(phone.now)
+        window.advance(1000)
+        window.settle()
+        assertTrue(Grant.Shell in model.grants)
+        model.nav.pop()
+        window.slideDone()
+        window.click("toggle-AirplaneModeOn")
+        window.settle()
+        assertEquals(true, phone.now.airplaneMode)
+        model.nav.pop()
+        window.slideDone()
+        window.click("row-toggle-Wifi")
+        window.click("row-toggle-MobileData")
+        window.click("row-toggle-Nfc")
+        window.settle()
+        assertEquals(listOf(false, false, false), listOf(phone.now.wifi, phone.now.mobileData, phone.now.nfc))
+        // Bluetooth goes off here too.
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        assertEquals(false, phone.now.bluetooth)
+        assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun shizukuUnlocksWhatElseOnlyAComputerDoes() {
+        val phone = SamplePhoneSettings(shizuku = true, granted = mutableSetOf(Grant.Shell))
+        val (window, model) = open(phone)
+        window.click("setting-Location")
+        window.slideDone()
+        window.click("needs-SecureSettings")
+        window.slideDone()
+        window.click("unlock-shell")
+        window.settle()
+        assertTrue(Grant.SecureSettings in model.grants)
+        assertTrue(window.showsStart("Granted."))
+    }
+
+    @Test
     fun bluetoothTurnsOnHereAndOffInTheSystemsPage() {
         val phone = SamplePhoneSettings()
         val (window, model) = open(phone)

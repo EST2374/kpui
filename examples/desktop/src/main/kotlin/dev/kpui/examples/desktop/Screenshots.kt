@@ -1834,10 +1834,12 @@ private fun appShots(shot: Shot) {
         dark: Boolean = false,
         end: Boolean = false,
         granted: Set<dev.kpui.examples.apps.settings.Grant> = emptySet(),
+        shizuku: Boolean = false,
         screen: dev.kpui.examples.apps.settings.SettingsScreen? = null,
         then: (dev.kpui.examples.apps.settings.SettingsModel) -> Unit = {},
     ) {
-        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet())
+        val shell = dev.kpui.examples.apps.settings.Grant.Shell
+        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet(), shizuku = shell in granted || shizuku)
         if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = dev.kpui.examples.apps.settings.Charging.No, battery = 37, powerSaving = true)
         val asker = object : dev.kpui.examples.apps.PlatformAsker {
             @Suppress("UNCHECKED_CAST")
@@ -1972,6 +1974,16 @@ private fun appShots(shot: Shot) {
         "settings-schedule-dark", ThemeMode.Dark, dark = true, height = 1500,
         granted = setOf(dev.kpui.examples.apps.settings.Grant.DoNotDisturb),
     ) { it.openSchedule(dev.kpui.examples.apps.settings.SamplePhoneSettings.sampleSchedules.first()) }
+    // With Shizuku (SE5): the switches in the rows, the page that waits for it, and what it asks.
+    settings("settings-shizuku", ThemeMode.Light, granted = setOf(dev.kpui.examples.apps.settings.Grant.Shell))
+    settings(
+        "settings-shizuku-needed-dark", ThemeMode.Dark, dark = true, shizuku = true,
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AirplaneMode),
+    )
+    settings(
+        "settings-shizuku-ask", ThemeMode.Light, shizuku = true,
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.Shell),
+    )
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
