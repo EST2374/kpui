@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: `decodeImage` refuses a PNG whose header claims more pixels than its data can
+  hold before it takes the memory for them; a file of a hundred bytes could ask for two gigabytes.
 - `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a
   font of bitmaps (Noto Color Emoji on most Linux desktops) such a line had no height at all: a
   label of one emoji took no room, and a text field that held only emoji could not be clicked.
