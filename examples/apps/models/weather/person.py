@@ -189,10 +189,46 @@ def dressed(model, who, body, top, legs, neck, triangles=1480, loose=0.0, wide=0
               cuts=(in_neck, ("y", line, lambda p: abs(p[0]) < 0.24), *(only_in(lambda p: not in_legs(p), c) for c in cuts), *(only_in(in_legs, c) for c in leg_cuts)))
 
 
-def hands(model, who):
+# The fingers from the little one to the first: where each leaves the palm across the hand, and how long it is.
+FINGERS = (-0.0255, 0.031), (-0.0085, 0.039), (0.0085, 0.042), (0.0255, 0.037)
+
+
+def hands(model, who, curl=0.3):
+    """
+    Hands with a thumb and four fingers, which end in the palm and lie side by side without
+    touching. `curl` bends them, from 0 for a flat hand to 1 for a fist.
+    """
     for s, n in ((1, "L"), (-1, "R")):
-        model.add(melt([ball((s * 0.376, 0.872, 0.004), (0.027, 0.045, 0.033), 3), ball((s * 0.39, 0.838, 0.016), (0.023, 0.03, 0.026), 2), tube([(s * 0.37, 0.89, 0.02), (s * 0.372, 0.855, 0.042)], [0.012, 0.01], 6)],
-                       0.009, 90, smooth=2), who.skin, weights=only("Hand." + n))
+        wrist = Vector((s * 0.36, 0.91, 0))
+        along = (Vector((s * 0.4, 0.815, 0)) - wrist).normalized()
+        across = Vector((0, 0, 1))
+        inwards = along.cross(across) * s
+
+        def place(far, aside, deep):
+            return tuple(wrist + along * far + across * aside + inwards * deep)
+
+        def finger(far, aside, deep, long, spread, radii, bends):
+            # Two bones, the second bent further towards the palm than the first, and a round tip.
+            points, angle = [place(far, aside, deep)], 0.0
+            for part, bend in zip((0.5, 0.38, 0.12), (*bends, 0)):
+                angle += math.radians(bend) * curl
+                far += long * part * math.cos(angle)
+                deep += long * part * math.sin(angle)
+                aside += spread * part
+                points.append(place(far, aside, deep))
+            return tube(points, [*radii, radii[-1] * 0.5], 5)
+        lump = [ball(place(0.034, 0, 0), (0.0155, 0.037, 0.034), 3),
+                tube([place(-0.012, 0, 0), place(0.022, 0, 0)], [0.019, 0.022], 8, flat=0.8)]
+        fingers = [finger(0.018, 0.022, 0.003 + 0.008 * curl, 0.052, 0.03 - 0.034 * curl, [0.0105, 0.0098, 0.0088], (45, 80))]
+        for aside, long in FINGERS:
+            fingers.append(finger(0.05, aside, 0.0, 0.012 + long, aside * (0.2 - 0.2 * curl), [0.0084, 0.0082, 0.0076], (90, 130)))
+        if curl > 0.7:
+            # A fist is one lump: its fingers lie on each other and on the palm.
+            whole = melt(lump + fingers, 0.004, 280, smooth=2)
+        else:
+            palm = melt(lump, 0.006, 100, smooth=2)
+            whole = join([palm, *(outside(part, palm, 0.001) for part in fingers)])
+        model.add(whole, who.skin, weights=only("Hand." + n))
 
 
 # The bare head: the balls of the skull, the jaw and the nose, and the neck's two ends and how thick it is.

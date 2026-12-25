@@ -284,7 +284,7 @@ def runner(who):
     # A stripe down the side of each leg, from the hip to the ankle.
     dressed(model, who, body, shirt, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), STRIPE, hem=0.955,
             leg_cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
-    hands(model, who)
+    hands(model, who, curl=0.85)
     head(model, who, band=None if who.style == "ring" else who.accent)
     if who.glasses == "always":
         glasses(model, who)

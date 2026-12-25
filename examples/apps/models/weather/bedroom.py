@@ -211,7 +211,7 @@ def riser(who):
     model = Model("RiserBody")
     slippers(model, who)
     pyjamas(model, who, body)
-    hands(model, who)
+    hands(model, who, curl=0.85)
     night_head(model, who)
     mug = only("Mug")
     model.add(lathe([(0, 0), (0.042, 0), (0.046, 0.015), (0.046, 0.1), (0.038, 0.1), (0.038, 0.082), (0, 0.082)], 12, (0, 0.8, 0.4)),

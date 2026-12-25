@@ -57,6 +57,10 @@ and fit everybody. Then add them to `ScenePerson` and `WeatherModels.people`. Ea
   (`outside`): a neck in its collar, a leg in its shoe.
 - Who sits, sits on the cushion and not in it: a thigh that goes into a seat comes out of it in
   shards.
+- A hand has a thumb and four fingers, tubes that end in the palm (`hands` in `person.py`); its
+  `curl` closes it. From 0.7 on it is a fist and one lump: fingers that lie on each other are
+  melted. Whoever holds something small or stretches has fists, an open hand is for a book, a
+  keyboard and a blanket: on a phone a hand is eight pixels, and spread fingers there are fuzz.
 - What is round is made round (`cloud` for leaves, `lathe`, a closed `tube` for a frame) and then
   evened (`melt` with `even`), rather than left with the lumps of a coarse mesh.
 - What stands still costs next to nothing after the first frame, what moves is worked out in

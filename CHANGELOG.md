@@ -13,6 +13,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
+- The weather's people have hands with a thumb and four fingers, and fists where they run,
+  stretch or hold a mug.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
