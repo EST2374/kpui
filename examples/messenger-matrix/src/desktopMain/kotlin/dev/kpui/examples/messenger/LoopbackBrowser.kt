@@ -8,7 +8,6 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.security.SecureRandom
 
 /**
  * [SignInBrowser] on the desktop: the server leads back to a port that listens on this machine
@@ -19,7 +18,7 @@ import java.security.SecureRandom
  */
 class LoopbackBrowser(private val open: (address: String) -> Unit) : SignInBrowser {
     override suspend fun visit(page: (returnTo: String) -> String): String {
-        val word = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val word = randomWord()
         val back = CompletableDeferred<String>()
         val server = withContext(Dispatchers.IO) { HttpServer.create(InetSocketAddress(InetAddress.getByName(HOST), 0), 0) }
         val address = "http://$HOST:${server.address.port}/$word"

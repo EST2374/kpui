@@ -24,8 +24,8 @@ in the example.
 
 - [x] C1 A backend behind the chat
 - [ ] C2 Signing in to a homeserver · Depends on: C1
-- [ ] C3 Rooms and the timeline · Depends on: C2
-- [ ] C4 End-to-end encryption and verified devices · Depends on: C3
+- [x] C3 Rooms and the timeline · Depends on: C2
+- [ ] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
 - [ ] C5 Local store and offline use · Depends on: C3
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [ ] C7 Pictures and files · Depends on: C3, K5
@@ -157,7 +157,7 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 
 ### C2 · Signing in to a homeserver
 
-Built on the desktop, in `examples/messenger-matrix`; the phone is left.
+Built in `examples/messenger-matrix`, for the desktop and the phone.
 
 - **With the kpui account**, which is the first button: no browser and no second password.
   kpui-backend says where its homeserver is (`/api/v1/chat/config`), and the app walks through
@@ -166,8 +166,9 @@ Built on the desktop, in `examples/messenger-matrix`; the phone is left.
   homeserver. A device without an account shows the account's page first and then goes on by itself.
 - **At another server**, by its name (`example.org`, `@anna:example.org`), found through
   `.well-known`: with a name and a password, or on the server's own page in the browser, which
-  comes back to a loopback port. That is `m.login.sso`, which servers with the Matrix
-  Authentication Service offer too. Only `https://` is taken, except on this machine.
+  comes back to a loopback port, on a phone to an address of the app's. That is `m.login.sso`,
+  which servers with the Matrix Authentication Service offer too. Only `https://` is taken, except
+  on this machine.
 - The session is in the system's store for secrets (K7) and outlives a restart, also offline. One
   that the server ended is forgotten, and the welcome says so. Signing out ends it on the server
   when that can be reached, and removes everything local either way.
@@ -177,8 +178,6 @@ Built on the desktop, in `examples/messenger-matrix`; the phone is left.
   `--matrix` the chats are made up, and nothing on the screen offers it before C4.
 - Registration happens on the server's page, not in the app; with a kpui account by invite.
 - Left:
-  - Android: `ChatActivity` with the browser's way back as an intent filter (the module compiles
-    for it). It comes with C3, when there is something to see after signing in.
   - Servers that offer nothing but OAuth 2.0 (Trixnity has the flow; Tuwunel as set up here can't
     test it). Nothing has been tried against a public server.
   - A homeserver at home with a certificate of its own, which the account accepts and this does not.
@@ -188,14 +187,38 @@ Built on the desktop, in `examples/messenger-matrix`; the phone is left.
 
 ### C3 · Rooms and the timeline
 
-- The chat list shows the user's rooms: direct chats with the other person's name and avatar,
-  groups with theirs, sorted by the last event, with unread counts. Invites appear at the top.
+Built in `examples/messenger-matrix` on Trixnity's client. `MatrixRooms` keeps the chats as the
+server has them, `ChatLog` turns a room's events into messages and knows nothing of a network.
+
+- The chat list shows the user's rooms: direct chats with the other person's name, groups with
+  theirs, sorted by the last message, with unread counts. Invites appear at the top, a group's with
+  who asks. Spaces and rooms that were replaced by another are left out.
 - The timeline shows text messages, day separators, the sender in groups, and read receipts as
-  the ticks the view already has. Older messages load when scrolling up (V2; `ChatBackend` needs a
-  function for it).
-- Typing notifications both ways, and read receipts sent when a message is seen.
-- Sync uses Simplified Sliding Sync where the server offers it, so the list appears fast on a
-  phone with many rooms.
+  the ticks. It is a virtual list, and asks for older messages before the user gets to the first one
+  that is here (`ChatBackend.loadOlder`); what is on the screen stays where it is.
+- Answers, emoji, edits and deletions go both ways already, since the view had them; pictures, files,
+  voice messages and polls say in words that they are there (C7, C13), and can't be sent.
+- Typing goes both ways if the user turns it on, and ends when the last key is a while ago. Read
+  receipts are sent when a message is seen, private ones when the user doesn't want to tell.
+  Nobody is told that the user is online.
+- A chat says "Not private", and the welcome that messages are not locked yet, until C4. An
+  encrypted room is listed, but can't be read or answered.
+- Without a network the list says so once, messages wait and are sent in order. After a pause the
+  chat goes on where it stopped, however much was written meanwhile. One room with odd content does
+  not take the others with it.
+- On the phone: `ServerChatActivity`, only in the development APK (`:examples:android`) and without
+  an icon; its comment in the manifest says how to start it. It asks the server for news only while
+  it is on the screen (C8 is for the rest). A server's own page leads back through an address of the
+  app's, `dev.kpui.chat:/signed-in/...`, with a random word that nobody else knows.
+- `serverTest` lets two and three made-up people write to each other on a real server
+  (`ServerChatsTest`), `ChatLogTest` and `ChatTest` need none.
+- Left:
+  - Simplified Sliding Sync: Trixnity 5.13 does not have it. A start reads the end of every room,
+    which many rooms make slow.
+  - The pictures people chose for themselves; everybody has their initials (C9).
+- Found for C4 and C5: the client's store is in memory, so every start makes new encryption keys for
+  the same device. That is harmless while nothing is encrypted, and must end before C4: the store
+  (C5) has to come first or with it.
 - Check: two accounts on C11's server, one on the desktop and one on the phone, write to each
   other. The ticks, typing and unread counts match on both sides.
 

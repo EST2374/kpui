@@ -157,6 +157,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The same with the user's own chats on a server. No icon starts it: before they are
+             encrypted (MESSENGER-ROADMAP C4) it is only for trying it out, with
+             adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity
+             The address is where a server's page to sign in leads back to. -->
+        <activity
+            android:name=".ServerChatActivity"
+            android:icon="@mipmap/ic_chat"
+            android:label="@string/chat_name"
+            android:taskAffinity="dev.kpui.examples.chat.server"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.kpui.chat" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MusicActivity"
             android:theme="@style/Theme.Kpui.Dark"

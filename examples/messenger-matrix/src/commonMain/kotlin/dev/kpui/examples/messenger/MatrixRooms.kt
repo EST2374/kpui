@@ -1,0 +1,533 @@
+package dev.kpui.examples.messenger
+
+import de.connect2x.trixnity.client.MatrixClient
+import de.connect2x.trixnity.client.flatten
+import de.connect2x.trixnity.client.flattenNotNull
+import de.connect2x.trixnity.client.room
+import de.connect2x.trixnity.client.room.getAccountData
+import de.connect2x.trixnity.client.room.getState
+import de.connect2x.trixnity.client.room.message.MessageBuilder
+import de.connect2x.trixnity.client.room.message.react
+import de.connect2x.trixnity.client.room.message.replace
+import de.connect2x.trixnity.client.room.message.reply
+import de.connect2x.trixnity.client.room.message.text
+import de.connect2x.trixnity.client.store.Room
+import de.connect2x.trixnity.client.store.RoomOutboxMessage
+import de.connect2x.trixnity.client.store.TimelineEvent
+import de.connect2x.trixnity.client.store.eventId
+import de.connect2x.trixnity.client.store.hasBeenReplaced
+import de.connect2x.trixnity.client.store.isEncrypted
+import de.connect2x.trixnity.client.store.isFirst
+import de.connect2x.trixnity.client.store.type
+import de.connect2x.trixnity.client.user
+import de.connect2x.trixnity.client.user.getAccountData
+import de.connect2x.trixnity.clientserverapi.client.SyncState
+import de.connect2x.trixnity.clientserverapi.model.push.SetPushRule
+import de.connect2x.trixnity.clientserverapi.model.room.CreateRoom
+import de.connect2x.trixnity.core.model.EventId
+import de.connect2x.trixnity.core.model.ProfileField
+import de.connect2x.trixnity.core.model.RoomId
+import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.m.DirectEventContent
+import de.connect2x.trixnity.core.model.events.m.PushRulesEventContent
+import de.connect2x.trixnity.core.model.events.m.ReceiptType
+import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
+import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
+import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.push.PushCondition
+import de.connect2x.trixnity.core.model.push.PushRuleKind
+import dev.kpui.examples.apps.chat.Chat
+import dev.kpui.examples.apps.chat.ChatProblem
+import dev.kpui.examples.apps.chat.ChatState
+import dev.kpui.examples.apps.chat.Invite
+import dev.kpui.examples.apps.chat.MessageState
+import dev.kpui.examples.apps.chat.NewMessage
+import dev.kpui.examples.apps.chat.Person
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** The colour of somebody's picture. It comes from what never changes about them, so it is the same on every device. */
+internal fun hueOf(id: String): Float = id.hashCode().mod(360).toFloat()
+
+/**
+ * The chats of the user [client] is signed in for. [run] keeps the chats of a [ChatState] as the
+ * server has them; the other functions are what the user does, as in
+ * [dev.kpui.examples.apps.chat.ChatBackend], and throw whatever the server or the network say.
+ */
+internal class MatrixRooms(private val client: MatrixClient, private val scope: CoroutineScope) {
+    private val me = client.userId
+    private val rooms = MutableStateFlow(emptyMap<RoomId, Row>())
+    private val kept = MutableStateFlow(emptyMap<RoomId, Kept>())
+
+    /** The chats and the invites that [run] has told of. */
+    private val shown = MutableStateFlow(emptySet<String>() to emptySet<String>())
+
+    /** How far the user has read here, before the server says so too. */
+    private val readHere = MutableStateFlow(emptyMap<RoomId, EventId>())
+
+    /** What a room is to the user: a chat, somebody asking them into one, or nothing they see. */
+    private sealed interface Row {
+        class Open(val chat: Chat, val last: EventId?, val at: Long) : Row
+        class Asked(val invite: Invite) : Row
+        data object Hidden : Row
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // From the server to the screen
+    // -----------------------------------------------------------------------------------------
+
+    /** Follows the server until it is cancelled, and tells [change] what became of the chats. */
+    suspend fun run(change: ((ChatState) -> ChatState) -> Unit): Unit = coroutineScope {
+        val muted = MutableStateFlow(emptySet<RoomId>())
+        launch { client.user.getAccountData<PushRulesEventContent>().collect { rules -> muted.value = rules.mutedRooms() } }
+        launch {
+            client.room.getAll().collect { now ->
+                for ((id, one) in kept.value - now.keys) {
+                    one.job?.cancel()
+                    kept.update { it - id }
+                    rooms.update { it - id }
+                }
+                for (id in now.keys - kept.value.keys) {
+                    val new = Kept(id)
+                    kept.update { it + (id to new) }
+                    new.job = launch { new.follow(muted) }
+                }
+            }
+        }
+        launch {
+            var offline = false
+            client.syncState.collect { state ->
+                if (state == SyncState.ERROR || state == SyncState.TIMEOUT) offline = true else if (state == SyncState.RUNNING) offline = false
+                change { it.copy(offline = offline) }
+            }
+        }
+        var known = false
+        combine(rooms, announced, readHere, ::Triple).conflate().collect { (rooms, announced, read) ->
+            known = known || announced != null && rooms.keys.containsAll(announced)
+            val (chats, invites, people) = overview(rooms, read)
+            change { it.copy(chats = chats, invites = invites, people = people, chatsKnown = known) }
+            shown.value = chats.mapTo(HashSet()) { it.id } to invites.mapTo(HashSet()) { it.id }
+        }
+    }
+
+    private fun overview(rooms: Map<RoomId, Row>, read: Map<RoomId, EventId>): Triple<List<Chat>, List<Invite>, List<Person>> {
+        val open = rooms.entries.filter { it.value is Row.Open }.map { it.key to it.value as Row.Open }.sortedByDescending { it.second.at }
+        val chats = open.map { (id, row) -> if (row.chat.unread > 0 && read[id] == row.last) row.chat.copy(unread = 0) else row.chat }
+        val people = chats.flatMap { it.people }.distinctBy { it.address }.sortedBy { it.name.lowercase() }
+        return Triple(chats, rooms.values.filterIsInstance<Row.Asked>().map { it.invite }, people)
+    }
+
+    private fun PushRulesEventContent?.mutedRooms(): Set<RoomId> = this?.global?.override.orEmpty()
+        .filter { rule -> rule.enabled && rule.actions.isEmpty() }
+        .mapNotNullTo(HashSet()) { rule -> (rule.conditions?.singleOrNull() as? PushCondition.EventMatch)?.takeIf { it.key == "room_id" }?.let { RoomId(it.pattern) } }
+
+    /** One room, and as much of its end as was looked at. */
+    private inner class Kept(val id: RoomId) {
+        var job: Job? = null
+        private val log = ChatLog()
+        private val lock = Mutex()
+
+        // Goes up when the log changed without the room saying so.
+        private val changes = MutableStateFlow(0)
+        private var members: Map<UserId, Person> = emptyMap()
+        private var joined: List<Person> = emptyList()
+        private var membersOf: Any? = null
+        private var asked = false
+
+        /** Whether the server has more than the log. */
+        private val hasOlder: Boolean get() = !log.fromTheStart
+
+        suspend fun follow(muted: StateFlow<Set<RoomId>>) {
+            val seen = client.user.getAllReceipts(id).flattenNotNull().map { all ->
+                all.mapValues { (_, one) -> one.receipts.filterKeys { it == ReceiptType.Read || it == ReceiptType.PrivateRead }.values.mapTo(HashSet()) { it.eventId } as Set<EventId> }
+            }
+            val outbox: Flow<List<RoomOutboxMessage<*>>> = client.room.getOutbox(id).flatten(Duration.ZERO)
+            val typing = client.room.usersTyping.map { all -> all[id]?.users.orEmpty().any { it != me } }.distinctUntilChanged()
+            val quiet = muted.map { id in it }.distinctUntilChanged()
+            val signs = combine(typing, quiet, changes) { writes, isQuiet, _ -> writes to isQuiet }
+            combine(client.room.getById(id), seen, outbox, signs) { room, who, waiting, (writes, isQuiet) ->
+                Now(room, who, waiting, writes, isQuiet)
+            }.conflate().collect { now ->
+                val row = try {
+                    // Its name comes a moment before it does.
+                    row(now, now.room ?: return@collect)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Anybody can put anything into a room. One that can't be read stays as it
+                    // was, and must not take the others with it.
+                    rooms.value[id] ?: Row.Hidden
+                }
+                rooms.update { it + (id to row) }
+            }
+        }
+
+        private inner class Now(val room: Room?, val seen: Map<UserId, Set<EventId>>, val outbox: List<RoomOutboxMessage<*>>, val typing: Boolean, val muted: Boolean)
+
+        private suspend fun row(now: Now, room: Room): Row {
+            // A space is a folder of rooms, and one that was replaced goes on in another.
+            if (room.hasBeenReplaced || room.type is CreateEventContent.RoomType.Space) return Row.Hidden
+            return when (room.membership) {
+                Membership.INVITE -> Row.Asked(invite(room))
+                Membership.JOIN -> chat(room, now)
+                else -> Row.Hidden
+            }
+        }
+
+        private suspend fun invite(room: Room): Invite {
+            val asked = client.room.getState<MemberEventContent>(id, me.full).first()
+            val from = asked?.sender ?: room.name?.heroes?.firstOrNull() ?: me
+            val person = client.room.getState<MemberEventContent>(id, from.full).first()?.content?.displayName
+            val group = if (asked?.content?.isDirect == true || room.isDirect) null else room.name?.explicitName ?: "A group"
+            return Invite(id.full, Person(person?.takeIf { it.isNotBlank() } ?: from.localpart, hueOf(from.full), from.full), group)
+        }
+
+        private suspend fun chat(room: Room, now: Now): Row {
+            val reading = lock.withLock {
+                room.lastEventId?.let { catchUp(it) }
+                val people = people(room)
+                val readHere = readHere.value[id]
+                val seen = if (readHere == null) now.seen else now.seen + (me to now.seen[me].orEmpty() + readHere)
+                log.read(me, group = !room.isDirect, seen, now.outbox) { people[it] ?: stranger(it) }
+            }
+            val others = others(room)
+            val name = if (room.isDirect) others.firstOrNull()?.name ?: "Empty chat" else groupName(room, others)
+            val older = hasOlder
+            // Else the list says that nothing was written yet where only people came and went lately.
+            if (reading.messages.isEmpty() && older && log.last != null && !asked) {
+                asked = true
+                scope.launch { runCatching { loadOlder(members = false) }.onFailure { asked = false } }
+            }
+            return Row.Open(
+                Chat(
+                    id.full, name, hueOf(if (room.isDirect) others.firstOrNull()?.address ?: id.full else id.full), reading.messages,
+                    unread = if (reading.unreadKnown) reading.unread else maxOf(reading.unread, unreadThere.value[id] ?: 0),
+                    typing = now.typing, muted = now.muted, group = !room.isDirect, people = others, older = older,
+                    // Until C4 nothing here can open what is encrypted, and nobody could open what this device sends.
+                    private = room.encrypted, closed = if (room.encrypted) "This chat is encrypted. It can't be read or answered here yet." else null,
+                ),
+                log.last, reading.at,
+            )
+        }
+
+        /** Adds what came after the log's end, up to [last]. */
+        private suspend fun catchUp(last: EventId) {
+            if (last in log) return
+            val new = ArrayDeque<TimelineEvent>()
+            var id: EventId? = last
+            var joins = false
+            while (id != null) {
+                if (id in log) {
+                    joins = true
+                    break
+                }
+                val event = event(id) ?: break
+                new.addFirst(event)
+                // What is before a gap comes when somebody looks for it.
+                if (event.gap?.hasGapBefore == true || log.last == null && new.size >= PAGE) break
+                id = event.previousEventId
+            }
+            if (new.isEmpty()) return
+            if (!joins) log.clear()
+            for (event in new) {
+                log.addLast(event)
+                open(event)
+                if (event.event.content is MemberEventContent) membersOf = null
+            }
+        }
+
+        private suspend fun event(id: EventId): TimelineEvent? = client.room.getTimelineEvent(this.id, id) {
+            // Only what is here: the network has its own turn.
+            fetchTimeout = Duration.ZERO
+            decryptionTimeout = Duration.ZERO
+            allowReplaceContent = false
+        }.first()
+
+        /** Waits for what [event] says, if it is encrypted; the key can come after it. */
+        private fun open(event: TimelineEvent) {
+            if (!event.isEncrypted || event.content != null) return
+            scope.launch {
+                val opened = client.room.getTimelineEvent(id, event.eventId) {
+                    fetchTimeout = Duration.ZERO
+                    decryptionTimeout = KEY_WAIT
+                    allowReplaceContent = false
+                }.first { it?.content != null } ?: return@launch
+                lock.withLock { log.update(opened) }
+                changes.update { it + 1 }
+            }
+        }
+
+        suspend fun loadOlder(members: Boolean = true) {
+            // Who is in a group is asked only for the chats somebody looks at.
+            if (members) client.user.loadMembers(id, wait = false)
+            // The room came before its events, as after a start: they are on their way.
+            val before = lock.withLock { log.first?.eventId } ?: throw NotReached()
+            var found = 0
+            for (round in 0 until ROUNDS) {
+                val first = lock.withLock { log.first } ?: break
+                // What was known of it is from the time it came; the store knows whether there is more now.
+                var start = event(first.eventId) ?: break
+                if (start.gap?.hasGapBefore == true && !start.isFirst) {
+                    if (client.syncState.value == SyncState.ERROR) throw NotReached()
+                    withTimeoutOrNull(ANSWER) { client.room.fillTimelineGaps(id, start.eventId, PAGE.toLong()) } ?: throw NotReached()
+                    start = event(first.eventId) ?: break
+                }
+                val older = lock.withLock {
+                    // The log began anew meanwhile, after a time without a network.
+                    if (log.first?.eventId != start.eventId) return@withLock -1
+                    log.update(start)
+                    var id = start.previousEventId
+                    var count = 0
+                    while (id != null && count < PAGE) {
+                        val event = event(id) ?: break
+                        log.addFirst(event)
+                        open(event)
+                        count++
+                        if (event.gap?.hasGapBefore == true) break
+                        id = event.previousEventId
+                    }
+                    count
+                }
+                if (older < 0) break
+                found += older
+                if (found >= ENOUGH || !hasOlder) break
+            }
+            if (lock.withLock { log.first?.eventId } != before || !hasOlder) changes.update { it + 1 }
+        }
+
+        suspend fun reaction(message: EventId, emoji: String?) = lock.withLock { log.reaction(message, me, emoji) }
+
+        // -------------------------------------------------------------------------------------
+
+        private fun stranger(user: UserId) = Person(user.localpart, hueOf(user.full), user.full)
+
+        private suspend fun person(user: UserId): Person =
+            Person(client.user.getById(id, user).first()?.name?.takeIf { it.isNotBlank() } ?: user.localpart, hueOf(user.full), user.full)
+
+        /** Everybody whose name is needed, those who left too: they are still in what they wrote. */
+        private suspend fun people(room: Room): Map<UserId, Person> {
+            // Reading a large group's members takes a while, and they seldom change.
+            val of = room.membersLoaded to room.name
+            if (membersOf != of) {
+                val all = client.user.getAll(id).first()
+                members = all.keys.associateWith { person(it) }
+                joined = all.filter { (user, one) -> user != me && one.first()?.event?.content?.membership == Membership.JOIN }.keys
+                    .map { members.getValue(it) }.sortedBy { it.name.lowercase() }
+                membersOf = of
+            }
+            // The server names a member only with the first message of theirs that it sends.
+            val unknown = log.senders - members.keys
+            if (unknown.isNotEmpty()) members = members + unknown.associateWith { person(it) }
+            return members
+        }
+
+        private suspend fun others(room: Room): List<Person> {
+            if (room.isDirect) {
+                val other = room.name?.heroes?.firstOrNull { it != me }
+                    ?: client.user.getAccountData<DirectEventContent>().first()?.mappings?.entries?.firstOrNull { it.value?.contains(id) == true }?.key
+                return listOfNotNull(other).map { members[it] ?: person(it) }
+            }
+            return joined
+        }
+
+        private fun groupName(room: Room, others: List<Person>): String {
+            val name = room.name
+            return name?.explicitName?.takeIf { it.isNotBlank() }
+                ?: name?.heroes.orEmpty().filter { it != me }.map { (members[it] ?: stranger(it)).firstName }.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                ?: others.joinToString(", ") { it.firstName }.ifEmpty { "Empty group" }
+        }
+    }
+
+    // What the server counts, for the chats whose last read message is not here.
+    private val unreadThere = MutableStateFlow(emptyMap<RoomId, Int>())
+
+    // The rooms the server has told of, `null` before its first answer. The client's own signs of
+    // that (`initialSyncDone`, `syncState`) can be a moment ahead of its rooms.
+    private val announced = MutableStateFlow<Set<RoomId>?>(null)
+
+    /** Notes what the server says besides the chats themselves. Call it before the first sync. */
+    fun listen() {
+        client.api.sync.subscribe { sync ->
+            val said = sync.syncResponse.room
+            announced.update { it.orEmpty() + said?.join?.keys.orEmpty() + said?.invite?.keys.orEmpty() - said?.leave?.keys.orEmpty() }
+            val counts = sync.syncResponse.room?.join.orEmpty().mapNotNull { (id, room) -> room.unreadNotifications?.notificationCount?.let { id to it.toInt() } }
+            if (counts.isNotEmpty()) unreadThere.update { it + counts }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the user does
+    // -----------------------------------------------------------------------------------------
+
+    suspend fun loadOlder(chatId: String) = kept.value[RoomId(chatId)]?.loadOlder() ?: Unit
+
+    fun send(chatId: String, message: NewMessage) {
+        if (message.text.isBlank()) return
+        // One after the other, in the order they were written.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            sending.withLock {
+                client.room.sendMessage(RoomId(chatId)) {
+                    message.replyTo?.let { reply(EventId(it), null) }
+                    text(message.text)
+                }
+            }
+        }
+    }
+
+    private val sending = Mutex()
+
+    fun retry(chatId: String, messageId: String) {
+        scope.launch { client.room.retrySendMessage(RoomId(chatId), messageId) }
+    }
+
+    suspend fun edit(chatId: String, messageId: String, text: String) = deliver(RoomId(chatId)) {
+        replace(EventId(messageId))
+        text(text)
+    }
+
+    suspend fun delete(chatId: String, messageId: String) {
+        val id = RoomId(chatId)
+        val message = chat(chatId)?.messages?.firstOrNull { it.id == messageId } ?: return
+        // The server never had it.
+        if (message.state == MessageState.Failed) client.room.cancelSendMessage(id, messageId)
+        else client.api.room.redactEvent(id, EventId(messageId)).getOrThrow()
+    }
+
+    // One after the other: what a tap means depends on what the one before it did.
+    suspend fun react(chatId: String, messageId: String, emoji: String) = reacting.withLock {
+        val id = RoomId(chatId)
+        val message = EventId(messageId)
+        val had = kept.value[id]?.reaction(message, null)
+        val now = emoji.takeIf { it != had?.second }
+        if (had != null) client.api.room.redactEvent(id, had.first).getOrThrow()
+        if (now != null) deliver(id) { react(message, now) }
+        // The server took it, but it is here only with the next news from there.
+        withTimeoutOrNull(ANSWER) { rooms.first { kept.value[id]?.reaction(message, null)?.second == now } }
+        Unit
+    }
+
+    private val reacting = Mutex()
+
+    /** Sends what [builder] makes, and returns when the server has it. */
+    private suspend fun deliver(id: RoomId, builder: suspend MessageBuilder.() -> Unit) {
+        val transaction = client.room.sendMessage(id, builder = builder)
+        val out = withTimeoutOrNull(ANSWER) { Sent(client.room.getOutbox(id, transaction).first { it == null || it.sentAt != null || it.sendError != null }) }
+        if (out != null && out.message?.sendError == null) return
+        // Nobody sees that it waits, so it must not be sent some day after all.
+        client.room.cancelSendMessage(id, transaction)
+        throw if (out == null) NotReached() else ChatProblem("The server did not take it.")
+    }
+
+    private class Sent(val message: RoomOutboxMessage<*>?)
+
+    /** What is in the chat is read, here at once; [tellOthers] says whether for the others too. */
+    fun markRead(chatId: String, tellOthers: Boolean) {
+        val id = RoomId(chatId)
+        val row = rooms.value[id] as? Row.Open ?: return
+        val last = row.last ?: return
+        if (readHere.value[id] == last) return
+        readHere.update { it + (id to last) }
+        scope.launch {
+            runCatching {
+                // The server has to know in any case, for the user's other devices.
+                client.api.room.setReadMarkers(id, fullyRead = last, read = last.takeIf { tellOthers }, privateRead = last.takeIf { !tellOthers }).getOrThrow()
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    private var typing: Job? = null
+
+    fun setTyping(chatId: String, writes: Boolean) {
+        val before = typing
+        typing = scope.launch {
+            before?.cancelAndJoin()
+            // The server forgets it by itself, so that nobody writes for ever.
+            while (writes) {
+                client.api.room.setTyping(RoomId(chatId), me, true, TYPING.inWholeMilliseconds)
+                delay(TYPING / 2)
+            }
+            client.api.room.setTyping(RoomId(chatId), me, false)
+        }
+    }
+
+    suspend fun setMuted(chatId: String, muted: Boolean) {
+        val rule = SetPushRule.Request(actions = emptySet(), conditions = setOf(PushCondition.EventMatch("room_id", chatId)))
+        if (muted) client.api.push.setPushRule("global", PushRuleKind.OVERRIDE, chatId, rule).getOrThrow()
+        else client.api.push.deletePushRule("global", PushRuleKind.OVERRIDE, chatId).getOrThrow()
+    }
+
+    suspend fun findPeople(query: String): List<Person> {
+        val name = query.removePrefix("@").trim()
+        val exact = UserId(if (':' in name) "@$name" else "@${name.lowercase()}:${me.domain}")
+        val found = client.api.user.searchUsers(query, limit = 20).getOrThrow().results.map { it.userId to it.displayName }
+        // The directory may leave out who shares no chat with the user; an address finds them all the same.
+        val named = if (exact.isReasonable && found.none { it.first == exact }) client.api.user.getProfile(exact).getOrNull()?.let { exact to it[ProfileField.DisplayName]?.value } else null
+        return (listOfNotNull(named) + found).filter { it.first != me }.map { (user, shown) -> Person(shown?.takeIf { it.isNotBlank() } ?: user.localpart, hueOf(user.full), user.full) }
+    }
+
+    suspend fun chatWith(person: Person): String {
+        val there = rooms.value.entries.firstOrNull { (_, row) -> row is Row.Open && !row.chat.group && row.chat.people.singleOrNull()?.address == person.address }
+        if (there != null) return there.key.full
+        return arrived(
+            client.api.room.createRoom(invite = setOf(UserId(person.address)), isDirect = true, preset = CreateRoom.Request.Preset.TRUSTED_PRIVATE).getOrThrow(),
+        )
+    }
+
+    suspend fun newGroup(name: String, people: List<Person>): String = arrived(
+        client.api.room.createRoom(name = name, invite = people.mapTo(LinkedHashSet()) { UserId(it.address) }, isDirect = false, preset = CreateRoom.Request.Preset.PRIVATE).getOrThrow(),
+    )
+
+    suspend fun accept(invite: Invite): String {
+        // A room on another server is found through the one who asks.
+        val domain = UserId(invite.from.address).domain
+        return arrived(client.api.room.joinRoom(RoomId(invite.id), via = setOfNotNull(domain.takeIf { it != me.domain })).getOrThrow())
+    }
+
+    /** Leaves a chat, or says no to an invite, and waits until it is gone from the screen too. */
+    suspend fun leave(chatId: String) {
+        client.api.room.leaveRoom(RoomId(chatId)).getOrThrow()
+        withTimeoutOrNull(ANSWER) { shown.first { (chats, invites) -> chatId !in chats && chatId !in invites } }
+    }
+
+    private fun chat(id: String): Chat? = (rooms.value[RoomId(id)] as? Row.Open)?.chat
+
+    /** The server has the chat [id]; returns when it is on the screen too. */
+    private suspend fun arrived(id: RoomId): String {
+        withTimeoutOrNull(ANSWER) { shown.first { (chats, _) -> id.full in chats } } ?: throw NotReached()
+        return id.full
+    }
+
+    class NotReached : ChatProblem("The server can't be reached. Check your connection.")
+
+    private companion object {
+        /** How many events are asked for at once, and how many of them are enough for a screen or two. */
+        const val PAGE = 60
+        const val ENOUGH = 40
+        const val ROUNDS = 5
+
+        /** How long the user waits for an answer before the app says that there is none. */
+        val ANSWER = 20.seconds
+        val KEY_WAIT = 60.seconds
+        val TYPING = 30.seconds
+    }
+}

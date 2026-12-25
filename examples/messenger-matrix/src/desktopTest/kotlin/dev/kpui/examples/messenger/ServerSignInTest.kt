@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.NoAccount
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -23,7 +24,7 @@ import kotlin.test.assertTrue
 
 /**
  * The C2 check against real servers, with accounts made for it; `desktopTest` leaves it out. It
- * signs devices in and out again and changes the second account's name, and writes to nobody.
+ * signs devices in and out again and writes to nobody.
  *
  * `KPUI_BACKEND_*` name a kpui-backend with a homeserver beside it and an account there:
  *
@@ -31,17 +32,20 @@ import kotlin.test.assertTrue
  * docker compose -f compose.yaml -f compose.matrix.yaml up        # in kpui-backend/deploy
  * ```
  *
- * `KPUI_MATRIX_*` name a homeserver that takes passwords, here Tuwunel on its own, and an account
- * made with a call of `/_matrix/client/v3/register`:
+ * `KPUI_MATRIX_URL` names a homeserver that takes passwords and where the tests can make
+ * accounts, here Tuwunel on its own:
  *
  * ```
  * docker run --rm -p 127.0.0.1:18008:8008 -e TUWUNEL_SERVER_NAME=probe.test -e TUWUNEL_DATABASE_PATH=/tmp/db \
  *     -e TUWUNEL_ADDRESS=0.0.0.0 -e TUWUNEL_PORT=8008 -e TUWUNEL_ALLOW_REGISTRATION=true \
  *     -e TUWUNEL_YES_I_AM_VERY_VERY_SURE_I_WANT_AN_OPEN_REGISTRATION_SERVER_PRONE_TO_ABUSE=true jevolk/tuwunel:v2.1.1
  * KPUI_BACKEND_URL=http://localhost:8080 KPUI_BACKEND_USER=... KPUI_BACKEND_PASSWORD=... \
- *     KPUI_MATRIX_URL=http://localhost:18008 KPUI_MATRIX_USER=... KPUI_MATRIX_PASSWORD=... \
+ *     KPUI_MATRIX_URL=http://localhost:18008 \
  *     ./gradlew :examples:messenger-matrix:serverTest
  * ```
+ *
+ * Tuwunel lets one address try only so many passwords. After some runs in a row it answers "Too
+ * many tries", until it is started again or some minutes have gone by.
  */
 class ServerSignInTest {
     private fun named(name: String) = checkNotNull(System.getenv(name)) { "$name is not set, see this class" }
@@ -86,9 +90,10 @@ class ServerSignInTest {
         val vault = MemoryVault()
         val here = chats(vault)
         val server = here.findServer(named("KPUI_MATRIX_URL"))
+        val user = account(server.address, "anna")
         assertTrue(server.password)
-        assertEquals("The name or the password is wrong.", assertFailsWith<ChatProblem> { here.signIn(server, named("KPUI_MATRIX_USER"), "not this one") }.message)
-        here.signIn(server, named("KPUI_MATRIX_USER"), named("KPUI_MATRIX_PASSWORD"))
+        assertEquals("The name or the password is wrong.", assertFailsWith<ChatProblem> { here.signIn(server, user, "not this one") }.message)
+        here.signIn(server, user, TEST_PASSWORD)
         val name = "Anna ${System.nanoTime() % 1000}"
         here.rename(name)
         assertEquals(name, here.state.value.me.name)
@@ -101,7 +106,8 @@ class ServerSignInTest {
         assertFailsWith<ChatProblem> { again.rename("Nobody") }
         assertFalse(again.state.value.signedIn)
         assertNotNull(again.state.value.signedOutBecause)
-        assertEquals(emptyMap(), vault.saved)
+        // The news can have come from two sides at once: from this question, and from the chats that wait for messages.
+        withTimeout(5_000) { while (vault.saved.isNotEmpty()) delay(20) }
         again.close()
     }
 
@@ -110,22 +116,27 @@ class ServerSignInTest {
         val kpui = kpui()
         assertTrue(kpui.signIn(named("KPUI_BACKEND_URL"), named("KPUI_BACKEND_USER"), named("KPUI_BACKEND_PASSWORD")), kpui.signInError)
         val home = kpui.authorized { api, token -> api.chatConfig(token) }.homeserver
-        // A browser in which the user is signed in to the kpui account.
-        val browser = LoopbackBrowser { address ->
+        // A browser in which the user is signed in to the kpui account; answers the address that leads back.
+        fun signInAt(address: String): String {
             val question = answer(address)
             val back = runBlocking { kpui.authorized { api, token -> api.authorize(token, URI(question.getHeaderField("Location")).rawQuery) } }
             val cookie = question.getHeaderField("Set-Cookie").substringBefore(';')
-            // Tuwunel asks once more on a page of its own, whose link leads back.
-            val page = answer(back, cookie).inputStream.readBytes().decodeToString()
-            assertEquals(200, answer(Regex("href=\"(http://127[^\"]+)\"").find(page)!!.groupValues[1]).responseCode)
+            val last = answer(back, cookie)
+            // To an app Tuwunel leads at once; to a web address it asks once more on a page of its own, whose link leads back.
+            return last.getHeaderField("Location") ?: Regex("href=\"(http://127[^\"]+)\"").find(last.inputStream.readBytes().decodeToString())!!.groupValues[1]
         }
-        val chats = chats(MemoryVault(), kpui, browser)
-        val server = chats.findServer(home)
-        assertTrue(server.browser)
-        chats.signInWithBrowser(server)
-        assertTrue(chats.state.value.signedIn)
-        chats.signOut()
-        chats.close()
+        // On a desktop the browser calls a port, on a phone the system hands the address to the app.
+        lateinit var phone: AppLinkBrowser
+        phone = AppLinkBrowser("dev.kpui.chat") { assertTrue(phone.cameBack(signInAt(it))) }
+        for (browser in listOf(LoopbackBrowser { assertEquals(200, answer(signInAt(it)).responseCode) }, phone)) {
+            val chats = chats(MemoryVault(), kpui, browser)
+            val server = chats.findServer(home)
+            assertTrue(server.browser)
+            chats.signInWithBrowser(server)
+            assertTrue(chats.state.value.signedIn)
+            chats.signOut()
+            chats.close()
+        }
         kpui.signOut()
     }
 

@@ -78,13 +78,16 @@ android {
 }
 
 // The Kotlin and the resources next to this file are compiled by :examples:android-shared, which
-// the released apps use as well; here is only the manifest with every app in it.
+// the released apps use as well; here is only the manifest with every app in it, and what is not
+// ready to be released: the chats on a real server, before they are encrypted.
 android.sourceSets.getByName("main") {
     kotlin.directories.clear()
+    kotlin.directories.add("src/development/kotlin")
     java.directories.clear()
     res.directories.clear()
 }
 
 dependencies {
     implementation(project(":examples:android-shared"))
+    implementation(project(":examples:messenger-matrix"))
 }
