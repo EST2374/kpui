@@ -176,6 +176,8 @@ class WeatherView(
         }
     }
 
+    private val radar = model.radar?.let { RadarView(it) { model.place?.let { place -> model.forecasts[place.id] } } }
+
     private var downX = 0f
     private var downY = 0f
 
@@ -185,6 +187,7 @@ class WeatherView(
             when (screen) {
                 WeatherScreen.Home -> home()
                 WeatherScreen.Places -> placesScreen()
+                WeatherScreen.Radar -> radarScreen()
             }
         }
         confirmDialog(asking, onClose = { asking = null })
@@ -222,6 +225,7 @@ class WeatherView(
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
                     }
                     rain(forecast, at)
+                    if (model.hasRadar) radarRow { model.openRadar() }
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
@@ -501,6 +505,20 @@ class WeatherView(
                 }
             }
         }
+    }
+
+    private fun Div.radarScreen() {
+        val radar = radar ?: return
+        div {
+            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
+            button("radar-back", AppIcons.Back, "Back") { model.back() }
+            div {
+                col(); flex1(); minW(0.px)
+                text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
+                radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+            }
+        }
+        child(radar)
     }
 
     private fun Div.placesScreen() {
