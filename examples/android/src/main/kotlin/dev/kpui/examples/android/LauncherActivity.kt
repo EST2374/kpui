@@ -570,16 +570,17 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showClock(app: LauncherApp?) {
         val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
         if (app != null && jobs.open(app, alarms)) return
-        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(RELEASED_APPS[AppJob.Clock]), alarms)
         if (!opened) tell(context, "This device has no clock app")
     }
 
-    // The calendar the user chose; without one kpui's own (W12), and without that, as in the
-    // released launcher, the phone's.
+    // The calendar the user chose; without one kpui's own (W12), in this APK or installed as an
+    // app of its own, and without that the phone's.
     override fun showCalendar(app: LauncherApp?) {
         if (app != null && jobs.open(app)) return
         val opened = startFirst(
             context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
+            Intent(Intent.ACTION_MAIN).setClassName(RELEASED_APPS.getValue(AppJob.Calendar), CalendarActivity::class.java.name),
             Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
         )
         if (!opened) tell(context, "This device has no calendar app")

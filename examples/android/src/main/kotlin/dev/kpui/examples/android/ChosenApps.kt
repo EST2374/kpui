@@ -77,14 +77,16 @@ internal object ChosenApps {
 
     /**
      * Opens [intent] in the app chosen for [job]. Where none was chosen, or it is gone or does not
-     * answer this (not every calendar takes a new event from outside), in kpui's [own], and where
-     * this APK does not have that, in whatever answers. Says whether anything did.
+     * answer this (not every calendar takes a new event from outside), in kpui's: [own], or where
+     * this APK does not have that, the released app. Without either, in whatever answers. Says
+     * whether anything did.
      */
     fun open(context: Context, intent: Intent, job: AppJob?, own: Class<out Activity>? = null): Boolean {
         val chosen = job?.let(::of)?.packageName
         // Tried, not asked: since Android 11 an app cannot see all that would answer.
         return (chosen != null && start(context, Intent(intent).setPackage(chosen))) ||
             (own != null && start(context, Intent(intent).setClass(context, own))) ||
+            (own != null && RELEASED_APPS[job]?.let { start(context, Intent(intent).setPackage(it)) } == true) ||
             start(context, intent)
     }
 

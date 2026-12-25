@@ -737,7 +737,7 @@ piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
   a key of its own goes on as without a choice. With two kpui launchers on the phone the home
   screen in use counts (`choicesThatCount`).
 - **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1). Of
-  the released apps none opens another yet; the calendar, the messages and the camera do.
+  the released apps only the calendar opens another, for a place; the messages and the camera will.
 - Tests: `AppChoicesTest`.
 
 ## How each item is checked
