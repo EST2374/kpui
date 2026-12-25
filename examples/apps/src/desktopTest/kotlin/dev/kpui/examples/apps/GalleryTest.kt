@@ -24,9 +24,11 @@ import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -1607,6 +1609,72 @@ class GalleryTest {
         assertTrue(model.back())
         assertNull(model.editor)
         assertNotNull(model.viewing)
+    }
+
+    /** What a browser gives a page: a folder's pictures, in Firefox to be read only, and videos that play in a tab. */
+    @Test
+    fun aFolderToBeReadOffersNoTrashAndOtherPlaces() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        var opened = 0
+        val (window, model) = open(object : MediaSource by sample {
+            override val folderName get() = "Trip"
+            override val others = listOf(OpenPlace("Another folder", "") { opened++ }, OpenPlace("Locked", "") { throw SaidException("It is locked") })
+            override val canTrash get() = false
+            override val canSetAsWallpaper get() = false
+            override val playsElsewhere get() = true
+            override fun player(item: MediaItem, listener: dev.kpui.examples.apps.gallery.VideoListener) = null
+        })
+        assertTrue(window.shows("Trip"))
+        window.click("photos-more")
+        window.advance(0)
+        window.clickText("Another folder")
+        window.advance(0)
+        assertEquals(1, opened)
+        window.click("photos-more")
+        window.advance(0)
+        window.clickText("Locked")
+        window.advance(0)
+        assertTrue(window.shows("It is locked."))
+
+        model.show(GalleryTab.Albums)
+        window.renderFrame()
+        assertTrue(window.find { it.key == "open-trash" }.isEmpty())
+        model.show(GalleryTab.Photos)
+        model.select(model.media.first())
+        window.renderFrame()
+        assertTrue(window.find { it.key == "selection-share" }.isNotEmpty())
+        assertTrue(window.find { it.key == "selection-trash" }.isEmpty())
+        model.clearSelection()
+
+        val video = model.media.first { it.video }
+        model.open(video)
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.find { it.key == "viewer-share" }.isNotEmpty())
+        assertTrue(window.find { it.key == "viewer-trash" }.isEmpty())
+        assertFalse(window.shows("This video cannot be played"))
+        window.click("video-play-${video.id}")
+        window.advance(0)
+        assertEquals(listOf("open:${video.id}"), sample.offered)
+        window.click("viewer-more")
+        window.advance(0)
+        assertTrue(window.shows("Open with"))
+        assertFalse(window.shows("Set as wallpaper"))
+    }
+
+    @Test
+    fun aLongReadSaysHowFarItIs() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        val ready = CompletableDeferred<Unit>()
+        val (window) = open(object : MediaSource by sample {
+            override val progress get() = 1152 to 6000
+            override suspend fun media(previous: MediaSnapshot?) = sample.media(previous).also { ready.await() }
+        })
+        assertTrue(window.shows("1152 of 6000 photos read."))
+        ready.complete(Unit)
+        window.advance(0)
+        assertFalse(window.shows("1152 of 6000 photos read."))
+        assertTrue(window.shows("Yesterday"))
     }
 
     @Test

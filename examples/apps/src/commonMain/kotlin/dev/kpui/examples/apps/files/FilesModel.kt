@@ -6,6 +6,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.readingMillis
 import dev.kpui.examples.apps.reasonOf
@@ -49,11 +50,8 @@ interface FilesPlatform {
     fun share(items: List<FileItem>) {}
 
     /** Where else there are files to show, listed under the storage; what it reads must be `state`. */
-    val places: List<FilesPlace> get() = emptyList()
+    val places: List<OpenPlace> get() = emptyList()
 }
-
-/** Other files than the storage's, which the host shows in its place: [open] does it, and throws where it fails. */
-class FilesPlace(val name: String, val about: String, val open: suspend () -> Unit)
 
 /**
  * The files app of APPS-ROADMAP.md (W4): the storage's folders, the categories and recent files
@@ -320,7 +318,7 @@ class FilesModel(
     }
 
     /** Goes to other files than these. */
-    fun open(place: FilesPlace) {
+    fun open(place: OpenPlace) {
         launch {
             try {
                 place.open()
@@ -628,7 +626,7 @@ class FilesModel(
     val downloads: String? get() = source.downloads
 
     /** Where else there are files to show. */
-    val places: List<FilesPlace> get() = platform.places
+    val places: List<OpenPlace> get() = platform.places
 
     override fun release() {
         nav.release()

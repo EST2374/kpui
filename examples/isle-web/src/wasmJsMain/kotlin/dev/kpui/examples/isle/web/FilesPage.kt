@@ -1,13 +1,12 @@
 package dev.kpui.examples.isle.web
 
 import dev.kpui.*
-import dev.kpui.examples.apps.SaidException
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.files.DiskFiles
 import dev.kpui.examples.apps.files.FileItem
 import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSource
 import dev.kpui.examples.apps.files.FilesModel
-import dev.kpui.examples.apps.files.FilesPlace
 import dev.kpui.examples.apps.files.FilesPlatform
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
@@ -17,15 +16,10 @@ import kotlin.js.Promise
 
 /**
  * The files app in a page: on the made-up storage of a phone at first, and on a folder of the
- * user's own once one is opened from its start. A folder that the page may change is known at the
- * next visit too, when the browser may ask again whether the page may use it.
+ * user's own once one is opened from its start ([OwnFolders]).
  */
 internal class FilesPage(private val folders: DiskFolders = diskFolders()) : View() {
-    private class Own(val handle: JsAny, val readOnly: Boolean)
-
-    // The user's folder that was opened last, at this visit or the one before.
-    private var last: Own? by state(null)
-    private var looked = false
+    private val own = OwnFolders("files", folders) { show(it) }
 
     private var shown: FilesView by state(madeUp())
 
@@ -35,15 +29,7 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders()) : Vie
     /** Reads the files, and opens the last folder if the browser lets the page have it without a question. */
     fun start() {
         model.start()
-        if (looked || !folders.canPick()) return
-        looked = true
-        launch {
-            val kept = Own(runCatching { folders.kept().answer("") }.getOrNull() ?: return@launch, readOnly = false)
-            // One that was chosen meanwhile stays.
-            if (last != null) return@launch
-            last = kept
-            if (mayUse(kept, ask = false)) show(kept)
-        }
+        own.openLast()
     }
 
     override fun render(): Element = div { sizeFull(); child(shown) }
@@ -52,14 +38,13 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders()) : Vie
         val root = File("/storage")
         if (root.mkdir()) SampleFiles.create(root, now())
         return on(DiskFiles(root, MADE_UP, madeUp = true), object : FilesPlatform {
-            override val places: List<FilesPlace>
-                get() = listOfNotNull(last?.let { folder -> FilesPlace(nameOf(folder.handle), "Opened before") { openAgain(folder) } }, picking("Open a folder"))
+            override val places: List<OpenPlace>
+                get() = listOfNotNull(own.before, own.picking("Open a folder"))
         })
     }
 
-    private fun show(folder: Own) {
+    private fun show(folder: OwnFolder) {
         val source = FolderSource(folder.handle, folder.readOnly, folders)
-        last = folder
         change(on(source, FolderPlatform(source)))
     }
 
@@ -72,30 +57,10 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders()) : Vie
         before.model.release()
     }
 
-    private fun picking(name: String) = FilesPlace(name, if (folders.canPick()) "On this device" else "On this device, to look at only") {
-        if (folders.canPick()) {
-            folders.pick().answer("")?.let { folder ->
-                // Without it the folder opens all the same, and has to be chosen again next time.
-                runCatching { folders.keep(folder).answer("") }
-                show(Own(folder, readOnly = false))
-            }
-        } else {
-            folders.pickToRead().answer("")?.let { show(Own(it, readOnly = true)) }
-        }
-    }
-
-    private suspend fun openAgain(folder: Own) {
-        if (!mayUse(folder, ask = true)) throw SaidException("The browser was not allowed to use \"${nameOf(folder.handle)}\"")
-        show(folder)
-    }
-
-    private suspend fun mayUse(folder: Own, ask: Boolean): Boolean =
-        runCatching { asText(folders.permission(folder.handle, ask).answer("")!!) }.getOrNull() == "granted"
-
     /** What a browser does with the files of a folder: it shows some in a tab, and shares or downloads them. */
     private inner class FolderPlatform(private val source: FolderSource) : FilesPlatform {
-        override val places: List<FilesPlace>
-            get() = listOf(picking("Open another folder"), FilesPlace(MADE_UP, "Made up, to look around") { change(madeUp()) })
+        override val places: List<OpenPlace>
+            get() = listOf(own.picking("Open another folder"), OpenPlace(MADE_UP, "Made up, to look around") { change(madeUp()) })
 
         override fun open(item: FileItem): Boolean {
             val type = shownAs(item) ?: return false
@@ -147,14 +112,14 @@ private val PICTURES = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 private val MP4 = setOf("mp4", "m4v", "mov")
 private val SOUNDS = mapOf("mp3" to "audio/mpeg", "m4a" to "audio/mp4", "aac" to "audio/aac", "flac" to "audio/flac", "ogg" to "audio/ogg", "opus" to "audio/ogg", "wav" to "audio/wav")
 
-private fun showInTab(file: JsAny, type: String) { js("window.open(URL.createObjectURL(new Blob([file], { type })), '_blank')") }
+internal fun showInTab(file: JsAny, type: String) { js("window.open(URL.createObjectURL(new Blob([file], { type })), '_blank')") }
 
-private fun newFiles(): JsAny = js("[]")
+internal fun newFiles(): JsAny = js("[]")
 
-private fun addFile(files: JsAny, file: JsAny) { js("files.push(file)") }
+internal fun addFile(files: JsAny, file: JsAny) { js("files.push(file)") }
 
 /** As a page's `shareFiles` does it, without reading the files into the page's memory first. */
-private fun shareOrDownload(files: JsAny): Promise<JsAny?> = js(
+internal fun shareOrDownload(files: JsAny): Promise<JsAny?> = js(
     """(async () => {
         if (navigator.canShare && navigator.canShare({ files })) {
             try {
