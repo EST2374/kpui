@@ -3228,6 +3228,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] Ctrl+Alt+B goes to what implements a type or a function, several are listed under the editors
     as usages are, and the menus go to the type of a name (`textDocument/implementation`,
     `typeDefinition`), where a language server says so.
+  - [x] Ctrl+Alt+H shows who calls the function at the caret, who calls those and so on, or what it
+    calls, as a tree that asks the language server for each step when it is unfolded (`CallTree`).
   - [x] Language servers for HTML, CSS, JSON, YAML and shell scripts, those of VS Code, as extras: where
     one is missing the status bar says nothing. Their proposals have places to fill in that Tab goes
     through (`ServerSnippet`), and a `-` belongs to a name in these languages. Not done: the schemas

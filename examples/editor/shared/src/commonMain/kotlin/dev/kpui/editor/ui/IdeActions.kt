@@ -297,6 +297,11 @@ object GoToImplementation : Action {
     override val label: String get() = "Go to implementation"
 }
 
+/** Shows who calls the function at the caret, and what it calls, as a tree (IntelliJ's Ctrl+Alt+H). */
+object ShowCallHierarchy : Action {
+    override val label: String get() = "Call hierarchy"
+}
+
 /** Goes to where the type of the name at the caret is declared. */
 object GoToType : Action {
     override val label: String get() = "Go to type declaration"
@@ -460,6 +465,7 @@ object IdeKeys {
             bind("primary-t", PullCommits)
             bind("alt-f7", FindUsages)
             bind("primary-alt-b", GoToImplementation)
+            bind("primary-alt-h", ShowCallHierarchy)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)

@@ -117,6 +117,31 @@ class InstalledServersTest {
     }
 
     @Test
+    fun callsAreFound() {
+        val go = "package main\n\nfunc low() int { return 1 }\n\nfunc mid() int { return low() + low() }\n\nfunc main() { mid() }\n"
+        withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to go)) { lsp -> findsCalls(lsp, go) }
+        val script = "function low() { return 1 }\n\nfunction mid() { return low() + low() }\n\nfunction main() { mid() }\n"
+        withServer("TypeScript 7", "main.ts", mapOf("main.ts" to script)) { lsp -> findsCalls(lsp, script) }
+        val python = "def low():\n    return 1\n\ndef mid():\n    return low() + low()\n\ndef main():\n    mid()\n"
+        withServer("pyright", "main.py", mapOf("main.py" to python)) { lsp -> findsCalls(lsp, python) }
+    }
+
+    private suspend fun findsCalls(lsp: LspDocument, source: String) {
+        withTimeout(60_000) { while (!lsp.isReady) delay(50) }
+        val low = withTimeout(60_000) { lsp.callHierarchy(source.indexOf("low")) }.single()
+        assertEquals("low", low.name)
+        val callers = CallTree(low, callers = true, lsp::calls)
+        callers.open(callers.top)
+        val mid = callers.rows()[1]
+        assertEquals("mid" to 2, mid.item.name to mid.call!!.places.size)
+        callers.open(mid)
+        assertEquals(listOf("low", "mid", "main"), callers.rows().map { it.item.name })
+        val callees = CallTree(mid.item, callers = false, lsp::calls)
+        callees.open(callees.top)
+        assertEquals(listOf("mid", "low"), callees.rows().map { it.item.name })
+    }
+
+    @Test
     fun csharpSaysWhatIsWrong() {
         val project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n"
         withServer("csharp-ls", "Main.cs", mapOf("x.csproj" to project, "Main.cs" to "class Program { static void Main() { int n = \"no\"; } }\n")) { lsp ->

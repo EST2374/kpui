@@ -598,6 +598,15 @@ class LspDocument internal constructor(
     /** Where the type of what is at [offset] is declared. */
     suspend fun typeDefinition(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.typeDefinition(uri, position(offset)) ?: emptyList()
 
+    /** The function at [offset], from which [calls] goes on; see [LspClient.prepareCallHierarchy]. */
+    suspend fun callHierarchy(offset: Int): List<CallItem> = if (!isReady) emptyList() else server.client?.prepareCallHierarchy(uri, position(offset)) ?: emptyList()
+
+    /** Who calls [item], or with [callers] false what it calls; also once this file is closed. */
+    suspend fun calls(item: CallItem, callers: Boolean): List<Call> {
+        val client = server.client ?: return emptyList()
+        return if (callers) client.incomingCalls(item) else client.outgoingCalls(item)
+    }
+
     /** Where what is at [offset] is used. */
     suspend fun references(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.references(uri, position(offset)) ?: emptyList()
 

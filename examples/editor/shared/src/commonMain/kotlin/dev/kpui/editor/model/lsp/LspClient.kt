@@ -210,6 +210,18 @@ class LspClient(
         return LspLocation.list(rpc.request("textDocument/typeDefinition", at(uri, position)))
     }
 
+    /** The function at [position], to ask for its [incomingCalls] and [outgoingCalls]; several where a name stands for more than one. */
+    suspend fun prepareCallHierarchy(uri: String, position: LspPosition): List<CallItem> {
+        if (!capabilities.callHierarchy) return emptyList()
+        return CallItem.list(rpc.request("textDocument/prepareCallHierarchy", at(uri, position)))
+    }
+
+    /** Who calls [item]. */
+    suspend fun incomingCalls(item: CallItem): List<Call> = Call.list(rpc.request("callHierarchy/incomingCalls", mapOf("item" to item.json)), "from")
+
+    /** What [item] calls. */
+    suspend fun outgoingCalls(item: CallItem): List<Call> = Call.list(rpc.request("callHierarchy/outgoingCalls", mapOf("item" to item.json)), "to")
+
     /** Where what is at [position] is used, with its declaration if [includeDeclaration]. */
     suspend fun references(uri: String, position: LspPosition, includeDeclaration: Boolean = true): List<LspLocation> {
         if (!capabilities.references) return emptyList()
@@ -375,6 +387,7 @@ class LspClient(
                 "hover" to mapOf("contentFormat" to listOf("plaintext", "markdown")),
                 "definition" to mapOf("linkSupport" to true),
                 "implementation" to mapOf("linkSupport" to true),
+                "callHierarchy" to emptyMap<String, Any?>(),
                 "typeDefinition" to mapOf("linkSupport" to true),
                 "references" to emptyMap<String, Any?>(),
                 "completion" to mapOf(

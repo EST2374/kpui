@@ -54,6 +54,32 @@ data class LspLocation(val uri: String, val range: LspRange) {
     }
 }
 
+/** A function in a call hierarchy: its [name], what the server adds to it ([detail]), and where its name is. */
+class CallItem internal constructor(val name: String, val detail: String?, val location: LspLocation, internal val json: Any?) {
+    /** Whether both are the same function. */
+    fun isSame(other: CallItem): Boolean = name == other.name && location == other.location
+
+    internal companion object {
+        fun from(json: Any?): CallItem? {
+            val uri = json["uri"].asString() ?: return null
+            val range = LspRange.from(json["selectionRange"]) ?: LspRange.from(json["range"]) ?: return null
+            return CallItem(json["name"].asString() ?: return null, json["detail"].asString(), LspLocation(uri, range), json)
+        }
+
+        fun list(json: Any?): List<CallItem> = json.asList()?.mapNotNull { from(it) } ?: emptyList()
+    }
+}
+
+/** The function at the other end of a call, [item], and the [places] of the calls, in the file of the one that calls. */
+class Call internal constructor(val item: CallItem, val places: List<LspRange>) {
+    internal companion object {
+        // [end] is "from" where the callers were asked for, "to" for what a function calls.
+        fun list(json: Any?, end: String): List<Call> = json.asList()?.mapNotNull { call ->
+            CallItem.from(call[end])?.let { Call(it, call["fromRanges"].asList()?.mapNotNull { range -> LspRange.from(range) } ?: emptyList()) }
+        } ?: emptyList()
+    }
+}
+
 /** How bad a [Diagnostic] is. */
 enum class Severity { Error, Warning, Information, Hint }
 
@@ -373,6 +399,7 @@ class ServerCapabilities internal constructor(json: Any?) {
     val references: Boolean = enabled(json["referencesProvider"])
     val implementation: Boolean = enabled(json["implementationProvider"])
     val typeDefinition: Boolean = enabled(json["typeDefinitionProvider"])
+    val callHierarchy: Boolean = enabled(json["callHierarchyProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 
     /** Whether the server tells the signatures of a call (`textDocument/signatureHelp`). */

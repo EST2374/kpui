@@ -767,6 +767,55 @@ class LanguageTest {
     }
 
     @Test
+    fun ctrlAltHShowsWhoCallsAFunction() {
+        val ide = ide()
+        val window = open(ide)
+        fun item(name: String, uri: String, line: Int) =
+            mapOf("name" to name, "kind" to 12, "uri" to uri, "range" to FakeLanguageServer.range(line, 0, to = 9), "selectionRange" to FakeLanguageServer.range(line, 4, to = 9), "data" to name)
+        val before = server.answer
+        server.answer = { method, params ->
+            val of = (params as? Map<*, *>)?.get("item") as? Map<*, *>
+            when (method) {
+                "textDocument/prepareCallHierarchy" -> listOf(item("twice", util, 0))
+                "callHierarchy/incomingCalls" ->
+                    // What the server said of a function goes back to it whole.
+                    if (of?.get("data") == "twice") listOf(mapOf("from" to item("main", app, 0), "fromRanges" to listOf(FakeLanguageServer.range(1, 12, to = 17), FakeLanguageServer.range(1, 20, to = 25)))) else emptyList<Any>()
+                "callHierarchy/outgoingCalls" -> emptyList<Any>()
+                else -> before(method, params)
+            }
+        }
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("h", Modifiers(control = true, alt = true))
+        settle(window, 150)
+        assertEquals(BottomTool.Calls, ide.bottomTool)
+        assertTrue(window.shows("Calls of twice") && window.shows("1 caller") && window.shows("App.kt:2") && window.shows("2 calls"))
+        window.screenshot(File("build/editor/ide-calls.png"))
+        // Unfolded, main is called by nobody.
+        val main = ide.calls!!.rows()[1]
+        assertTrue(main.canOpen)
+        assertEquals("main", main.item.name)
+        // The caller is gone to where it calls.
+        window.doubleClickText("2 calls")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertEquals(ide.activeEditor!!.code.document.rope.lineStart(1) + 12, ide.activeEditor!!.code.document.primary.head)
+        // From the keyboard Enter unfolds and F4 goes there; the place takes one click.
+        ide.activeEditor!!.code.document.setCaret(0)
+        window.clickText("2 calls")
+        window.window.keyDown("f4")
+        settle(window, 150)
+        assertEquals(1, ide.activeEditor!!.code.document.let { it.rope.lineOf(it.primary.head) })
+        window.clickText("Util.kt:1")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        window.click("calls-Callees")
+        settle(window, 150)
+        assertTrue(window.shows("It calls nothing"))
+        assertFalse(ide.calls!!.callers)
+    }
+
+    @Test
     fun theServersColouringIsLaidOverTheTokenizers() {
         val ide = ide()
         val window = open(ide)

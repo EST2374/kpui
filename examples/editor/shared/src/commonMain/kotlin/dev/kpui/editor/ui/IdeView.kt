@@ -77,9 +77,12 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
+import dev.kpui.editor.model.lsp.CallItem
+import dev.kpui.editor.model.lsp.CallTree
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
+import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
@@ -312,6 +315,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** What Find usages found last, or `null`. */
     var usages: Usages? by state(null)
+
+    /** The calls that the tool window under the editors shows, once a function's were asked for. */
+    var calls: CallTree? by state(null)
+        private set
+    private var askCalls: LspDocument? = null
+
+    // Counts up when a tree of calls was unfolded or folded, or an answer came.
+    private var callsChanged by state(0)
+    private var callsAsked by state(0)
         private set
 
     /** What Find in Files (Ctrl+Shift+F) looks for. */
@@ -969,6 +981,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
+                editor.code.onCallHierarchy = { file, function -> showCalls(file, function, callers = calls?.callers ?: true) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
@@ -1130,6 +1143,32 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             usages = Usages(name, found, lines, what)
             bottomSelected = null
             bottomTool = BottomTool.Usages
+        }
+    }
+
+    /** Shows who calls [function], or what it calls, in the tool window under the editors; [file] is where to ask. */
+    fun showCalls(file: LspDocument, function: CallItem, callers: Boolean) {
+        askCalls = file
+        val tree = CallTree(function, callers) { item, up -> file.calls(item, up) }
+        calls = tree
+        bottomSelected = tree.top
+        bottomTool = BottomTool.Calls
+        openCalls(tree, tree.top)
+    }
+
+    private fun openCalls(tree: CallTree, node: CallTree.Node) {
+        launch {
+            callsAsked++
+            try {
+                tree.open(node)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                note("The calls could not be asked for: ${failure.message}")
+            } finally {
+                callsAsked--
+                callsChanged++
+            }
         }
     }
 
@@ -2252,6 +2291,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<GoToImplementation> { activeEditor?.code?.goToImplementation() }
                 onAction<GoToType> { activeEditor?.code?.goToType() }
+                onAction<ShowCallHierarchy> { activeEditor?.code?.showCallHierarchy() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
@@ -2552,6 +2592,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
                 }
             }
+            if (calls != null) {
+                stripeButton(this, "H", "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Calls) {
+                    bottomTool = if (bottomTool == BottomTool.Calls) null else BottomTool.Calls
+                }
+            }
             stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
         }
     }
@@ -2698,6 +2743,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(RecentFilesAction, mnemonic = 'r')
                 action(GoToImplementation, mnemonic = 'i')
                 action(GoToType, mnemonic = 'y')
+                action(ShowCallHierarchy, mnemonic = 'h')
                 action(FindUsages, mnemonic = 'u')
                 separator()
                 action(NavigateBack, mnemonic = 'b')
@@ -3000,6 +3046,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val palette = theme.palette
         val height = bottomHeight
         val found = usages
+        val tree = calls
         val files = if (tool == BottomTool.Problems) problemFiles() else emptyList()
         box.div {
             id("bottom")
@@ -3025,11 +3072,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 textSize(12.px)
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
+                if (tree != null) bottomTab(this, "Calls of ${tree.root.name}", tool == BottomTool.Calls) { bottomTool = BottomTool.Calls }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
                 if (debug != null) bottomTab(this, "Debug", tool == BottomTool.Debug) { bottomTool = BottomTool.Debug }
                 if (tool == BottomTool.Terminal) terminalTabs(this)
+                if (tool == BottomTool.Calls && tree != null) callsSides(this, tree)
                 spacer()
                 val summary = when (tool) {
                     BottomTool.Terminal, BottomTool.Log, BottomTool.Debug -> ""
@@ -3042,6 +3091,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     BottomTool.Usages -> found?.let { u ->
                         "${count(u.locations.size, u.what)} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
                     } ?: ""
+                    BottomTool.Calls -> tree?.let { callsSummary(it) } ?: ""
                     BottomTool.Find -> findResult?.takeIf { !finding }?.let { r ->
                         "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
                     } ?: if (finding) "Looking…" else ""
@@ -3061,6 +3111,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 BottomTool.Debug -> debug?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
+                BottomTool.Calls -> tree?.let { callsTree(this, it) }
                 BottomTool.Find -> findPanel(this)
             }
         }
@@ -3888,6 +3939,83 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
         }
+    }
+
+    // Beside the tool windows' names: the callers, or what is called.
+    private fun callsSides(box: Div, tree: CallTree) {
+        fun side(name: String, callers: Boolean) {
+            box.button(name, if (tree.callers == callers) ButtonVariant.Primary else ButtonVariant.Ghost) {
+                id("calls-$name"); h(24.px); keepFocus()
+                onClick { askCalls?.let { if (tree.callers != callers) showCalls(it, tree.root, callers) } }
+            }
+        }
+        side("Callers", true)
+        side("Callees", false)
+    }
+
+    private fun callsSummary(tree: CallTree): String {
+        callsChanged
+        val found = tree.top.calls
+        return when {
+            callsAsked > 0 -> "Looking…"
+            found == null -> ""
+            found.isEmpty() -> if (tree.callers) "Nothing calls it" else "It calls nothing"
+            else -> count(found.size, if (tree.callers) "caller" else "callee")
+        }
+    }
+
+    /** The functions around one, each unfolding to its own callers or callees. */
+    private fun callsTree(box: Div, tree: CallTree) {
+        callsChanged
+        val palette = theme.palette
+        val rows = tree.rows().map { TreeRow(it, "", it.depth, expandable = it.canOpen, expanded = it.isOpen) }
+        box.tree(
+            rows, bottomSelected,
+            onSelect = { bottomSelected = it.key },
+            onToggle = { row ->
+                val node = row.key as CallTree.Node
+                if (node.isOpen) {
+                    tree.close(node)
+                    callsChanged++
+                } else {
+                    openCalls(tree, node)
+                }
+            },
+            onOpen = { row -> goToCall(row.key as CallTree.Node) },
+            rowHeight = 24.px,
+            style = {
+                flex1(); textSize(12.px)
+                // Enter unfolds; F4 goes there, as in IntelliJ.
+                onKeyDown { event ->
+                    val chosen = bottomSelected as? CallTree.Node
+                    if (event.key == "f4" && chosen != null) goToCall(chosen) else event.propagate()
+                }
+            },
+        ) { row ->
+            val node = row.key as CallTree.Node
+            val times = node.call?.places?.size ?: 0
+            val (name, folder) = relativeName(node.target.uri)
+            div {
+                row(); itemsCenter(); gap(6.px); flex1(); minW(0.px)
+                // A double click goes there, as in IntelliJ; the arrow is what unfolds.
+                onMouseDown { event -> if (event.clickCount == 2 && event.pointer != PointerKind.Touch) goToCall(node) else event.propagate() }
+                text(node.item.name) { medium(); fontFamily("monospace"); shrink0() }
+                // A finger's tap on the row unfolds it, so the place takes one of its own.
+                div {
+                    shrink0(); cursorPointer(); hover { textColor(palette.accent) }; textColor(palette.textMuted)
+                    onClick { goToCall(node) }
+                    text("$name:${node.target.range.start.line + 1}")
+                }
+                if (times > 1) text(count(times, "call")) { textColor(palette.textMuted); shrink0() }
+                if (node.isRecursive) text("calls itself") { textColor(palette.textMuted); shrink0() }
+                if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
+            }
+        }
+    }
+
+    private fun goToCall(node: CallTree.Node) {
+        val target = node.target
+        if (navigate(target)) focusCode() else note("${target.uri.substringAfterLast('/')} is outside the project")
     }
 
     private fun toggleFolded(uri: String) {
@@ -4906,7 +5034,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Find, Log, Terminal, Debug }
+enum class BottomTool { Problems, Usages, Calls, Find, Log, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

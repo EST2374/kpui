@@ -55,6 +55,7 @@ import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.Words
 import dev.kpui.editor.model.mapThrough
+import dev.kpui.editor.model.lsp.CallItem
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspDocument
@@ -446,6 +447,9 @@ class CodeView : View() {
      * usages in this file are selected, each with a caret of its own.
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
+
+    /** Shows the calls around a function, for [showCallHierarchy]; the file is where to ask for them. */
+    var onCallHierarchy: ((file: LspDocument, function: CallItem) -> Unit)? = null
 
     /** Shows the implementations Ctrl+Alt+B found, where there is more than one to go to. */
     var onImplementations: ((name: String, found: List<LspLocation>) -> Unit)? = null
@@ -2802,6 +2806,7 @@ class CodeView : View() {
                 val known = language?.capabilities
                 if (known?.implementation == true) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
                 if (known?.typeDefinition == true) command(GoToType, mnemonic = 'y') { goToType() }
+                if (known?.callHierarchy == true && onCallHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
                 if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
@@ -3240,6 +3245,23 @@ class CodeView : View() {
         findPlaces(offset, "No implementations of", { it.implementation(offset) }) { name, found ->
             val show = onImplementations
             if (found.size > 1 && show != null) show(name, found) else goTo(found[0], offset)
+        }
+    }
+
+    /** Gives the function at [offset] to [onCallHierarchy], as Ctrl+Alt+H does. */
+    fun showCallHierarchy(offset: Int = document.primary.head) {
+        val lsp = language ?: return
+        hideHover()
+        closeCompletion()
+        launch {
+            val found = try {
+                lsp.callHierarchy(offset).firstOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            if (found == null) note("No function to show the calls of", offset) else onCallHierarchy?.invoke(lsp, found)
         }
     }
 
