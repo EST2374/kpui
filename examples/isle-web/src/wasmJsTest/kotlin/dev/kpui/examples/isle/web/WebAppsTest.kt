@@ -8,9 +8,15 @@ class WebAppsTest {
     /** Every app has an address of its own (`?app=`), which the launchers' names do not take. */
     @Test
     fun everyAppHasItsOwnAddress() {
-        val ids = webApps.map { it.entry.id } + listOf("isle", "launcher")
+        val ids = webApps.map { it.entry.id } + editorEntry.id + listOf("isle", "launcher")
         assertEquals(ids.size, ids.toSet().size)
         assertTrue(ids.all { id -> id.all { it in 'a'..'z' } }, "$ids")
+    }
+
+    @Test
+    fun theEditorIsThePageBesideThisOne() {
+        assertEquals("https://example.org/kpui/editor/", editorAddress("https://example.org/kpui/try/?app=notes#top"))
+        assertEquals("http://localhost:8080/editor/?webgl=", editorAddress("http://localhost:8080/try/index.html?sample&webgl"))
     }
 
     /** Each one is made without the others, as its own page makes it. */

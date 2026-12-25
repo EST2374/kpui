@@ -118,7 +118,8 @@ internal class WebApp(
  * counts, the clock and the calendar go by the browser's time, and the weather and the map are the
  * real ones unless the page is opened with `?sample`.
  *
- * Not here: the code editor, and what needs a phone (the status bar, the keyboard).
+ * Not here: the code editor, which is a page of its own ([editorEntry]), and what needs a phone (the
+ * status bar, the keyboard).
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
@@ -231,6 +232,9 @@ internal val backupApp = WebApp(entry("backup", "Backup", "What you wrote here, 
     onPage(shown = model::refresh, hidden = {})
     RunningApp(BackupView(model))
 }
+
+/** The code editor in the list of all apps. It is the site's page beside this one (`examples/editor/web`), where it has the whole window. */
+internal val editorEntry = entry("editor", "Editor", "A code editor, for a folder or a public repository", ToolboxIcons.Editor, "ide", "code", "github", tool = true)
 
 /** What the animation viewer shows without a file, by its path in the page's folder. */
 internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }

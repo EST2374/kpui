@@ -23,7 +23,9 @@ import kotlin.js.Promise
  * The example apps that run in a browser, in the page's `<canvas id="kpui-isle">`. The address
  * says what the page shows: `?app=calculator` one app on its own (the names are in [webApps]),
  * `?app=isle` Isle and `?app=launcher` the kpui launcher, each with all the apps, and without
- * `?app` the list of them all. The list opens an app by its address, so each can be linked to.
+ * `?app` the list of them all. The list opens an app by its address, so each can be linked to. The
+ * code editor in it is the page `editor/` beside this one, as the site has them; a server of this
+ * page alone does not have it.
  *
  * The page keeps its settings and what is written in some apps in the browser ([BrowserStorage],
  * [KeptFiles]); `?app=backup` saves that as a file and brings it back ([Backup]). The browser's
@@ -92,7 +94,7 @@ private fun allApps(): View {
         ToolboxApp("isle", "Isle", "A launcher on an island in 3D, with all the apps in its sky", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen", "launcher", "3d")),
         ToolboxApp("launcher", "Launcher", "A phone's home screen, with all the apps", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen")),
     )
-    return ToolboxView(ToolboxModel({ app -> goTo(app.id) }, launchers + (webApps + backupApp).map { it.entry }))
+    return ToolboxView(ToolboxModel({ app -> if (app == editorEntry) goToEditor() else goTo(app.id) }, launchers + (webApps + backupApp).map { it.entry } + editorEntry))
 }
 
 /**
@@ -105,6 +107,22 @@ private fun scriptBase(): String = js(
 
 /** Whether the page's address has [name] in its query, as in `?sample`. */
 private fun hasQuery(name: String): Boolean = js("new URLSearchParams(location.search).has(name)")
+
+/** Loads the editor's page, which draws as this one does. */
+private fun goToEditor() { location(editorAddress(address())) }
+
+/** The address of the editor's page beside the page at [address]: with what that says about drawing (`?webgl`, `?cpu`), without what only this one knows. */
+internal fun editorAddress(address: String): String = js(
+    """(() => {
+        const next = new URL('../editor/' + new URL(address).search, address);
+        for (const own of ['app', 'sample']) next.searchParams.delete(own);
+        return next.href;
+    })()""",
+)
+
+private fun address(): String = js("location.href")
+
+private fun location(address: String) { js("location.href = address") }
 
 private fun queryValue(name: String): String = js("new URLSearchParams(location.search).get(name) || ''")
 
