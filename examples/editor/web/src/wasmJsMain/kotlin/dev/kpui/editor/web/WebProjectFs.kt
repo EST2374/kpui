@@ -3,6 +3,7 @@ package dev.kpui.editor.web
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.largerThan
 import dev.kpui.editor.model.sortedForListing
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
@@ -161,6 +162,11 @@ internal class WebProjectFs(private val files: BrowserFiles = browserFiles()) : 
         files.read(folder.handle, inside).text()
     }
 
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = saying("Cannot read", path) {
+        val (folder, inside) = find(path)
+        bytesOf(files.readBytes(folder.handle, inside, atMost).value() ?: throw BrowserFilesException(largerThan(atMost)))
+    }
+
     override suspend fun write(path: String, text: String) = saying("Cannot write", path) {
         val (folder, inside) = find(path)
         files.write(folder.handle, inside, text).value()
@@ -301,6 +307,25 @@ private fun valueOf(answer: JsAny): JsAny? = js("answer.value")
 private fun asText(value: JsAny): String = js("value")
 
 private fun asFlag(value: JsAny): Boolean = js("value")
+
+// Four bytes at a time: each look into the browser's memory is a call out of the program.
+private fun bytesOf(view: JsAny): ByteArray {
+    val bytes = ByteArray(length(view))
+    var at = 0
+    while (at + 4 <= bytes.size) {
+        val four = fourBytes(view, at)
+        for (i in 0..3) bytes[at + i] = (four ushr 8 * i).toByte()
+        at += 4
+    }
+    while (at < bytes.size) bytes[at] = oneByte(view, at++).toByte()
+    return bytes
+}
+
+private fun length(view: JsAny): Int = js("view.byteLength")
+
+private fun fourBytes(view: JsAny, at: Int): Int = js("view.getInt32(at, true)")
+
+private fun oneByte(view: JsAny, at: Int): Int = js("view.getInt8(at)")
 
 private fun count(list: JsAny): Int = js("list.length")
 

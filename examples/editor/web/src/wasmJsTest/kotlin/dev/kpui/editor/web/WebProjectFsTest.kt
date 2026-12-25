@@ -5,6 +5,7 @@ import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
 import kotlin.js.Promise
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -46,6 +47,17 @@ class WebProjectFsTest {
         }
         fs.write("/notes/new.txt", "made by writing")
         assertEquals("made by writing", fs.read("/notes/new.txt"))
+    }
+
+    @Test
+    fun aFileIsReadAsItIs() = runTest {
+        val (fs, _) = project()
+        // A length that is no multiple of four, and bytes beyond 127.
+        val bytes = "Größe\n!".encodeToByteArray()
+        fs.write("/notes/README.md", "Größe\n!")
+        assertContentEquals(bytes, fs.readBytes("/notes/README.md", bytes.size))
+        val refused = assertFailsWith<BrowserFilesException> { fs.readBytes("/notes/README.md", bytes.size - 1) }
+        assertEquals("Cannot read /notes/README.md: it is larger than 8 B", refused.message)
     }
 
     @Test

@@ -7,6 +7,7 @@ import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /**
  * [ProjectFs] for single files of Android's: a path is the `content://` URI of a file that
@@ -17,6 +18,8 @@ class SafProjectFs(private val resolver: ContentResolver) : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = throw UnsupportedOperationException("No folder: $path")
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { resolver.readText(Uri.parse(path)) }
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { resolver.readBytes(Uri.parse(path), atMost) }
 
     override suspend fun write(path: String, text: String) {
         withContext(Dispatchers.IO) { resolver.writeText(Uri.parse(path), text) }
@@ -60,6 +63,8 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
 
     override suspend fun read(id: String): String = withContext(Dispatchers.IO) { resolver.readText(uriOf(id)) }
 
+    override suspend fun readBytes(id: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { resolver.readBytes(uriOf(id), atMost) }
+
     override suspend fun write(id: String, text: String) {
         withContext(Dispatchers.IO) { resolver.writeText(uriOf(id), text) }
     }
@@ -94,6 +99,21 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
 private fun ContentResolver.readText(uri: Uri): String {
     val stream = openInputStream(uri) ?: error("Cannot open $uri")
     return stream.use { it.readBytes().decodeToString() }
+}
+
+private fun ContentResolver.readBytes(uri: Uri, atMost: Int): ByteArray {
+    val stream = openInputStream(uri) ?: error("Cannot open $uri")
+    // Not asked for its size first: a provider need not know it.
+    val read = ByteArrayOutputStream()
+    val part = ByteArray(64 * 1024)
+    stream.use {
+        while (true) {
+            val count = it.read(part)
+            if (count < 0) return read.toByteArray()
+            read.write(part, 0, count)
+            if (read.size() > atMost) error("The file cannot be shown: ${largerThan(atMost)}")
+        }
+    }
 }
 
 private fun ContentResolver.writeText(uri: Uri, text: String) {

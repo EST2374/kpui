@@ -3189,6 +3189,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     "Load from disk". A word an input method is composing goes on through a save. "Save
     changes?" is asked only with the setting off, or where a file could not be written.
     Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] PNG, JPEG, WebP and GIF files show as pictures instead of code (`PictureView`,
+    `PictureFile`), moving ones play: whole at first, then larger and smaller with the buttons over
+    them, Ctrl and the wheel, two fingers or the keys `+`, `-`, `0` and `1`. They are only looked
+    at, never written, and shown anew when another program changes them. A file is refused by what
+    its header says before it is decoded, above 16 MB, 8192 pixels a side or 26 million in all. Not
+    done: SVG, which opens as the text it is, and pictures in Git's differences. Pictures `picture-*`.
   - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
     and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
     `name=value` a line, and in the app's preferences on Android.

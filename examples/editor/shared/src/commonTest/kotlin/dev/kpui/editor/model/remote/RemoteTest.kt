@@ -5,6 +5,7 @@ import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
 import dev.kpui.editor.model.lsp.FakeLanguageServer
@@ -26,6 +27,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -316,6 +318,23 @@ class RemoteTest {
         assertFailsWith<LspException> { fs.delete("/work/app/") }
         assertFailsWith<LspException> { fs.rename("/work/app", "/work/app/x") }
         assertEquals(listOf("/work/app/Main.kt"), disk.deleted)
+        project.close()
+    }
+
+    @Test
+    fun aPictureComesOverAsItIs() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "fun main() {}\n")
+        val picture = ByteArray(1000) { (it * 7).toByte() }
+        disk.pictures["/work/app/logo.png"] = picture
+        disk.pictures["/work/secret.png"] = picture
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", disk, TOKEN, emptyList(), ::counting)), TOKEN, backgroundScope, ::counting)
+        assertContentEquals(picture, project.fs.readBytes("/work/app/logo.png", 1000))
+        val refused = assertFailsWith<LspException> { project.fs.readBytes("/work/app/logo.png", 999) }
+        assertTrue("larger than 999 B" in refused.message.orEmpty(), refused.message)
+        assertFailsWith<LspException> { project.fs.readBytes("/work/secret.png", 1000) }
+        // The computer has a limit of its own.
+        disk.pictures["/work/app/huge.png"] = ByteArray(PictureFile.MAX_BYTES + 1)
+        assertFailsWith<LspException> { project.fs.readBytes("/work/app/huge.png", Int.MAX_VALUE) }
         project.close()
     }
 

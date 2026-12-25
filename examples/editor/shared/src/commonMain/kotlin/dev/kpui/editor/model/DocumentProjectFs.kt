@@ -26,6 +26,9 @@ interface DocumentTree {
     /** The whole text of the file [id]. */
     suspend fun read(id: String): String
 
+    /** The file [id] as it is, see [ProjectFs.readBytes]. */
+    suspend fun readBytes(id: String, atMost: Int): ByteArray = throw UnsupportedOperationException("Only text can be read here")
+
     /** Replaces what is in the file [id] with [text]. */
     suspend fun write(id: String, text: String)
 
@@ -84,6 +87,8 @@ class DocumentProjectFs(private val tree: DocumentTree) : ProjectFs {
     }
 
     override suspend fun read(path: String): String = on(path) { tree.read(it.id) }
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = on(path) { tree.readBytes(it.id, atMost) }
 
     override suspend fun write(path: String, text: String) = on(path) { tree.write(it.id, text) }
 

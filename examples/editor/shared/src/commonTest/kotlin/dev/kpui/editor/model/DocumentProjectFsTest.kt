@@ -2,6 +2,7 @@ package dev.kpui.editor.model
 
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -51,6 +52,8 @@ internal class StorageTree(vararg files: Pair<String, String>) : DocumentTree {
     }
 
     override suspend fun read(id: String): String = documents[there(id)] ?: error("A folder")
+
+    override suspend fun readBytes(id: String, atMost: Int): ByteArray = read(id).encodeToByteArray().also { if (it.size > atMost) error(largerThan(atMost)) }
 
     override suspend fun write(id: String, text: String) {
         documents[there(id)] = text
@@ -139,6 +142,12 @@ class DocumentProjectFsTest {
         assertFailsWith<IllegalStateException> { fs.rename("/kpui/source/Util.kt", "/kpui/source/ui") }
         assertFailsWith<IllegalStateException> { fs.rename("/kpui/source/Util.kt", "/kpui/Util.kt") }
         assertFailsWith<IllegalStateException> { fs.rename("/kpui", "/other") }
+    }
+
+    @Test
+    fun aFileIsReadAsItIs() = runTest {
+        assertContentEquals("# kpui".encodeToByteArray(), fs.readBytes("/kpui/README.md", 6))
+        assertFailsWith<IllegalStateException> { fs.readBytes("/kpui/README.md", 5) }
     }
 
     @Test

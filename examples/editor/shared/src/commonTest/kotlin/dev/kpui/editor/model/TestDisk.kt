@@ -40,6 +40,15 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
 
     override suspend fun read(path: String): String = contents[path] ?: error("Cannot read $path: it is not there")
 
+    /** Files that are no text, by their paths; only [readBytes] knows of them. */
+    val pictures = HashMap<String, ByteArray>()
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray {
+        val bytes = pictures[path] ?: read(path).encodeToByteArray()
+        if (bytes.size > atMost) error("Cannot read $path: ${largerThan(atMost)}")
+        return bytes
+    }
+
     override suspend fun write(path: String, text: String) {
         if (failWrites) error("Cannot write $path: the disk is full")
         contents[path] = text

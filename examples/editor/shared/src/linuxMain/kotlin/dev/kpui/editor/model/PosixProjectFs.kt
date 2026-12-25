@@ -109,7 +109,12 @@ object PosixProjectFs : ProjectFs {
         entries.sortedForListing()
     }
 
-    override suspend fun read(path: String): String = withContext(Dispatchers.IO) {
+    override suspend fun read(path: String): String = withContext(Dispatchers.IO) { bytesOf(path, Int.MAX_VALUE) { bytes, size -> bytes.decodeToString(0, size) } }
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { bytesOf(path, atMost) { bytes, size -> bytes.copyOf(size) } }
+
+    // Hands the file to [use] in the array it was read into, which is longer than the file.
+    private inline fun <T> bytesOf(path: String, atMost: Int, use: (bytes: ByteArray, size: Int) -> T): T {
         val fd = platform.posix.open(path, O_RDONLY or O_CLOEXEC)
         if (fd < 0) fail("Cannot read", path)
         try {
@@ -124,8 +129,9 @@ object PosixProjectFs : ProjectFs {
                 }
                 if (count == 0L) break
                 size += count.toInt()
+                if (size > atMost) throw IllegalStateException("Cannot read $path: ${largerThan(atMost)}")
             }
-            bytes.decodeToString(0, size)
+            return use(bytes, size)
         } finally {
             close(fd)
         }

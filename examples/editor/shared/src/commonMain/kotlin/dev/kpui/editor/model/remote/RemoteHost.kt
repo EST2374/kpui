@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.remote
 
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
@@ -7,6 +8,7 @@ import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspClient
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.asInt
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
 import kotlinx.coroutines.CancellationException
@@ -20,6 +22,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
 
 /**
  * The side of [RemoteProtocol] that has the project: it serves the folder [root] of [fs] and
@@ -154,6 +157,8 @@ class RemoteHost(
                 when (method) {
                     "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
                     "read" -> fs.read(path)
+                    // Asked for by whoever has the token, but never more than a picture may have.
+                    "readBytes" -> Base64.encode(fs.readBytes(path, (params["atMost"].asInt() ?: 0).coerceIn(0, PictureFile.MAX_BYTES)))
                     "write" -> {
                         fs.write(path, params["text"].asString() ?: throw LspException(INVALID, "No text"))
                         null

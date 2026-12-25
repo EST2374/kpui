@@ -8,6 +8,7 @@ import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -94,6 +95,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val carets = document.selections.size
         return when {
             loading -> "Opening…"
+            picture != null -> ""
             saving > 0 -> "Saving…"
             problem != null && !problem.startsWith("Not saved") -> ""
             name == null -> ""
@@ -105,8 +107,22 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
     }
 
-    /** The code view, with the text and how it is coloured. */
+    /** The code view, with the text and how it is coloured; without text while a [picture] shows. */
     val code = CodeView()
+
+    /** The picture that shows instead of code, for a file that is one. */
+    internal var picture: Picture? by state(null)
+        private set
+
+    private val pictureView: PictureView by lazy {
+        PictureView().also { it.onFocus = { code.onFocus?.invoke() } }
+    }
+
+    /** Whether the keyboard is in what shows of the file. */
+    val isFocused: Boolean get() = (if (picture == null) code.focus else pictureView.focus).isFocused
+
+    /** Puts the keyboard into what shows of the file. */
+    fun focus() = (if (picture == null) code.focus else pictureView.focus).focus()
 
     /** The file as its language server sees it, or `null` without one. */
     var language: LspDocument? = null
@@ -199,7 +215,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var bookmarksOnOpen: List<Bookmark>? = null
     private var bookmarkOnOpen: Bookmark? = null
 
-    private fun show(name: String, rope: Rope, from: String?) {
+    private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null) {
+        val inFile = isFocused
+        picture = shown
+        // Nothing is typed into a text that nobody sees, or written over the picture.
+        code.readOnly = shown != null
+        if (shown != null) pictureView.show(shown, name)
         code.tokenizer = Tokenizer.forFile(name)
         code.filePath = from ?: name
         code.rope = rope
@@ -222,6 +243,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         bookmarkOnOpen = null
         if (offsetOnOpen >= 0) revealOffset(offsetOnOpen, lengthOnOpen)
         offsetOnOpen = -1
+        if (inFile) focus()
     }
 
     // Connects the text to the language server for its kind, after the text is in place: the
@@ -334,6 +356,13 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             var name = path.substringAfterLast('/').substringAfterLast('\\')
             try {
                 name = files.displayName(path)
+                if (PictureFile.isPicture(name)) {
+                    val shown = withContext(Dispatchers.Default) { Picture.read(files, path) }
+                    if (shown != null) {
+                        show(name, Rope.of(""), path, shown)
+                        return@launch
+                    }
+                }
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
                 val rope = withContext(Dispatchers.Default) {
                     val text = files.read(path)
@@ -359,6 +388,11 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
      */
     fun moved(to: String) {
         val name = PathText.name(to)
+        if (picture != null) {
+            // Another ending may make it text.
+            open(to)
+            return
+        }
         fileName = name
         if (filePath == null) return
         filePath = to
@@ -389,7 +423,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     private fun startSave(asked: Boolean) {
-        if (fs == null || filePath == null) return
+        if (fs == null || filePath == null || picture != null) return
         // Counted before the coroutine starts, for who waits for [isSaving] right after this.
         writes++
         if (asked) saving++
@@ -466,8 +500,34 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         if (fs == null || filePath == null || loading) return
         following?.cancel()
         following = launch {
+            if (picture != null) return@launch followPicture()
             // A word that is being composed is finished first; so is typing during the reading.
             while (!follow()) delay(FOLLOW_AGAIN)
+        }
+    }
+
+    // What another program made of the picture takes its place. A file that is still being
+    // written is looked at once more; one that is gone or damaged leaves what was there.
+    private suspend fun followPicture() {
+        val files = fs ?: return
+        val path = filePath ?: return
+        repeat(2) {
+            val now = try {
+                withContext(Dispatchers.Default) { Picture.read(files, path) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            if (filePath != path || loading) return
+            if (now != null) {
+                if (picture?.isSameAs(now) == false) {
+                    picture = now
+                    pictureView.show(now, fileName.orEmpty())
+                }
+                return
+            }
+            delay(FOLLOW_AGAIN)
         }
     }
 
@@ -571,6 +631,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     /** Opens the find bar, with the selected text (of one line) to look for, and replace too if [replace]. */
     fun openFind(replace: Boolean = false) {
+        if (picture != null) return
         val selection = code.document.primary
         if (!selection.isEmpty) {
             val selected = code.document.textOf(selection)
@@ -668,6 +729,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     text("No file open") { color(palette.textMuted) }
                     button("Open a file", ButtonVariant.Primary) { onClick { pick() } }
                 }
+            } else if (picture != null) {
+                child(pictureView)
             } else {
                 if (code.inConflict) {
                     conflictBar(this)

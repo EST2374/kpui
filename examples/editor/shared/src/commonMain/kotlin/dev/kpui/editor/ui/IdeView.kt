@@ -31,6 +31,7 @@ import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
 import dev.kpui.editor.model.parseLineColumn
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.Place
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectHit
@@ -706,6 +707,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // Gives the editor of path the text it had in the last commit, to mark what changed.
     private suspend fun compare(path: String, git: Git, status: GitStatus?) {
+        // What Git compares is text.
+        if (PictureFile.isPicture(PathText.name(path))) return
         val editor = editors[path] ?: return
         editor.code.inConflict = status?.of(path) == GitChange.Conflicted
         editor.code.inRebase = status?.rebasing != null
@@ -899,7 +902,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
         // Back or a jump to another file the next key is typed there, not lost.
-        val inCode = activeEditor?.code?.focus?.isFocused == true
+        val inCode = activeEditor?.isFocused == true
         if (record && from != null && from.path != path) history.jumped(from, Place(path))
         recent.touch(path)
         val holder = groupList.indexOfFirst { path in it.paths }
@@ -929,7 +932,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (git != null) launch { reachingGit { compare(path, git, gitStatus) } }
         selected = path
         tabsChanged++
-        if (inCode) editors[path]?.code?.focus?.focus()
+        if (inCode) editors[path]?.focus()
     }
 
     // What an editor asks the project with its own path in hand; again when the file is renamed.
@@ -1244,7 +1247,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     drawerOpen = false
                     open(path)
                     // The next thing is to write in it.
-                    editors[path]?.code?.focus?.focus()
+                    editors[path]?.focus()
                 }
                 FilePrompt.NewFolder -> {
                     val path = FileNames.path(asked.at, typed)
@@ -1492,7 +1495,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // window is opened: the keys after the jump are the editor's. A file that shows with the
     // next frame gets it then.
     internal fun focusCode() {
-        activeEditor?.code?.focus?.focus()
+        activeEditor?.focus()
     }
 
     /** Lists the files opened lately, as Ctrl+E does. */
@@ -4081,9 +4084,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         text(said) { maxLines(1); ellipsis(); if (stopped) color(palette.danger) }
                         onClick { serverOpen = true }
                     }
-                    fact(this, editor.status())
-                    fact(this, "${size.tabSize} spaces")
-                    fact(this, "UTF-8")
+                    // A picture says over itself how large it is.
+                    if (editor.picture == null) {
+                        fact(this, editor.status())
+                        fact(this, "${size.tabSize} spaces")
+                        fact(this, "UTF-8")
+                    }
                 }
             }
         }

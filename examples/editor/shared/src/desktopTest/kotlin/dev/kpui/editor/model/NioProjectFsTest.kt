@@ -5,8 +5,10 @@ import java.io.IOException
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -29,6 +31,17 @@ class NioProjectFsTest {
         assertEquals("val b = 3\nüber", NioProjectFs.read(file))
         root.toFile().deleteRecursively()
         Unit
+    }
+
+    @Test
+    fun readsAFileAsItIs() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor")
+        val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1)
+        val file = root.resolve("logo.png").also { it.writeBytes(bytes) }
+        assertContentEquals(bytes, NioProjectFs.readBytes(file.toString(), 6))
+        val refused = assertFailsWith<IOException> { NioProjectFs.readBytes(file.toString(), 5) }
+        assertEquals("Cannot read $file: it is larger than 5 B", refused.message)
+        assertEquals("Cannot read $root/no.png: it is not there", assertFailsWith<IOException> { NioProjectFs.readBytes("$root/no.png", 5) }.message)
     }
 
     @Test

@@ -251,7 +251,7 @@ internal class RemoteGit(
     } catch (failure: LspException) {
         when (failure.code) {
             LspException.CONNECTION_CLOSED -> "The connection to the computer was lost before it answered. Look whether it was done."
-            LspException.METHOD_NOT_FOUND -> "The editor on the computer is an older one, which cannot do that"
+            LspException.METHOD_NOT_FOUND -> OLDER_HOST
             else -> throw failure
         }
     }

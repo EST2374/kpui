@@ -16,6 +16,13 @@ interface ProjectFs {
     /** The whole text of the file at [path], decoded as UTF-8. */
     suspend fun read(path: String): String
 
+    /**
+     * The file at [path] as it is, for what is no text. Fails for one of more than [atMost]
+     * bytes, before all of it was read where that is known: it has to fit into memory, and
+     * maybe through a network. By default an implementation reads nothing but text.
+     */
+    suspend fun readBytes(path: String, atMost: Int): ByteArray = throw UnsupportedOperationException("Only text can be read here")
+
     /** Replaces the file at [path] with [text], encoded as UTF-8. */
     suspend fun write(path: String, text: String)
 
@@ -87,6 +94,9 @@ interface ProjectFs {
 
 /** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */
 data class FsEntry(val name: String, val path: String, val isDirectory: Boolean)
+
+/** Why a file is not read by [ProjectFs.readBytes] that may have [atMost] bytes and has more. */
+fun largerThan(atMost: Int): String = "it is larger than ${fileSize(atMost.toLong())}"
 
 /** Sorts entries the way [ProjectFs.list] returns them: folders first, then by name, ignoring case. */
 fun List<FsEntry>.sortedForListing(): List<FsEntry> =

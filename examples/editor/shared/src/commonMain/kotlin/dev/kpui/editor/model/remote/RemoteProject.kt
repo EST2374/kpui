@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
 import kotlin.time.TimeSource
 
 /**
@@ -180,6 +181,13 @@ class RemoteProject private constructor(
 
         override suspend fun read(path: String): String =
             request("read", mapOf("path" to path)).asString() ?: throw RemoteException("The host sent no text for $path")
+
+        override suspend fun readBytes(path: String, atMost: Int): ByteArray = try {
+            val sent = request("readBytes", mapOf("path" to path, "atMost" to atMost)).asString() ?: throw RemoteException("The host sent nothing for $path")
+            Base64.decode(sent)
+        } catch (failure: LspException) {
+            throw if (failure.code == LspException.METHOD_NOT_FOUND) RemoteException(OLDER_HOST) else failure
+        }
 
         override suspend fun write(path: String, text: String) {
             request("write", mapOf("path" to path, "text" to text))
@@ -416,3 +424,6 @@ interface Unreachable {
     /** Why the connection could not be made, or `null` while nothing went wrong. */
     val problem: String?
 }
+
+/** What a phone says when the computer does not know a request that came with a newer editor. */
+internal const val OLDER_HOST = "The editor on the computer is an older one, which cannot do that"

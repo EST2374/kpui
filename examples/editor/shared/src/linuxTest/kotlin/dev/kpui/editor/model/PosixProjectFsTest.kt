@@ -2,6 +2,7 @@ package dev.kpui.editor.model
 
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -44,6 +45,14 @@ class PosixProjectFsTest {
         assertEquals(text, PosixProjectFs.read("$root/Main.kt"))
         PosixProjectFs.write("$root/Main.kt", "short")
         assertEquals("short", PosixProjectFs.read("$root/Main.kt"))
+    }
+
+    @Test
+    fun readsAFileAsItIs() = runBlocking {
+        system("printf '\\211PNG\\000\\377' > '$root/logo.png'")
+        assertContentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1), PosixProjectFs.readBytes("$root/logo.png", 6))
+        val refused = assertFailsWith<IllegalStateException> { PosixProjectFs.readBytes("$root/logo.png", 5) }
+        assertEquals("Cannot read $root/logo.png: it is larger than 5 B", refused.message)
     }
 
     @Test
