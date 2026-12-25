@@ -4,6 +4,8 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.headColor
+import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.tickCorners
 
 /** The people to write to: who is here already, and the contacts who could be invited. */
@@ -229,6 +231,7 @@ private fun Div.confirm(open: Boolean, title: String, line: String, yes: String,
 internal class PageView(private val model: ChatModel) : View() {
     private var leaving by state(false)
     private var comparing by state<Person?>(null)
+    private val infoScroll = ScrollHandle()
 
     override fun render(): Element = div {
         col(); flex1(); minW(0.px); minH(0.px)
@@ -259,14 +262,10 @@ internal class PageView(private val model: ChatModel) : View() {
     private fun Div.info(chat: Chat) {
         val palette = theme.palette
         relative()
-        // The light of what heads the page, in its own colour (docs/LOOK.md, "a glow").
-        val glow = hsla(chat.hue, 0.60f, 0.55f, if (theme.isDark) 0.20f else 0.16f)
-        canvas({ absolute(); left(0.px); right(0.px); top(0.px); h(360.px) }) {
-            soft(Rect(width / 2f - 150f, -20f, 300f, 300f), glow, 90f)
-        }
+        headGlow(headColor(null, chat.hue), size = 104f, middle = 112f) { infoScroll.scrollY }
         topBar("", onBack = { model.closePage() })
         div {
-            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll()
+            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(infoScroll)
             div {
                 col(); wFull(); maxW(PAGE.px); mxAuto(); pb(16.px)
                 div {

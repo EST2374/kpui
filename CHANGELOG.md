@@ -17,6 +17,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Mesh.picture(image, width, height)`, an image on a flat rectangle in a 3D scene: a
   sign, an icon, a photo in its frame. It takes the scene's light and shows what is behind it
   where it is clear. Before Android 10 it shows one colour instead.
+- `kpui-core`: `Image.mainColor`, the colour a picture is remembered by, for a light behind a
+  portrait or the background of a page that a cover heads. `null` for a picture of greys.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

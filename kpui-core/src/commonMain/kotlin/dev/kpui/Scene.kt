@@ -10,7 +10,18 @@ import kotlin.math.round
  * A decoded bitmap. [platformImage] is the native object (a Skia `Image` on desktop, a `Bitmap`
  * on Android); create instances with [decodeImage].
  */
-class Image(val width: Int, val height: Int, val platformImage: Any)
+class Image(val width: Int, val height: Int, val platformImage: Any) {
+    /**
+     * The colour this picture is remembered by, for what goes with it: a soft light behind a
+     * portrait, the background of a page that a cover heads. It is the hue that most of the
+     * picture has, a strong colour counting more than a pale one, and strong enough to look like a
+     * colour. `null` for a picture of greys, or one whose pixels cannot be read back.
+     *
+     * It is worked out when it is first asked for and kept from then on. That reads the whole
+     * picture once, so ask for a large one's where it was decoded, not in `render`.
+     */
+    val mainColor: Color? by lazy { imagePixels(this)?.let(::mainColor) }
+}
 
 /**
  * Decodes the bytes of an image file into an [Image]: PNG, JPEG and WebP on every platform, and

@@ -1456,6 +1456,8 @@ final class dev.kpui/Image { // dev.kpui/Image|null[0]
 
     final val height // dev.kpui/Image.height|{}height[0]
         final fun <get-height>(): kotlin/Int // dev.kpui/Image.height.<get-height>|<get-height>(){}[0]
+    final val mainColor // dev.kpui/Image.mainColor|{}mainColor[0]
+        final fun <get-mainColor>(): dev.kpui/Color? // dev.kpui/Image.mainColor.<get-mainColor>|<get-mainColor>(){}[0]
     final val platformImage // dev.kpui/Image.platformImage|{}platformImage[0]
         final fun <get-platformImage>(): kotlin/Any // dev.kpui/Image.platformImage.<get-platformImage>|<get-platformImage>(){}[0]
     final val width // dev.kpui/Image.width|{}width[0]

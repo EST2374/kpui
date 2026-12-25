@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.headColor
+import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.pageColumn
 
@@ -48,7 +50,11 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
     /** Who it is, and what the call does. */
     private fun ParentElement.caller(portrait: Float) {
         val who = model.name ?: model.number.ifEmpty { "Unknown number" }
-        avatar(who, hueOf(who), portrait.px)
+        div {
+            relative()
+            headGlow(headColor(null, hueOf(who)), size = portrait, middle = portrait / 2f)
+            avatar(who, hueOf(who), portrait.px)
+        }
         text(who) { pt((portrait / 4f).px); size(30.px); color(Color.White); textCenter(); ellipsis() }
         if (model.name != null && model.number.isNotEmpty()) {
             text(model.number) { pt(6.px); size(16.px); color(muted) }

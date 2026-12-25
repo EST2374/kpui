@@ -38,6 +38,10 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
@@ -750,11 +754,11 @@ private fun appShots(shot: Shot) {
     phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
     phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
     // A contact's page (T7): numbers, buttons and the calls with them.
-    fun contactPage(name: String, mode: ThemeMode, id: Long) {
+    fun contactPage(name: String, mode: ThemeMode, id: Long, people: ContactSource = SampleContacts()) {
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }).apply { tab = PhoneTab.Contacts }
+        }, people).apply { tab = PhoneTab.Contacts }
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -765,6 +769,17 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // One with a photo: the light behind it is the photo's own colour.
+    val portrait = org.jetbrains.skia.Surface.makeRasterN32Premul(256, 256).run {
+        fun paint(argb: Long) = org.jetbrains.skia.Paint().apply { color = argb.toInt() }
+        canvas.clear(0xFF2F8F83.toInt())
+        canvas.drawCircle(128f, 104f, 52f, paint(0xFFE2B08F))
+        canvas.drawCircle(128f, 262f, 96f, paint(0xFF3B4252))
+        Image(256, 256, makeImageSnapshot())
+    }
+    val withPhoto = SampleContacts(listOf(Contact(1, "Mira Holm", listOf(PhoneNumber("0170 5550123", "Mobile")), photo = portrait)))
+    contactPage("phone-contact-photo", ThemeMode.Light, 1, withPhoto)
+    contactPage("phone-contact-photo-dark", ThemeMode.Dark, 1, withPhoto)
     // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
     // e-mail address, and the question before a contact is deleted.
     fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {
