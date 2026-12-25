@@ -28,7 +28,8 @@ and what would have helped. When a framework change resolves a point, mark it *D
 4. **The scroll width comes from the rows built.** With `itemsStart()` the list is as wide as
    the widest row in view, so the horizontal range changes while scrolling down. An editor
    knows its longest line; *would help:* a content width that the caller can give a
-   `uniformList`.
+   `uniformList`. *Since then:* scrolled sideways, the editor gives new rows the width
+   that was there, or short lines further down scrolled the code back (`widthOfRows`).
 5. **`uniformList` has no handle.** `list` has `ListHandle` (`scrollToItem`, `revealItem`);
    `uniformList` has nothing, so "go to line" (E1) has no way in, short of `Window.scroll`
    with pixel amounts as the tests do. *Would help:* the same `ListHandle` for `uniformList`.
