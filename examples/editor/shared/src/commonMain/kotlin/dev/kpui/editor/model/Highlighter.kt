@@ -41,6 +41,12 @@ interface Tokenizer {
     /** Whether lines that stand further in than the one above them are its block, which then folds ([Blocks]). */
     val isFoldedByIndentation: Boolean get() = false
 
+    /** Whether headings part the text into sections, which fold. */
+    val hasSections: Boolean get() = false
+
+    /** How far down the heading [line] is, 1 for the highest, or 0 for a line that is none. */
+    fun headingLevel(line: CharSequence): Int = 0
+
     /** Whether the language has elements between tags, `<p>` and `</p>`, which [Tags] reads. */
     val hasTags: Boolean get() = false
 

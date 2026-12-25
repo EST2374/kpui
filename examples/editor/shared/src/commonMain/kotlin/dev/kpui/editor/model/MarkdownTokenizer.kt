@@ -8,6 +8,21 @@ package dev.kpui.editor.model
  * with that language's own state in the low bits, and which fence closes it.
  */
 object MarkdownTokenizer : Tokenizer {
+    override val hasSections: Boolean get() = true
+
+    override fun headingLevel(line: CharSequence): Int {
+        // Further in it is code.
+        val start = line.indexOfFirst { it != ' ' }
+        return if (start in 0..3) level(line, start, '#') else 0
+    }
+
+    /** How often [sign] stands at [start] of a heading, or 0 where it is none. */
+    internal fun level(line: CharSequence, start: Int, sign: Char): Int {
+        var end = start
+        while (end < line.length && line[end] == sign) end++
+        return if (end - start in 1..6 && (end == line.length || line[end].isWhitespace())) end - start else 0
+    }
+
     private const val IN_COMMENT = 1
 
     // The bits: 25 of the inner state with its sign, 5 of the language, the fence's character, and whether it has more than three.

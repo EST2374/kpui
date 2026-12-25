@@ -167,4 +167,55 @@ class BlocksTest {
         val stairs = File("a.py", (0 until 400).joinToString("\n") { " ".repeat(it) + "if a:" })
         assertEquals(399, Blocks.all(stairs.rope, stairs.lines).size)
     }
+
+    private val notes = File(
+        "README.md",
+        """
+        # Kpui
+        A framework.
+
+        ## Build
+        ```sh
+        # no heading
+        ./gradlew run
+        ```
+
+        ### On Linux
+        Install it.
+
+        ## Empty
+        ## License
+        MIT
+          and more
+
+        """,
+    )
+
+    @Test
+    fun aHeadingFoldsWhatIsBelowIt() {
+        assertEquals("# Kpui...", notes.at(0))
+        assertEquals("## Build...", notes.at(3))
+        assertEquals("### On Linux...", notes.at(9))
+        assertNull(notes.at(5))
+        assertNull(notes.at(12), "nothing is below it")
+        assertEquals("## License...", notes.at(13))
+        assertEquals("```sh...", notes.at(4))
+        assertEquals(listOf(0, 3, 4, 9, 13), notes.opening())
+        fun fold(line: Int) = Blocks.at(notes.rope, notes.lines, line)!!
+        assertEquals("# Kpui\nA framework.\n\n## Build...\n\n## Empty\n## License...\n", notes.shown(listOf(fold(3), fold(13))))
+        assertEquals(listOf(fold(0), fold(3), fold(4), fold(9), fold(13)), Blocks.all(notes.rope, notes.lines))
+        // Outwards from a line of code: all of it, its section, and the one around that.
+        val offset = notes.rope.lineStart(6)
+        val folded = ArrayList<Fold>()
+        for (line in listOf(4, 3, 0)) folded += Blocks.around(notes.rope, notes.lines, offset, folded).also { assertEquals(fold(line), it) }!!
+        assertNull(Blocks.around(notes.rope, notes.lines, offset, folded))
+    }
+
+    @Test
+    fun asciiDocHasSectionsToo() {
+        val file = File("a.adoc", "= Title\n\n== One\ntext\n----\n== code\n----\n\n== Two\n====\nexample\n====\n")
+        assertEquals("== One...", file.at(2))
+        assertNull(file.at(5))
+        assertEquals(listOf(0, 2, 4, 8), file.opening())
+    }
 }

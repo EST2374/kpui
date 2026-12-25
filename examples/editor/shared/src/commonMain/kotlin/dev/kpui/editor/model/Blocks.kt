@@ -2,7 +2,7 @@ package dev.kpui.editor.model
 
 /**
  * What folds in a file, whatever its language marks blocks with: brackets, comments and imports
- * ([Folding]), elements between tags ([Tags]), or lines that stand further in than the one above
+ * ([Folding]), elements between tags ([Tags]), what is below a heading, or lines that stand further in than the one above
  * them, as in Python and YAML.
  */
 object Blocks {
@@ -16,6 +16,7 @@ object Blocks {
         val language = highlighter.languageAt(line)
         if (hasBrackets(language) && Folding.opensAt(rope, highlighter, line, content, tokens) >= 0) return true
         if (language.hasTags && ('<' in content) && (Tags.opensOn(rope, highlighter, line) || opensComment(rope, highlighter, line, content, tokens))) return true
+        if (language.hasSections && opensSection(rope, highlighter, line)) return true
         return language.isFoldedByIndentation && opensDeeper(rope, Lines(rope, highlighter), line)
     }
 
@@ -28,6 +29,7 @@ object Blocks {
             Tags.blockOn(rope, highlighter, line, LINES)?.let { found += it }
             comment(rope, highlighter, line)?.let { found += it }
         }
+        if (language.hasSections) section(rope, highlighter, line)?.let { found += it }
         if (language.isFoldedByIndentation && found.isEmpty()) deeperLines(rope, Lines(rope, highlighter), line)?.let { found += it }
         return found.maxByOrNull { it.start }
     }
@@ -53,14 +55,16 @@ object Blocks {
             }
         }
         if (language.hasTags) found += Tags.blocksAround(rope, highlighter, offset)
-        if (language.isFoldedByIndentation) addIndented(rope, Lines(rope, highlighter), line, found)
+        // Within a block of code the line is in that one's language.
+        if (highlighter.languageAt(0).hasSections) addSections(rope, highlighter, line, found)
+        else if (language.isFoldedByIndentation) addIndented(rope, Lines(rope, highlighter), line, found)
         return found.filter { it !in folded && offset >= rope.lineStart(rope.lineOf(it.start)) && offset <= rope.lineEnd(rope.lineOf(it.end)) }.maxByOrNull { it.start }
     }
 
     /** Every block of the text, those in others too, in the order of the text; at most one starts on a line. */
     fun all(rope: Rope, highlighter: Highlighter): List<Fold> {
         val language = highlighter.languageAt(0)
-        if (!language.hasTags && !language.isFoldedByIndentation) return Folding.all(rope, highlighter)
+        if (!language.hasTags && !language.isFoldedByIndentation && !language.hasSections) return Folding.all(rope, highlighter)
         val found = HashMap<Int, Fold>()
         fun add(fold: Fold) {
             val line = rope.lineOf(fold.start)
@@ -81,6 +85,7 @@ object Blocks {
             val lines = Lines(rope, highlighter)
             for (line in 0 until rope.lineCount) if (line !in found) deeperLines(rope, lines, line)?.let { add(it) }
         }
+        if (language.hasSections) for (fold in sections(rope, highlighter)) add(fold)
         // One that begins in another and ends behind it is a guess gone wrong.
         val out = ArrayList<Fold>()
         val open = ArrayList<Fold>()
@@ -125,6 +130,91 @@ object Blocks {
             if (end >= 0) return Fold(rope.lineStart(line) + start + COMMENT.length, rope.lineStart(last) + end)
         }
         return null
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Sections below headings, and blocks of code
+    // -----------------------------------------------------------------------------------------
+
+    // A `#` in a block of code is none.
+    private fun level(rope: Rope, highlighter: Highlighter, line: Int): Int {
+        val level = highlighter.languageAt(0).headingLevel(rope.line(line))
+        return if (level > 0 && highlighter.startsInside(line)) 0 else level
+    }
+
+    private fun opensSection(rope: Rope, highlighter: Highlighter, line: Int): Boolean {
+        if (beginsCode(rope, highlighter, line)) return true
+        val level = level(rope, highlighter, line)
+        if (level == 0) return false
+        for (next in line + 1..minOf(rope.lineCount - 1, line + BLANK_LINES)) {
+            if (rope.line(next).isNotBlank()) return level(rope, highlighter, next).let { it == 0 || it > level }
+        }
+        return false
+    }
+
+    // Whether a block of code, or a comment of several lines, begins on [line].
+    private fun beginsCode(rope: Rope, highlighter: Highlighter, line: Int): Boolean =
+        line + 1 < rope.lineCount && !highlighter.startsInside(line) && highlighter.startsInside(line + 1)
+
+    // Such a block, with the line that ends it.
+    private fun code(rope: Rope, highlighter: Highlighter, line: Int): Fold? {
+        if (!beginsCode(rope, highlighter, line)) return null
+        var last = line + 1
+        while (last + 1 < rope.lineCount && last - line < LINES && highlighter.startsInside(last + 1)) last++
+        return Fold(contentEnd(rope, line), contentEnd(rope, last))
+    }
+
+    // From the end of the heading on [line] to the last line in front of the next one that is not below it.
+    private fun section(rope: Rope, highlighter: Highlighter, line: Int): Fold? {
+        val level = level(rope, highlighter, line)
+        if (level == 0) return code(rope, highlighter, line)
+        var last = line
+        for (next in line + 1..minOf(rope.lineCount - 1, line + LINES)) {
+            if (level(rope, highlighter, next) in 1..level) break
+            if (rope.line(next).isNotBlank()) last = next
+        }
+        return if (last == line) null else Fold(contentEnd(rope, line), contentEnd(rope, last))
+    }
+
+    // The sections [line] is in, from the inside out.
+    private fun addSections(rope: Rope, highlighter: Highlighter, line: Int, out: MutableList<Fold>) {
+        var below = Int.MAX_VALUE
+        var at = line
+        // The code the line is in begins above it.
+        while (at > 0 && highlighter.startsInside(at)) at--
+        code(rope, highlighter, at)?.let { out += it }
+        while (at >= 0 && line - at <= LINES && below > 1) {
+            val level = level(rope, highlighter, at)
+            if (level in 1 until below) {
+                section(rope, highlighter, at)?.let { out += it }
+                below = level
+            }
+            at--
+        }
+    }
+
+    // All of them in one pass.
+    private fun sections(rope: Rope, highlighter: Highlighter): List<Fold> {
+        val out = ArrayList<Fold>()
+        val open = ArrayList<Pair<Int, Int>>()
+        var last = -1
+        fun close(level: Int) {
+            while (open.isNotEmpty() && open.last().second >= level) {
+                val (line, _) = open.removeAt(open.lastIndex)
+                if (last > line) out += Fold(contentEnd(rope, line), contentEnd(rope, last))
+            }
+        }
+        for (line in 0 until rope.lineCount) {
+            val level = level(rope, highlighter, line)
+            if (level > 0) {
+                close(level)
+                open += line to level
+            }
+            if (rope.line(line).isNotBlank()) last = line
+            code(rope, highlighter, line)?.let { out += it }
+        }
+        close(0)
+        return out
     }
 
     // -----------------------------------------------------------------------------------------

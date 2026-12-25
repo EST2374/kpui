@@ -3211,9 +3211,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     follows, in one step to undo, also when all of the name goes first. Not done: with a soft
     keyboard that composes words, and with several carets.
   - [x] Everything folds, not brackets alone (`Blocks`): elements between tags, with their attributes
-    where these take lines of their own, comments between tags, and in Python, YAML and shell
-    scripts the lines that stand further in. "Collapse" once more takes the block around. Not done:
-    a Markdown file's sections.
+    where these take lines of their own, comments between tags, what is below a heading and the code in
+    Markdown and AsciiDoc, and in Python, YAML and shell scripts the lines that stand further in.
+    "Collapse" once more takes the block around.
   - [x] Language servers for JavaScript, TypeScript, Python, Rust and Go, started where they are
     installed: `tsc` of TypeScript 7 (or `vtsls`, `typescript-language-server`), pyright (or
     `basedpyright`, `pylsp`, `jedi-language-server`), `rust-analyzer`, `gopls`. For them the editor

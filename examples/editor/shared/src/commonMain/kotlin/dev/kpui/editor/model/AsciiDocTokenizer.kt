@@ -10,6 +10,10 @@ package dev.kpui.editor.model
  * language's own state in the low bits, and which delimiter closes it.
  */
 object AsciiDocTokenizer : Tokenizer {
+    override val hasSections: Boolean get() = true
+
+    override fun headingLevel(line: CharSequence): Int = MarkdownTokenizer.level(line, 0, '=').takeIf { it > 0 && line.length > it } ?: 0
+
     private const val IN_COMMENT = 1
 
     // Behind `[source,…]`: this and the language's number.
