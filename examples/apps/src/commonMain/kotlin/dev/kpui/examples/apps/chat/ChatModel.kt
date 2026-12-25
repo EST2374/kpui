@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -53,8 +54,7 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
      * the next turn of the event loop, so what the backend changes right away is in the same frame.
      */
     private fun ask(command: suspend () -> Unit) {
-        val scope = commands ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { commands = it }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 command()
             } catch (problem: ChatProblem) {
@@ -63,6 +63,9 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
             take()
         }
     }
+
+    private fun commandScope(): CoroutineScope =
+        commands ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { commands = it }
 
     override fun release() {
         super.release()
@@ -505,18 +508,93 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         say("${device.name} is signed out")
     }
 
+    /** Whether it is known yet who is signed in; until then no page is the right one. */
+    val ready: Boolean get() = held.ready
+
     /** Whether somebody is signed in; otherwise the app shows its welcome. */
     val signedIn: Boolean get() = held.signedIn
+
+    /** The link that lets somebody new in, or empty. */
+    val inviteLink: String get() = held.inviteLink
+
+    /** Whether chats from another messenger can be brought along. */
+    val bringsChats: Boolean get() = held.bringsChats
+
+    /** Why the welcome shows although the user did not sign out. */
+    val signedOutBecause: String? get() = held.signedOutBecause
 
     /** Whether the new account's recovery key is shown and not yet put away. */
     var keepingKey by state(false)
         private set
 
-    /** Signs in. The first thing after it is the recovery key: later nobody looks for it. */
-    fun signIn() = ask {
-        backend.signIn()
-        take()
-        keepingKey = signedIn && recoveryKey.isNotEmpty()
+    /** Whether a sign-in, or the search for a server, is under way. */
+    var entering by state(false)
+        private set
+    private var entry: Job? = null
+
+    /** Why the last try to sign in did not work. */
+    var entryProblem by state<String?>(null)
+        private set
+
+    /** The server the user named, once it is found; the form asks for what it wants. */
+    var entryServer by state<ChatServer?>(null)
+        private set
+
+    /** The page of the kpui account, while the user needs one to sign in. */
+    var accountPage by state<View?>(null)
+        private set
+
+    /** Signs in with this device's kpui account, or first asks for one. */
+    fun signIn() = enter { backend.signIn() }
+
+    /** Shows where the user signs in to a kpui account, or makes one with an invite; `false` where there is no such page. */
+    fun openAccount(): Boolean {
+        accountPage = backend.accountView(onBack = { closeAccount() }, onSignedIn = { closeAccount(); signIn() })
+        return accountPage != null
+    }
+
+    fun closeAccount() {
+        // Its view may be the one that is calling, so it is let go and not released.
+        accountPage = null
+    }
+
+    fun findServer(name: String) = enter { entryServer = backend.findServer(name.trim()) }
+
+    fun signIn(server: ChatServer, username: String, password: String) = enter { backend.signIn(server, username.trim(), password) }
+
+    fun signInWithBrowser(server: ChatServer) = enter { backend.signInWithBrowser(server) }
+
+    /** Gives up on what [entering] says, and on the server that was found. */
+    fun cancelEntry() {
+        entry?.cancel()
+        entry = null
+        entering = false
+        entryProblem = null
+        entryServer = null
+    }
+
+    private fun enter(step: suspend () -> Unit) {
+        if (entering) return
+        entering = true
+        entryProblem = null
+        entry = commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
+            var problem: ChatProblem? = null
+            try {
+                step()
+            } catch (e: ChatProblem) {
+                problem = e
+            }
+            // A server may still answer after the user gave up, and then another try may be under way.
+            ensureActive()
+            if (problem is NoAccount) openAccount() else entryProblem = problem?.message
+            entering = false
+            take()
+            if (signedIn) {
+                entryServer = null
+                // The first thing after signing in: later nobody looks for it.
+                keepingKey = recoveryKey.isNotEmpty()
+            }
+        }
     }
 
     fun keyIsSafe() {
@@ -528,6 +606,7 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         closeChat()
         show(ChatTab.Chats)
         drafts = emptyMap()
+        search = ""
     }
 
     /** The key that opens the old messages on a new device: twelve groups of four. Empty while there is none. */

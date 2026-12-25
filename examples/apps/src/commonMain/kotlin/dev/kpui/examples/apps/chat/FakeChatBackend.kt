@@ -25,11 +25,14 @@ import kotlinx.coroutines.launch
 class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
     private val held = MutableStateFlow(
         ChatState(
-            signedIn, SamplePeople.me, sampleChats(), invites = listOf(SamplePeople.nora), people = SamplePeople.here, contacts = SamplePeople.contacts,
+            signedIn = signedIn, me = SamplePeople.me, chats = sampleChats(), invites = listOf(SamplePeople.nora), people = SamplePeople.here, contacts = SamplePeople.contacts,
             checked = setOf(SamplePeople.maya.address, SamplePeople.priya.address),
             devices = listOf(ChatDevice("computer", "Computer", "Last used yesterday")),
             recoveryKey = listOf("EsTb", "7cQd", "4mWx", "Kp2R", "9vHn", "uT6y", "Jf3L", "aZ8s", "Dq5G", "wN1e", "Xr7B", "tM4k"),
             server = "chat.example",
+            // Nothing answers there: example is a domain kept for samples.
+            inviteLink = "https://chat.example/i/7f3k-2qpd",
+            bringsChats = true,
         ),
     )
     override val state: StateFlow<ChatState> = held.asStateFlow()
@@ -64,6 +67,13 @@ class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
     }
 
     override suspend fun signIn() = held.update { it.copy(signedIn = true) }
+
+    /** Every server is found, and lets everybody in. */
+    override suspend fun findServer(name: String) = ChatServer(name, "https://$name", password = true, browser = true)
+
+    override suspend fun signIn(server: ChatServer, username: String, password: String) = held.update { it.copy(signedIn = true, server = server.name) }
+
+    override suspend fun signInWithBrowser(server: ChatServer) = held.update { it.copy(signedIn = true, server = server.name) }
 
     override suspend fun signOut() = held.update { it.copy(signedIn = false) }
 

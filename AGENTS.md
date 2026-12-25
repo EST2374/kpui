@@ -39,6 +39,8 @@ new contributors.
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
+| The messenger on a real Matrix server instead of its samples (C2: signing in) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
+| Its tests, without a server, and against real ones (`ServerSignInTest` says which) | `./gradlew :examples:messenger-matrix:desktopTest` / `:examples:messenger-matrix:serverTest` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
@@ -99,6 +101,7 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
   compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
 examples/gallery/  shared demo view (KMP)
 examples/apps/     a chat app, a music player and a home-screen launcher (KMP; FEEDBACK.md)
+examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
                    and the launcher

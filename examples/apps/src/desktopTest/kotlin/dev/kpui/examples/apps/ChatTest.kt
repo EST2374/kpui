@@ -8,13 +8,17 @@ import dev.kpui.examples.apps.chat.ChatFilter
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
 import dev.kpui.examples.apps.chat.ChatProblem
+import dev.kpui.examples.apps.chat.ChatServer
+import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
+import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.dayLabel
 import dev.kpui.examples.apps.chat.listTime
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -614,6 +618,105 @@ class ChatTest {
         window.renderPng()
         assertFalse(fresh.keepingKey)
         assertTrue(window.shows("Chats"))
+    }
+
+    /** A server that lets nobody in before [open], and that this device has no account for. */
+    private class Door(private val inside: FakeChatBackend = FakeChatBackend(signedIn = false)) : ChatBackend by inside {
+        var open = false
+        var hasAccount = false
+        var back: (() -> Unit)? = null
+        var signedIn: (() -> Unit)? = null
+
+        override suspend fun signIn() = if (hasAccount) inside.signIn() else throw NoAccount()
+
+        override fun accountView(onBack: () -> Unit, onSignedIn: () -> Unit): View {
+            back = onBack
+            signedIn = onSignedIn
+            return AccountPage()
+        }
+
+        override suspend fun findServer(name: String): ChatServer =
+            if (open) ChatServer(name, "https://$name", password = true, browser = false) else throw ChatProblem("The server can't be reached")
+
+        override suspend fun signIn(server: ChatServer, username: String, password: String) =
+            if (password == "right") inside.signIn(server, username, password) else throw ChatProblem("The name or the password is wrong.")
+    }
+
+    private class AccountPage : View() {
+        override fun render(): Element = div { text("The account's page") }
+    }
+
+    @Test
+    fun anotherServerIsNamedAndAsksForAPassword() {
+        val door = Door()
+        val fresh = ChatModel(door)
+        val window = open { ChatView(fresh) }
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        assertTrue(window.shows("The server can't be reached"))
+        door.open = true
+        window.click("start-answer")
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        assertFalse(window.shows("can't be reached"))
+        assertTrue(window.shows("Sign in to chat.example"))
+        window.click("start-name")
+        window.window.textInput("anna")
+        window.click("start-password")
+        window.window.textInput("wrong")
+        window.click("start-go")
+        window.renderPng()
+        assertTrue(window.shows("The name or the password is wrong."))
+        // Giving up forgets the server and what went wrong there.
+        window.click("start-cancel")
+        window.renderPng()
+        assertNull(fresh.entryServer)
+        assertNull(fresh.entryProblem)
+        assertFalse(fresh.signedIn)
+    }
+
+    @Test
+    fun aDeviceWithoutAnAccountGetsOneFirst() {
+        val door = Door()
+        val fresh = ChatModel(door)
+        val window = open { ChatView(fresh) }
+        window.click("sign-in")
+        window.renderPng()
+        assertTrue(window.shows("The account's page"))
+        door.back!!()
+        window.renderPng()
+        assertTrue(window.shows("Write to the people"))
+        // An invite is for the account as well.
+        window.click("have-invite")
+        window.renderPng()
+        assertTrue(window.shows("The account's page"))
+        door.hasAccount = true
+        door.signedIn!!()
+        window.renderPng()
+        assertTrue(fresh.signedIn, "nobody has to press the button again")
+        assertFalse(window.shows("The account's page"))
+    }
+
+    @Test
+    fun theStartWaitsForTheSessionAndSaysWhyThereIsNone() {
+        val now = MutableStateFlow(ChatState(ready = false))
+        val server = object : ChatBackend by FakeChatBackend() {
+            override val state = now
+        }
+        val window = open { ChatView(ChatModel(server)) }
+        assertFalse(window.shows("Write to the people"), "somebody may be signed in")
+        now.value = ChatState(signedOutBecause = "example.org signed this device out.")
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("example.org signed this device out."))
+        now.value = ChatState(signedIn = true, server = "example.org")
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("No chats"))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.chat
 
+import dev.kpui.View
 import dev.kpui.examples.apps.Dates
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,8 +18,27 @@ interface ChatBackend {
     /** The clock and the calendar that say when a message was written. */
     val dates: Dates
 
-    /** Signs the user in; [ChatState.signedIn] says when that worked. */
+    /**
+     * Signs in with the kpui account of this device. Throws [NoAccount] when there is none, and
+     * [accountView] is where the user gets one. Like the other ways in it returns once
+     * [ChatState.signedIn] is set.
+     */
     suspend fun signIn()
+
+    /**
+     * The page to sign in to a kpui account, or to make one with an invite. It calls [onSignedIn]
+     * once there is one. `null` where no server stands behind the chats.
+     */
+    fun accountView(onBack: () -> Unit, onSignedIn: () -> Unit): View? = null
+
+    /** Looks for the chat server called [name], as people say it: `example.org`. */
+    suspend fun findServer(name: String): ChatServer
+
+    /** Signs in to [server] with a name and a password, where [ChatServer.password] says it takes one. */
+    suspend fun signIn(server: ChatServer, username: String, password: String)
+
+    /** Signs in on [server]'s own page in the browser, and returns when the user is done there. */
+    suspend fun signInWithBrowser(server: ChatServer)
 
     /** Ends the session. Nothing of the user stays on this device. */
     suspend fun signOut()
@@ -87,10 +107,12 @@ interface ChatBackend {
 
 /** Everything a [ChatBackend] knows, at one moment. */
 data class ChatState(
+    /** Whether it is known yet who is signed in: it takes a moment when the app starts. */
+    val ready: Boolean = true,
     /** Whether somebody is signed in; without, the rest says nothing. */
-    val signedIn: Boolean,
+    val signedIn: Boolean = false,
     /** The user as others see them. */
-    val me: Person,
+    val me: Person = Person("", 0f),
     /** The chats, the one written in last first. */
     val chats: List<Chat> = emptyList(),
     /** People who want to write to the user and wait for a yes. */
@@ -107,6 +129,24 @@ data class ChatState(
     val recoveryKey: List<String> = emptyList(),
     /** What the user's server is called. */
     val server: String = "",
+    /** The link that lets somebody new in, once; empty where the user has none to give. */
+    val inviteLink: String = "",
+    /** Whether chats from another messenger can be brought along. */
+    val bringsChats: Boolean = false,
+    /** Why the server ended the session, in words for the user, until they sign in again. */
+    val signedOutBecause: String? = null,
+)
+
+/** A chat server that [ChatBackend.findServer] found, and how one signs in there. */
+data class ChatServer(
+    /** As the user named it. */
+    val name: String,
+    /** Where it answers. */
+    val address: String,
+    /** Whether it takes a name and a password from the app. */
+    val password: Boolean,
+    /** Whether it signs people in on a page of its own, and the app can open that here. */
+    val browser: Boolean,
 )
 
 /** Another device the user is signed in on, and when that was last used, in words. */
@@ -124,4 +164,7 @@ class NewMessage(
 )
 
 /** Something the server or the network did not let happen. [message] tells the user, in plain words. */
-class ChatProblem(override val message: String, cause: Throwable? = null) : Exception(message, cause)
+open class ChatProblem(override val message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** [ChatBackend.signIn] was called on a device without a kpui account. */
+class NoAccount : ChatProblem("Sign in to your kpui account first.")

@@ -56,6 +56,8 @@ include(":examples:gallery")
 // The client of kpui-backend (its roadmap B4): contract, sync engine, account screens.
 include(":examples:backend-client")
 include(":examples:apps")
+// The chat's server side, apart so that only what talks to a server carries the Matrix library.
+include(":examples:messenger-matrix")
 include(":examples:desktop")
 include(":examples:native")
 // A Linux desktop shell as a prototype: a bar and a wallpaper on Wayland's layer shell.

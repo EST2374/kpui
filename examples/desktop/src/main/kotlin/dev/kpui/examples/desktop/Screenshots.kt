@@ -628,6 +628,14 @@ private fun appShots(shot: Shot) {
         model.open(ChatPage.Info)
     }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
+    phone("chat-phone-server", signedIn = false) { window, _ ->
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        window.window.textInput("anna")
+    }
     phone("chat-phone-key", signedIn = false) { _, model -> model.signIn() }
     phone("chat-phone-import") { window, model ->
         model.open(ChatPage.Import)

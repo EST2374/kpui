@@ -39,6 +39,8 @@ class ChatView(
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
     override fun render(): Element = surface(themes) {
+        // Asking the system for the session takes a moment at the start, too short for a sign.
+        if (!model.ready) return@surface
         if (!model.signedIn || model.keepingKey) {
             col(); child(start)
             return@surface
@@ -109,7 +111,7 @@ class ChatView(
             val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
             more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("Mark all as read", enabled = model.chats.any { it.unread > 0 }) { model.markAllRead() }
-                item("Bring old chats along") { model.open(ChatPage.Import) }
+                if (model.bringsChats) item("Bring old chats along") { model.open(ChatPage.Import) }
             }
         }
         div {

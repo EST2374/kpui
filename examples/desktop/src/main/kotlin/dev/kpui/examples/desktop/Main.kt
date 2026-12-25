@@ -114,7 +114,14 @@ fun main(args: Array<String>) {
 internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instance: ToolboxInstance? = null): DesktopWindow {
     return when (app) {
         "chat" -> run {
-            val model = dev.kpui.examples.apps.chat.ChatModel()
+            // The made-up chats, or with `--matrix` the user's own on a server. An app for people
+            // to write in it is only with encryption (MESSENGER-ROADMAP C4); until then nothing offers it.
+            val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel()
+            else dev.kpui.examples.apps.chat.ChatModel(
+                dev.kpui.examples.messenger.MatrixChats(SystemDates, backend(), dev.kpui.examples.messenger.LoopbackBrowser {
+                    java.awt.Desktop.getDesktop().browse(java.net.URI(it))
+                }),
+            )
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }
         "music" -> run {

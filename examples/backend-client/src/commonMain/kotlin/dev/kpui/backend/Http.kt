@@ -343,6 +343,15 @@ class BackendApi(
         transport.events("/api/v1/events", token) { name, _ -> if (name == "changed" || name == "spaces") onChanged() }
     }
 
+    /** `getChatConfig`: where this server's chat server is; `chat.unavailable` where it has none. */
+    suspend fun chatConfig(token: String): ChatConfig = ChatConfig.of(obj("GET", "/api/v1/chat/config", token = token))
+
+    /**
+     * `authorizeOidc`: this device's account agrees to a sign-in elsewhere. [query] is that of the
+     * address the other server sent the app to; the answer is where to go on, with the server's word.
+     */
+    suspend fun authorize(token: String, query: String): String = obj("GET", "/oidc/authorize?$query", token = token).need("redirect_to")
+
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     private companion object {

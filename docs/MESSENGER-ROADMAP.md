@@ -75,18 +75,18 @@ only the interface `ChatBackend`.
 
 - **SDK: [Trixnity](https://gitlab.com/trixnity/trixnity).** It is a Kotlin Multiplatform Matrix
   SDK, so the same code runs on the desktop, on the phone and in the browser. It
-  handles sync, encryption, verification, key backup and media. Pin the version in
-  `gradle/libs.versions.toml` at C2 and record the reason in the PR, as AGENTS.md asks for a new
-  dependency. Take its vodozemac driver, not the one for the deprecated libolm.
+  handles sync, encryption, verification, key backup and media. The version is pinned in
+  `gradle/libs.versions.toml` together with Ktor's, whose engine has to fit it. C2 needs only
+  `trixnity-clientserverapi-client`; the client with its store comes with C3. Take its vodozemac driver, not the one for the deprecated libolm.
   Looked up on 2026-12-23: 5.13.0 under the new group `de.connect2x.trixnity` (Apache 2.0) has the
   client, the vodozemac driver and an IndexedDB store for `wasmJs`, kpui's browser target. For
-  native desktops it has `linuxX64`, but no `linuxArm64`. Nothing has been built against it yet.
+  native desktops it has `linuxX64`, but no `linuxArm64`.
 - **It runs in the browser too** (asked for by the maintainer on 2026-12-23), from the same code.
   What goes into `chat/` and into the Matrix module's common code uses nothing of `java.*`, and
   each item is tried in a browser as well before it is done (C14 has what only the web needs).
 - **The dependency stays out of `examples/apps`.** `examples/apps` keeps the model, the view and
   the fake backend, and its tests keep running without a network. A new module,
-  `examples/messenger-matrix` (desktop, Android and `wasmJs`), implements
+  `examples/messenger-matrix` (desktop and Android; `wasmJs` with C14), implements
   `ChatBackend` with Trixnity. The desktop, Android and web examples choose it at start-up. No
   library module depends on it.
 - **The tests never need a server.** Everything about the model and the view is tested against
@@ -94,12 +94,6 @@ only the interface `ChatBackend`.
   (C11) in a separate Gradle task, which `verify` does not run.
 - **Nothing leaves the device except to the user's homeserver.** No analytics, no crash
   reporting to third parties, no Firebase. C8 and C10 hold to this.
-- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
-  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
-  first, so every message, member list and file stays on that server and erasure (GDPR
-  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
-  provider, so one account serves notes, files and chat. The app still works with any other
-  homeserver, federated or not (C2); only the project's own server starts without federation.
 - **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
   (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
   first, so every message, member list and file stays on that server and erasure (GDPR
@@ -163,13 +157,32 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 
 ### C2 · Signing in to a homeserver
 
-- A first screen asks for the homeserver (`matrix.org` style name, found through
-  `.well-known`) and signs in. Servers that use OIDC (Matrix 2.0, the Matrix Authentication
-  Service) open the browser and come back through a redirect: on Android an intent filter, on
-  the desktop a loopback port. Servers with a password login get a form.
-- The session survives a restart (K7 for the token). Signing out ends the session on the server
-  and deletes everything local.
-- Registration happens on the server's page, not in the app.
+Built on the desktop, in `examples/messenger-matrix`; the phone is left.
+
+- **With the kpui account**, which is the first button: no browser and no second password.
+  kpui-backend says where its homeserver is (`/api/v1/chat/config`), and the app walks through
+  that server's OpenID Connect sign-in itself. The account's token goes to the user's kpui server
+  and nowhere else, whatever address the homeserver names; the way back has to lead to the
+  homeserver. A device without an account shows the account's page first and then goes on by itself.
+- **At another server**, by its name (`example.org`, `@anna:example.org`), found through
+  `.well-known`: with a name and a password, or on the server's own page in the browser, which
+  comes back to a loopback port. That is `m.login.sso`, which servers with the Matrix
+  Authentication Service offer too. Only `https://` is taken, except on this machine.
+- The session is in the system's store for secrets (K7) and outlives a restart, also offline. One
+  that the server ended is forgotten, and the welcome says so. Signing out ends it on the server
+  when that can be reached, and removes everything local either way.
+- `MatrixChatsTest` has the servers in memory and checks who is asked what. `serverTest` does the
+  same with a real kpui-backend and a real Tuwunel; `ServerSignInTest` says how to start them.
+- On the desktop: `./gradlew :examples:desktop:run --args="--app=chat --matrix"`. Without
+  `--matrix` the chats are made up, and nothing on the screen offers it before C4.
+- Registration happens on the server's page, not in the app; with a kpui account by invite.
+- Left:
+  - Android: `ChatActivity` with the browser's way back as an intent filter (the module compiles
+    for it). It comes with C3, when there is something to see after signing in.
+  - Servers that offer nothing but OAuth 2.0 (Trixnity has the flow; Tuwunel as set up here can't
+    test it). Nothing has been tried against a public server.
+  - A homeserver at home with a certificate of its own, which the account accepts and this does not.
+  - Signing out another device asks for the password or the browser once more (with C10).
 - Check: sign in on the desktop and on the phone against C11's server and against a public one,
   restart, still signed in.
 
