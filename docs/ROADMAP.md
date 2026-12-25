@@ -3036,6 +3036,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
     `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
     with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
+  - [x] Surround with (Ctrl+Alt+T, the right click, the Code menu): `if`, loops, `try`, `using`,
+    `lock` and the like around the selected lines, or around the statement that begins at the
+    caret's line, in Kotlin, Java, C#, C and C++ (`SurroundWith`). Whole lines go in, as many
+    as it takes for the brackets to have their partners; Tab goes through the gaps. Not done:
+    a part of a line, and taking what surrounds away again. Pictures `surround-*`.
   - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
     for problems, completion, usages and renaming, also in a folder without a build file
     (`JdtlsTest`, skipped without it). Its newest builds need Java 25.

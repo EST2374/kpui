@@ -33,6 +33,7 @@ import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
@@ -763,6 +764,7 @@ class CodeView : View() {
             EditCommand.ToggleCase -> doc.toggleCase()
             EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
             EditCommand.Generate -> showGenerate()
+            EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
                 val (open, close) = tokenizer.blockComment ?: return
@@ -2592,6 +2594,7 @@ class CodeView : View() {
             if (!readOnly) {
                 separator()
                 if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
+                if (SurroundWith.of(tokenizer).isNotEmpty()) edits(EditCommand.SurroundWith, mnemonic = 's')
                 edits(EditCommand.Reformat, mnemonic = 'f')
                 if (tokenizer.lineComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
@@ -2604,6 +2607,31 @@ class CodeView : View() {
                 separator()
                 command(RunAtCaret, "Run ${place.name}") { run(place) }
             }
+        }
+    }
+
+    /**
+     * Opens the list of what can stand around the lines of the selection, or around the caret's
+     * line, as Ctrl+Alt+T does in IntelliJ: an `if`, a loop, a `try`. What is chosen is written
+     * around them, the lines go in by one step, and Tab goes from one gap to the next.
+     */
+    fun showSurroundWith() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val around = SurroundWith.of(tokenizer)
+        val lines = SurroundWith.lines(doc.rope, doc.primary.start, doc.primary.end, currentHighlighter())
+        if (around.isEmpty() || lines == null) {
+            note(if (around.isEmpty()) "Surround with knows Kotlin, Java, C#, C and C++" else "No code here to surround", doc.primary.head)
+            return
+        }
+        // What will be surrounded can be more than was selected.
+        doc.select(doc.rope.lineStart(lines.first), doc.rope.lineEnd(lines.last))
+        picker = Picker(spotAt(doc.rope.lineStart(lines.first)), "Surround with", around.map { it.name }, null, 0) { picked ->
+            val made = SurroundWith.surround(currentHighlighter(), lines, around[picked.first()], doc.indentUnit)
+            doc.replaceRanges(made.edits.map { it.start until it.end }, made.edits.map { it.text })
+            visit(made.stops, made.caret)
         }
     }
 
@@ -2643,12 +2671,16 @@ class CodeView : View() {
         val className = classAt(rope, start)?.name ?: "Name"
         val expansion = Templates.expand(template, indent, doc.indentUnit, Generate.lineBreakOf(rope), className)
         doc.replaceRanges(listOf(start until end), listOf(expansion.text))
-        val stops = expansion.stops.map { (start + it.first)..(start + it.last) }.toMutableList()
+        visit(expansion.stops.map { (start + it.first)..(start + it.last) }, start + expansion.end)
+    }
+
+    // Starts at the first of the [stops] of what was just written; without one the caret goes to its [end].
+    private fun visit(stops: List<IntRange>, end: Int) {
         if (stops.isEmpty()) {
             snippet = null
-            doc.setCaret(start + expansion.end)
+            document.setCaret(end)
         } else {
-            snippet = Snippet(stops, 0, start + expansion.end, doc.rope.length)
+            snippet = Snippet(stops.toMutableList(), 0, end, document.rope.length)
             selectStop(stops[0])
         }
         refresh(reveal = true)

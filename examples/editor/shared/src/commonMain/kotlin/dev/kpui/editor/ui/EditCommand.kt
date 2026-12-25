@@ -32,6 +32,9 @@ enum class EditCommand(
     /** Alt+Insert: what can be generated in the class at the caret, constructors and the like. */
     Generate,
 
+    /** Ctrl+Alt+T: an `if`, a loop, a `try` and the like around the lines of the selection. */
+    SurroundWith,
+
     /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
     OptimizeImports,
 

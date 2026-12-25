@@ -290,6 +290,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.LineComment -> "Comment with line comment"
             EditCommand.BlockComment -> "Comment with block comment"
             EditCommand.Generate -> "Generate…"
+            EditCommand.SurroundWith -> "Surround with…"
             EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
@@ -393,6 +394,7 @@ object IdeKeys {
             bind("primary-/", EditAction(EditCommand.LineComment))
             bind("primary-shift-/", EditAction(EditCommand.BlockComment))
             bind("alt-insert", EditAction(EditCommand.Generate))
+            bind("primary-alt-t", EditAction(EditCommand.SurroundWith))
             bind("primary-alt-o", EditAction(EditCommand.OptimizeImports))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))
             bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
