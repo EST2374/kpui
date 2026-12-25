@@ -1967,6 +1967,8 @@ class GalleryTest {
                 if (full) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
                 return sample.saveCopy(item, pixels)
             }
+
+            override suspend fun lacksRoom(item: MediaItem) = full
         })
         window.click("media-${model.media.first { !it.video }.id}")
         window.advance(0)
@@ -1980,6 +1982,7 @@ class GalleryTest {
         window.advance(0)
         window.advance(0)
         assertTrue(window.shows("The copy could not be saved."))
+        assertTrue(window.shows("too little"))
         assertEquals(editor, model.editor, "the changes stay open")
         full = false
         window.click("edit-save")
@@ -1987,6 +1990,26 @@ class GalleryTest {
         window.advance(0)
         assertNull(model.editor)
         assertEquals(1, sample.saved.size)
+    }
+
+    @Test
+    fun aCopyThatFailsForAnotherReasonDoesNotBlameTheStorage() {
+        val sample = editable()
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = error("the codec gave up")
+        })
+        window.click("media-${model.media.first { !it.video }.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        assertNotNull(model.editor).turn()
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertTrue(window.shows("The copy could not be saved."))
+        assertFalse(window.shows("too little"))
     }
 
     @Test
