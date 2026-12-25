@@ -13,14 +13,20 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect as Pixels
+import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -49,6 +55,8 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.IconPack
+import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -60,6 +68,7 @@ import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -69,6 +78,7 @@ import kotlin.concurrent.thread
  * it shows the installed apps over the user's wallpaper.
  */
 class LauncherActivity : Activity() {
+    private lateinit var catalog: AndroidAppCatalog
     private lateinit var model: LauncherModel
     private lateinit var widgets: AndroidWidgets
     private var wallpaper: WallpaperWatcher? = null
@@ -78,11 +88,11 @@ class LauncherActivity : Activity() {
     // it comes back, once; reading the list on every return would delay the home screen's first
     // frame (the wallpaper alone showed for a moment).
     private val packages = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
 
         // Any app's shortcuts, often its dynamic ones: the pins are read again only when they
         // may show, since most such changes are not about them.
@@ -90,7 +100,8 @@ class LauncherActivity : Activity() {
             if (hasWindowFocus()) model.refreshPins() else pinsChanged = true
         }
 
-        private fun changed() {
+        private fun changed(vararg names: String) {
+            names.forEach(catalog::forget)
             if (hasWindowFocus()) model.refresh() else packagesChanged = true
         }
     }
@@ -102,7 +113,7 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val catalog = AndroidAppCatalog(this)
+        catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this)
         lateinit var view: KpuiView
         model = LauncherModel(
@@ -241,7 +252,7 @@ class LauncherActivity : Activity() {
         super.onResume()
         inFront = true
         placeStatusBar()
-        if (packagesChanged) {
+        if (packagesChanged || catalog.isDated()) {
             packagesChanged = false
             pinsChanged = false
             model.refresh()
@@ -367,22 +378,83 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     private val jobs = JobApps(context, { listed }) { info -> info.loadIcon(context.packageManager).toImage(iconSide) }
 
-    override fun apps(): List<LauncherApp> = readApps().also { listed = it }
+    // Not the launcher itself: starting it from itself would do nothing. The one in another
+    // APK (the development build's beside the released app) is an app like any other.
+    private fun activities(): List<LauncherActivityInfo> =
+        launcherApps.getActivityList(null, user).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
 
-    private fun readApps(): List<LauncherApp> =
-        launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing. The one in another
-            // APK (the development build's beside the released app) is an app like any other.
-            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
-            .map { info ->
-                val id = info.componentName.flattenToString()
-                LauncherApp(
-                    id = id,
-                    label = info.label.toString(),
-                    hue = (id.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage(iconSide) },
-                )
-            }
+    override fun apps(): List<LauncherApp> {
+        val activities = activities()
+        val today = dayOfMonth()
+        if (today != day) {
+            day = today
+            pack?.let { icons.keys.removeAll(it.dated) }
+        }
+        openPack(activities)
+        return activities.map { info ->
+            val id = info.componentName.flattenToString()
+            LauncherApp(
+                id = id,
+                label = info.label.toString(),
+                hue = (id.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.picture(id) },
+            )
+        }.also { listed = it }
+    }
+
+    // The icon pack the settings name, and what was read of it: only what it has for the apps
+    // that are installed, so a new app has it read again.
+    private var packId: String? = null
+    private var pack: AndroidIconPack? = null
+    private var day = dayOfMonth()
+
+    private fun dayOfMonth() = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+
+    /** Whether some icon shows another day than today's. */
+    fun isDated(): Boolean = pack?.dated.orEmpty().isNotEmpty() && dayOfMonth() != day
+
+    private fun openPack(activities: List<LauncherActivityInfo>) {
+        val id = packId ?: return
+        val ids = activities.mapTo(HashSet()) { it.componentName.flattenToString() }
+        if (pack?.wanted?.containsAll(ids) != true) pack = AndroidIconPack.open(context, id, ids)
+    }
+
+    override fun iconPacks(): List<IconPack> = installedIconPacks(context, iconSide)
+
+    override fun useIconPack(id: String?) {
+        if (id == packId) return
+        packId = id
+        pack = null
+        icons.clear()
+    }
+
+    /** Has the icons of the package [name] drawn again: it was installed, updated or removed. */
+    fun forget(name: String) {
+        if (name == packId) {
+            pack = null
+            icons.clear()
+        }
+        icons.keys.removeAll { ComponentName.unflattenFromString(it)?.packageName == name }
+    }
+
+    private var shape = IconShape.System
+
+    override fun shapeIcons(shape: IconShape) {
+        if (shape == this.shape) return
+        this.shape = shape
+        icons.clear()
+    }
+
+    private fun LauncherActivityInfo.picture(id: String): Image {
+        val pack = pack ?: return getBadgedIcon(0).shaped()
+        return pack.iconOf(id, day)?.shaped()
+            ?: getBadgedIcon(0).let { pack.framed(id, it, iconSide) ?: it.shaped() }
+    }
+
+    private fun Drawable.shaped(): Image {
+        if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return toImage(iconSide)
+        return (this as? AdaptiveIconDrawable)?.cutTo(shape, iconSide) ?: toImage(iconSide)
+    }
 
     /**
      * Starts [app] out of its icon at [from]: the app's window grows from there, as it does from
@@ -654,10 +726,11 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
         )
-        val all = apps()
+        // Without the icons, which are not drawn before the launcher knows their shape.
+        val all = activities()
         return intents.mapNotNull { intent ->
             val pkg = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: return@mapNotNull null
-            all.firstOrNull { ComponentName.unflattenFromString(it.id)?.packageName == pkg }?.id
+            all.firstOrNull { it.componentName.packageName == pkg }?.componentName?.flattenToString()
         }.distinct()
     }
 }
@@ -668,6 +741,33 @@ internal fun Drawable.toImage(side: Int): Image {
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))
     return Image(side, side, bitmap)
+}
+
+/**
+ * The icon's two layers without the system's mask, cut to [shape]. The layers are half as wide
+ * again as what shows of them.
+ */
+@TargetApi(26)
+private fun AdaptiveIconDrawable.cutTo(shape: IconShape, side: Int): Image {
+    val whole = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(whole)
+    val outside = (side * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+    for (layer in listOfNotNull(background, foreground)) {
+        layer.setBounds(-outside, -outside, side + outside, side + outside)
+        layer.draw(canvas)
+    }
+    // Filled with the picture and not clipped to the path: a clip leaves the edge jagged.
+    val cut = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val corners = shape.corners(side.toFloat())
+    val path = Path().apply {
+        val (topLeft, topRight, bottomRight, bottomLeft) = corners
+        val radii = floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft)
+        addRoundRect(0f, 0f, side.toFloat(), side.toFloat(), radii, Path.Direction.CW)
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.shader = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    Canvas(cut).drawPath(path, paint)
+    return Image(side, side, cut)
 }
 
 /** The launcher's layout in the app's `SharedPreferences`, which outlive the process. */

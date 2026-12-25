@@ -123,6 +123,16 @@
         </intent>
         <!-- Shizuku: kpui Settings offers what needs a shell only where it is installed. -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Icon packs, for the launcher's choice of icons. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.ActivityStarter.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
     </queries>
 
     <!-- Android's own questions (a permission, the default SMS app, deleting a photo) and a toast

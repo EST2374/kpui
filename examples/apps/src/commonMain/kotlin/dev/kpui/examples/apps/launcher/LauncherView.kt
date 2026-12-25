@@ -109,6 +109,9 @@ private const val WIDGET_INSET = 14f
 /** How much of a home page's cell an icon of the usual size fills at most, from side to side. */
 private const val CELL_FILL = 0.72f
 
+/** How much of its share of the dock an icon fills at most. */
+private const val DOCK_FILL = 0.93f
+
 /** What stands above and below the pages' rows at most: the dots, the edit mode's bar, the dock and the space between. */
 private const val AROUND_ROWS = 236f
 
@@ -677,13 +680,13 @@ class LauncherView(
                 homeDots(ink)
                 if (model.editing) editBar(ink) else allApps(ink)
             }
-            dock(ink)
+            if (model.dockShown) dock(ink)
         } else {
             col(); py(if (compact) 12.px else 24.px)
             pager(pagesWidth(), ink)
             homeDots(ink)
             if (model.editing) editBar(ink) else allApps(ink)
-            dock(ink)
+            if (model.dockShown) dock(ink)
         }
         model.drag?.let { dropBar(it.source == DragSource.Drawer, it.canUninstall, it.over) }
         model.widgetDrag?.let { dropBar(fromDrawer = false, canUninstall = false, over = if (it.removing) DropSlot.Remove else null) }
@@ -937,7 +940,7 @@ class LauncherView(
         val onto = (slot as? DropSlot.Page)?.let { DropSlot.Folder(it.page, it.index) }
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
-        val side = if (slot is DropSlot.Page) pageIconSide(split) else homeIconSide()
+        val side = if (slot is DropSlot.Page) pageIconSide(split) else dockIconSide()
         when (content) {
             is HomeCell.App if slot is DropSlot.Page -> shifting(shownAt, content.app.id, slot.page, shownCell(slot.index, split), shownColumns) {
                 appIcon(content.app, source, label = model.settings.homeLabels, onto = onto, side = side)
@@ -1083,7 +1086,7 @@ class LauncherView(
     private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home, side: Px = iconSide(label)) = div {
         col(); itemsCenter(); gap(6.px)
         div {
-            size(side); rounded(18.px)
+            size(side); iconCorners(side)
             border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         }
         if (label) div { h(15.px) }
@@ -1344,8 +1347,8 @@ class LauncherView(
             cell(DropSlot.Dock(i), "dock-slot-$i", content, DragSource.Dock).flex1().selfStretch().relative()
         }
         // While dragging, the dock's free room takes an app at its end.
-        if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
-            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(homeIconSide())
+        if (drag != null && entries.size < model.settings.dockSize) {
+            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(dockIconSide())
         }
     }
 
@@ -1373,7 +1376,7 @@ class LauncherView(
     private fun ParentElement.dragged(drag: AppDrag) = div {
         val side = 64f
         absolute(); left((drag.at.x - side / 2).px); top((drag.at.y - side / 2).px)
-        opacity(0.95f); rounded((side * 0.3f).px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
+        opacity(0.95f); iconCorners(side.px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
         val folder = model.folders[drag.app.id]
         if (folder != null) folderGlyph(model.appsOf(folder), side.px) else appGlyph(drag.app, side.px)
     }
@@ -1858,6 +1861,7 @@ class LauncherView(
                 else -> item("Add to home", icon = menuIcon(HomeIcon)) { model.addToHome(app) }
             }
             when {
+                !model.dockShown -> {}
                 model.isInDock(app) -> item("Remove from dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
                 model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
                 else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
@@ -1920,7 +1924,7 @@ class LauncherView(
         val gap = side.value * 0.06f
         val mini = Px((side.value - 2f * inset - gap) / 2f)
         size(side); flexNone(); col(); gap(gap.px); p(inset.px)
-        rounded((side.value * 0.3f).px); bg(Color.White.withAlpha(0.28f))
+        iconCorners(side); bg(Color.White.withAlpha(0.28f))
         for (row in 0 until 2) div {
             row(); gap(gap.px)
             for (column in 0 until 2) {
@@ -2037,8 +2041,14 @@ class LauncherView(
         if (image != null) {
             img(image) { size(side); flexNone() }
         } else {
-            cover(app.label, app.hue, app.hue + 40f, side, radius = Px(side.value * 0.3f))
+            cover(app.label, app.hue, app.hue + 40f, side).iconCorners(side)
         }
+    }
+
+    /** The corners of an icon [side] wide, as the settings cut icons. */
+    private fun <S : Styled> S.iconCorners(side: Px): S {
+        val corners = model.settings.iconShape.corners(side.value)
+        return rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
     }
 
     private fun iconSide(label: Boolean): Px {
@@ -2053,10 +2063,21 @@ class LauncherView(
      * wide as the window would reach under.
      */
     private fun pagesWidth(): Float =
-        windowSize().width - SystemAppearance.safeArea.horizontal - if (landscape) LANDSCAPE_DOCK_WIDTH + 16f else 0f
+        windowSize().width - SystemAppearance.safeArea.horizontal - if (landscape && model.dockShown) LANDSCAPE_DOCK_WIDTH + 16f else 0f
 
     /**
-     * [iconSide] on the home pages and in the dock: smaller where the grid's columns are narrow,
+     * [homeIconSide] in the dock: smaller where it takes so many apps that they would touch. By
+     * how many it takes and not by how many are in it, so that no icon changes its size while
+     * one is dragged in.
+     */
+    private fun dockIconSide(): Px {
+        val length = if (landscape) windowSize().height + SystemAppearance.keyboardHeight - SystemAppearance.safeArea.vertical - 32f
+        else pagesWidth() - (if (compact) 32f else 56f) - 24f
+        return Px(kotlin.math.floor(minOf(homeIconSide().value, length / maxOf(model.settings.dockSize, 1) * DOCK_FILL)))
+    }
+
+    /**
+     * [iconSide] on the home pages: smaller where the grid's columns are narrow,
      * so that five icons beside each other keep the room between them that four have.
      */
     private fun homeIconSide(): Px {
@@ -2352,7 +2373,7 @@ class LauncherView(
         const val LANDSCAPE_MAX_HEIGHT = 520f
         const val LANDSCAPE_DOCK_WIDTH = 72f
         /** Wider than the dock ever gets, so that its slots count as one line of a grid. */
-        const val DOCK_LINE = LauncherModel.DOCK_SIZE + 1
+        const val DOCK_LINE = LauncherModel.MAX_DOCK_SIZE + 1
         const val BackIcon = "M15 5l-7 7 7 7"
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val DockIcon = "M6 3h12v18H6zM9 17h6"

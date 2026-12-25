@@ -25,7 +25,7 @@ workaround in the example that hides the gap.
 - [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
-- [ ] H11 Settings and icon packs · Depends on: H1, H5
+- [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps and folders in the drawer still open
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
@@ -443,13 +443,25 @@ What the maintainer noticed with the launcher as their home app, and what change
   gaps and folders in the drawer.
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
-  count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
-  the dock's number of apps and the icon's shape.
+  count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`.
   **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
   version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
   pages along: everything keeps its row and column, what lost its cell moves to the next free
   one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
   columns or six rows leave no room for them.
+  **Shape:** "Icon shape" is as on the phone, round, soft, square or a drop (`IconShape`), saved
+  as `set icon-shape`. On Android the launcher draws an adaptive icon's two layers itself and
+  cuts them, from Android 8 on; an app that still brings a plain picture, and the badged icon of
+  a work profile, stay as the phone shows them. Tiles and folders are cut the same way.
+  **Dock:** "Apps in the dock" is up to 5, 6 or 7, or off; saved as `set dock-size`. Its icons
+  shrink where so many would touch. What a smaller dock has no room for goes to the pages; a
+  hidden one keeps its apps for the day it comes back.
+  **Icon packs:** the packs made for ADW, Nova and most other launchers work: "Icon pack" lists
+  the installed ones, and `set icon-pack` keeps the choice. `IconPackFilter` reads a pack's
+  `appfilter.xml` and keeps only what is about installed apps; apps the pack does not know get
+  its frame (back, mask, cover, scale) or stay as they are, and a calendar shows the day. A pack
+  that is removed leaves the apps their own icons. Not read: icons that a pack draws anew every
+  minute (clocks), and picking another icon for one app.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a

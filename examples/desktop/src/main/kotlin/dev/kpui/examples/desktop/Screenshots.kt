@@ -304,6 +304,8 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
         window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 300f)
+        window.renderPng()
         window.window.click("search-engine")
         window.advance(600)
     }

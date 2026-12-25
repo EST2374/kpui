@@ -2315,9 +2315,11 @@ class LauncherTest {
         model.openSettings()
         host.renderPng()
         for (key in listOf("clock-shown", "icon-size-small", "badges-off", "search-top")) {
+            host.scrollSettingsTo(key)
             // The track around a choice belongs to it as far as the eye goes: 44 with it.
             assertTrue(window.boundsOf(key).height >= 38f, key)
         }
+        host.scrollSettingsTo("search-engine")
         assertTrue(window.boundsOf("search-engine").height >= 44f)
     }
 
@@ -2329,6 +2331,7 @@ class LauncherTest {
         host.renderPng()
         model.openSettings()
         host.renderPng()
+        host.scrollSettingsTo("drawer-custom")
         window.click("drawer-custom")
         host.renderPng()
         assertEquals(DrawerOrder.Custom, model.settings.drawerOrder)
