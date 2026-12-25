@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.chat
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,7 +56,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(4.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px)
+        row(); itemsCenter(); gap(4.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px); awayWhileTyping()
         if (compact) tool(AppIcons.Back, "Back", "back") { model.closeChat() }
         div {
             id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()

@@ -21,19 +21,19 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
     private val steps = JourneySteps()
 
     /** How far the map's buttons move up, out of the sheet's way. */
-    fun lift(width: Float, height: Float): Float = if (width >= DirectionsPanels.WIDE) 0f else shownSheet(height, journey.sheetOpen)
+    fun lift(width: Float, height: Float): Float = if (DirectionsPanels.beside(width, height)) 0f else shownSheet(height, journey.sheetOpen)
 
     fun Div.panels(width: Float, height: Float) {
-        val wide = width >= DirectionsPanels.WIDE
+        val wide = DirectionsPanels.beside(width, height)
         if (wide) {
-            model.cover(DirectionsPanels.PANEL_WIDTH + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
+            model.cover(DirectionsPanels.column(width) + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
         } else {
             model.cover(0f, CARD + 12f + if (journey.trouble != null) TROUBLE else 0f, shownSheet(height, journey.sheetOpen), DirectionsPanels.BUTTONS)
         }
         div {
             id("journey"); absolute(); left(12.px); top(12.px); col(); gap(8.px)
             if (wide) {
-                w(DirectionsPanels.PANEL_WIDTH.px); bottom(12.px)
+                w(DirectionsPanels.column(width).px); bottom(12.px)
             } else {
                 right(12.px)
             }

@@ -1,8 +1,10 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.settings.SettingsIcons
 import dev.kpui.examples.apps.settings.card
@@ -14,6 +16,11 @@ import dev.kpui.examples.apps.whatsNew
 
 /** The narrowest a settings row's choices get, the same in every row. */
 private const val CHOICES_WIDTH = 176f
+
+/** How wide the icon's shapes are drawn. */
+private const val SHAPE_SIDE = 26f
+
+private const val PhoneIcon = "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"
 
 /** The widest the settings' cards get: across a phone on its side a label would lose its choices. */
 private const val PAGE_WIDTH = 640f
@@ -28,6 +35,12 @@ enum class LauncherSettingsPage {
 
     /** Which app does what: kpui's or the phone's own. */
     Apps,
+
+    /** The icon packs that are installed. */
+    IconPacks,
+
+    /** The apps that the drawer leaves out. */
+    HiddenApps,
 }
 
 /**
@@ -66,6 +79,8 @@ internal class LauncherSettingsView(
                     topBar("Your apps", onBack = { model.closeChoices() })
                     appChoicesPage(model.choices, PAGE_WIDTH, glyph)
                 }
+                LauncherSettingsPage.IconPacks -> iconPacks()
+                LauncherSettingsPage.HiddenApps -> hiddenApps()
             }
         }
     }
@@ -106,6 +121,80 @@ internal class LauncherSettingsView(
         return if (kpui == 0) "Clock, camera, messages and more: keep yours or use kpui's" else "kpui does $kpui of $all, the rest is yours"
     }
 
+    /** The installed icon packs, one of them or none to pick. */
+    private fun Div.iconPacks() {
+        id("icon-packs")
+        topBar("Icon pack", onBack = { model.settingsNav.pop() })
+        div {
+            id("icon-packs-rows"); col(); flex1(); minH(0.px); overflowYScroll()
+            div {
+                col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pt(8.px); pb(24.px)
+                val packs = model.iconPacks.orEmpty()
+                // A pack that was removed gives no icons: the apps' own are what shows.
+                val chosen = packs.find { it.id == model.settings.iconPack }
+                card {
+                    packRow("none", "The apps' own icons", null, chosen == null) { model.changeSettings { it.copy(iconPack = null) } }
+                    for (pack in packs) packRow(pack.id, pack.label, pack, chosen == pack) { model.changeSettings { it.copy(iconPack = pack.id) } }
+                }
+                val palette = theme.palette
+                text(
+                    if (packs.isEmpty()) "No icon pack is installed. They are apps: look for “icon pack” where you get yours. Packs for Nova, ADW and most other launchers work here."
+                    else "Apps the pack has no icon for keep their own, in the pack's frame if it brings one.",
+                ) { size(13.px); color(palette.textMuted); mx(24.px); mt(12.px) }
+            }
+        }
+    }
+
+    private fun ParentElement.packRow(key: String, label: String, pack: IconPack?, chosen: Boolean, pick: () -> Unit) = div {
+        val palette = theme.palette
+        id("icon-pack-$key"); selected(chosen); label(label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(60.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { if (!chosen) pick() }
+        val icon = pack?.icon
+        if (icon != null) img(icon) { size(40.px); flexNone() }
+        else div {
+            size(40.px); flexNone(); row(); center(); rounded(12.px); bg(palette.track)
+            icon(PhoneIcon) { size(20.px); stroke(1.8f); color(palette.textMuted) }
+        }
+        text(label) { size(15.px); flex1(); minW(0.px) }
+        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
+    }
+
+    /** Every app, to pick the ones that the drawer leaves out. */
+    private fun Div.hiddenApps() {
+        id("hidden-apps")
+        topBar("Hidden apps", onBack = { model.settingsNav.pop() })
+        div {
+            id("hidden-apps-rows"); col(); flex1(); minH(0.px); overflowYScroll()
+            div {
+                col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
+                val palette = theme.palette
+                text("The app list and its search leave them out. The home screen keeps them.") {
+                    size(13.px); color(palette.textMuted); mx(24.px); mt(4.px); mb(12.px)
+                }
+                card { for (app in model.appsToHide) hiddenRow(app) }
+            }
+        }
+    }
+
+    private fun ParentElement.hiddenRow(app: LauncherApp) = div {
+        val palette = theme.palette
+        val hidden = app.id in model.settings.hiddenApps
+        id("hide-${app.id}"); role(Role.Checkbox); checked(hidden); label(app.label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { model.setHidden(app.id, !hidden) }
+        val icon = app.icon
+        if (icon != null) img(icon) { size(36.px); flexNone() } else cover(app.label, app.hue, app.hue + 40f, 36.px).rounded(10.px)
+        text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
+        div {
+            size(22.px); roundedFull(); flexNone(); row(); center()
+            if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
+            if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
+        }
+    }
+
     private fun ParentElement.clockRows() {
         val settings = model.settings
         settingRow("Clock widget") {
@@ -138,6 +227,18 @@ internal class LauncherSettingsView(
         settingRow("Icon size") {
             for (size in IconSize.entries) {
                 choice("icon-size-${size.name.lowercase()}", size.name, settings.iconSize == size) { model.changeSettings { it.copy(iconSize = size) } }
+            }
+        }
+        shapeRow()
+        model.iconPacks?.let { packs ->
+            val chosen = packs.find { it.id == settings.iconPack }
+            linkRow("icon-packs-open", "Icon pack", chosen?.label ?: "None: every app has its own icon") { model.openIconPacks() }
+        }
+        settingRow("Apps in the dock") {
+            for (size in LauncherSettings.DOCK_SIZES) {
+                choice("dock-size-$size", if (size == 0) "Off" else "$size", settings.dockSize == size, if (size == 0) "No dock" else "Up to $size") {
+                    model.changeSettings { it.copy(dockSize = size) }
+                }
             }
         }
         settingRow("Notification badges") {
@@ -179,6 +280,8 @@ internal class LauncherSettingsView(
                 model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
             }
         }
+        val hidden = model.hiddenCount
+        linkRow("hidden-apps-open", "Hidden apps", if (hidden == 0) "None" else "$hidden") { model.openHiddenApps() }
     }
 
     private fun ParentElement.screenRows() {
@@ -266,6 +369,43 @@ internal class LauncherSettingsView(
             }
         }
         add(chip)
+    }
+
+    /** The icon's shapes, each drawn as it is: their names would not fit beside each other. */
+    private fun ParentElement.shapeRow() = div {
+        val palette = theme.palette
+        val chosen = model.settings.iconShape
+        col(); gap(8.px); px(12.px); py(12.px); bg(palette.surface)
+        div {
+            row(); itemsCenter(); gap(12.px); px(4.px)
+            text("Icon shape") { size(15.px); flex1(); minW(0.px) }
+            text(chosen.title) { size(13.px); color(palette.textMuted); flexNone() }
+        }
+        div {
+            row(); gap(2.px); p(3.px); rounded(20.px); bg(palette.track)
+            for (shape in IconShape.entries) shapeChoice(shape, shape == chosen)
+        }
+    }
+
+    private fun ParentElement.shapeChoice(shape: IconShape, selected: Boolean) = div {
+        val palette = theme.palette
+        val ink = if (selected) palette.onAccent else palette.text
+        id("icon-shape-${shape.name.lowercase()}"); selected(selected); label(shape.title)
+        flex1(); minW(0.px); row(); center(); h(46.px); rounded(17.px); cursorPointer()
+        if (selected) bg(palette.accent) else active { opacity(0.6f) }
+        onClick { if (!selected) model.changeSettings { it.copy(iconShape = shape) } }
+        div {
+            val corners = shape.corners(SHAPE_SIDE)
+            size(SHAPE_SIDE.px); flexNone(); row(); center()
+            rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
+            // What the phone cuts is not known here: an outline with a phone in it.
+            if (shape == IconShape.System) {
+                border(1.6f.px, ink)
+                icon(PhoneIcon) { size(16.px); stroke(1.8f); color(ink) }
+            } else {
+                bg(ink)
+            }
+        }
     }
 
     /** What a setting above it still waits for; a tap goes to where Android asks for it. */

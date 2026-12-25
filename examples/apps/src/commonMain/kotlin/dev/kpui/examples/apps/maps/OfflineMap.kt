@@ -166,11 +166,13 @@ internal object RouteTiles {
     /**
      * The vector tiles that show [route] from all of it at once down to [deepest], the ones
      * missed most first: the levels above, then the walks and what lies around the stops, then
-     * the rides in between, which a long journey can go without. At most [most].
+     * the rides in between, which a long journey can go without. At most [most]. The same ones
+     * for a route that was kept ([SavedRoutes]), whose ways have fewer points: that its map is on
+     * the phone would else not be seen for a tile or two at the edge.
      */
     fun along(route: Itinerary, deepest: Int, most: Int = MOST): List<TileId> {
         val lines = route.legs.map { leg ->
-            leg.path.ifEmpty { listOf(leg.from.point) + leg.stops.map { it.point } + leg.to.point }
+            leg.path.thinned(SavedRoutes.THIN).ifEmpty { listOf(leg.from.point) + leg.stops.map { it.point } + leg.to.point }
         }
         val points = lines.flatten()
         if (points.isEmpty()) return emptyList()

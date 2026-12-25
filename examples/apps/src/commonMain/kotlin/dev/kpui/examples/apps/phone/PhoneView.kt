@@ -4,13 +4,22 @@ import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
@@ -42,6 +51,14 @@ private class Favourites(val contacts: List<Contact>)
 
 /** The height of each letter on the contact list's letter bar. */
 private const val LETTER_SLOT = 17f
+
+// Closer together the letters run into each other, and a finger finds none of them.
+private const val LEAST_LETTER_SLOT = 13f
+private const val LETTER_PAD = 6f
+
+/** The tabs at the foot, and the title and the search field above the list of contacts. */
+private const val TABS = 56f
+private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
@@ -89,6 +106,9 @@ class PhoneView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        // On a tablet the contacts stay beside the page of the one that is open.
+        val beside = listBeside()
+        if (!beside || model.editor != null || syncing) pageColumn()
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
@@ -105,6 +125,23 @@ class PhoneView(
             return@surface
         }
         val person = if (model.tab == PhoneTab.Contacts && model.showsContacts) model.openContact else null
+        if (beside) {
+            div {
+                row(); flex1(); minH(0.px)
+                listHalf {
+                    titleRow("Contacts")
+                    account?.note(this)
+                    contactList(model.contacts)
+                }
+                div {
+                    col(); flex1(); minW(0.px)
+                    if (person != null) { pageColumn(within = besideWidth()); contactPage(person) } else nothingOpen(AppIcons.Contacts, "Choose a contact.")
+                }
+            }
+            // As wide as under the other pages, so that it stays where it is.
+            if (!model.contactsOnly) div { col(); flexNone(); pageColumn(); tabBar() }
+            return@surface
+        }
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
         // A contact's page has its own top bar.
         val title = when {
@@ -113,17 +150,7 @@ class PhoneView(
             model.tab == PhoneTab.Recents -> "Recents"
             else -> "Contacts"
         }
-        if (title != null) {
-            div {
-                row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
-                text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
-                child(feedback)
-                if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
-                    roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
-                }
-            }
-        }
+        if (title != null) titleRow(title)
         if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
         div {
             col(); flex1(); minH(0.px)
@@ -136,6 +163,18 @@ class PhoneView(
         if (!model.contactsOnly) tabBar()
     }
 
+    private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
+
+    private fun ParentElement.titleRow(title: String) = div {
+        row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
+        text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
+        child(feedback)
+        if (model.tab == PhoneTab.Contacts && model.showsContacts) {
+            if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+            roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+        }
+    }
+
     private fun ParentElement.gate(content: Div.() -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content() } else accessGate(
         model.access,
         title = "Your contacts and calls",
@@ -145,7 +184,7 @@ class PhoneView(
         content = content,
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(56.px) }) {
+    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -164,9 +203,30 @@ class PhoneView(
     // The dial pad (T1)
     // -----------------------------------------------------------------------------------------
 
-    /** Suggestions, the number, the keys and the call button, from the top. */
+    /**
+     * Suggestions, the number, the keys and the call button, from the top. Held sideways the
+     * phone has no height for all of them: the keys go beside the rest then.
+     */
     private fun ParentElement.keypad(dial: DialModel) {
-        val palette = theme.palette
+        if (!heldSideways()) {
+            dialed(dial)
+            pad(dial, sideways = false)
+            callRow(dial)
+            return
+        }
+        div {
+            row(); flex1(); minH(0.px)
+            div {
+                col(); flex1(); minW(0.px)
+                dialed(dial)
+                callRow(dial)
+            }
+            pad(dial, sideways = true)
+        }
+    }
+
+    /** The contacts that go with the number so far, and the number. */
+    private fun ParentElement.dialed(dial: DialModel) {
         val suggestions = dial.suggestions
         div {
             col(); flex1(); minH(0.px)
@@ -178,17 +238,27 @@ class PhoneView(
             }
         }
         text(dial.shown) { h(64.px); px(20.px); flexNone(); size(30.px); textCenter(); ellipsis() }
+    }
+
+    private fun ParentElement.pad(dial: DialModel, sideways: Boolean) {
         div {
-            id("pad"); col(); gap(10.px); px(48.px); flexNone()
+            id("pad"); col()
+            // Sideways the keys share the height there is.
+            if (sideways) { flex1(); minW(0.px); justifyCenter(); gap(8.px); pl(8.px); pr(20.px); pb(8.px) } else { gap(10.px); px(48.px); flexNone() }
             // Wherever the finger is lifted on the pad, a hold ends.
             onMouseUp { dial.lift() }
             for (keys in padRows) {
                 div {
                     row(); gap(14.px)
-                    for (key in keys) padKey(key, dial)
+                    if (sideways) { flex1(); minH(0.px); maxH(56.px) }
+                    for (key in keys) padKey(key, dial, sideways)
                 }
             }
         }
+    }
+
+    private fun ParentElement.callRow(dial: DialModel) {
+        val palette = theme.palette
         // The call button in the middle, the backspace beside it once there is something to take
         // back: where the thumb is.
         div {
@@ -216,9 +286,9 @@ class PhoneView(
         }
     }
 
-    private fun ParentElement.padKey(key: Char, dial: DialModel) = div {
+    private fun ParentElement.padKey(key: Char, dial: DialModel, sideways: Boolean) = div {
         val palette = theme.palette
-        id("key-$key"); flex1(); h(56.px); col(); center(); cursorPointer()
+        id("key-$key"); flex1(); if (!sideways) h(56.px); col(); center(); cursorPointer()
         drop(palette.surface, 16f); active { opacity(0.6f) }
         onMouseDown { event ->
             // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
@@ -296,7 +366,10 @@ class PhoneView(
                 }
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
-            if (letters.size > 1) letterBar(letters, letterRows)
+            // Nor where the page is too low for all letters, on a phone held sideways.
+            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val slot = minOf(LETTER_SLOT, room / letters.size)
+            if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot)
         }
     }
 
@@ -304,7 +377,7 @@ class PhoneView(
      * The letters down the right edge, as the phone's own contacts have them: a tap or a drag
      * along them scrolls the list to that letter, and the letter under the finger shows large.
      */
-    private fun ParentElement.letterBar(letters: List<Char>, rows: List<Int>) = div {
+    private fun ParentElement.letterBar(letters: List<Char>, rows: List<Int>, slotHeight: Float) = div {
         val palette = theme.palette
         w(28.px); flexNone(); col(); justifyCenter(); itemsCenter()
         val held = heldLetter
@@ -316,12 +389,12 @@ class PhoneView(
             }
         }
         div {
-            id("letter-bar"); col(); itemsCenter(); py(6.px); w(28.px); cursorPointer()
+            id("letter-bar"); col(); itemsCenter(); py(LETTER_PAD.px); w(28.px); cursorPointer()
             if (held != null) drop(palette.surface, 14f)
             // The letter under the finger, from its height on the bar: the bar has one slot each.
             fun pick(event: MouseEvent) {
                 val b = event.bounds
-                val slot = ((event.position.y - b.y - 6f) / (b.height - 12f) * letters.size).toInt()
+                val slot = ((event.position.y - b.y - LETTER_PAD) / (b.height - 2 * LETTER_PAD) * letters.size).toInt()
                     .coerceIn(0, letters.size - 1)
                 if (heldLetter != letters[slot]) {
                     heldLetter = letters[slot]
@@ -334,7 +407,7 @@ class PhoneView(
             onPressCancel { heldLetter = null }
             for (letter in letters) {
                 text(letter.toString()) {
-                    h(LETTER_SLOT.px); size(11.px); weight(FontWeight.Medium)
+                    h(slotHeight.px); size(11.px); weight(FontWeight.Medium)
                     color(if (letter == held) palette.accent else palette.textMuted)
                 }
             }
@@ -344,8 +417,9 @@ class PhoneView(
     private fun Div.contactRow(contact: Contact, contacts: ContactsModel) {
         val palette = theme.palette
         id("contact-${contact.id}"); row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
+        if (contact.id == model.contactId && listBeside()) bg(openRow())
         active { bg(palette.surfacePressed) }
-        onClick { model.open(contact) }
+        onClick { copied = null; model.open(contact) }
         portrait(contact, 44.px)
         val first = contact.numbers.firstOrNull()
         div {
@@ -416,7 +490,7 @@ class PhoneView(
             onBack { copied = null; model.closeContact() }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
+                if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
                 div { flex1() }
                 roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }

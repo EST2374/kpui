@@ -28,13 +28,17 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
             div {
                 row(); itemsCenter(); gap(4.px)
+                // From a route's details the card is a step down, not a place looked up.
+                val parked = model.directions.parked
+                if (followed == null && parked) backButton("route-return", "Back to the route", open) { model.closePlace() }
                 if (followed != null) wayTitle(followed, open) else div {
                     col(); flex1(); minW(0.px)
                     // The card came up at a tap elsewhere: a screen reader says what it is, and the time after "Refresh".
                     liveRegion()
                     text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
-                    val asked = if (departures.askedAt > 0L && departures.stop == place) "Departures, as of ${departures.clockTime(departures.askedAt)}" else "Departures"
-                    text(asked) { size(12.px); color(palette.textMuted) }
+                    val from = departures.from?.takeIf { departures.stop == place }?.let { " from ${model.directions.momentOf(it)}" }.orEmpty()
+                    val asked = if (departures.askedAt > 0L && departures.stop == place) "Departures$from, as of ${departures.clockTime(departures.askedAt)}" else "Departures$from"
+                    text(asked) { size(12.px); ellipsis(); color(palette.textMuted) }
                 }
                 if (open) {
                     div {
@@ -49,7 +53,8 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
                             onClick { departures.refresh() }
                         }
                     }
-                    placeClose(model)
+                    if (followed == null) placeStar(model, place)
+                    if (!parked) placeClose(model)
                 }
             }
         }
@@ -63,19 +68,22 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         }
     }
 
+    private fun Div.backButton(key: String, name: String, open: Boolean, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); size(36.px); ml((-8).px); flexNone(); row(); center(); roundedFull()
+        role(Role.Button); label(name)
+        if (open) {
+            cursorPointer()
+            active { bg(palette.surfacePressed) }
+            onClick { onTap() }
+        }
+        icon(AppIcons.Back) { size(20.px); stroke(1.8f); color(palette.text) }
+    }
+
     // The line in the stop's place, with the way back to the list before it.
     private fun Div.wayTitle(followed: Departure, open: Boolean) {
         val palette = theme.palette
-        div {
-            id("way-back"); size(36.px); ml((-8).px); flexNone(); row(); center(); roundedFull()
-            role(Role.Button); label("Back to the departures")
-            if (open) {
-                cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { departures.unfollow() }
-            }
-            icon(AppIcons.Back) { size(20.px); stroke(1.8f); color(palette.text) }
-        }
+        backButton("way-back", "Back to the departures", open) { departures.unfollow() }
         div {
             col(); flex1(); minW(0.px); gap(2.px); liveRegion()
             div {

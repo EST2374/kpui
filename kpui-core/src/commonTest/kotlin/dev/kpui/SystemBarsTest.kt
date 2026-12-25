@@ -394,4 +394,18 @@ class SystemBarsTest {
         scene.quad(Rect(0f, 0f, 40f, 40f), Corners.Zero, linearGradient(90f, Color.Black, Color.White))
         assertEquals(rgb(0x808080), scene.colorAt(20f, 20f))
     }
+
+    @Test
+    fun thePagesBesideTheOneShownStayOutOfTheBarsAtTheSides() {
+        // A phone held sideways: the camera at the left, the buttons at the right.
+        SystemAppearance.safeArea = Edges(20f, 30f, 0f, 10f)
+        val (window, _) = window {
+            root { pager(3, 1, {}, block = { flex1() }) { index -> text("P$index") } }
+        }
+        val scene = window.redraw()
+        assertTrue(window.shows("P1"))
+        val clip = scene.ops.filterIsInstance<DrawOp.PushClip>().minBy { it.bounds.width }.bounds
+        assertEquals(10f, clip.left)
+        assertEquals(170f, clip.right)
+    }
 }

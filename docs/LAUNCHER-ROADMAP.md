@@ -22,10 +22,10 @@ workaround in the example that hides the gap.
 - [x] H5 Home pages with an icon grid (ahead of I4)
 - [x] H6 Drag and drop (ahead of K1)
 - [x] H7 Folders · Depends on: H6
-- [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
+- [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
 - [x] H9 Notification badges
 - [x] H10 Search beyond apps
-- [ ] H11 Settings and icon packs · Depends on: H1, H5
+- [x] H11 Settings and icon packs · Depends on: H1, H5 · gaps in the drawer still open
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
@@ -310,7 +310,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   cells under it take no app, and apps that make room skip them. Saved as a `widgets clock:page:row`
   line; a layout from before puts it on the first page with two free rows. The settings choose
   its alignment (left or centred) and size.
-- **Done, but for resizing.** Android's own widgets: the edit bar's "Widgets" opens a picker
+- **Done.** Android's own widgets: the edit bar's "Widgets" opens a picker
   over `getInstalledProviders()` (icon, app, size in cells). A pick binds the widget with
   `bindAppWidgetIdIfAllowed`, else the system's `ACTION_APPWIDGET_BIND` dialog asks the user,
   then the widget's configuration activity runs if it has one; a "no" anywhere frees the id.
@@ -325,7 +325,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   weather and now-playing samples. Five cases in `LauncherTest`. Checked on the Pixel 8
   emulator: the bind dialog (cancelled), Clock's "Digital" with its configuration, Chrome's
   search bar, dragging, removing (the host's widget count drops), a tap that opens Chrome, a
-  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing.
+  swipe that starts on a widget, the drawer over it, and a restart.
 - **Narrow widgets (2026-12-18, the maintainer's wish for the small weather widget).** A widget
   that asks for fewer columns (`targetCellWidth`) takes only those: a 2×2 stands left, in the
   middle or right, where it is dragged, with apps in the cells beside it. Saved as
@@ -342,6 +342,13 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   widget still blocks: widgets do not push each other. `aClockOverAppsMovesThemAside` and
   `aWidgetWhereAPageIsFullOfAppsLandsNowhere` in `LauncherTest`, screenshot
   `launcher-widget-shove`.
+- **Resizing (2026-12-25).** In the edit mode a widget has a handle in the middle of each side.
+  Pulled, the side follows in whole cells, with a tick for each, and the apps and widgets it
+  meets make room as for a dragged one, while the finger is still down; where the page has no
+  room it stops before. The app decides which sides move and how small the widget gets
+  (`resizeMode`, `minResizeWidth` and `minResizeHeight`), and hears of its size once it has
+  settled. The clock keeps its rows: its size is a setting. Saved as before, by rows and
+  columns. Three cases in `LauncherTest`, screenshot `launcher-widget-resize`.
 - **"Remove page" asks first (2026-12-18).** The same question as for an app or a widget, with
   how many apps and widgets go with the page (`launcher-remove-page`).
 - **The dock stands apart (2026-12-18).** An app may be in the dock and on a page or in a
@@ -440,16 +447,37 @@ What the maintainer noticed with the launcher as their home app, and what change
   which a long press and a drag move an app about the drawer's pages (resting at the side turns
   them) and the other apps make room; a bar at the top carries it onto the home screen instead.
   New apps come at the end; the search ranks as before. Saved as a `drawer` line of ids. Not yet:
-  gaps and folders in the drawer.
+  gaps in the drawer.
+  **Folders in the drawer**, in the user's order only: an app dropped onto another's icon makes
+  one, as on a page, and beside the icon the apps make room after a rest. The drawer's folders
+  are its own (`drawer-folder` lines), so an app may be in one there and in one on the home
+  screen; an older launcher shows their apps at the end. A dragged folder can be removed, which
+  puts its apps where it stood; the search looks into folders.
+  **Hidden apps**, "All apps" > "Hidden apps", lists every app to pick from; the
+  drawer and its search leave the picked ones out, and what the home screen has of them stays.
+  A hidden app leaves its place in the user's order and its folder in the drawer. Saved as
+  `set hidden-apps` with the ids.
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
-  count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
-  the dock's number of apps and the icon's shape.
+  count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`.
   **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
   version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
   pages along: everything keeps its row and column, what lost its cell moves to the next free
   one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
   columns or six rows leave no room for them.
+  **Shape:** "Icon shape" is as on the phone, round, soft, square or a drop (`IconShape`), saved
+  as `set icon-shape`. On Android the launcher draws an adaptive icon's two layers itself and
+  cuts them, from Android 8 on; an app that still brings a plain picture, and the badged icon of
+  a work profile, stay as the phone shows them. Tiles and folders are cut the same way.
+  **Dock:** "Apps in the dock" is up to 5, 6 or 7, or off; saved as `set dock-size`. Its icons
+  shrink where so many would touch. What a smaller dock has no room for goes to the pages; a
+  hidden one keeps its apps for the day it comes back.
+  **Icon packs:** the packs made for ADW, Nova and most other launchers work: "Icon pack" lists
+  the installed ones, and `set icon-pack` keeps the choice. `IconPackFilter` reads a pack's
+  `appfilter.xml` and keeps only what is about installed apps; apps the pack does not know get
+  its frame (back, mask, cover, scale) or stay as they are, and a calendar shows the day. A pack
+  that is removed leaves the apps their own icons. Not read: icons that a pack draws anew every
+  minute (clocks), and picking another icon for one app.
   **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
   whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
   bar, more. A choice between two or three words stays in its row; what is more than that is a

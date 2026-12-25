@@ -304,6 +304,8 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
         window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 300f)
+        window.renderPng()
         window.window.click("search-engine")
         window.advance(600)
     }
@@ -314,6 +316,13 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.window.scroll(195f, 500f, 0f, 2000f)
         window.advance(100)
+    }
+    // The apps that the drawer leaves out, two of them picked.
+    launcher("launcher-hidden-apps") { window, model ->
+        model.setHidden("sample.browser", true)
+        model.setHidden("sample.files", true)
+        model.openHiddenApps()
+        window.advance(600)
     }
     // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
@@ -386,6 +395,22 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
         window.advance(600)
     }
+    // The same widget pulled by its handle a row further down, over an app, which makes room.
+    launcher("launcher-widget-resize", layout = narrow.replace(" sample.camera sample.music", " - sample.music").replace(" sample.terminal", " -")) { window, model ->
+        model.startEditing()
+        window.advance(600)
+        window.renderPng()
+        val handle = window.window.boundsOf("resize-bottom-sample-SmallWeather-1")
+        val row = window.window.boundsOf("widget-sample-SmallWeather-1").height / 2
+        val x = handle.x + handle.width / 2
+        val y = handle.y + handle.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        window.window.mouseMove(x, y + row)
+        window.renderPng()
+        window.advance(400)
+    }
     launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
         model.startEditing()
         window.advance(600)
@@ -431,8 +456,9 @@ private fun launcherShots(shot: Shot) {
         window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
         val first = window.window.boundsOf("drawer-cell-0-sample.browser")
-        window.window.touchMove(0, first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f, window.timeNanos / 1_000_000)
+        window.window.touchMove(0, first.x + 6f, first.y + first.height / 2, window.timeNanos / 1_000_000)
         window.renderPng()
+        window.advance(350)
     }
     launcher("launcher-folder-onto") { window, _ ->
         liftMaps(window)
@@ -454,6 +480,16 @@ private fun launcherShots(shot: Shot) {
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail folder:1\n" +
         "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    // Folders in the drawer, in the user's order.
+    val drawerFolders = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "set drawer-order custom\ndrawer sample.mail drawer-folder:1 sample.maps drawer-folder:2\n" +
+        "drawer-folder drawer-folder:1 n:Day%20to%20day sample.calendar sample.weather sample.clock\n" +
+        "drawer-folder drawer-folder:2 n:Tools sample.calculator sample.terminal sample.files sample.recorder sample.translate\n"
+    launcher("launcher-drawer-folders", layout = drawerFolders) { window, model ->
+        model.badges = mapOf("sample.calendar" to 2, "sample.weather" to 1)
+        model.openDrawer()
+        window.advance(600)
+    }
     launcher("launcher-folder-many", layout = withManyApps) { window, model ->
         model.openFolder("folder:1")
         window.renderPng()
@@ -2127,6 +2163,43 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.results?.firstOrNull()?.let(model::choose)
     }
+    // The places saved as home, work and by a name: in the search, and one of them being saved.
+    fun savePlaces(model: dev.kpui.examples.apps.maps.MapsModel) {
+        val town = dev.kpui.examples.apps.maps.SampleTown.places.associateBy { it.name }
+        model.savedPlaces.save(town.getValue("Lighthouse"), dev.kpui.examples.apps.maps.PlaceTag.Other, "Grandma")
+        model.savedPlaces.save(town.getValue("Central Station"), dev.kpui.examples.apps.maps.PlaceTag.Work)
+        model.savedPlaces.save(town.getValue("Harbour"), dev.kpui.examples.apps.maps.PlaceTag.Home)
+        model.choose(town.getValue("Canvas Museum"))
+    }
+    maps("maps-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.openSearch()
+    }
+    maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
+        savePlaces(model)
+        model.closePlace()
+        model.show(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Flexbox Market" }, 13.5f)
+        model.closePlace()
+    }
+    maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
+        savePlaces(model)
+        window.advance(400)
+        window.renderFrame()
+        window.click("place-star")
+        window.advance(0)
+        window.click("place-tag-home")
+    }
+    maps("maps-route-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.choose(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" })
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.directionsTo(null)
+    }
     maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
         model.locate()
         window.advance(0)
@@ -2251,6 +2324,18 @@ private fun appShots(shot: Shot) {
         model.savedRoutes.remove(model.savedRoutes.list[1].id)
         model.directions.start()
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    // What leaves the stop where one changes, from the time the route is there.
+    maps("maps-route-stop", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        val ride = model.directions.options[0].rides.first()
+        model.directions.showStop(ride.to, ride.end)
+        // The server is asked a second after the route at the earliest.
+        repeat(3) {
+            window.advance(500)
+            window.renderFrame()
+        }
     }
     val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
     maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->

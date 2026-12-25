@@ -33,6 +33,10 @@ fun movedLayout(text: String?, installed: (String) -> Boolean): MovedLayout? {
         folders = layout.folders.map { folder -> folder.copy(apps = folder.apps.filterNot(::isPin).map(::name)) },
         launches = layout.launches.filterKeys { !isPin(it) }.mapKeys { name(it.key) },
         drawer = layout.drawer.map(::name),
+        drawerFolders = layout.drawerFolders.map { folder -> folder.copy(apps = folder.apps.map(::name)) },
+        settings = layout.settings.mapValues { (key, value) ->
+            if (key == LauncherSettings.HIDDEN_APPS) value.split(',').joinToString(",", transform = ::name) else value
+        },
         kids = layout.kids.copy(apps = layout.kids.apps.map(::name)),
     )
     val widgets = layout.widgets.orEmpty().keys.count { it != LauncherModel.CLOCK }
