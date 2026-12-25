@@ -3,7 +3,8 @@ package dev.kpui.editor.model
 /**
  * A project's folders as the IDE's tree shows them (stage E2): which folders are unfolded, what
  * each one holds once it was listed, and the rows that show, in order. A folder is listed
- * through [fs] the first time it is unfolded and kept; [reload] lists it again.
+ * through [fs] the first time it is unfolded and kept; [reload] lists it again. What version
+ * control and file managers keep for themselves ([hidden]) is left out.
  */
 class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
     /** A row of the tree: an [entry], how deep it is under the root, and whether it is unfolded. */
@@ -20,7 +21,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
     var onFolderChange: ((folder: String) -> Unit)? = null
 
     private suspend fun list(folder: String) {
-        listed[folder] = fs.list(folder)
+        listed[folder] = fs.list(folder).filter { it.name !in hidden }
         if (folder !in watches) fs.watch(folder) { onFolderChange?.invoke(folder) }?.let { watches[folder] = it }
     }
 
@@ -119,6 +120,14 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         }
         add(root, 0)
         rows = out
+    }
+
+    companion object {
+        /**
+         * Nobody edits these, and a slip in `.git` can cost the project's history. It is a file
+         * in a second working tree of a repository.
+         */
+        val hidden = setOf(".git", ".hg", ".svn", ".DS_Store", "Thumbs.db")
     }
 }
 

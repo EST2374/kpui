@@ -68,6 +68,23 @@ class WorkspaceTest {
     }
 
     @Test
+    fun whatGitKeepsForItselfIsNoPartOfTheTree() = runTest {
+        fs.contents["/p/.git/HEAD"] = "ref: refs/heads/main\n"
+        fs.contents["/p/.gitignore"] = "build\n"
+        // A submodule has a file of that name.
+        fs.contents["/p/src/lib/.git"] = "gitdir: ../../.git/modules/lib\n"
+        fs.contents["/p/src/lib/Lib.kt"] = ""
+        val tree = ProjectTree(fs, "/p")
+        tree.load()
+        assertEquals("src .gitignore build.gradle.kts README.md", tree.shown())
+        tree.reveal("/p/src/lib/Lib.kt")
+        assertEquals("src/   lib/     Lib.kt   main   test .gitignore build.gradle.kts README.md", tree.shown())
+        // One that is opened by its path is only not in the tree.
+        tree.reveal("/p/.git/HEAD")
+        assertEquals(-1, tree.indexOf("/p/.git/HEAD"))
+    }
+
+    @Test
     fun aFolderIsListedOnceAndKeepsWhatIsUnfoldedInsideIt() = runTest {
         val tree = ProjectTree(fs, "/p")
         tree.load()
