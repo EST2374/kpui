@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a keyed `list` keeps its place when items come or go above it in the same frame as it
+  is scrolled. It used to land as many items off as there were new ones, so a chat that reads its
+  older messages while a finger or a fling moves it jumped.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
