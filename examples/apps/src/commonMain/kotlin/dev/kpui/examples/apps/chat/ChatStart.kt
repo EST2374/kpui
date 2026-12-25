@@ -35,7 +35,8 @@ internal class StartView(private val model: ChatModel) : View() {
         id("welcome"); col(); flex1(); minH(0.px); overflowYScroll(); px(24.px); py(24.px)
         div { flex1(); minH(200.px); col(); center(); bubbles() }
         text("Write to the people you know") { size(28.px); weight(FontWeight.Medium); lineHeight(1.2f); role(Role.Heading) }
-        text("Messages are locked on your device before they leave it. The server passes them on and can't read them. No phone number needed.") {
+        val locked = "Messages are locked on your device before they leave it. The server passes them on and can't read them."
+        text((if (model.encrypts) locked else "Messages are not locked yet: whoever runs the server could read them.") + " No phone number needed.") {
             size(15.px); lineHeight(1.45f); color(theme.palette.textMuted); mt(12.px); mb(24.px)
         }
         // A dialog says itself what went wrong in it.

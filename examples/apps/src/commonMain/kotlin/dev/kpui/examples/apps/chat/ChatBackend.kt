@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface ChatBackend {
     val state: StateFlow<ChatState>
 
+    /** Whether messages are encrypted before they leave the device. While they are not, the app doesn't say so. */
+    val encrypts: Boolean get() = true
+
     /** The clock and the calendar that say when a message was written. */
     val dates: Dates
 
@@ -70,10 +73,20 @@ interface ChatBackend {
      */
     fun markRead(chatId: String, tellOthers: Boolean)
 
+    /**
+     * Brings the messages before the first one of the chat into [state], as many as fill a screen
+     * or two, as long as [Chat.older] says that there are some. The app asks before the user
+     * reaches the first one, so also when they open a chat of which little is here.
+     */
+    suspend fun loadOlder(chatId: String) = Unit
+
     /** Tells the chat that the user is writing in it, or stopped. */
     fun setTyping(chatId: String, typing: Boolean)
 
     suspend fun setMuted(chatId: String, muted: Boolean)
+
+    /** Who on the server is called [query], or has that address; people outside of [ChatState.people] too. */
+    suspend fun findPeople(query: String): List<Person> = emptyList()
 
     /** The id of the chat with [person], a new one if there is none yet. */
     suspend fun chatWith(person: Person): String
@@ -84,10 +97,10 @@ interface ChatBackend {
     /** Leaves a group or a chat of two; it is no longer in [ChatState.chats]. */
     suspend fun leave(chatId: String)
 
-    /** Lets [person], one of [ChatState.invites], write to the user. */
-    suspend fun accept(person: Person)
+    /** Says yes to one of [ChatState.invites], and returns the id of its chat. */
+    suspend fun accept(invite: Invite): String
 
-    suspend fun decline(person: Person)
+    suspend fun decline(invite: Invite)
 
     /** Asks [person], one of [ChatState.contacts], to come here too. */
     suspend fun invite(person: Person)
@@ -115,8 +128,8 @@ data class ChatState(
     val me: Person = Person("", 0f),
     /** The chats, the one written in last first. */
     val chats: List<Chat> = emptyList(),
-    /** People who want to write to the user and wait for a yes. */
-    val invites: List<Person> = emptyList(),
+    /** Who wants to write to the user, or have them in a group, and waits for a yes. */
+    val invites: List<Invite> = emptyList(),
     /** Everyone the user can write to. */
     val people: List<Person> = emptyList(),
     /** The user's contacts who are not here yet. */
@@ -133,6 +146,12 @@ data class ChatState(
     val inviteLink: String = "",
     /** Whether chats from another messenger can be brought along. */
     val bringsChats: Boolean = false,
+    /** Whether [chats] is what the server has: at first it has to be asked, and meanwhile there may be none here. */
+    val chatsKnown: Boolean = true,
+    /** Whether the server can't be reached at the moment. It is tried again until it can. */
+    val offline: Boolean = false,
+    /** Whether pictures, voice messages and polls can be sent, besides words. */
+    val sendsMore: Boolean = true,
     /** Why the server ended the session, in words for the user, until they sign in again. */
     val signedOutBecause: String? = null,
 )

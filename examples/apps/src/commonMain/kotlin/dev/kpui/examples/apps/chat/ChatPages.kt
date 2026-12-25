@@ -18,7 +18,10 @@ internal class PeopleView(private val model: ChatModel) : View() {
         topBar("People")
         div {
             row(); px(12.px); pb(10.px); flexNone()
-            searchField(query, placeholder = "Name or @address", field = { includeComposition() }, style = { flex1(); minW(0.px) }) { query = it }
+            searchField(query, placeholder = "Name or @address", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
+                query = it
+                model.lookFor(it)
+            }
         }
         div {
             id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
@@ -55,7 +58,17 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); h(44.px); onClick { model.invite(person) } }
                 }
             }
-            if (here.isEmpty() && contacts.isEmpty()) {
+            val found = model.found
+            if (found.isNotEmpty()) section("On your server")
+            for (person in found) {
+                personRow(person, person.address) {
+                    id("found-${person.address}"); cursorPointer(); role(Role.Button); focusable()
+                    hover { bg(theme.palette.text.withAlpha(0.04f)) }
+                    active { bg(theme.palette.text.withAlpha(0.08f)) }
+                    onClick { model.write(person) }
+                }
+            }
+            if (here.isEmpty() && contacts.isEmpty() && found.isEmpty()) {
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
                     val whoElse = if (model.inviteLink.isEmpty()) "" else " Whoever isn't here yet can come with an invite link."
@@ -279,6 +292,7 @@ internal class PageView(private val model: ChatModel) : View() {
                         switch(on, style = { id("switch"); label("Notifications") }) { model.setMuted(chat.id, !it) }
                     }
                     when {
+                        !chat.private -> settingRow(ChatIcons.Server, "Not private", chat.readers.replace("this chat", "it"), "private")
                         person == null -> settingRow(AppIcons.Lock, "Private", chat.readers.replace("this chat", "it"), "private")
                         person.address in model.checked -> settingRow(AppIcons.Lock, "Private", "Checked in person", "private")
                         else -> settingRow(AppIcons.Lock, "Private", "Make sure it is really ${person.firstName}", "private", onClick = { comparing = person }) { forth() }
@@ -369,10 +383,11 @@ internal class PageView(private val model: ChatModel) : View() {
     }
 
     private fun Div.server() {
-        lead("Your messages go through this server and wait there until everyone has them. It can't read them.")
+        val private = model.encrypts && model.chats.all { it.private }
+        lead("Your messages go through this server and wait there until everyone has them." + if (private) " It can't read them." else "")
         sheetOfRows {
             settingRow(ChatIcons.Server, model.server, "You are ${model.me.address} there", "server-name")
-            settingRow(AppIcons.Lock, "What it knows", "Who writes with whom, and when. Not what.", "server-knows")
+            settingRow(AppIcons.Lock, "What it knows", if (private) "Who writes with whom, and when. Not what." else "Who writes with whom, when, and in chats that are not private also what.", "server-knows")
         }
     }
 

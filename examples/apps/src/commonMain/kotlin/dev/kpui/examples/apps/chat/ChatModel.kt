@@ -38,6 +38,7 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
 
     private fun take() {
         held = backend.state.value
+        opened?.let(::markNew)
         // What comes into the open chat is read there.
         val open = selected ?: return
         if (open.unread > 0) {
@@ -144,17 +145,62 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         if (id != selectedId) {
             stopComposing()
             // What came while the chat was closed is marked in it, until it is left again.
-            newSince = if (chat.unread in 1..chat.messages.size) chat.messages[chat.messages.size - chat.unread].id to chat.unread else null
+            newSince = null
+            opened = chat.last?.takeIf { chat.unread > 0 }?.let { Opened(id, it.id, chat.unread) }
         }
         selectedId = id
         take()
     }
 
+    /** The chat that was opened with [unread] new messages, the last of them [last]. */
+    private class Opened(val chatId: String, val last: String, val unread: Int)
+
+    // Until the first new message is found: of many, it may still have to come from the server.
+    private var opened: Opened? = null
+
+    private fun markNew(it: Opened) {
+        val messages = chats.firstOrNull { chat -> chat.id == it.chatId }?.messages ?: return
+        val first = messages.indexOfFirst { message -> message.id == it.last } - it.unread + 1
+        if (first < 0) return
+        newSince = messages[first].id to it.unread
+        opened = null
+    }
+
     /** Back to the list on a phone. */
     fun closeChat() {
         stopComposing()
+        opened = null
         newSince = null
+        // What still waits for the server is not needed any more.
+        selectedId?.let { loadingOlder.remove(it) }?.cancel()
         selectedId = null
+    }
+
+    // The chats whose older messages are on their way.
+    private val loadingOlder = HashMap<String, Job>()
+
+    /** Gets the messages before the first one that is here, if there are any. The view asks ahead of the user. */
+    fun loadOlder(chatId: String) {
+        if (chatId in loadingOlder || chats.firstOrNull { it.id == chatId }?.older != true) return
+        // Not at once: the view asks while it is laid out.
+        val job = commandScope().launch(start = CoroutineStart.LAZY) {
+            var wait = OLDER_AGAIN
+            while (true) {
+                try {
+                    backend.loadOlder(chatId)
+                    break
+                } catch (_: ChatProblem) {
+                    // The top of the chat says that they are missing; that is enough.
+                    delay(wait)
+                    wait = minOf(wait * 2, OLDER_AGAIN_AT_MOST)
+                }
+                if (chatId != shown?.id) break
+            }
+            loadingOlder -= chatId
+            take()
+        }
+        loadingOlder[chatId] = job
+        job.start()
     }
 
     private fun stopComposing() {
@@ -185,7 +231,15 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     fun setDraft(chatId: String, text: String) {
         drafts = drafts + (chatId to text)
         tellTyping(if (text.isEmpty()) null else chatId)
+        // Whoever stops in the middle of a sentence is not writing any more.
+        pause?.cancel()
+        pause = if (typingIn == null) null else launch {
+            delay(PAUSE_MILLIS)
+            tellTyping(null)
+        }
     }
+
+    private var pause: Job? = null
 
     // The chat whose people were told that the user is writing.
     private var typingIn: String? = null
@@ -263,6 +317,7 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
 
     private fun post(chatId: String, message: NewMessage) {
         if (chats.none { it.id == chatId }) return
+        opened = null
         newSince = null
         tellTyping(null)
         // A wide window shows the newest chat before one is picked; writing there picks it.
@@ -403,8 +458,20 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     // Chats and people
     // -----------------------------------------------------------------------------------------
 
-    /** People who want to write to the user and wait for a yes. */
-    val invites: List<Person> get() = held.invites
+    /** Who wants to write to the user, or have them in a group, and waits for a yes. */
+    val invites: List<Invite> get() = held.invites
+
+    /** Whether [chats] is what the server has, or still on its way. */
+    val chatsKnown: Boolean get() = held.chatsKnown
+
+    /** Whether the server can't be reached at the moment. */
+    val offline: Boolean get() = held.offline
+
+    /** Whether a server only ever sees messages that it can't read. */
+    val encrypts: Boolean get() = backend.encrypts
+
+    /** Whether pictures, voice messages and polls can be sent, besides words. */
+    val sendsMore: Boolean get() = held.sendsMore
 
     /** The contacts who got an invitation from here. */
     var invited by state(emptySet<String>())
@@ -413,16 +480,38 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     /** The people whose device the user compared emoji with. */
     val checked: Set<String> get() = held.checked
 
-    /** Lets [person] in: their chat stands on top of the list. */
-    fun accept(person: Person) = ask { backend.accept(person) }
+    /** Says yes: the chat stands on top of the list. */
+    fun accept(invite: Invite) = ask { backend.accept(invite) }
 
-    fun decline(person: Person) = ask {
-        backend.decline(person)
-        say("${person.name} can't write to you")
+    fun decline(invite: Invite) = ask {
+        backend.decline(invite)
+        say(if (invite.group == null) "${invite.from.name} can't write to you" else "You are not in ${invite.group}")
     }
 
     /** Everyone already here, by name, that [query] finds. */
     fun peopleHere(query: String): List<Person> = held.people.filter { it.found(query) }
+
+    /** Who else on the server [lookFor] found. */
+    var found by state(emptyList<Person>())
+        private set
+    private var looking: Job? = null
+
+    /** Asks the server for people called [query], once the user stops typing. */
+    fun lookFor(query: String) {
+        looking?.cancel()
+        found = emptyList()
+        if (query.trim().length < LEAST_TO_LOOK_FOR) return
+        looking = launch {
+            delay(LOOK_MILLIS)
+            val people = try {
+                backend.findPeople(query.trim())
+            } catch (_: ChatProblem) {
+                // Those who are known already are there all the same.
+                return@launch
+            }
+            found = people.filter { one -> one.address != me.address && held.people.none { it.address == one.address } }
+        }
+    }
 
     /** The contacts who are not here yet, that [query] finds. */
     fun contacts(query: String): List<Person> = held.contacts.filter { it.found(query) }
@@ -661,5 +750,16 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         const val PLAY_STEP = 100L
         const val IMPORT_STEP = 40L
         const val SAID_MILLIS = 4_000L
+
+        /** How long the others see that the user is writing after the last key. */
+        const val PAUSE_MILLIS = 6_000L
+
+        /** How long typing rests before the server is asked who that is, and how much there has to be. */
+        const val LOOK_MILLIS = 300L
+        const val LEAST_TO_LOOK_FOR = 2
+
+        /** How long to wait after older messages did not come. */
+        const val OLDER_AGAIN = 2_000L
+        const val OLDER_AGAIN_AT_MOST = 30_000L
     }
 }
