@@ -258,6 +258,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 if (names.isNotEmpty() || streets.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, streets, palette)
             }
             if (tiles != null && !moving && model.canOpenStops) stopsOnMap(model, camera, size.width, size.height, tiles.names(camera, wide, high))
+            savedOnMap(model, camera, size.width, size.height)
             model.place?.let { marker(camera, it, accent) }
         }
         // The scale moves out from under the directions' column or sheet, or the journey's.
@@ -445,8 +446,12 @@ internal class MapSurface(val model: MapsModel) : View() {
                 model.closeSearch()
                 model.directions.collapse()
                 if (model.journey.active) model.journey.lower()
-                // On a stop it asks what leaves there, unless it was to put the search away.
-                if (!searched) model.tapStop(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+                // On a saved place it opens that, on a stop it asks what leaves there, unless it was to put the search away.
+                if (!searched) {
+                    val x = focusX(event.position, event.bounds)
+                    val y = focusY(event.position, event.bounds)
+                    model.tapSaved(x, y) || model.tapStop(x, y)
+                }
             }
         }
         onLongPress(::pin)
@@ -969,7 +974,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     }
 
     private companion object {
-        const val CARD_HEIGHT = 144f
+        const val CARD_HEIGHT = MapsModel.PLACE_CARD
 
         // How wide the search bar is where the map has room beside it.
         const val SEARCH_WIDTH = 456f

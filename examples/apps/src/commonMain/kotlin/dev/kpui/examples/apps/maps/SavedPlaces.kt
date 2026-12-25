@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import kotlin.math.abs
 
 /** What a place was saved as: the two most people have one of, or anything else, by a name of its own. */
 enum class PlaceTag(val label: String) {
@@ -142,6 +143,35 @@ internal fun Div.savedPlaceRow(saved: SavedPlace, here: GeoPoint?) {
 /** The same for a screen reader. */
 internal fun SavedPlace.spoken(here: GeoPoint?): String =
     listOfNotNull(title, detail.ifEmpty { null }, place.awayFrom(here)?.let { "$it away" }).joinToString(", ")
+
+/**
+ * The saved places on the map, placed from the box's middle: their signs on small round plates.
+ * They take no press of their own, so that a finger that lands on one still moves the map: the
+ * tap is [MapsModel.tapSaved]'s, and a screen reader's is given to it here.
+ */
+internal fun Div.savedOnMap(model: MapsModel, camera: MapCamera, width: Float, height: Float) {
+    val palette = theme.palette
+    for (saved in model.savedOnMap) {
+        val x = camera.screenX(saved.place.point)
+        val y = camera.screenY(saved.place.point)
+        // The one whose card is open has the marker.
+        if (abs(x) > width / 2f + PLATE || abs(y) > height / 2f + PLATE || model.place?.let(saved::isAt) == true) continue
+        div {
+            id("saved-sign-${saved.place.key}"); absolute(); left((x - PLATE / 2f).px); top((y - PLATE / 2f).px); size(PLATE.px); row(); center()
+            roundedFull(); bg(palette.surface); border(1.5f.px, palette.accent); shadowMd(); label(saved.title)
+            if (model.canOpenSaved) {
+                role(Role.Button)
+                onAccessibilityAction(AccessibilityAction.Default) { model.openSaved(saved) }
+            } else {
+                role(Role.Image)
+            }
+            icon(saved.tag.icon) { size(16.px); stroke(2f); color(palette.accent) }
+        }
+    }
+}
+
+// How wide the plate of a saved place's sign is.
+private const val PLATE = 28f
 
 /** The star on the card of [place], which saves it or says that it is saved; the card is dragged by [drag]. */
 internal fun Div.placeStar(model: MapsModel, place: MapPlace, drag: SheetDrag) = div {

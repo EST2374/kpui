@@ -2250,10 +2250,11 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   saves it as home, as work or by a name of its own, a point pressed on the map too. The saved
   places come first wherever one is chosen, in the search and for both ends of a route, and are
   found by the name they were given and by their own; the way home is "Directions" and one tap.
-  A new home leaves the old one among the others. They are in the app's settings
-  (`SavedPlaces`) and are sent to nobody until a route is asked for. Three cases in `MapsTest`,
-  one in `RoutesTest`, screenshots `maps-saved-places`, `maps-save-place-dark` and
-  `maps-route-saved-places`. Left: showing them on the map; the look at it on the S24.
+  A new home leaves the old one among the others. On the map each has its sign, from a town's
+  size on, and a tap on it opens its card. They are in the app's settings
+  (`SavedPlaces`) and are sent to nobody until a route is asked for. Four cases in `MapsTest`,
+  one in `RoutesTest`, screenshots `maps-saved-places`, `maps-saved-on-map`,
+  `maps-save-place-dark` and `maps-route-saved-places`. Left: the look at it on the S24.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name
