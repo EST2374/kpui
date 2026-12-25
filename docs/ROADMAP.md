@@ -3187,7 +3187,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     folded one opens when the mouse rests on it, and what was let go is asked about first.
     Nothing is replaced on the way. In the phone's own folders it rests on
     `DocumentsContract.moveDocument`, which was not tried on a phone. Pictures `move-*`.
-    Not done: several at once, and the tree does not scroll by itself at its edges.
+    Not done: the tree does not scroll by itself at its edges.
+  - [x] Several files and folders at once (`TreeChoice`): Ctrl and Shift with a click, Shift with
+    the arrows, Home and End, Ctrl+A. The mouse pulls all of them, "Move…", "Delete…" and "Copy
+    path" are about all of them with one question, and Enter opens the files among them. What is
+    in a folder that is chosen as well goes with the folder. A name that two of them have, or
+    that is taken where they go, is said before anything moves; where the disk refuses one, the
+    question goes on about it and the rest. Packages and imports change once for all. Pictures
+    `tree-several-*`. Not done: a finger chooses one, so on a phone it is one at a time.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the

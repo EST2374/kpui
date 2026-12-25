@@ -235,17 +235,20 @@ class MovedCode private constructor(
             else -> true
         }
 
-        /** What the way of [from] to [to] means for the [files] of the project, which are given as they were before it. */
-        fun of(files: List<CodeFile>, from: String, to: String): MovedCode {
+        /** What [moves], each from a path to another, mean for the [files] of the project, which are given as they were before them. */
+        fun of(files: List<CodeFile>, moves: List<Pair<String, String>>): MovedCode {
+            fun moveOf(path: String): Pair<String, String>? = moves.firstOrNull { (from, _) -> path == from || PathText.isInside(path, from) }
+            fun after(path: String): String? = moveOf(path)?.let { (from, to) -> PathText.moved(path, from, to) }
             val jvm = files.filter { ImportLanguage.of(PathText.name(it.path)).let { l -> l == ImportLanguage.Kotlin || l == ImportLanguage.Java } }
             val c = files.filter { f -> ImportLanguage.of(PathText.name(f.path)).let { it == ImportLanguage.C || it == ImportLanguage.Cpp } }
             val before = jvm.associate { it.path to Imports.ownerOf(it.rope, languageOf(it.path)).orEmpty() }
+            val stays = before.filterKeys { moveOf(it) == null }
             val packages = HashMap<String, Places>()
             for (file in jvm) {
                 val was = before.getValue(file.path)
-                val now = PathText.moved(file.path, from, to)
+                val move = moveOf(file.path)
                 val isScript = file.path.endsWith(".kts")
-                packages[file.path] = Places(was, if (now == null || isScript) was else packageAt(file, was, now, from, before) ?: was)
+                packages[file.path] = Places(was, if (move == null || isScript) was else packageAt(file, was, after(file.path)!!, move.first, stays) ?: was)
             }
             // Only the packages that something leaves or comes to: what is in the others does not matter.
             val touched = packages.values.filter { it.before != it.after }.flatMapTo(HashSet()) { listOf(it.before, it.after) }
@@ -260,21 +263,21 @@ class MovedCode private constructor(
                     if (name.isInternal) d.modules?.add(moduleOf(file.path)) else d.modules = null
                 }
             }
-            val moved = files.mapNotNull { file -> PathText.moved(file.path, from, to)?.let { file.path to it } }.toMap(HashMap())
-            moved[from] = to
+            val moved = files.mapNotNull { file -> after(file.path)?.let { file.path to it } }.toMap(HashMap())
+            moved.putAll(moves)
             // The folders on the way as well: one that headers are named from can have moved itself.
             for (file in c) {
                 var folder = PathText.parent(file.path)
-                while (folder != null && PathText.isInside(folder, from)) {
-                    moved[folder] = PathText.moved(folder, from, to)!!
+                while (folder != null) {
+                    moved[folder] = after(folder) ?: break
                     folder = PathText.parent(folder)
                 }
             }
             return MovedCode(moved, packages, declared, c.mapTo(HashSet()) { it.path })
         }
 
-        // The package that a file is in at [now]; null where its folder does not say one, and it keeps its own.
-        private fun packageAt(file: CodeFile, was: String, now: String, from: String, before: Map<String, String>): String? {
+        // The package that a file is in at [now], beside those that [stays] has; null where its folder does not say one, and it keeps its own.
+        private fun packageAt(file: CodeFile, was: String, now: String, from: String, stays: Map<String, String>): String? {
             val old = partsOf(PathText.parent(file.path).orEmpty())
             val new = partsOf(PathText.parent(now).orEmpty())
             if (old == new) return was
@@ -289,7 +292,7 @@ class MovedCode private constructor(
             if (root.size >= top.size && root.subList(0, top.size) == top && file.path != from) return was
             // What is there already knows best: not every project has a folder for each part.
             val folder = PathText.parent(now)
-            val there = before.entries.filter { (path, _) -> PathText.parent(path) == folder && !path.endsWith(".kts") && path != from && !PathText.isInside(path, from) }
+            val there = stays.entries.filter { (path, _) -> PathText.parent(path) == folder && !path.endsWith(".kts") }
             if (there.isNotEmpty()) return there.groupingBy { it.value }.eachCount().maxBy { it.value }.key
             val below = when {
                 new.size >= root.size && new.subList(0, root.size) == root && names.isNotEmpty() -> new.drop(root.size)

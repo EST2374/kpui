@@ -121,14 +121,14 @@ class FileMoverTest {
         window.press("$src/Util.kt")
         window.key("f6")
         val mover = assertNotNull(ide.mover)
-        assertEquals("$src/Util.kt", mover.moving)
+        assertEquals(listOf("$src/Util.kt"), mover.moving)
         // Every folder but the one it is in.
         assertEquals(listOf("docs", "kpui", "src/ui", "src/ui/widgets"), mover.folders().map { it.file.relative }.sorted())
         window.type("widg")
         assertEquals(listOf("src/ui/widgets"), mover.folders().map { it.file.relative })
         window.key(Keys.Enter)
         val now = "$src/ui/widgets/Util.kt"
-        assertNull(mover.moving, "${mover.refused}")
+        assertEquals(emptyList(), mover.moving, "${mover.refused}")
         assertTrue(now in fs.contents && "$src/Util.kt" !in fs.contents)
         assertEquals(listOf(now), ide.files.paths)
         assertTrue(ide.activeEditor!!.isModified, "what was not saved went along")
@@ -152,7 +152,7 @@ class FileMoverTest {
         assertEquals("lib/look", mover.newFolder)
         window.press("newFolder")
         assertTrue("$root/lib/look/ui/widgets/Button.kt" in fs.contents, "${mover.refused} ${fs.contents.keys}")
-        assertNull(mover.moving)
+        assertEquals(emptyList(), mover.moving)
         assertEquals("$root/lib/look/ui", ide.selected)
     }
 
@@ -167,11 +167,11 @@ class FileMoverTest {
         window.key(Keys.Enter)
         val mover = ide.mover!!
         assertTrue("already there" in mover.refused.orEmpty(), "${mover.refused}")
-        assertEquals("$src/App.kt", mover.moving)
+        assertEquals(listOf("$src/App.kt"), mover.moving)
         assertEquals("another", fs.contents["$root/docs/App.kt"])
         assertTrue("$src/App.kt" in fs.contents)
         window.key(Keys.Escape)
-        assertNull(mover.moving)
+        assertEquals(emptyList(), mover.moving)
     }
 
     @Test
@@ -184,12 +184,12 @@ class FileMoverTest {
         assertTrue(window.carries("$src/App.kt"))
         window.letGo(docs)
         val mover = assertNotNull(ide.mover)
-        assertEquals("$src/App.kt" to "$root/docs", mover.moving to mover.into)
+        assertEquals(listOf("$src/App.kt") to "$root/docs", mover.moving to mover.into)
         assertTrue(window.shows("Move App.kt?") && window.shows("It will go to docs."))
         assertTrue("$src/App.kt" in fs.contents, "nothing before the answer")
         window.key(Keys.Enter)
         assertTrue("$root/docs/App.kt" in fs.contents)
-        assertNull(mover.moving)
+        assertEquals(emptyList(), mover.moving)
         assertFalse(window.carries("$root/docs/App.kt"))
     }
 
@@ -206,7 +206,7 @@ class FileMoverTest {
         val free = Point(guide.x, 560f)
         window.pull("$src/ui", free)
         window.letGo(free)
-        assertEquals("$src/ui" to root, ide.mover!!.moving to ide.mover!!.into)
+        assertEquals(listOf("$src/ui") to root, ide.mover!!.moving to ide.mover!!.into)
         assertTrue(window.shows("It will go to kpui itself."))
         window.press("moveConfirm")
         assertTrue("$root/ui/Colors.kt" in fs.contents)
@@ -223,7 +223,7 @@ class FileMoverTest {
         for ((path, to) in listOf("$src/App.kt" to window.rowAt("$src/Util.kt"), "$src/ui" to window.rowAt("$src/ui/widgets"), "$src/App.kt" to Point(700f, 300f))) {
             window.pull(path, to)
             window.letGo(to)
-            assertNull(ide.mover?.moving, "$path to $to")
+            assertEquals(emptyList(), ide.mover?.moving.orEmpty(), "$path to $to")
         }
         val docs = window.rowAt("$root/docs")
         window.pull("$src/App.kt", docs)
@@ -231,7 +231,7 @@ class FileMoverTest {
         window.key(Keys.Escape)
         assertFalse(window.carries("$src/App.kt"))
         window.letGo(docs)
-        assertNull(ide.mover?.moving)
+        assertEquals(emptyList(), ide.mover?.moving.orEmpty())
     }
 
     @Test

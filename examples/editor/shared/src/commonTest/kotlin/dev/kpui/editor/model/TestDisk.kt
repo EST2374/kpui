@@ -15,6 +15,9 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
     /** Makes every write fail, as a disk that is full or read-only does. */
     var failWrites = false
 
+    /** Files that stay where they are, as those of another user do. */
+    val stuck = HashSet<String>()
+
     private fun below(path: String): String = if (path.endsWith('/')) path else "$path/"
 
     private fun isThere(path: String): Boolean {
@@ -89,6 +92,7 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
 
     override suspend fun rename(from: String, to: String) {
         if (failWrites) error("Cannot rename $from: the disk is read-only")
+        if (from in stuck) error("Cannot rename $from: permission denied")
         if (!exists(from)) error("Cannot rename $from: it is not there")
         if (exists(to)) error("Cannot rename $from: $to is already there")
         val text = contents.remove(from)
@@ -108,6 +112,7 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
 
     override suspend fun delete(path: String) {
         if (failWrites) error("Cannot delete $path: the disk is read-only")
+        if (path in stuck) error("Cannot delete $path: permission denied")
         if (!exists(path)) error("Cannot delete $path: it is not there")
         deleted += path
         val parent = PathText.parent(path)

@@ -182,8 +182,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var onSettingsChange: ((EditorSettings) -> Unit)? = null
 
     /** The path selected in the tree, or `null`. */
-    var selected: String? by state(null)
-        private set
+    var selected: String?
+        get() = choice.front
+        private set(value) = choice.only(value)
+
+    /** Everything selected in the tree, from the top: [selected], and what Ctrl or Shift chose with it. */
+    val selection: List<String> get() = choice.paths
+
+    private val choice = TreeChoice { rows.map { it.entry.path } }
+    private val treeScroll = ScrollHandle()
 
     /**
      * What changed in the project since the last commit: it colours the names in the tree and
@@ -1225,8 +1232,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** What the prompt for a name asks for, or `null` while it is closed. */
     val filePrompt: FilePrompt? get() = naming?.kind
 
-    /** The file or folder that the question before deleting is about, or `null` without one. */
-    var deleting: String? by state(null)
+    /** The files and folders that the question before deleting is about; none without one. */
+    var deleting: List<String> by state(emptyList())
         private set
     private var deleteProblem: String? by state(null)
     private var treeMenuAt: Point? by state(null)
@@ -1235,6 +1242,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // What is selected, where it can be renamed or deleted: something in the project, not a
     // file that was opened from elsewhere, and not the project's own folder.
     private fun changeable(): String? = selected?.takeIf { fs.managesFiles && PathText.isInside(it, root) }
+
+    // Everything selected that can be moved or deleted.
+    private fun changeables(): List<String> = if (!fs.managesFiles) emptyList() else choice.whole.filter { PathText.isInside(it, root) }
+
+    // How a question names what it is about.
+    private fun called(paths: List<String>): String {
+        paths.singleOrNull()?.let { return PathText.name(it) }
+        val folders = paths.count { tree.entryAt(it)?.isDirectory == true }
+        return if (folders == 0) count(paths.size, "file") else if (folders == paths.size) count(folders, "folder") else "${paths.size} files and folders"
+    }
 
     // The folder that something new goes into: the one selected, or the one of the file selected.
     private fun folderForNew(): String {
@@ -1264,7 +1281,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Asks for a new name for what is selected in the tree, as Shift+F6 there does. */
     fun openRenameFile() {
-        val at = changeable() ?: return
+        val at = changeable()?.takeIf { !choice.isSeveral } ?: return
         ask(FilePrompt.Rename, at, PathText.name(at))
     }
 
@@ -1272,35 +1289,50 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var mover: FileMover? by state(null)
         private set
 
-    private fun mover(): FileMover = mover ?: FileMover(index) { rootName }.also {
+    private fun mover(): FileMover = mover ?: FileMover(index, { rootName }, ::called).also {
         it.list = {
             if (indexStale) {
                 index.scan()
                 indexStale = false
             }
         }
-        it.hasCode = ::hasCode
-        it.move = { path, folder, make ->
+        it.hasCode = { paths -> paths.any(::hasCode) }
+        it.move = { paths, folder, make ->
+            if (paths.size > 1) refuseTwice(paths, folder, make)
             if (make) fs.createFolder(folder)
-            rename(path, PathText.child(folder, PathText.name(path)), code = it.follows)
+            val moved = rename(paths.map { path -> path to PathText.child(folder, PathText.name(path)) }, code = it.follows)
+            choice.all(moved)
         }
         mover = it
     }
 
+    // Before the first of several moves: the rest would be left behind by one whose name is taken.
+    private suspend fun refuseTwice(paths: List<String>, folder: String, make: Boolean) {
+        val names = HashSet<String>()
+        paths.map { PathText.name(it) }.firstOrNull { !names.add(it) }?.let { error("Two of them are called $it") }
+        if (make) return
+        fs.list(folder).firstOrNull { it.name in names }?.let { error("${it.name} is already there") }
+    }
+
     /** Asks for another folder for what is selected in the tree, as F6 there does. */
     fun openMoveFile() {
-        val at = changeable() ?: return
+        val at = changeables().ifEmpty { return }
         paletteOpen = false
         mover().open(at)
     }
 
     // What the mouse pulls through the tree, and the folder that it would go to.
-    private val pull = TreePull(tree) { path, folder -> if (folder == null) toggle(path) else mover().ask(path, folder) }
+    private val pull = TreePull(
+        tree, ::called,
+        carries = { path -> if (path in choice) changeables() else listOf(path) },
+        unfold = ::toggle,
+        drop = { paths, folder -> mover().ask(paths, folder) },
+    )
 
     /** Asks whether to delete what is selected in the tree, as Delete there does. */
     fun openDeleteFile() {
         deleteProblem = null
-        deleting = changeable() ?: return
+        deleting = changeables()
     }
 
     /** Carries out what the prompt asks a name for; what is wrong with the name, or why the disk refused, stays in it. */
@@ -1331,7 +1363,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 FilePrompt.Rename -> {
                     val path = FileNames.path(PathText.parent(asked.at) ?: root, typed)
-                    if (path != asked.at) rename(asked.at, path, code = nameFollows)
+                    if (path != asked.at) rename(listOf(asked.at to path), code = nameFollows)
                     naming = null
                 }
             }
@@ -1368,21 +1400,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    // Changes the packages, imports and includes that the way of [from] to [to] means, in the
-    // files that are open and in those that are not. The files are there already.
-    private suspend fun followCode(from: String, to: String) = codeFollows.withLock {
+    // Changes the packages, imports and includes that [moves] mean, in the files that are open
+    // and in those that are not. The files are there already.
+    private suspend fun followCode(moves: List<Pair<String, String>>) = codeFollows.withLock {
         index.scan()
         indexStale = false
         indexed++
-        if (!hasCode(to)) return@withLock
+        if (moves.none { (_, to) -> hasCode(to) }) return@withLock
         note("Changing packages and imports…", stays = true)
-        fun before(path: String): String = PathText.moved(path, to, from) ?: path
+        fun before(path: String): String = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(path, to, from) } ?: path
         fun open(path: String): EditorView? = editors[path]?.takeIf { it.path == path && !it.loading && it.picture == null }
         val sources = index.files.filter { MovedCode.reads(it.name) }
         val texts = sources.mapNotNull { file ->
             textOf(file.path)?.let { CodeFile(before(file.path), it) }
         }
-        val moved = withContext(Dispatchers.Default) { MovedCode.of(texts, from, to) }
+        val moved = withContext(Dispatchers.Default) { MovedCode.of(texts, moves) }
         if (moved.isEmpty) {
             codeNote = null
             return@withLock
@@ -1391,7 +1423,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         var changed = 0
         var refused: String? = null
         for (file in wanted) {
-            val path = PathText.moved(file.path, from, to) ?: file.path
+            val path = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(file.path, from, to) } ?: file.path
             try {
                 val editor = open(path)
                 if (editor != null) {
@@ -1414,11 +1446,42 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         note(if (refused != null) "Could not change every import. $refused" else if (changed == 0) "No import had to change" else "Changed packages and imports in ${count(changed, "file")}")
     }
 
-    // The tabs go along with what is renamed, with their unsaved changes and undo history, and
-    // with [code] what other files say of it.
-    private suspend fun rename(from: String, to: String, code: Boolean) {
+    // Gives everything in [moves] its new path, one after the other, and with [code] changes what
+    // other files say of it. Where one is refused those before it have moved: what they mean is
+    // done, the mover asks on about the rest, and the refusal goes on. Returns where they are.
+    private suspend fun rename(moves: List<Pair<String, String>>, code: Boolean): List<String> {
         // A move before this one is still being followed.
         codeFollows.withLock { }
+        val done = ArrayList<Pair<String, String>>()
+        try {
+            for (move in moves) {
+                rename(move.first, move.second)
+                done += move
+            }
+        } finally {
+            if (done.isNotEmpty()) {
+                if (done.size < moves.size) mover?.only(moves.drop(done.size).map { it.first })
+                tabsChanged++
+                filesChanged { for ((from, to) in done) tree.moved(from, to) }
+                followGit()
+                // In the same folder a Kotlin or Java file is in the same package.
+                val means = done.filter { (from, to) -> PathText.parent(from) != PathText.parent(to) || !isPackaged(from) }
+                if (code && means.isNotEmpty()) launch {
+                    try {
+                        followCode(means)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        note("The imports could not be changed: ${failure.message}")
+                    }
+                }
+            }
+        }
+        return done.map { it.second }
+    }
+
+    // The tabs go along with what is renamed, with their unsaved changes and undo history.
+    private suspend fun rename(from: String, to: String) {
         val open = openBelow(from)
         settled(open)
         fs.rename(from, to)
@@ -1440,42 +1503,43 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         follow(closedBookmarks)
         follow(closedBreakpoints)
-        selected = selected?.let { PathText.moved(it, from, to) ?: it }
-        tabsChanged++
-        filesChanged { tree.moved(from, to) }
-        followGit()
-        // In the same folder a Kotlin or Java file is in the same package.
-        val means = PathText.parent(from) != PathText.parent(to) || !isPackaged(from)
-        if (code && means) launch {
-            try {
-                followCode(from, to)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                note("The imports could not be changed: ${failure.message}")
-            }
-        }
+        choice.moved(from, to)
     }
 
     /** Deletes what [deleting] asks about and closes its tabs; the question stays where the disk refuses, and says why. */
     fun confirmDelete() {
-        val path = deleting ?: return
+        val paths = deleting.ifEmpty { return }
         changeFiles({ deleteProblem = it }) {
-            settled(openBelow(path))
-            fs.delete(path)
-            for (gone in openBelow(path)) {
-                val group = groupList.indexOfFirst { gone in it.paths }
-                if (group >= 0) drop(groupList[group].paths.indexOf(gone), group)
+            val gone = ArrayList<String>()
+            try {
+                for (path in paths) {
+                    delete(path)
+                    gone += path
+                }
+            } finally {
+                if (gone.isNotEmpty()) {
+                    val parents = gone.mapTo(LinkedHashSet()) { PathText.parent(it) ?: root }
+                    // Where the disk refused one, the question goes on about it and those after it.
+                    val left = paths.drop(gone.size)
+                    if (left.isEmpty()) selected = files.activePath ?: parents.first().takeIf { PathText.isInside(it, root) } else choice.all(left)
+                    deleting = left
+                    filesChanged { for (parent in parents) tree.reload(parent) }
+                }
             }
-            history.forget(path)
-            recent.remove(path)
-            for (closed in listOf(closedBookmarks, closedBreakpoints)) closed.keys.removeAll { it == path || PathText.isInside(it, path) }
-            val parent = PathText.parent(path) ?: root
-            selected = files.activePath ?: parent.takeIf { PathText.isInside(it, root) }
-            tree.forget(path)
-            deleting = null
-            filesChanged { tree.reload(parent) }
         }
+    }
+
+    private suspend fun delete(path: String) {
+        settled(openBelow(path))
+        fs.delete(path)
+        for (gone in openBelow(path)) {
+            val group = groupList.indexOfFirst { gone in it.paths }
+            if (group >= 0) drop(groupList[group].paths.indexOf(gone), group)
+        }
+        history.forget(path)
+        recent.remove(path)
+        for (closed in listOf(closedBookmarks, closedBreakpoints)) closed.keys.removeAll { it == path || PathText.isInside(it, path) }
+        tree.forget(path)
     }
 
     private fun changeFiles(refused: (String) -> Unit, work: suspend () -> Unit) {
@@ -2113,14 +2177,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (fs.managesFiles) {
                 onAction<NewFile> { openNewFile() }
                 onAction<NewFolder> { openNewFolder() }
-                if (changeable() != null) {
+                if (changeables().isNotEmpty()) {
                     onAction<RenameFile> { openRenameFile() }
                     onAction<MoveFile> { openMoveFile() }
                     onAction<DeleteFile> { openDeleteFile() }
                 }
             }
             val path = selected
-            if (path != null) onAction<CopyPath> { window.clipboardText = path }
+            if (path != null) onAction<CopyPath> { window.clipboardText = choice.paths.joinToString("\n") }
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
@@ -2319,14 +2383,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 projectTree(this) {
                     tree(
                         treeRows, chosen,
-                        onSelect = { select(it.key as String) },
+                        onSelect = { chooseRow(it, PHONE_ROW) },
                         onToggle = { toggle(it.key as String) },
-                        onOpen = {
-                            open(it.key as String)
-                            drawerOpen = false
-                        },
-                        rowHeight = 40.px,
-                        style = { flex1(); minH(0.px); trackFocus(treeFocus) },
+                        onOpen = { openChosen() },
+                        rowHeight = PHONE_ROW.px,
+                        style = { flex1(); minH(0.px); trackFocus(treeFocus); choosesSeveral(this, PHONE_ROW) },
                         row = treeRow(),
                     )
                 }
@@ -2737,10 +2798,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 projectTree(this) {
                     tree(
                         treeRows, chosen,
-                        onSelect = { select(it.key as String) },
+                        onSelect = { chooseRow(it, TREE_ROW) },
                         onToggle = { toggle(it.key as String) },
-                        onOpen = { open(it.key as String) },
-                        style = { flex1(); trackFocus(treeFocus) },
+                        onOpen = { openChosen() },
+                        rowHeight = TREE_ROW.px,
+                        style = { flex1(); trackFocus(treeFocus); choosesSeveral(this, TREE_ROW) },
                         row = treeRow(),
                     )
                 }
@@ -2748,22 +2810,83 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    // What the tree's own keys, its arrows and a tap choose.
+    private fun chooseRow(row: TreeRow, height: Float) {
+        select(row.key as String)
+        showChosen(height)
+    }
+
+    // The keys that choose more than one row, as in a file manager.
+    private fun choosesSeveral(tree: Div, height: Float) {
+        // Ours instead of the tree's: these keys go past the edge as well.
+        tree.trackScroll(treeScroll)
+        fun extend(by: Int) {
+            choice.extend(by)
+            showChosen(height)
+        }
+        tree.onKey("shift-down") { extend(1) }
+        tree.onKey("shift-up") { extend(-1) }
+        tree.onKey("shift-end") { extend(rows.size) }
+        tree.onKey("shift-home") { extend(-rows.size) }
+        tree.onKey("primary-a") { choice.everything() }
+    }
+
+    // Scrolls the tree until the row in front shows, whose rows are [height] high.
+    private fun showChosen(height: Float) {
+        val top = rows.indexOfFirst { it.entry.path == choice.front } * height
+        if (top < 0f) return
+        // What the rows are longer than the tree is what can be scrolled.
+        val bottom = top + height - (rows.size * height - treeScroll.maxScrollY)
+        if (top < treeScroll.scrollY) treeScroll.scrollToY(top) else if (bottom > treeScroll.scrollY) treeScroll.scrollToY(bottom)
+    }
+
+    // Enter, and a second press on a file: every file that is chosen, the one in front last.
+    private fun openChosen() {
+        val front = choice.front ?: return
+        val files = choice.paths.filter { it != front && tree.entryAt(it)?.isDirectory == false }
+        for (path in files + front) open(path)
+        drawerOpen = false
+    }
+
     // Colours the tree's names by what Git says about them, as IntelliJ does, and marks the
-    // folder that what the mouse pulls would go to.
+    // folder that what the mouse pulls would go to and the rows that are chosen beside the one
+    // in front. A press on a row is taken here, since it says whether Ctrl or Shift was held.
     private fun treeRow(): Div.(TreeRow) -> Unit {
         val status = gitStatus
         val colors = CodeColors.forTheme(theme)
         val into = pull.into
         val accent = theme.palette.accent
+        val ground = theme.palette.selection
+        val chosen = choice.paths.toSet()
+        val front = choice.front
         return { row ->
             val path = row.key as String
             status?.of(path)?.let { textColor(colors.of(it)) }
+            if (path != front && path in chosen) {
+                bg(ground)
+                hover { bg(ground) }
+                selected(true)
+            }
             if (path == into) {
-                bg(accent.withAlpha(0.28f))
+                // Stronger than what is chosen, which may be right beside it.
+                bg(accent.withAlpha(0.5f))
                 // The mouse is over it, which has a colour of its own.
-                hover { bg(accent.withAlpha(0.28f)) }
+                hover { bg(accent.withAlpha(0.5f)) }
             }
             onHover { over -> pull.over(path, over) }
+            fun act() = if (row.expandable) toggle(path) else openChosen()
+            onMouseDown { event ->
+                choice.press(path, event)
+                val plain = !event.modifiers.shift && !event.modifiers.primary
+                if (event.clickCount == 2 && plain && event.button == MouseButton.Left && event.pointer != PointerKind.Touch) act()
+                // On to the tree, which takes the focus.
+                event.propagate()
+            }
+            onClick { event ->
+                if (event.pointer == PointerKind.Touch) return@onClick act()
+                choice.release(path)
+                event.propagate()
+            }
         }
     }
 
@@ -2788,13 +2911,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (managesFiles) onLongPress { openMenu(it.position) }
             tree()
             val hasShells = shells != null
-            val past = selected?.takeIf { hasHistory(it) && this@IdeView.tree.entryAt(it)?.isDirectory == false }
+            val past = selected?.takeIf { !choice.isSeveral && hasHistory(it) && this@IdeView.tree.entryAt(it)?.isDirectory == false }
             if (past != null) onAction<FileHistory> { openLog(past) }
             contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
                 action(NewFile, mnemonic = 'n')
                 action(NewFolder, mnemonic = 'f')
                 separator()
-                action(RenameFile, label = "Rename…", mnemonic = 'r')
+                // A name is one file's.
+                if (!choice.isSeveral) action(RenameFile, label = "Rename…", mnemonic = 'r')
                 action(MoveFile, label = "Move…", mnemonic = 'm')
                 action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
                 separator()
@@ -4457,21 +4581,27 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The question before a file or a folder is deleted. */
     private fun deleteDialog(box: Div) {
-        val path = deleting
+        val paths = deleting
         val refused = deleteProblem
-        box.dialog(path != null, onClose = { deleting = null }, title = "Delete ${path?.let { PathText.name(it) }.orEmpty()}?") {
-            if (path == null) return@dialog
+        box.dialog(paths.isNotEmpty(), onClose = { deleting = emptyList() }, title = "Delete ${called(paths)}?") {
+            if (paths.isEmpty()) return@dialog
             val palette = theme.palette
             id("deleteFile")
-            val isFolder = tree.entryAt(path)?.isDirectory == true
-            val what = if (isFolder) "The folder and everything in it" else "The file"
+            val isFolder = paths.any { tree.entryAt(it)?.isDirectory == true }
+            val isOne = paths.size == 1
+            val what = when {
+                isOne -> if (isFolder) "The folder and everything in it" else "The file"
+                else -> if (isFolder) "They and everything in the folders" else "The files"
+            }
+            // Their names, as many as one reads.
+            if (!isOne) text(paths.take(NAMED).joinToString { PathText.name(it) } + if (paths.size > NAMED) " and ${paths.size - NAMED} more" else "")
             text(if (fs.deletesToTrash) "$what will go to the trash." else "$what will be deleted for good. This cannot be undone.")
-            val unsaved = openBelow(path).count { editors[it]?.isModified == true }
-            if (unsaved > 0) text(if (isFolder) "Files in it have changes that were not saved." else "It has changes that were not saved.") { textColor(palette.textMuted) }
+            val unsaved = paths.any { path -> openBelow(path).any { editors[it]?.isModified == true } }
+            if (unsaved) text(if (!isOne) "Some have changes that were not saved." else if (isFolder) "Files in it have changes that were not saved." else "It has changes that were not saved.") { textColor(palette.textMuted) }
             if (refused != null) text(refused) { textColor(palette.danger) }
             div {
                 row(); gap(8.px); justifyEnd(); wrap()
-                button("Cancel") { id("deleteCancel"); onClick { deleting = null } }
+                button("Cancel") { id("deleteCancel"); onClick { deleting = emptyList() } }
                 button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); autoFocus(); onClick { confirmDelete() } }
             }
         }
@@ -4749,6 +4879,13 @@ private const val FILES_WAIT_MILLIS = 10L
 
 // How long the status bar says what became of the imports.
 private const val NOTE_MILLIS = 8000L
+
+// How high a row of the project's tree is, and one for a finger.
+private const val TREE_ROW = 26f
+private const val PHONE_ROW = 40f
+
+// How many files the question before deleting names.
+private const val NAMED = 5
 
 // How long a file another program writes must rest before it is read.
 private const val WATCH_DELAY = 150L

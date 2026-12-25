@@ -8,8 +8,10 @@ class MovedCodeTest {
     private val src = "/p/src/main/kotlin"
 
     /** The files that changed with the way of [from] to [to], by their path before, as they are after it. */
-    private fun move(files: Map<String, String>, from: String, to: String): Map<String, String> {
-        val moved = MovedCode.of(files.map { (path, text) -> CodeFile(path, Rope.of(text)) }, from, to)
+    private fun move(files: Map<String, String>, from: String, to: String): Map<String, String> = move(files, listOf(from to to))
+
+    private fun move(files: Map<String, String>, moves: List<Pair<String, String>>): Map<String, String> {
+        val moved = MovedCode.of(files.map { (path, text) -> CodeFile(path, Rope.of(text)) }, moves)
         val out = LinkedHashMap<String, String>()
         for ((path, text) in files) {
             val changes = moved.changes(path, Rope.of(text))
@@ -39,6 +41,21 @@ class MovedCodeTest {
             ),
             move(files, "$src/app/model/User.kt", "$src/app/data/people/User.kt"),
         )
+    }
+
+    @Test
+    fun filesThatMoveTogetherKeepSeeingEachOther() {
+        val files = mapOf(
+            "$src/app/Main.kt" to "package app\n\nimport app.net.Reader\n\nfun main() = Reader().read(User())\n",
+            "$src/app/User.kt" to "package app\n\nclass User\n",
+            "$src/app/net/Reader.kt" to "package app.net\n\nimport app.User\n\nclass Reader {\n    fun read(user: User) = Line(user)\n}\n",
+            "$src/app/Line.kt" to "package app\n\nclass Line(val user: User)\n",
+        )
+        val to = "$src/app/model"
+        val after = move(files, listOf("User.kt", "Line.kt", "net/Reader.kt").map { "$src/app/$it" to "$to/${it.substringAfterLast('/')}" })
+        assertEquals("package app\n\nimport app.model.Reader\nimport app.model.User\n\nfun main() = Reader().read(User())\n", after["$src/app/Main.kt"])
+        assertEquals("package app.model\n\nclass Line(val user: User)\n", after["$src/app/Line.kt"], "no import of what came along")
+        assertEquals("package app.model\n\nclass Reader {\n    fun read(user: User) = Line(user)\n}\n", after["$src/app/net/Reader.kt"])
     }
 
     @Test
