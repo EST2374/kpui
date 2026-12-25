@@ -67,6 +67,12 @@ interface AppCatalog {
     /** From now on the apps named in [icons] have these in [apps], before a pack's and before their own. */
     fun useOwnIcons(icons: Map<String, OwnIcon>) {}
 
+    /**
+     * The icons that show the time, drawn for this minute, by the ids of their apps. Asked for
+     * every minute that the launcher is in sight; an app whose icon is always the same is not in it.
+     */
+    fun clockIcons(): Map<String, Image> = emptyMap()
+
     /** What pictures the icon pack [pack] has, to pick one for the app [app] ([IconPackPictures]). */
     suspend fun picturesOf(pack: String, app: String): PackPictures = PackPictures(null, emptyList())
 
@@ -1482,6 +1488,21 @@ class LauncherModel(
         val (t, d) = clock.now()
         time = t
         date = d
+        turnClocks()
+    }
+
+    // The time the clocks among the icons show, and whether nobody sees them.
+    private var clocksAt = time
+    private var away = false
+
+    private fun turnClocks() {
+        if (away || clocksAt == time) return
+        clocksAt = time
+        val turned = catalog.clockIcons()
+        if (turned.isEmpty()) return
+        fun List<LauncherApp>.turned() = map { app -> turned[app.id]?.let { app.copy(icon = it) } ?: app }
+        ownApps = ownApps.turned()
+        apps = apps.turned()
     }
 
     /**
@@ -1587,6 +1608,8 @@ class LauncherModel(
      * window: for [ARRIVE_MILLIS] a press is taken as one still on its way ([arriving]).
      */
     fun arrive() {
+        away = false
+        turnClocks()
         arrivals++
         arriving = true
         choices.cameBack()
@@ -1608,6 +1631,7 @@ class LauncherModel(
      * starts at its first page), the settings, unless their page "Your apps" sent the user off.
      */
     fun leave() {
+        away = true
         drawerJob?.cancel()
         drawerJob = null
         // An app started from the drawer leaves it open: that is where its user comes back to.

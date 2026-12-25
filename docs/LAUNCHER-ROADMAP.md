@@ -476,8 +476,12 @@ What the maintainer noticed with the launcher as their home app, and what change
   the installed ones, and `set icon-pack` keeps the choice. `IconPackFilter` reads a pack's
   `appfilter.xml` and keeps only what is about installed apps; apps the pack does not know get
   its frame (back, mask, cover, scale) or stay as they are, and a calendar shows the day. A pack
-  that is removed leaves the apps their own icons. Not read: icons that a pack draws anew every
-  minute (clocks).
+  that is removed leaves the apps their own icons.
+  **Clocks:** a clock's icon shows the time. A pack says which layers of a picture are the hands
+  (`dynamic-clock`), a clock app says it of its own icon in the `com.android.launcher3` meta-data
+  that Android's launcher reads; Google's clock, AOSP's and kpui's do (`ClockHands`,
+  `ClockIcons.kt`). The hands turn with the minute while the launcher is in sight; a second hand
+  is left out, it would have the screen drawn every second.
   **One app's name and icon:** "Name and icon" in an app's menu (`AppLook.kt`) gives it another
   name, everywhere in the launcher, and an icon from any installed pack or from a picture on the
   phone. A pack's pictures come from its `drawable.xml` and `appfilter.xml`, those that fit the

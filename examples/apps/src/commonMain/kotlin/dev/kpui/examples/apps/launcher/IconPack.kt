@@ -11,6 +11,26 @@ class IconPack(
 )
 
 /**
+ * The hands of a clock's icon, for a launcher to turn: which layers of the picture they are, and
+ * the time they show untouched. The way of Android's own launcher, which packs took over: a hand
+ * is a rotating drawable, and its level, in minutes for these two, says how far it has turned.
+ */
+class ClockHands(
+    val hour: Int?,
+    val minute: Int?,
+    /** Left out of the picture: it would have it drawn every second. */
+    val second: Int?,
+    private val defaultHour: Int = 0,
+    private val defaultMinute: Int = 0,
+) {
+    /** The level of the [hour] hand at [hours]:[minutes]. */
+    fun hourLevel(hours: Int, minutes: Int): Int = (hours - defaultHour).mod(12) * 60 + minutes
+
+    /** The level of the [minute] hand at [hours]:[minutes]: it goes round once an hour. */
+    fun minuteLevel(hours: Int, minutes: Int): Int = hours.mod(12) * 60 + (minutes - defaultMinute).mod(60)
+}
+
+/**
  * What an icon pack's `appfilter.xml` says: which of its pictures belongs to which app, and how to
  * frame the apps it has none for. The platform reads the file and hands over one element after the
  * other ([add]). Packs list ten thousand apps and more, so only the [wanted] ones are kept.
@@ -18,6 +38,7 @@ class IconPack(
 class IconPackFilter(private val wanted: Set<String>) {
     private val pictures = HashMap<String, String>()
     private val calendars = HashMap<String, String>()
+    private val clockHands = HashMap<String, ClockHands>()
 
     /** What lies behind an app's own icon, what is cut out of it and what lies over it; one of each is used. */
     val backs = ArrayList<String>()
@@ -34,6 +55,9 @@ class IconPackFilter(private val wanted: Set<String>) {
     /** The apps whose icon shows the day of the month, and is old the next day. */
     val dated: Set<String> get() = calendars.keys
 
+    /** The pack's pictures that are clocks, by name. */
+    val clocks: Map<String, ClockHands> get() = clockHands
+
     /** The element [tag] of the file, whose attributes [attribute] gives by name. */
     fun add(tag: String, attribute: (String) -> String?) {
         when (tag) {
@@ -44,6 +68,15 @@ class IconPackFilter(private val wanted: Set<String>) {
             "calendar" -> {
                 val id = idOf(attribute("component"))?.takeIf { it in wanted } ?: return
                 attribute("prefix")?.takeIf { it.isNotBlank() }?.let { calendars[id] = it }
+            }
+            "dynamic-clock" -> {
+                fun number(name: String) = attribute(name)?.trim()?.toIntOrNull()
+                fun layer(name: String) = number(name)?.takeIf { it >= 0 }
+                val hands = ClockHands(
+                    layer("hourLayerIndex"), layer("minuteLayerIndex"), layer("secondLayerIndex"),
+                    number("defaultHour") ?: 0, number("defaultMinute") ?: 0,
+                )
+                attribute("drawable")?.takeIf { it.isNotBlank() }?.let { clockHands[it] = hands }
             }
             "iconback" -> images(attribute, backs)
             "iconmask" -> images(attribute, masks)

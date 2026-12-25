@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Icon packs: what their file says, and the settings' page that offers them. */
@@ -65,6 +66,31 @@ class IconPackTest {
     }
 
     @Test
+    fun aClocksHandsTurnToTheTime() {
+        val clocks = filter(
+            "dynamic-clock" to mapOf(
+                "drawable" to "clock", "hourLayerIndex" to "1", "minuteLayerIndex" to "2", "secondLayerIndex" to "-1",
+                "defaultHour" to "10", "defaultMinute" to "10",
+            ),
+            "dynamic-clock" to mapOf("drawable" to "bare", "hourLayerIndex" to "two"),
+            "dynamic-clock" to mapOf("hourLayerIndex" to "1"),
+        ).clocks
+        assertEquals(setOf("clock", "bare"), clocks.keys)
+        assertNull(clocks.getValue("bare").hour)
+        val hands = clocks.getValue("clock")
+        assertEquals(listOf<Int?>(1, 2, null), listOf(hands.hour, hands.minute, hands.second))
+        // From where they are drawn, in minutes: the hour hand goes round in 720, the minute hand in 60.
+        assertEquals(0, hands.hourLevel(10, 0))
+        assertEquals(10, hands.hourLevel(22, 10))
+        assertEquals(11 * 60 + 59, hands.hourLevel(9, 59))
+        assertEquals(0, hands.minuteLevel(0, 10) % 60)
+        assertEquals(50, hands.minuteLevel(15, 0) % 60)
+        for (hour in 0..23) for (minute in 0..59) {
+            assertTrue(hands.hourLevel(hour, minute) in 0 until 720 && hands.minuteLevel(hour, minute) in 0 until 720, "$hour:$minute")
+        }
+    }
+
+    @Test
     fun theFrameForAppsAPackDoesNotKnow() {
         val pack = filter(
             "iconback" to mapOf("img1" to "back_1", "img2" to "back_2", "img4" to "after_a_gap"),
@@ -80,6 +106,40 @@ class IconPackTest {
         for ((factor, scale) in listOf("0" to 1f, "-1" to 1f, "big" to 1f, "0.01" to 0.3f, "9" to 1.5f)) {
             assertEquals(scale, filter("scale" to mapOf("factor" to factor)).scale, factor)
         }
+    }
+
+    // The clocks on the home screen
+
+    @Test
+    fun aClocksIconIsDrawnAnewEveryMinuteThatTheLauncherIsInSight() {
+        val samples = SampleCatalog()
+        val id = samples.apps().first().id
+        val drawn = ArrayList<Image>()
+        val clockwork = object : AppCatalog by samples {
+            override fun clockIcons() = mapOf(id to Image(1, 1, Any()).also { drawn += it })
+        }
+        var time = "09:41"
+        val model = LauncherModel(clockwork, LauncherClock { time to "Wednesday, 2 December" }, store = MemoryStore())
+        model.renameApp(id, "Zeit")
+        val icon = { model.apps.single { it.id == id }.icon }
+        model.tick()
+        assertEquals(0, drawn.size, "still the minute the icons were read in")
+        time = "09:42"
+        model.tick()
+        model.tick()
+        assertEquals(1, drawn.size)
+        assertSame(drawn.last(), icon())
+        assertEquals("Zeit", model.apps.single { it.id == id }.label)
+
+        model.leave()
+        time = "09:43"
+        model.tick()
+        assertEquals(1, drawn.size, "nobody looks")
+        model.arrive()
+        assertEquals(2, drawn.size)
+        assertSame(drawn.last(), icon())
+        model.tick()
+        assertEquals(2, drawn.size)
     }
 
     // The settings

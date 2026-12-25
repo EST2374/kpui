@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.util.Log
 import android.util.Xml
 import dev.kpui.Image
+import dev.kpui.examples.apps.launcher.ClockHands
 import dev.kpui.examples.apps.launcher.IconPack
 import dev.kpui.examples.apps.launcher.IconPackFilter
 import dev.kpui.examples.apps.launcher.IconPackPictures
@@ -104,8 +105,15 @@ internal class AndroidIconPack private constructor(
     /** The apps whose icons are others tomorrow. */
     val dated: Set<String> get() = filter.dated
 
-    /** The pack's icon for the app [app] on the [day] of the month, or `null` when it has none. */
-    fun iconOf(app: String, day: Int): Drawable? = filter.picturesOf(app, day).firstNotNullOfOrNull { drawable(it) }
+    /** The pack's pictures that are clocks, by name. */
+    val clocks: Map<String, ClockHands> get() = filter.clocks
+
+    /**
+     * The pack's icon for the app [app] on the [day] of the month, with the hands of a clock's, or
+     * `null` when it has none.
+     */
+    fun iconOf(app: String, day: Int): Pair<Drawable, ClockHands?>? =
+        filter.picturesOf(app, day).firstNotNullOfOrNull { name -> drawable(name)?.let { it to clocks[name] } }
 
     /**
      * [icon], of the app [app], in the pack's frame: on its back, cut by its mask and under its

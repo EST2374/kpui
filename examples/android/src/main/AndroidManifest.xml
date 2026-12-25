@@ -354,6 +354,12 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="true">
+            <!-- The hands of the icon, for launchers that turn them (ic_clock_foreground.xml). -->
+            <meta-data android:name="com.android.launcher3.LEVEL_PER_TICK_ICON_ROUND" android:resource="@mipmap/ic_clock" />
+            <meta-data android:name="com.android.launcher3.HOUR_LAYER_INDEX" android:value="1" />
+            <meta-data android:name="com.android.launcher3.MINUTE_LAYER_INDEX" android:value="2" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_HOUR" android:value="10" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_MINUTE" android:value="10" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

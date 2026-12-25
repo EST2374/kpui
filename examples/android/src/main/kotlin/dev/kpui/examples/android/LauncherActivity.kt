@@ -488,7 +488,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 id = id,
                 label = info.label.toString(),
                 hue = (id.hashCode() and 0xFFFF) % 360f,
-                icon = icons.getOrPut(id) { info.picture(id) },
+                icon = icons.getOrPut(id) { info.picture(id).kept(id) },
             )
         }.also { listed = it }
         return own + others.flatMap { (profile, isWork, infos) ->
@@ -500,7 +500,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                     id = id,
                     label = info.label.toString(),
                     hue = (component.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { badged(info.picture(id), profile) },
+                    icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
                     isWork = isWork,
                 )
             }
@@ -541,6 +541,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     /** Has the icons of the package [name] drawn again: it was installed, updated or removed. */
     fun forget(name: String) {
+        clockApps = null
         if (name == packId) {
             pack = null
             icons.clear()
@@ -571,14 +572,21 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override suspend fun picture(icon: OwnIcon): Image? = withContext(Dispatchers.IO) { drawnOwn(icon) }
 
-    private fun drawnOwn(icon: OwnIcon): Image? {
+    private fun drawnOwn(icon: OwnIcon): Image? = ownPicture(icon)?.image
+
+    private fun ownPicture(icon: OwnIcon): Picture? {
         val pack = icon.pack
-        if (pack != null) return pictureOfPack(context, pack, icon.picture)?.shaped()
+        if (pack != null) {
+            val drawable = pictureOfPack(context, pack, icon.picture) ?: return null
+            // Read again only for a picture that can turn: a pack's file is long.
+            val hands = if (!drawable.hasHands) null else (this.pack?.takeIf { it.id == pack }?.clocks ?: clocksOfPack(context, pack))[icon.picture]
+            return drawable.picture(hands) { it.shaped() }
+        }
         val bitmap = BitmapFactory.decodeFile(File(ownPictures, icon.picture).path) ?: return null
         val drawable = BitmapDrawable(context.resources, bitmap)
         // A photo fills the icon's shape; what brings a form of its own, as a logo, keeps it.
-        if (bitmap.hasOwnForm || Build.VERSION.SDK_INT < 26) return drawable.toImage(iconSide)
-        return AdaptiveIconDrawable(InsetDrawable(drawable, LAYER_EDGE), null).shaped()
+        if (bitmap.hasOwnForm || Build.VERSION.SDK_INT < 26) return Picture(drawable.toImage(iconSide))
+        return Picture(AdaptiveIconDrawable(InsetDrawable(drawable, LAYER_EDGE), null).shaped())
     }
 
     override val takesPictures: Boolean get() = true
@@ -596,14 +604,35 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         File(ownPictures, icon.picture).delete()
     }
 
-    private fun LauncherActivityInfo.picture(id: String): Image {
-        ownIcons[id]?.let(::drawnOwn)?.let { return it }
+    private fun LauncherActivityInfo.picture(id: String): Picture {
+        ownIcons[id]?.let(::ownPicture)?.let { return it }
         // The sign of another profile comes on top of the finished icon ([badged]).
-        val own = getIcon(0)
-        val pack = pack ?: return own.shaped()
         val component = id.substringBefore(PROFILE)
-        return pack.iconOf(component, day)?.shaped() ?: pack.framed(component, own, iconSide) ?: own.shaped()
+        pack?.iconOf(component, day)?.let { (icon, hands) -> return icon.picture(hands) { it.shaped() } }
+        val framed = { own: Drawable -> pack?.framed(component, own, iconSide) ?: own.shaped() }
+        val clock = clockApps()[component]
+        clock?.icon()?.let { return it.picture(clock.hands, framed) }
+        return Picture(framed(getIcon(0)))
     }
+
+    // The clocks among the icons, by the app's id, with what draws them for the time it then is.
+    private val clocks = HashMap<String, () -> Image>()
+
+    private fun Picture.kept(id: String): Image {
+        if (again == null) clocks.remove(id) else clocks[id] = again
+        return image
+    }
+
+    override fun clockIcons(): Map<String, Image> {
+        // An icon that was let go is drawn anew with the apps, and may be no clock any more.
+        clocks.keys.retainAll(icons.keys)
+        return clocks.mapValues { (_, draw) -> draw() }.also { icons.putAll(it) }
+    }
+
+    // The apps whose own icon is a clock, asked for when an icon is needed.
+    private var clockApps: Map<String, ClockApp>? = null
+
+    private fun clockApps() = clockApps ?: clockAppsOn(context).also { clockApps = it }
 
     private fun Drawable.shaped(): Image {
         if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return toImage(iconSide)
