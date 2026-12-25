@@ -461,7 +461,7 @@ class LauncherView(
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         div {
             col(); gap(2.px); flexNone()
-            text(model.time) { size(56.px); weight(FontWeight.Light) }
+            clockText(model.time, 56f)
             text(model.date) { size(16.px); opacity(0.82f) }
         }
         div {
@@ -1140,7 +1140,7 @@ class LauncherView(
         div {
             id("time"); cursorPointer(); active { opacity(0.6f) }
             onClick { if (!model.editing) model.openClock() }
-            text(model.time) { size((if (large) 96 else 72).px); weight(FontWeight.Light) }
+            clockText(model.time, if (large) 96f else 72f)
         }
         div {
             id("date"); cursorPointer(); active { opacity(0.6f) }
@@ -1204,7 +1204,7 @@ class LauncherView(
         col(); itemsCenter(); p(8.px); opacity(0.9f); rounded(24.px)
         bg(Color.Black.withAlpha(0.35f)); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
         if (drag.id == LauncherModel.CLOCK) {
-            text(model.time) { size(56.px); weight(FontWeight.Light); color(Color.White) }
+            clockText(model.time, 56f) { color(Color.White) }
             text(model.date) { size(13.px); color(Color.White.withAlpha(0.82f)) }
         } else {
             val info = model.widgetInfo(drag.id)

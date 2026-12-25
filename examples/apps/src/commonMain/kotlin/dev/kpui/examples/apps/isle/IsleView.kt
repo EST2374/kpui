@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.launcher.LauncherApp
+import dev.kpui.examples.apps.launcher.clockText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -104,8 +105,8 @@ class IsleView(
                 active { opacity(0.7f) }
                 reached()
                 onClick { model.showClock() }
-                text(model.time) {
-                    size(if (short) 56.px else 92.px); weight(FontWeight.Light); lineHeight(1.05f)
+                clockText(model.time, if (short) 56f else 92f) {
+                    lineHeight(1.05f)
                     textShadow(shade.color, shade.blur.px, offsetY = shade.offsetY.px)
                 }
             }

@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.launcher.clockText
 import dev.kpui.examples.apps.settings.SettingsIcons
 import kotlin.math.abs
 
@@ -346,7 +347,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
 
         private fun ParentElement.head() = div {
             row(); itemsCenter(); gap(8.px); flexNone()
-            text(model.status.time) { size(44.px); weight(FontWeight.Light); flex1() }
+            div { flex1(); clockText(model.status.time, 44f) }
             round("system-panel", "Android's own panel", SettingsIcons.Tiles) { model.openSystemPanel() }
             round("shade-settings", "Settings", SettingsIcons.Sliders) { model.openSettings() }
         }

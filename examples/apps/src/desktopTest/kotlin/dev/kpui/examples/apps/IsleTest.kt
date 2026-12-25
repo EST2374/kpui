@@ -418,6 +418,17 @@ class IsleTest {
     }
 
     @Test
+    fun aTwelveHourClockStaysOnOneLine() {
+        val model = IsleModel(catalog, LauncherClock { "12:28 PM" to "Friday, December 25" }, { now }, CalendarDate(2026, 12, 25), kept, kinds = SampleKinds)
+        val window = HeadlessWindow(360, 780, 2f, clock = VirtualClock().also { Kpui.uiDispatcher = it }) { IsleView(model) }
+        host = window
+        window.picture("twelve-hours")
+        assertTrue(window.shows("12:28") && window.shows("PM"))
+        val clock = window.boundsOf("clock")
+        assertTrue(clock.height < 110f && clock.width < 340f, "$clock")
+    }
+
+    @Test
     fun picturesOfTheIsland() {
         // Icons as a phone's: a white sign on a colour, round, with a transparent rim.
         val painted = AppPixels { app, side ->
