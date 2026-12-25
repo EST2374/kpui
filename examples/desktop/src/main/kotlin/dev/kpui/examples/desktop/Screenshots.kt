@@ -2283,11 +2283,11 @@ private fun appShots(shot: Shot) {
         }
     }
     // The viewer and the editor (G2, G9), at phone width: the first landscape photo.
-    fun photo(name: String, step: (GalleryModel, HeadlessWindow) -> Unit) {
+    fun photo(name: String, replaces: Boolean = false, step: (GalleryModel, HeadlessWindow) -> Unit) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces }, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
         shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -2366,6 +2366,29 @@ private fun appShots(shot: Shot) {
         editor.labelField(true)
         editor.holdLabel()
         editor.pullLabel(50f, 20f, 50f, 8f, last = true)
+    }
+    // Edited once and saved to the photo itself, then opened and edited again.
+    photo("photos-edit-save", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        window.advance(300)
+        model.editor!!.turn()
+        window.renderFrame()
+        window.click("edit-save")
+        window.advance(300)
+    }
+    photo("photos-edit-original", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        repeat(2) { window.advance(300) }
     }
     photo("photos-viewer-details") { model, window ->
         model.openDetails()

@@ -1554,6 +1554,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The crop box when the drag in progress began.
     private var dragFrom = CropBox()
 
+    // Whether the menu shows that asks for the photo itself or a copy.
+    private var savingHow by state(false)
+
     // How large the editor's stage is, between its bar and its panel.
     private var editStage by state(Size.Zero)
 
@@ -1561,7 +1564,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun leaveEditor(editor: PhotoEditor) {
         if (editor.saving) return
         if (editor.edit.isNone) model.closeEditor()
-        else asking = discardChanges("The photo stays as it was. \"Save copy\" keeps what you changed.") { model.closeEditor() }
+        else asking = discardChanges("The photo stays as it was. \"${if (editor.canReplace) "Save" else "Save copy"}\" keeps what you changed.") { model.closeEditor() }
     }
 
     private fun Div.editorScreen(editor: PhotoEditor) {
@@ -1576,11 +1579,26 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             roundButton("edit-undo", GalleryIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             roundButton("edit-redo", GalleryIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
             div { flex1() }
-            div {
-                id("edit-reset")
-                h(44.px); px(12.px); center(); cursorPointer()
-                if (edit == PhotoEdit()) opacity(0.35f) else onClick { editor.reset() }
-                text("Reset") { size(15.px); color(White) }
+            if (editor.hasOriginal && edit.isNone) {
+                div {
+                    id("edit-original")
+                    h(44.px); px(12.px); center(); cursorPointer()
+                    onClick {
+                        if (!editor.saving) asking = Confirmation(
+                            "Bring the original back?",
+                            "The photo becomes what it was before you first saved over it. What you changed since is gone.",
+                            action = "Bring back",
+                        ) { editor.revert() }
+                    }
+                    text("Revert") { size(15.px); color(White) }
+                }
+            } else {
+                div {
+                    id("edit-reset")
+                    h(44.px); px(12.px); center(); cursorPointer()
+                    if (edit == PhotoEdit()) opacity(0.35f) else onClick { editor.reset() }
+                    text("Reset") { size(15.px); color(White) }
+                }
             }
             div {
                 id("edit-save")
@@ -1590,14 +1608,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 val enabled = !edit.isNone && !editor.saving
                 drop(if (enabled) theme.palette.accent else White.withAlpha(0.12f), radius = 22f)
                 if (enabled) cursorPointer()
-                onClick { if (enabled) editor.save() }
-                text(if (editor.saving) "Saving…" else "Save copy") {
+                onClick { if (enabled) { if (editor.canReplace) savingHow = true else editor.save() } }
+                text(if (editor.saving) "Saving…" else if (editor.canReplace) "Save" else "Save copy") {
                     size(15.px); weight(FontWeight.Medium); color(if (enabled) theme.palette.onAccent else White.withAlpha(0.5f))
+                }
+                menu(savingHow, onClose = { savingHow = false }, placement = Placement.BelowEnd) {
+                    item("Save to this photo") { editor.saveOver() }
+                    item("Save as a copy") { editor.save() }
                 }
             }
         }
         if (editor.saveFailed) {
-            text("The copy could not be saved. There may be too little free space. Your changes are still here.") {
+            text("The ${if (editor.canReplace) "photo" else "copy"} could not be saved. There may be too little free space. Your changes are still here.") {
                 flexNone(); px(20.px); pb(8.px); size(14.px); color(White); textCenter()
             }
         }

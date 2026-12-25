@@ -91,6 +91,13 @@ class PhotoEditor(
     var saveFailed: Boolean by state(false)
         private set
 
+    /** Whether [saveOver] works on this photo, and not only [save]. */
+    val canReplace: Boolean = source.canReplace(item)
+
+    /** Whether the photo was saved over before and [revert] can bring back what it was. */
+    var hasOriginal: Boolean by state(false)
+        private set
+
     private val undone = ArrayList<PhotoEdit>()
     private val redone = ArrayList<PhotoEdit>()
 
@@ -119,6 +126,7 @@ class PhotoEditor(
     private var renderAgain = false
 
     init {
+        if (canReplace) launch { hasOriginal = source.hasOriginal(item) }
         launch {
             val read = source.pixels(item, previewSide)
             if (read == null) {
@@ -579,15 +587,38 @@ class PhotoEditor(
      * Saves the edited picture as a new photo next to the original, from the full picture (up
      * to [saveSide]), and calls back with the copy's id.
      */
-    fun save() {
+    fun save() = saving { source.saveCopy(item, edited() ?: return@saving null) }
+
+    /**
+     * Saves the edited picture over the photo itself, which keeps its place and its id; what it
+     * was stays kept, and [revert] brings it back. Whoever says no to the platform's question is
+     * back in the editor.
+     */
+    fun saveOver() = saving(asks = true) {
+        val picture = edited() ?: return@saving null
+        if (source.replace(item, picture)) item.id else null
+    }
+
+    /** Brings back the photo as it was before it was first saved over. */
+    fun revert() = saving(asks = true) { if (source.revert(item)) item.id else null }
+
+    // The edit as it is when the saving begins, on the full picture.
+    private suspend fun edited(): Pixels? {
+        val wanted = edit
+        val full = source.pixels(item, saveSide) ?: return null
+        return withContext(work) { wanted.apply(full, mayChangeSource = true, written = written(wanted, full)) }
+    }
+
+    // One at a time: [write] returns the id of the photo to show, or `null` when it failed.
+    private fun saving(asks: Boolean = false, write: suspend () -> Long?) {
         if (saving) return
         saving = true
         saveFailed = false
-        val wanted = edit
         launch {
+            var refused = false
             val id = try {
-                val full = source.pixels(item, saveSide)
-                if (full == null) null else source.saveCopy(item, withContext(work) { wanted.apply(full, mayChangeSource = true, written = written(wanted, full)) })
+                refused = asks && !source.mayReplace(item)
+                if (refused) null else write()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -596,7 +627,7 @@ class PhotoEditor(
             } finally {
                 saving = false
             }
-            if (id == null) saveFailed = true else onSaved(id)
+            if (id != null) onSaved(id) else if (!refused) saveFailed = true
         }
     }
 

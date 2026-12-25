@@ -14,6 +14,7 @@ import android.app.WallpaperManager
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.media.ExifInterface
+import android.media.MediaScannerConnection
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.examples.apps.gallery.PhotoInfo
@@ -24,6 +25,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.coroutines.resume
 import dev.kpui.android.ActivityResultRequest
@@ -35,7 +38,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.MediaStore
+import dev.kpui.AnimatedImage
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
@@ -52,6 +57,7 @@ import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.android.KpuiView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The phone's photos and videos from the `MediaStore` (APPS-ROADMAP.md, G1): images and videos
@@ -155,6 +161,7 @@ class AndroidMedia(
             name = c.getString(NAME) ?: "",
             bytes = c.getLong(SIZE),
             expires = if (c.columnCount > EXPIRES) c.getLong(EXPIRES) * 1000 else 0,
+            modified = c.getLong(MODIFIED) * 1000,
         )
     }
 
@@ -164,7 +171,7 @@ class AndroidMedia(
     override fun thumbnail(item: MediaItem): ImageRequest {
         if (item.outside) return ContentImage(context, Uri.parse(item.uri), thumbnail = false)
         val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        return ContentImage(context, ContentUris.withAppendedId(base, item.id), thumbnail = true)
+        return AsItIsNow(item, ContentImage(context, ContentUris.withAppendedId(base, item.id), thumbnail = true))
     }
 
     private fun uri(item: MediaItem): Uri {
@@ -176,7 +183,17 @@ class AndroidMedia(
     override fun picture(item: MediaItem): ImageRequest = when {
         item.outside -> ContentImage(context, Uri.parse(item.uri))
         item.video -> thumbnail(item)
-        else -> ContentImage(context, uri(item))
+        else -> AsItIsNow(item, ContentImage(context, uri(item)))
+    }
+
+    // An edited photo keeps its URI, by which its picture is known: with when it changed, the
+    // picture it was is not taken for the one it is.
+    private class AsItIsNow(item: MediaItem, private val picture: ImageRequest) : ImageRequest() {
+        override val key: Any = "${picture.key}#${item.modified}-${item.bytes}"
+
+        override suspend fun load(width: Int, height: Int): Image? = picture.load(width, height)
+
+        override suspend fun loadAnimation(): AnimatedImage? = picture.loadAnimation()
     }
 
     override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? {
@@ -370,22 +387,166 @@ class AndroidMedia(
         // column: without it the copy would be dated now, not beside the original in the grid.
         val original = exifOf(item)
         try {
-            resolver.openFileDescriptor(target, "rw")?.use { fd ->
-                val exif = ExifInterface(fd.fileDescriptor)
-                for (tag in KEPT_TAGS) original?.getAttribute(tag)?.let { exif.setAttribute(tag, it) }
-                val zone = java.util.TimeZone.getDefault()
-                exif.setAttribute(
-                    ExifInterface.TAG_DATETIME_ORIGINAL,
-                    java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).apply { timeZone = zone }.format(java.util.Date(item.taken)),
-                )
-                exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, exifOffset(zone.getOffset(item.taken) / 60_000))
-                exif.saveAttributes()
-            }
+            resolver.openFileDescriptor(target, "rw")?.use { fd -> describe(ExifInterface(fd.fileDescriptor), original, item) }
         } catch (e: Exception) {
             // Only the date and the place are lost; the copy itself is written.
         }
         resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         ContentUris.parseId(target)
+    }
+
+    // Gives an edited picture what its [original] said about itself, and when it was taken: as the
+    // original says it, on the clock of where that was, or else [item]'s date.
+    private fun describe(exif: ExifInterface, original: ExifInterface?, item: MediaItem) {
+        for (tag in KEPT_TAGS) original?.getAttribute(tag)?.let { exif.setAttribute(tag, it) }
+        if (original?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) != null) {
+            for (tag in DATE_TAGS) original.getAttribute(tag)?.let { exif.setAttribute(tag, it) }
+        } else {
+            val zone = java.util.TimeZone.getDefault()
+            exif.setAttribute(
+                ExifInterface.TAG_DATETIME_ORIGINAL,
+                java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply { timeZone = zone }.format(java.util.Date(item.taken)),
+            )
+            exif.setAttribute(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, (item.taken.mod(1000L)).toString().padStart(3, '0'))
+            exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, exifOffset(zone.getOffset(item.taken) / 60_000))
+        }
+        exif.saveAttributes()
+    }
+
+    // Saving over a photo. Android 11 lets an app ask for the right to write another app's file
+    // (`createWriteRequest`); its own (the camera's) it may write as they are.
+
+    private val originals = PhotoOriginals(File(this.context.filesDir, "photo-originals"))
+
+    // The formats Android can write again. A HEIF photo would become a JPEG under the wrong name.
+    override fun canReplace(item: MediaItem): Boolean =
+        Build.VERSION.SDK_INT >= 30 && asker != null && !item.video && !item.outside && item.name.isNotEmpty() && item.mime in FORMATS
+
+    override suspend fun mayReplace(item: MediaItem): Boolean {
+        if (!canReplace(item)) return false
+        // The kept file has to be the whole one, and without this Android leaves its place out:
+        // [replace] reads the original or fails.
+        mayReadLocation()
+        if (withContext(Dispatchers.IO) { mayWrite(item) }) return true
+        return confirm(listOf(item)) { uris -> MediaStore.createWriteRequest(resolver, uris) }
+    }
+
+    private fun mayWrite(item: MediaItem): Boolean {
+        val uri = uri(item)
+        val granted = context.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (granted == PackageManager.PERMISSION_GRANTED) return true
+        return resolver.query(uri, arrayOf("owner_package_name"), null, null, null)?.use {
+            it.moveToFirst() && it.getString(0) == context.packageName
+        } == true
+    }
+
+    override suspend fun hasOriginal(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+        canReplace(item) && originals.of(item.name, item.bytes) != null
+    }
+
+    /**
+     * The new picture is made in a file of the app's own first, so that a full storage fails
+     * before the photo is touched; then the original is kept, and only then the photo written.
+     */
+    override suspend fun replace(item: MediaItem, pixels: Pixels): Boolean = withContext(Dispatchers.IO) {
+        if (!canReplace(item)) return@withContext false
+        val uri = uri(item)
+        val made = File.createTempFile("edited", null, context.cacheDir)
+        val before = File.createTempFile("before", null, context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
+            val encoded = try {
+                made.outputStream().use { bitmap.compress(formatOf(item.mime), if (item.mime == "image/png") 100 else 95, it) }
+            } finally {
+                bitmap.recycle()
+            }
+            if (!encoded) return@withContext false
+            val earlier = originals.of(item.name, item.bytes)
+            if (earlier != null) read(uri, before)
+            val original = if (earlier != null) originals.reopen(item.name, earlier) else originals.keep(item.name) { read(MediaStore.setRequireOriginal(uri), it) }
+            try {
+                describe(ExifInterface(made.path), ExifInterface(original.path), item)
+            } catch (e: Exception) {
+                // A format whose data it cannot write: the original has it.
+            }
+            val bytes = made.length()
+            if (!write(made, uri)) {
+                // Written back as it was; should that fail too, the original stays kept and is offered.
+                if (write(if (earlier != null) before else original, uri)) {
+                    if (earlier != null) originals.done(item.name, original, before.length()) else original.delete()
+                }
+                return@withContext false
+            }
+            originals.done(item.name, original, bytes)
+            tidyOriginals()
+        } finally {
+            made.delete()
+            before.delete()
+        }
+        scan(uri)
+        true
+    }
+
+    override suspend fun revert(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+        val uri = uri(item)
+        val kept = originals.of(item.name, item.bytes) ?: return@withContext false
+        // Kept until it is back whole, whatever size a write that broke off leaves behind.
+        val original = originals.reopen(item.name, kept)
+        if (!write(original, uri)) return@withContext false
+        original.delete()
+        scan(uri)
+        true
+    }
+
+    // Throws when it cannot be read whole: half an original is none.
+    private fun read(uri: Uri, into: File) {
+        val size = resolver.openAssetFileDescriptor(uri, "r")!!.use { source ->
+            source.createInputStream().use { from -> into.outputStream().use { from.copyTo(it) } }
+            source.length
+        }
+        check(size < 0 || into.length() == size) { "Read ${into.length()} of $size bytes" }
+    }
+
+    private fun write(from: File, uri: Uri): Boolean = try {
+        resolver.openFileDescriptor(uri, "rwt")!!.use { target ->
+            FileOutputStream(target.fileDescriptor).use { out ->
+                from.inputStream().use { it.copyTo(out) }
+                out.fd.sync()
+            }
+        }
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    // The store learns the photo's new size and shape from the file; without waiting for that,
+    // the library would be read again with the old ones.
+    private suspend fun scan(uri: Uri) {
+        val path = resolver.query(uri, arrayOf("_data"), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return
+        withTimeoutOrNull(5_000) {
+            suspendCancellableCoroutine { done ->
+                MediaScannerConnection.scanFile(context, arrayOf(path), null) { _, _ -> if (done.isActive) done.resume(Unit) }
+            }
+        }
+    }
+
+    // Originals of photos that are gone, the trash's not among them. Only with the whole library
+    // in sight: photos the user did not pick for the app would look deleted.
+    private fun tidyOriginals() {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(READ_IMAGES) != PackageManager.PERMISSION_GRANTED) return
+        val args = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        val there = HashSet<Pair<String, Long>>()
+        resolver.query(files, arrayOf("_display_name", "_size"), args, null)?.use { while (it.moveToNext()) there += (it.getString(0) ?: "") to it.getLong(1) } ?: return
+        originals.tidy(there, System.currentTimeMillis())
+    }
+
+    private fun formatOf(mime: String): Bitmap.CompressFormat = when {
+        mime == "image/png" -> Bitmap.CompressFormat.PNG
+        mime == "image/webp" && Build.VERSION.SDK_INT >= 30 -> Bitmap.CompressFormat.WEBP_LOSSY
+        else -> Bitmap.CompressFormat.JPEG
     }
 
     // The original's EXIF, with its place where the app may read that already: nobody is asked
@@ -626,6 +787,10 @@ class AndroidMedia(
             ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
         )
 
+        val DATE_TAGS = listOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+
+        val FORMATS = setOf("image/jpeg", "image/png", "image/webp")
+
         val MEDIA = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN " +
             "(${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
 
@@ -633,7 +798,7 @@ class AndroidMedia(
         // the columns were in the table before.
         val COLUMNS = arrayOf(
             "_id", "media_type", "datetaken", "date_added", "width", "height", "orientation",
-            "duration", "bucket_display_name", "mime_type", "_display_name", "_size",
+            "duration", "bucket_display_name", "mime_type", "_display_name", "_size", "date_modified",
         )
         // The favourites (G4) are a column from Android 11; asking for it before fails the query.
         val columns = if (Build.VERSION.SDK_INT >= 30) COLUMNS + "is_favorite" else COLUMNS
@@ -651,8 +816,9 @@ class AndroidMedia(
         const val MIME = 9
         const val NAME = 10
         const val SIZE = 11
-        const val FAVORITE = 12
-        const val EXPIRES = 13
+        const val MODIFIED = 12
+        const val FAVORITE = 13
+        const val EXPIRES = 14
 
         // The last read, for the next activity of this process.
         @Volatile var kept: MediaSnapshot? = null

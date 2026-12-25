@@ -882,7 +882,20 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   "Undo". The letters come from the platform's own fonts (`MediaSource.write`), and are drawn
   into the photo only when it is saved. `PhotoMarksTest`, the screenshots `photos-edit-draw` and
   `photos-edit-text`. Left: in the browser there is no "Text" yet.
-- Left for later: changing the original (`createWriteRequest`), and a preview drawn by
+- Saving to the photo itself (2026-12-25): "Save" asks whether to change this photo or save a
+  copy, on Android 11 and newer, for JPEG, PNG and WebP. Android asks the user once more
+  (`createWriteRequest`), unless the photo is the app's own. The file as it was is kept, byte for
+  byte and with its place, in the app's own storage (`PhotoOriginals.kt`): the editor offers
+  "Revert" as long as the photo is still the one that was saved, also after several edits, and
+  what belongs to no photo any more goes after a month. The new picture is written whole into the
+  app's cache first and the original is kept before the photo is touched, so neither a full
+  storage nor the app's end in between loses it. A picture's cache key says when its file changed
+  now, so a photo that another app edited is shown anew too. `aPhotoIsSavedOverAndItsOriginalBroughtBack`,
+  the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
+  saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
+  kept originals go with the app when it is uninstalled; and the desktop saves copies only.
+- Left for later: single colours (hue, saturation and brightness of the reds, the greens, ...), a
+  filter of one's own taken from another photo, removing an object, and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages

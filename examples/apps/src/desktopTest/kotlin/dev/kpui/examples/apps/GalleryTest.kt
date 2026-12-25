@@ -1719,6 +1719,66 @@ class GalleryTest {
     }
 
     @Test
+    fun aPhotoIsSavedOverAndItsOriginalBroughtBack() {
+        val source = editable().apply { replaces = true }
+        val (window, model) = open(source)
+        val photo = model.media.first { !it.video && it.width > it.height }
+        fun edit() {
+            window.click("viewer-edit")
+            repeat(3) { window.advance(300) }
+        }
+        fun saveOver() {
+            window.click("edit-save")
+            window.advance(300)
+            window.clickText("Save to this photo")
+            repeat(3) { window.advance(300) }
+        }
+        window.click("media-${photo.id}")
+        window.advance(300)
+        edit()
+        assertFalse(model.editor!!.hasOriginal, "never saved over")
+        val count = model.media.size
+        val key = source.picture(photo).key
+
+        // Whoever says no to the phone's question is back in the editor, with everything there.
+        model.editor!!.turn()
+        window.advance(0)
+        source.confirms = false
+        saveOver()
+        assertEquals(1, assertNotNull(model.editor).edit.quarterTurns)
+        assertFalse(window.shows("could not be saved"))
+        source.confirms = true
+
+        saveOver()
+        assertNull(model.editor)
+        assertEquals(count, model.media.size, "no copy")
+        val edited = assertNotNull(model.viewing)
+        assertEquals(photo.id, edited.id)
+        assertEquals(photo.taken, edited.taken)
+        assertEquals(48 to 64, edited.width to edited.height)
+        assertTrue(source.picture(edited).key != key, "the picture it was is not shown for the one it is")
+        assertTrue(window.shows("can bring the original back"))
+
+        // Saved over a second time, the original is still the first one.
+        edit()
+        assertTrue(model.editor!!.hasOriginal)
+        model.editor!!.flip()
+        window.advance(0)
+        assertTrue(window.shows("Reset"))
+        saveOver()
+        edit()
+        window.click("edit-original")
+        window.advance(300)
+        window.clickText("Bring back")
+        repeat(3) { window.advance(300) }
+        assertNull(model.editor)
+        assertEquals(photo.width to photo.height, model.viewing!!.width to model.viewing!!.height)
+        assertTrue(source.saved.isEmpty(), "the made-up pixels again")
+        edit()
+        assertFalse(model.editor!!.hasOriginal)
+    }
+
+    @Test
     fun leavingAnEditedPhotoAsksFirst() {
         val (window, model, source) = openEditor()
         val editor = assertNotNull(model.editor)

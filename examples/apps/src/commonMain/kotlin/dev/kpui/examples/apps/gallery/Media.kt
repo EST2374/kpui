@@ -33,6 +33,8 @@ data class MediaItem(
      * read it, a platform URI. Empty for the library's own media.
      */
     val uri: String = "",
+    /** When the file last changed, 0 where unknown: a photo saved over itself keeps its [id]. */
+    val modified: Long = 0,
 ) {
     /** Whether this came from another app and is shown on its own, outside the library. */
     val outside: Boolean get() = uri.isNotEmpty()
@@ -88,6 +90,31 @@ interface MediaSource {
      * is, and returns the new one's id, or `null` when it could not be saved.
      */
     suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = null
+
+    /**
+     * Whether [replace] can save over [item] itself: only a file the platform can write again
+     * in the format it has.
+     */
+    fun canReplace(item: MediaItem): Boolean = false
+
+    /**
+     * Asks the platform, which may ask the user, whether [item]'s file may be changed. Before
+     * [replace] and [revert], and before the work of making the new picture.
+     */
+    suspend fun mayReplace(item: MediaItem): Boolean = false
+
+    /**
+     * Writes [pixels] over [item], which keeps its id and its date, and keeps the file as it was
+     * for [revert]: the first one, however often the photo is edited. Returns whether it is
+     * written; if not, the photo is as it was.
+     */
+    suspend fun replace(item: MediaItem, pixels: Pixels): Boolean = false
+
+    /** Whether the file [item] was before [replace] is kept, and still belongs to it. */
+    suspend fun hasOriginal(item: MediaItem): Boolean = false
+
+    /** Writes the kept file back, byte for byte. Returns whether it did. */
+    suspend fun revert(item: MediaItem): Boolean = false
 
     /**
      * A picture of [look]'s words for the editor to lay over a photo: every line [lineHeight]
@@ -328,7 +355,44 @@ class SampleMedia(
         return Subscription { watchers -= onChange }
     }
 
-    /** The pixels of the copies saved with [saveCopy], by id. */
+    /** Whether its photos can be saved over; the made-up user is asked as for any change ([confirms]). */
+    var replaces = false
+
+    // What was in [saved] before a photo was saved over: `null` for the made-up pixels.
+    private val originals = HashMap<Long, Pair<MediaItem, Pixels?>>()
+
+    override fun canReplace(item: MediaItem): Boolean = replaces && !item.video && !item.outside
+
+    override suspend fun mayReplace(item: MediaItem): Boolean = confirms
+
+    override suspend fun replace(item: MediaItem, pixels: Pixels): Boolean {
+        val at = items.indexOfFirst { it.id == item.id }
+        if (at < 0) return false
+        val before = items[at]
+        originals.getOrPut(item.id) { before to saved[item.id] }
+        saved[item.id] = pixels
+        items[at] = before.copy(width = pixels.width, height = pixels.height, modified = before.modified + 1)
+        changed()
+        return true
+    }
+
+    override suspend fun hasOriginal(item: MediaItem): Boolean = item.id in originals
+
+    override suspend fun revert(item: MediaItem): Boolean {
+        val at = items.indexOfFirst { it.id == item.id }
+        val (before, pixels) = originals.remove(item.id) ?: return false
+        if (pixels == null) saved.remove(item.id) else saved[item.id] = pixels
+        if (at >= 0) items[at] = items[at].copy(width = before.width, height = before.height, modified = items[at].modified + 1)
+        changed()
+        return true
+    }
+
+    private fun changed() {
+        generation++
+        for (watcher in watchers.toList()) watcher()
+    }
+
+    /** The pixels of the photos saved with [saveCopy] and [replace], by id. */
     val saved = HashMap<Long, Pixels>()
 
     override val canEdit: Boolean get() = true
@@ -577,7 +641,7 @@ class SampleMedia(
     }
 
     private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?, prefix: String = "sample:") : ImageRequest() {
-        override val key: Any = "$prefix${item.id}"
+        override val key: Any = "$prefix${item.id}" + if (item.modified > 0) "#${item.modified}" else ""
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
 }
