@@ -145,6 +145,8 @@ internal class IsleStage {
 
     private val land = Mesh()
     private val sea = Mesh()
+    private val farSea = Mesh()
+    private var farSeaCold = -1f
     private val falling = Mesh()
     private val at = Transform3D()
     private val part = Transform3D()
@@ -586,7 +588,13 @@ internal class IsleStage {
         val m = IsleMeshes
         val blow = world.wind + 0.5f * storm.value
 
-        m.sea(sea, seaPhase, 0.07f + 0.1f * blow, if (seasonTo == IsleSeason.Winter) seasonPart else 0f)
+        val cold = if (seasonTo == IsleSeason.Winter) seasonPart else 0f
+        if (cold != farSeaCold) {
+            m.farSea(farSea, cold)
+            farSeaCold = cold
+        }
+        put(farSea, layer = FAR_SEA)
+        m.sea(sea, seaPhase, 0.07f + 0.1f * blow, cold)
         put(sea, layer = UNDER)
         triangles += land.triangleCount
         ground(land)
@@ -887,6 +895,7 @@ internal class IsleStage {
         private const val KEPT = 60
 
         // The layers, back to front: the ring's far half, the island, the ring's near half.
+        private const val FAR_SEA = -5
         private const val UNDER = -4
         private const val SKY = -3
         private const val TILE_LAYERS = 4

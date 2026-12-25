@@ -30,6 +30,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   tiers, and mill sails without teeth.
 - In Isle's winter snow lies on the house's roof, the mill's cap, the lighthouse, the rocks and
   the bench, and its gulls are birds with a body, a beak and wings that bend as they beat.
+- Isle's shore is a curve, its meadow has soft patches in place of triangles in two greens,
+  and its sea has a line of foam at the beach and lies still far out, where it was blotchy.
 - `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
   colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and

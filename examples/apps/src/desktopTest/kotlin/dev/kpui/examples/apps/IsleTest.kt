@@ -14,7 +14,11 @@ import dev.kpui.examples.apps.isle.SampleKinds
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -530,5 +534,43 @@ class IsleTest {
             // Both sides of a wing are there: the grey one looks up, the white one down.
             assertTrue(corners(m.gullArms[wing]).any { it.second.y > 0.9f } && corners(m.gullArms[wing]).any { it.second.y < -0.9f })
         }
+    }
+
+    @Test
+    fun theShoreIsACurveTheMeadowHasNoFacetsAndTheSeaBeginsAtTheBeach() {
+        val land = Mesh().also { IsleMeshes.land(it, IsleSeason.Summer, IsleSeason.Summer, 1f) }
+        val corners = (0 until land.vertexCount).map { land.position(it) }
+        // Along the shore, where the beach has reached the sea's level, the line turns a little at each corner.
+        val shore = corners.filter { it.y == IsleMeshes.SEA }.sortedBy { atan2(it.x, it.z) }
+        assertTrue(shore.size >= 90, "${shore.size} corners along the shore")
+        for (i in shore.indices) {
+            val a = shore[i]
+            val b = shore[(i + 1) % shore.size]
+            val c = shore[(i + 2) % shore.size]
+            var turn = abs(atan2(c.x - b.x, c.z - b.z) - atan2(b.x - a.x, b.z - a.z)) * 180f / PI.toFloat()
+            if (turn > 180f) turn = 360f - turn
+            assertTrue(turn < 12f, "the shore turns by $turn degrees at one corner")
+        }
+        // Triangles of the meadow share their corners, colour and all: it has no facets.
+        assertTrue(land.vertexCount < land.triangleCount, "${land.vertexCount} corners for ${land.triangleCount} triangles")
+        val flat = (0 until land.vertexCount).filter { land.position(it).y == 0f && land.color(it).green > land.color(it).red }
+        assertTrue(flat.map { land.color(it) }.toSet().size > 20, "the meadow's green changes from place to place")
+
+        // The sea that lies still reaches under the land's edge all round, so nothing shows between beach and water.
+        val still = Mesh().also { IsleMeshes.farSea(it, 0f) }
+        val under = (0 until still.vertexCount).map { still.position(it) }
+        assertTrue(under.all { it.y == IsleMeshes.SEA })
+        for (at in shore) {
+            assertTrue(under.any { hypot(it.x - at.x, it.z - at.z) < 0.05f && hypot(it.x, it.z) > hypot(at.x, at.z) }, "the sea is under the beach at $at")
+        }
+        // The sea that is built for every frame moves, but not where it meets the beach or the still sea.
+        val sea = Mesh().also { IsleMeshes.sea(it, 3f, 0.12f, 0f) }
+        val water = (0 until sea.vertexCount).map { sea.position(it) }
+        assertTrue(water.any { abs(it.y - IsleMeshes.SEA) > 0.03f })
+        val far = water.maxOf { hypot(it.x, it.z) }
+        assertTrue(water.filter { hypot(it.x, it.z) > far - 0.01f }.all { it.y == IsleMeshes.SEA })
+        val spokes = water.groupBy { (atan2(it.x, it.z) * 200f).roundToInt() }
+        assertTrue(spokes.size >= 48 && spokes.values.all { spoke -> spoke.minBy { hypot(it.x, it.z) }.y == IsleMeshes.SEA })
+        assertTrue(under.any { hypot(it.x, it.z) < far - 0.1f && hypot(it.x, it.z) > far - 1f }, "the still sea begins under the moving one")
     }
 }
