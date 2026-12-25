@@ -32,8 +32,6 @@ fun main(args: Array<String>) {
     val look = shellThemes()
     val system = LinuxShell()
     val model = ShellModel(system)
-    // A wallpaper as large as the screen has to fit beside the icons.
-    Kpui.images.maxBytes = 160L * 1024 * 1024
     // Its screens may all go for a while, as when the monitors are switched off.
     application(quitWithLastWindow = false) {
         system.restore(model, look)

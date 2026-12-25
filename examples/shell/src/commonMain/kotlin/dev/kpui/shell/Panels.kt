@@ -30,7 +30,7 @@ class WallpaperPanel(private val model: ShellModel) : View() {
                 val shown = wallpaper == current
                 id(wallpaper.path); col(); gap(4.px); p(4.px); drop(14f); minW(0.px); cursorPointer(); role(Role.Button); label(wallpaper.name)
                 if (shown) bg(palette.accent.withAlpha(0.35f)) else hover { bg(palette.surface) }
-                val request = model.system.picture(wallpaper.path)
+                val request = model.system.wallpaper(wallpaper.path)
                 if (request != null) img(request) { wFull(); h(98.px); drop(11f); overflowHidden(); bg(palette.surface) }
                 else div { h(98.px); drop(11f); bg(palette.surfaceHover) }
                 muted(wallpaper.name) { size(11.px); ellipsis() }

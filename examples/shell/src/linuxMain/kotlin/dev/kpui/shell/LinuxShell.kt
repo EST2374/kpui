@@ -468,6 +468,32 @@ internal class LinuxShell : ShellSystem {
 
     override fun picture(source: String): ImageRequest? = pictures.request(source)
 
+    override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
+
+    /** The monitors' sizes, which the wallpapers are made ready for. */
+    private val screenSizes = LinkedHashSet<Pair<Int, Int>>()
+    private var preparing: Job? = null
+
+    override fun prepareWallpapers(width: Int, height: Int) {
+        // The lock screen shows one too, but is no place to make others.
+        if (::scope.isInitialized && screenSizes.add(width to height)) prepareWallpapers(after = BEFORE_PREPARING)
+    }
+
+    /** Makes the files for choosing among the wallpapers and for the screens, one after the other: what is there already is only looked for. */
+    private fun prepareWallpapers(after: Long) {
+        preparing?.cancel()
+        preparing = scope.launch {
+            delay(after)
+            val all = model.wallpapers
+            val sizes = screenSizes.toList()
+            Threads.aside {
+                // First those the panel shows, then those for a screen, of which each takes some megabytes.
+                for (wallpaper in all) { ensureActive(); pictures.prepare(wallpaper.path, emptyList()) }
+                for (wallpaper in all.take(MOST_PREPARED)) { ensureActive(); pictures.prepare(wallpaper.path, sizes) }
+            }
+        }
+    }
+
     override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {
         scope.launch { withContext(Threads.picture()) { pictures.color(wallpaper.path) }?.let(then) }
     }
@@ -732,6 +758,7 @@ internal class LinuxShell : ShellSystem {
             model.wallpaperFolder = folder.orEmpty()
             model.ownFolder = chosen != null
             model.wallpapers = all
+            if (screenSizes.isNotEmpty()) prepareWallpapers(after = if (model.panel == Panel.Wallpapers) 0L else BEFORE_PREPARING)
         }
     }
 
@@ -978,6 +1005,12 @@ internal class LinuxShell : ShellSystem {
 
         /** How often what is told anyway is looked at all the same, in milliseconds. */
         const val FALLBACK = 300_000L
+
+        /** The machine has better things to do while it starts. */
+        const val BEFORE_PREPARING = 20_000L
+
+        /** A file for a large screen takes some megabytes; those after so many wallpapers are made when they are chosen. */
+        const val MOST_PREPARED = 40
         const val NEVER = Long.MAX_VALUE
 
         /** What a shell and setpriv end with when there is no such program. */

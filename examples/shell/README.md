@@ -94,7 +94,8 @@ rest uses the tools a Wayland desktop has, and what is missing is left out: `pac
 `curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
-`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Wallpapers are the
+`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Those of the first 40 wallpapers
+of a folder are made ahead, one after the other and at the lowest priority; they take some megabytes each. Wallpapers are the
 pictures in the folder chosen in the wallpaper panel; without one, or while it is not there, in
 the folder `KPUI_SHELL_WALLPAPERS` names or `Wallpapers` in the user's pictures folder.
 Screenshots go to `Screenshots` there.

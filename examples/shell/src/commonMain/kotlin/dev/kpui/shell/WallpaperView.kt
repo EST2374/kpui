@@ -1,6 +1,8 @@
 package dev.kpui.shell
 
 import dev.kpui.*
+import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -9,64 +11,77 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
     /** Where a widget was taken hold of, and where it was then. */
     private var held: Pair<Point, Pair<Float, Float>>? = null
 
-    /** A background: a picture, or the drops without one. */
-    private class Ground(val picture: Wallpaper?)
+    /** A background: [picture] read as [image] for a screen of [width] by [height] pixels, or the drops without one or where it cannot be read. */
+    private class Ground(val picture: Wallpaper?, val image: Image? = null, val width: Int = 0, val height: Int = 0)
 
-    private var ground by state(Ground(model.wallpaperOn(screen)))
-    /** The one before, on top until the new one is read, and then while it fades. */
+    /** Null until the first one is read. */
+    private var ground by state(if (model.wallpaperOn(screen) == null) Ground(null) else null)
+    /** The one before, on top while it fades. */
     private var leaving by state<Ground?>(null)
     private var fading by state(false)
     /** How many changes there were, so that each one's fade is an animation of its own. */
     private var changes = 0
     private var change: Job? = null
 
-    /** Whether the wallpaper before is still there, on top of the new one. */
-    internal val isChanging: Boolean get() = leaving != null
+    /** The screen in its own pixels, which pictures are read for. Known once it is drawn. */
+    private var width = 0
+    private var height = 0
+
+    /** Whether another wallpaper is being read, or fades in. */
+    internal val isChanging: Boolean get() = change != null
 
     init {
+        model.wallpaperIsDrawn(screen, true)
         observe(model) { follow() }
     }
 
-    private fun follow() {
-        // A change halfway through another would jump: the one that fades is over in a moment, and looks again.
-        if (!fading && model.wallpaperOn(screen) != ground.picture) turnTo(Ground(model.wallpaperOn(screen)))
+    override fun release() {
+        model.wallpaperIsDrawn(screen, false)
+        super.release()
     }
 
-    private fun turnTo(next: Ground) {
-        change?.cancel()
-        // One that never came up has nothing to show; what was there before it stays.
-        if (leaving == null) { leaving = ground; changes++ }
-        ground = next
+    /** Goes to the wallpaper that is chosen now, one change after the other: one halfway through another would jump. */
+    private fun follow() {
+        if (change != null || width == 0) return
+        val there = ground
+        val chosen = model.wallpaperOn(screen)
+        if (there != null && there.picture == chosen && (chosen == null || there.width == width && there.height == height)) return
         change = launch {
-            // Large pictures take a while, and some cannot be read at all.
-            val key = next.picture?.let { model.system.picture(it.path) }?.key
-            if (key != null) {
-                // Perhaps only the small one from the panel, which would be a blur over the whole screen.
-                val before = Kpui.images.cached(key)
-                var tries = 0
-                while (!Kpui.images.hasFailed(key) && tries < 300) {
-                    val now = Kpui.images.cached(key)
-                    // It was large enough if nothing larger is on its way once it has been drawn.
-                    if (now != null && (now !== before || tries >= 4 && Kpui.images.pendingCount == 0 || tries >= 60)) break
-                    delay(33)
-                    tries++
-                }
-            }
-            fading = true
-            delay(FADE_MILLIS + 50L)
-            leaving = null
-            fading = false
+            // Never through what the panel shows, which is small and would be a blur over the whole screen.
+            val image = try { chosen?.let { model.system.wallpaper(it.path) }?.load(width, height) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val next = Ground(chosen, image, width, height)
+            // The first one is there at once, and so is the same one for a screen that is larger now.
+            if (there == null || there.picture == chosen) ground = next else fade(there, next)
+            change = null
             follow()
+            if (widgets) model.system.prepareWallpapers(width, height)
         }
+    }
+
+    private suspend fun fade(from: Ground, to: Ground) {
+        changes++
+        leaving = from
+        ground = to
+        // Large as it is, it takes the graphics card a moment, which is not to be one of the fade's.
+        delay(50)
+        model.wallpaperComes(to.picture, screen)
+        fading = true
+        delay(FADE_MILLIS + 50L)
+        leaving = null
+        fading = false
     }
 
     override fun render(): Element = themed(look) {
         sizeFull(); overflowHidden()
-        background(ground)
+        val scale = Kpui.currentWindow()?.scale ?: 1f
+        val size = windowSize()
+        width = ceil(size.width * scale).toInt()
+        height = ceil(size.height * scale).toInt()
+        follow()
+        ground?.let { background(it) }
         leaving?.let { last ->
             div {
                 id("leaving-$changes"); absolute(); inset(0.px)
-                // From 1 also where the new one was there at once, and this was never drawn before.
                 animate(if (fading) 0f else 1f, FADE_MILLIS, from = 1f) { opacity(it) }
                 background(last)
             }
@@ -91,10 +106,8 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
     private fun Div.background(which: Ground) {
         val dark = theme.isDark
         val accent = theme.palette.accent
-        val picture = which.picture?.let { model.system.picture(it.path) }
-        if (picture != null) {
-            img(picture) { absolute(); inset(0.px) }
-        } else div {
+        if (which.image != null) img(which.image) { absolute(); inset(0.px) }
+        else div {
             absolute(); inset(0.px); overflowHidden()
             val ground = theme.palette.window
             bg(linearGradient(60f, ground.mix(accent, 0.02f), ground.mix(accent, if (dark) 0.11f else 0.14f)))
@@ -170,5 +183,5 @@ internal fun Div.placeWidget(which: DesktopWidget, at: Pair<Float, Float>, size:
     left((at.first * size.width - width / 2).px); top((at.second * size.height - height / 2).px)
 }
 
-/** How long one wallpaper takes to fade into the next. */
+/** How long one wallpaper takes to fade into the next, and the colours it gives into its own. */
 internal const val FADE_MILLIS = 600

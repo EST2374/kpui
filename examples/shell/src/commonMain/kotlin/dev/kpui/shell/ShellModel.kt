@@ -515,18 +515,34 @@ class ShellModel(val system: ShellSystem) : Entity() {
     /** Where several monitors have pictures of their own, the one for all of them gives the colour, else the first. */
     private val colorSource: Wallpaper? get() = wallpaper ?: ownWallpapers.values.firstOrNull()
 
-    fun readWallpaperColor() {
+    fun readWallpaperColor() = readColorOf(colorSource)
+
+    /** The picture whose colour was asked for last. */
+    private var coloring: Wallpaper? = null
+
+    private fun readColorOf(source: Wallpaper?) {
         if (scheme != WALLPAPER_SCHEME) return
-        val source = colorSource ?: return takeWallpaperColor(null)
-        // Another picture may have been chosen while this one was looked at.
-        system.findColor(source) { if (source == colorSource && scheme == WALLPAPER_SCHEME) takeWallpaperColor(it) }
+        coloring = source
+        if (source == null) return takeWallpaperColor(null)
+        // Another picture may have come while this one was looked at.
+        system.findColor(source) { if (source == coloring && scheme == WALLPAPER_SCHEME) takeWallpaperColor(it) }
+    }
+
+    /** The monitors whose wallpaper the shell draws itself; there it says when one comes. */
+    private val drawnOn = HashSet<String>()
+
+    fun wallpaperIsDrawn(screen: String, drawn: Boolean) { if (drawn) drawnOn.add(screen) else drawnOn.remove(screen) }
+
+    /** The wallpaper [which] was read and fades in on [screen] now, and its colours with it: chosen it was before, perhaps with others after it. */
+    fun wallpaperComes(which: Wallpaper?, screen: String) {
+        if (if (wallpaper != null) screen !in ownWallpapers else screen == ownWallpapers.keys.firstOrNull()) readColorOf(which)
     }
 
     private fun takeWallpaperColor(color: Color?) {
         if (color == wallpaperColor) return
         wallpaperColor = color
         system.save("wallpaperColor", color?.hex().orEmpty())
-        worn?.let(::wear)
+        worn?.let(::glide)
         tellApps()
     }
 
@@ -560,9 +576,34 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     /** Gives [look] what was chosen here. */
     fun wear(look: Themes) {
+        gliding?.cancel()
         worn = look
-        look.use(schemeInUse, accent, shape)
+        dress(look, schemeInUse)
     }
+
+    private fun dress(look: Themes, colors: Scheme) {
+        dressed = colors
+        look.use(colors, accent, shape)
+    }
+
+    /** As [wear], but the colours go over into the new ones, as the wallpaper they come from does. */
+    private fun glide(look: Themes) {
+        val from = dressed ?: return wear(look)
+        val to = schemeInUse
+        gliding?.cancel()
+        gliding = launch {
+            for (step in 1 until GLIDE_STEPS) {
+                val part = step.toFloat() / GLIDE_STEPS
+                dress(look, from.mix(to, part * part * (3f - 2f * part)))
+                delay(FADE_MILLIS.toLong() / GLIDE_STEPS)
+            }
+            dress(look, to)
+        }
+    }
+
+    /** The colours everything has now, also on the way from one scheme to another. */
+    private var dressed: Scheme? = null
+    private var gliding: Job? = null
 
     /** What was dressed last: a new wallpaper changes its colours without anybody choosing them. */
     private var worn: Themes? = null
@@ -892,7 +933,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
         system.save("wallpaper", wallpaper?.path.orEmpty())
         system.save("wallpapers", ownWallpapers.entries.joinToString("\t") { "${it.key}=${it.value.path}" })
         waited = 0
-        readWallpaperColor()
+        // Where the shell draws it, its colours come with it.
+        if (drawnOn.isEmpty()) readWallpaperColor()
     }
 
     /** Another picture for the monitor [on], or for all: then those with one of their own get one of their own again. */
@@ -952,6 +994,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     companion object {
         const val SHOWN = 5
+
+        /** Every step draws all that is shown anew; so many are smooth to the eye. */
+        const val GLIDE_STEPS = 18
         const val HISTORY = 60
         const val OSD_MILLIS = 1_400L
         const val MOST_NOTICES = 50

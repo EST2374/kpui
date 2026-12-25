@@ -264,6 +264,12 @@ interface ShellSystem {
     /** The picture [source] names, a file, a URL or an icon's name; null where there can be none. */
     fun picture(source: String): ImageRequest? = null
 
+    /** The wallpaper at [path], for a whole screen or as the small one to choose it by; null where there is none. */
+    fun wallpaper(path: String): ImageRequest? = picture(path)
+
+    /** Has the wallpapers ready for a screen of [width] by [height] pixels before anybody chooses one. */
+    fun prepareWallpapers(width: Int, height: Int) {}
+
     /** Reads the wallpapers again, from the folder saved as `wallpaperFolder` or else the usual one. */
     fun readWallpapers() {}
 

@@ -335,7 +335,7 @@ class DesktopTest {
         // Nobody asked for its colour, so nobody looks for it.
         assertEquals(0, system.asked.size)
         model.toggle(Panel.Settings)
-        val window = HeadlessWindow(520, 860) { Framed(SettingsPanel(model, look), look) }
+        val window = HeadlessWindow(520, 860, clock = VirtualClock()) { Framed(SettingsPanel(model, look), look) }
         window.render()
         window.click("scheme-Wallpaper")
         assertEquals("Wallpaper", system.saved["scheme"])
@@ -343,6 +343,11 @@ class DesktopTest {
         // Until it is known, the colours are kpui's own.
         assertEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
         system.asked.single().second(rgb(0x3070D0))
+        // They go over into the new ones, no faster than the wallpaper itself.
+        window.passes(FADE_MILLIS / 2)
+        assertNotEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
+        assertNotEquals(wallpaperScheme(rgb(0x3070D0)).dark.accent, look.dark.palette.accent)
+        window.passes(FADE_MILLIS)
         assertEquals(wallpaperScheme(rgb(0x3070D0)).dark.accent, look.dark.palette.accent)
         assertEquals(wallpaperScheme(rgb(0x3070D0)).light.window, look.light.palette.window)
         assertEquals("#3070D0", system.saved["wallpaperColor"])
@@ -356,6 +361,7 @@ class DesktopTest {
         assertEquals("#3070D0", system.saved["wallpaperColor"])
         model.chooseWallpaper(dunes)
         system.asked.last().second(rgb(0xD09030))
+        window.passes(FADE_MILLIS * 2)
         assertEquals(wallpaperScheme(rgb(0xD09030)).dark.accent, look.dark.palette.accent)
         // An accent somebody chose stays above it.
         window.click("accent-Blue")
@@ -547,6 +553,9 @@ class DesktopTest {
     /** Lets [millis] go by with a frame for each 16 of them, as on a screen. */
     private fun HeadlessWindow.go(millis: Int) = repeat(millis / 16 + 1) { advance(16); renderFrame() }
 
+    /** The same for what does not wait for a picture: a large window takes long to draw so often. */
+    private fun HeadlessWindow.passes(millis: Int) = repeat(millis / 16 + 1) { advance(16) }
+
     /** One as large as it is asked for. */
     private class Sized(override val key: String, private val color: Int) : ImageRequest() {
         val asked = ArrayList<Int>()
@@ -590,13 +599,12 @@ class DesktopTest {
         assertFalse(view.isChanging)
         assertTrue(between != blue && between != sand, "$blue, $between, $sand")
 
-        // Back to one that is still there as large as it is needed.
+        // Back to the one before.
         model.chooseWallpaper(sea)
         window.go(133 + FADE_MILLIS / 4)
         assertTrue(middle() != blue && middle() != sand, "it jumped to ${middle()}")
         window.go(FADE_MILLIS * 2)
         assertEquals(blue, middle())
-        assertEquals(1, pictures[0].asked.size)
         window.dispose()
     }
 
@@ -624,6 +632,36 @@ class DesktopTest {
         }
         assertFalse(view.isChanging)
         assertEquals(0x3070D0, was and 0xFFFFFF)
+        window.dispose()
+    }
+
+    @Test
+    fun theColoursComeWithTheWallpaperNotBeforeIt() {
+        val pictures = listOf("with-sea" to 0x3070D0, "with-dunes" to 0xD09030, "with-wood" to 0x207040).map { (name, color) -> Slow(name, color) }
+        for (one in pictures) system.pictures[one.key] = one
+        val (sea, dunes, wood) = pictures.map { Wallpaper(it.key) }
+        val look = look()
+        model.chooseWallpaper(sea)
+        model.chooseScheme(WALLPAPER_SCHEME, look)
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) { WallpaperView(model, look) }
+        pictures[0].read.complete(Unit)
+        window.go(100)
+        system.asked.clear()
+        model.chooseWallpaper(dunes)
+        model.chooseWallpaper(wood)
+        window.go(3_000)
+        assertEquals(0, system.asked.size, "it is not there yet")
+        // It had begun to read this one, which comes first, with its own colour.
+        pictures[1].read.complete(Unit)
+        window.go(100)
+        assertEquals(listOf(dunes), system.asked.map { it.first })
+        pictures[2].read.complete(Unit)
+        window.go(FADE_MILLIS * 2)
+        assertEquals(listOf(dunes, wood), system.asked.map { it.first })
+        // A monitor with a wallpaper of its own does not decide while there is one for all.
+        model.chooseWallpaper(sea, on = "left")
+        model.wallpaperComes(sea, "left")
+        assertEquals(2, system.asked.size)
         window.dispose()
     }
 
