@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a `datePicker` that keeps `part` and `onPartChange` in state goes to a day far
+  away in a few taps: its head is a button to the year's months, and to twelve years at a time.
+  Style rules `datepicker.title`, `datepicker.month` and `datepicker.year`.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
