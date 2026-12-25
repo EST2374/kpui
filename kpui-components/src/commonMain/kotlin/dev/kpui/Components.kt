@@ -535,7 +535,7 @@ fun ParentElement.switch(
  * focused. With a [step] the value snaps to multiples of it.
  *
  * A finger sets the value by a tap or by moving to the side. One that starts up or down on the
- * slider scrolls the page around it and leaves the value as it is.
+ * slider scrolls the page around it, if that can scroll, and leaves the value as it is.
  *
  * The thumb is a disc [thumbSize] across. Without one ([showThumb] is `false`) the slider is
  * its bar alone, as the position of a song or a video often is; it works the same.
@@ -600,16 +600,25 @@ fun slider(
         onMouseDown { if (it.pointer == PointerKind.Touch) it.propagate() else pick(it, it.localPosition.x) }
         onMouseMove { if (it.isDragging && it.pointer != PointerKind.Touch) pick(it, it.localPosition.x) else it.propagate() }
         onMouseUp {
-            if (it.pointer == PointerKind.Touch) pick(it, it.localPosition.x)
-            if (it.button == MouseButton.Left) onChangeEnd()
+            // A finger that moved is the drag below, or went up or down on a page that has nothing
+            // to scroll that way: it meant the page then.
+            if (it.pointer != PointerKind.Touch) {
+                if (it.button == MouseButton.Left) onChangeEnd()
+            } else if (!it.isDragging) {
+                pick(it, it.localPosition.x)
+                onChangeEnd()
+            }
             it.propagate()
         }
         onDrag(DragAxis.Horizontal) {
-            // Its end is the `onMouseUp` above, but for one that the system or a second finger broke off.
             when {
                 it.pointer != PointerKind.Touch -> it.propagate()
-                it.cancelled -> onChangeEnd()
-                it.phase == GesturePhase.Move -> pick(it, it.localPosition.x)
+                it.phase == GesturePhase.Start -> {}
+                else -> {
+                    // One that the system or a second finger broke off ends where it was.
+                    if (!it.cancelled) pick(it, it.localPosition.x)
+                    if (it.phase == GesturePhase.End) onChangeEnd()
+                }
             }
         }
         val delta = if (step > 0f) step else span / 20f

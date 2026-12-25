@@ -4379,7 +4379,8 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
-        val release = MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)
+        val dragged = button == MouseButton.Left && wasPressed.isNotEmpty() && dragDecided
+        val release = MouseEvent(point, button, modifiers, clickCount, isDragging = dragged, pointer = pointerKind)
         release.velocityX = releaseVelocityX
         release.velocityY = releaseVelocityY
         bubble(releaseChain, release) { it.mouseUpHandler }
