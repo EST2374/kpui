@@ -20,6 +20,7 @@ import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -383,6 +384,29 @@ class RemoteProjectTest {
         run("git commit -q -a -m second && git switch -q -c feat/phone")
         shown.until("the commit") { ide.gitStatus?.branch == "feat/phone" && ide.editorOf(app.path)!!.code.lineChanges().isEmpty() }
         project.close()
+    }
+
+    @Test
+    fun filesAreReadFromEveryThreadAtOnce() {
+        val port = serve()
+        val project = connect(port)
+        val path = File(folder, "src/App.kt").path
+        val text = File(path).readText()
+        // As the search over a project does, while the window asks too.
+        val asked = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val searches = List(8) { asked.async { (1..200).count { project.fs.read(path) == text } } } + scope.async { (1..200).count { project.fs.read(path) == text } }
+        val end = System.currentTimeMillis() + 30_000
+        while (searches.any { !it.isCompleted } && System.currentTimeMillis() < end) {
+            clock.advance(1)
+            Thread.sleep(1)
+        }
+        try {
+            assertEquals(0, searches.count { !it.isCompleted }, "an answer was lost")
+            assertEquals(List(9) { 200 }, runBlocking { searches.map { it.await() } })
+        } finally {
+            asked.cancel()
+            project.close()
+        }
     }
 
     @Test

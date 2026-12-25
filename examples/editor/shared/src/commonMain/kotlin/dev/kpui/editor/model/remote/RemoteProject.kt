@@ -14,6 +14,9 @@ import dev.kpui.editor.model.lsp.asList
 import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +69,8 @@ class RemoteProject private constructor(
 
     /** How long silence is taken for a computer that thinks; tests are less patient. */
     internal var patience = Patience()
+
+    private val home: CoroutineContext = scope.coroutineContext[ContinuationInterceptor] ?: EmptyCoroutineContext
 
     // What this project calls itself to the host.
     private val client = RemoteProtocol.nonce(randomBytes)
@@ -166,13 +171,15 @@ class RemoteProject private constructor(
             fresh
         }
 
-        private suspend fun request(method: String, params: Map<String, Any?>): Any? {
+        // A search or a picture asks from other threads than the window, and nothing here is
+        // guarded against several: all of it happens where the answers are read.
+        private suspend fun request(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             try {
-                return connection().ask(method, params)
+                connection().ask(method, params)
             } catch (lost: LspException) {
                 // Lost while the request was on its way: once more over a new connection.
                 if (lost.code != LspException.CONNECTION_CLOSED || closed) throw lost
-                return connection().ask(method, params)
+                connection().ask(method, params)
             }
         }
 
@@ -222,9 +229,9 @@ class RemoteProject private constructor(
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
         // background, and this one is sent once.
-        private suspend fun once(method: String, params: Map<String, Any?>): Any? {
+        private suspend fun once(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             request("ping", emptyMap())
-            return connection().ask(method, params)
+            connection().ask(method, params)
         }
 
         override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
