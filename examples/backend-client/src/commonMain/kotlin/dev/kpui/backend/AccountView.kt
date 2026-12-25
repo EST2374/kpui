@@ -7,8 +7,9 @@ import kotlinx.coroutines.CancellationException
  * The screen of an app's account on kpui-backend, for any app that syncs: signed out, the form
  * to sign in (the server, a name and a password, and the code of an authenticator app where the
  * account wants one) or to make an account with an invite; signed in, who is signed in, how syncing
- * stands, the account's devices, each of which can be signed out from here (a lost phone), and
- * the passwords of other programs ([AppPasswordsView]).
+ * stands, the account's devices, each of which can be signed out from here (a lost phone), its
+ * security ([SecurityView]), the passwords of other programs ([AppPasswordsView]), invites
+ * ([PeopleView]), and everything about it to download or to delete ([AccountDataView]).
  * [onBack] adds the back arrow of the app's other screens; [title] names the screen there.
  * [more] adds what an app has to say or to ask about its data, below who is signed in.
  */
@@ -39,12 +40,6 @@ class AccountView(
     private var revoking: Device? by state(null)
     private var revokeError: String? by state(null)
 
-    // The invite made last, until the view goes or it is put away.
-    private var made: Invite? by state(null)
-    private var inviting by state(false)
-    private var inviteError: String? by state(null)
-    private var copied by state(false)
-
     // Whether the platform no longer asks about the home network, so that only its settings help.
     private var refusedForGood by state(false)
     private var asking = false
@@ -53,12 +48,12 @@ class AccountView(
     private var shownBy: Window? = null
 
     private val appPasswords = AppPasswordsView(backend, now)
+    private val people = PeopleView(backend)
+    private val data = AccountDataView(backend)
 
     init {
         if (backend.signedIn) launch { backend.loadDevices() }
         own(backend.onAccountChange { signedIn ->
-            made = null
-            inviteError = null
             security.release()
             security = SecurityView(backend)
             if (signedIn) launch { backend.loadDevices() }
@@ -341,62 +336,8 @@ class AccountView(
         }
         child(security)
         if (backend.appPasswords != null) child(appPasswords)
-        if (backend.isAdmin) otherPeople()
-    }
-
-    /** Lets the admin make invites: new accounts come from nothing else. */
-    private fun Div.otherPeople() {
-        val palette = theme.palette
-        div {
-            col(); gap(8.px)
-            text("Other people") { size(16.px); weight(FontWeight.SemiBold) }
-            text("An invite lets one person make an account of their own on your server. What they store stays apart from yours.") {
-                size(13.px); color(palette.textMuted)
-            }
-            made?.let { invite ->
-                val message = invite.message(backend.server)
-                div {
-                    id("invite"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
-                    text(message) { size(14.px) }
-                    text("Send it to one person. In the app they choose \"I have an invite\" and paste it.") { size(13.px); color(palette.textMuted) }
-                    div {
-                        row(); gap(10.px); wrap()
-                        button(if (copied) "Copied" else "Copy", ButtonVariant.Primary) {
-                            id("invite-copy")
-                            onClick {
-                                it.window.clipboardText = message
-                                copied = true
-                            }
-                        }
-                        button("Done", ButtonVariant.Default) { id("invite-done"); onClick { made = null } }
-                    }
-                }
-            } ?: button(if (inviting) "Making an invite…" else "Invite someone", ButtonVariant.Default, enabled = !inviting) {
-                id("invite-someone"); selfStart(); onClick { makeInvite() }
-            }
-            inviteError?.let { text(it) { size(13.px); color(palette.danger) } }
-        }
-    }
-
-    private fun makeInvite() {
-        if (inviting) return
-        inviting = true
-        inviteError = null
-        copied = false
-        launch {
-            try {
-                made = backend.invite()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ProblemException) {
-                inviteError = if (e.problem.status == 404) "This server is too old to make invites here. Update it, or make one on its command line."
-                else e.problem.detail ?: e.problem.title
-            } catch (e: Exception) {
-                inviteError = "No invite was made: the server cannot be reached."
-            } finally {
-                inviting = false
-            }
-        }
+        if (backend.isAdmin) child(people)
+        child(data)
     }
 
     private fun Div.deviceRow(device: Device) {
@@ -461,7 +402,11 @@ class AccountView(
     }
 
     override fun release() {
+        // The account outlives this screen, and would keep whoever listens to it.
         security.release()
+        appPasswords.release()
+        people.release()
+        data.release()
         super.release()
     }
 
