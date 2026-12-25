@@ -8,6 +8,8 @@ import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /** The calendar's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
@@ -94,6 +96,9 @@ class CalendarView(
     // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
     // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
+
+    /** The month under a finger that pulls it larger or smaller. */
+    internal val monthDrag = MonthDrag()
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -245,31 +250,130 @@ private const val WEEK_NUMBERS = 24f
 internal fun Div.monthPage(view: CalendarView) {
     val model = view.model
     val size = windowSize()
+    // What the header, the bar at the bottom, the weekdays and the phone's own bars leave of the window.
+    val page = size.height - SystemAppearance.safeArea.vertical - 60f - 60f - WEEKDAYS - if (model.noticesPhone) 60f else 0f
     if (size.width >= 720f) {
         div {
             row(); flex1(); minH(0.px)
-            div { col(); flex1(); minW(0.px); pb(8.px); monthGrid(view, titles = true) { flex1() } }
+            div { col(); flex1(); minW(0.px); pb(8.px); monthGrid(view, MonthLook(wide = true, titles = 1f, height = page - 8f)) { flex1() } }
             div { col(); w(320.px); minH(0.px); pr(4.px); chosenDay(view) }
         }
-    } else {
-        // Six weeks at 44 to 56 pixels, as much as leaves room for the day below.
-        val height = ((size.height - 340f) / 6f).coerceIn(44f, 56f) * 6f
-        monthGrid(view, titles = false) { h(height.px); flexNone() }
-        div { col(); flex1(); minH(0.px); chosenDay(view) }
+        return
+    }
+    // Six weeks at 44 to 56 pixels, as much as leaves room for the day below; or all of the page.
+    val small = ((size.height - 340f) / 6f).coerceIn(44f, 56f) * 6f
+    val large = (page - HANDLE).coerceAtLeast(small + 1f)
+    val drag = view.monthDrag
+    val rest = if (model.monthLarge) large else small
+    val height = (rest + drag.pull).coerceIn(small, large)
+    val glide = if (drag.held) 0 else MonthDrag.SETTLE
+    val pull: (DragEvent) -> Unit = { event ->
+        when (event.phase) {
+            GesturePhase.Start -> drag.pull(0f)
+            GesturePhase.Move -> drag.pull(event.movedY)
+            GesturePhase.End -> {
+                val open = when {
+                    event.cancelled -> model.monthLarge
+                    event.velocityY > MonthDrag.FLING -> true
+                    event.velocityY < -MonthDrag.FLING -> false
+                    else -> rest + event.movedY > (small + large) / 2f
+                }
+                drag.letGo()
+                model.showLargeMonth(open)
+            }
+        }
+    }
+    div {
+        // Anywhere on the page: the day's list keeps its own drags until it is at its top.
+        col(); flex1(); minH(0.px); onDrag(DragAxis.Vertical, pull)
+        val look = MonthLook(wide = false, titles = (height - small) / (large - small), height = large, glide = glide, moving = drag.moving, onPull = pull)
+        monthGrid(view, look) { flexNone(); animate(height, glide) { h(it.px) } }
+        div {
+            id("month-handle"); row(); center(); h(HANDLE.px); flexNone(); cursorPointer()
+            role(Role.Button); label(if (model.monthLarge) "Show the day below the month" else "Show the month on the whole page")
+            onClick { drag.glide(); model.showLargeMonth(!model.monthLarge) }
+            div { w(36.px); h(4.px); roundedFull(); bg(theme.palette.borderStrong) }
+        }
+        div { col(); flex1(); minH(0.px); overflowHidden(); if (!model.monthLarge || drag.moving) chosenDay(view) }
     }
 }
 
-private fun ParentElement.monthGrid(view: CalendarView, titles: Boolean, height: Pager.() -> Unit) {
+/** The month that a finger pulls larger or smaller, on a phone. */
+internal class MonthDrag : Entity() {
+    /** How far it is pulled from where it rests, down positive. */
+    var pull: Float by state(0f)
+        private set
+
+    /** Whether a finger has it, and it follows at once. */
+    var held: Boolean by state(false)
+        private set
+
+    /** Whether it is on its way, so that what it shows large and what it shows small are both seen. */
+    var moving: Boolean by state(false)
+        private set
+
+    private var settling: Job? = null
+
+    fun pull(by: Float) {
+        settling?.cancel()
+        moving = true
+        held = true
+        pull = by
+    }
+
+    fun letGo() {
+        held = false
+        pull = 0f
+        glide()
+    }
+
+    /** Has it glide to where it rests from now on. */
+    fun glide() {
+        moving = true
+        settling?.cancel()
+        settling = launch {
+            delay(SETTLE + 50L)
+            moving = false
+        }
+    }
+
+    companion object {
+        /** How long it glides once it is let go, in milliseconds. */
+        const val SETTLE = 220
+
+        /** How fast a finger leaves, in pixels a second, for the direction to count and not the place. */
+        const val FLING = 400f
+    }
+}
+
+/**
+ * How a month is drawn: [wide] beside the chosen day, or on a phone. [titles] goes from 0, dots
+ * below the dates, to 1, the events' titles, for which there are [height] pixels; it takes [glide]
+ * milliseconds to change, and while it is [moving] both are there. [onPull] gets a finger's drags up and down.
+ */
+private class MonthLook(
+    val wide: Boolean, val titles: Float, val height: Float, val glide: Int = 0, val moving: Boolean = false,
+    val onPull: ((DragEvent) -> Unit)? = null,
+)
+
+private const val WEEKDAYS = 24f
+private const val HANDLE = 24f
+
+// Where the first title stands below a week's top, and how far apart they are.
+private const val TITLES_TOP = 37f
+private const val TITLE = 17f
+
+private fun ParentElement.monthGrid(view: CalendarView, look: MonthLook, height: Pager.() -> Unit) {
     val model = view.model
     val palette = theme.palette
     div {
-        row(); h(24.px); px(8.px); itemsCenter(); flexNone()
+        row(); h(WEEKDAYS.px); px(8.px); itemsCenter(); flexNone()
         div { w(WEEK_NUMBERS.px); flexNone() }
         for (column in 0..6) {
             val weekday = (model.firstDayOfWeek - 1 + column) % 7
             div {
                 flex1(); row(); center(); label(DateNames.English.weekdays[weekday])
-                text(DateNames.English.weekdays[weekday].take(if (titles) 3 else 1)) { size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                text(DateNames.English.weekdays[weekday].take(if (look.wide) 3 else 1)) { size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
             }
         }
     }
@@ -282,42 +386,95 @@ private fun ParentElement.monthGrid(view: CalendarView, titles: Boolean, height:
             model.show(if (index == CalendarGrid.monthIndex(model.today)) model.today else first.epochDay)
         },
         block = { id("month"); height() },
-    ) { index -> month(model, CalendarGrid.monthOf(index), titles) }
+    ) { index -> month(model, CalendarGrid.monthOf(index), look) }
 }
 
-private fun Div.month(model: CalendarModel, first: CalendarDate, titles: Boolean) {
+private fun Div.month(model: CalendarModel, first: CalendarDate, look: MonthLook) {
     val palette = theme.palette
     val start = model.weekStart(first.epochDay)
     val weeks = ((first.epochDay + first.lengthOfMonth - start + 6) / 7).toInt()
+    val month = first.epochDay until first.epochDay + first.lengthOfMonth
+    // Here too, since the pager keeps a press on its pages from what is around it.
+    look.onPull?.let { onDrag(DragAxis.Vertical, it) }
+    val lines = ((look.height / weeks - TITLES_TOP) / TITLE).toInt()
+    // Dots where not one title fits, as on a phone that lies on its side.
+    val dots = lines < 1
+    val low = dots && look.height / weeks < 42f
     for (week in 0 until weeks) {
         val monday = start + week * 7
         div {
-            row(); flex1(); minH(0.px); px(8.px)
-            if (titles) { borderT(1.px); borderColor(palette.border) }
+            relative(); row(); flex1(); minH(0.px); px(8.px); overflowHidden()
+            if (look.wide) { borderT(1.px); borderColor(palette.border) }
             div {
-                w(WEEK_NUMBERS.px); flexNone(); row(); justifyCenter(); pt(if (titles) 9.px else 10.px)
+                w(WEEK_NUMBERS.px); flexNone(); row(); justifyCenter(); pt(if (low) 4.px else if (look.wide) 9.px else 10.px)
                 text(CalendarText.week(monday).toString()) { size(10.px); color(palette.textMuted) }
             }
-            for (column in 0..6) dayCell(model, monday + column, (monday + column - first.epochDay) in 0 until first.lengthOfMonth, titles)
+            for (column in 0..6) dayCell(model, monday + column, monday + column in month, look, dots, low)
+            if (!dots && (look.titles > 0f || look.moving)) titles(model, monday, month, lines, look)
         }
     }
 }
 
-private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Boolean, titles: Boolean) = div {
+// The titles of a week's events, over its days: one that goes on for days is one bar.
+private fun ParentElement.titles(model: CalendarModel, monday: Long, month: LongRange, lines: Int, look: MonthLook) = div {
+    val palette = theme.palette
+    val week = CalendarGrid.week(monday, lines, model::on)
+    absolute(); top(TITLES_TOP.px); left((8f + WEEK_NUMBERS).px); right(8.px); col()
+    // They come once the dots are gone.
+    if (!look.wide) animate(look.titles, look.glide) { t -> opacity(((t - 0.4f) / 0.6f).coerceIn(0f, 1f)); if (t == 0f) hidden() }
+    for (lane in 0 until lines) {
+        val bars = week.bars.filter { it.lane == lane }
+        val numbers = lane == lines - 1 && week.more.any { it > 0 }
+        div {
+            row(); h(TITLE.px); flexNone()
+            var column = 0
+            while (column < 7) {
+                val at = column
+                val bar = bars.firstOrNull { it.from == at }
+                if (bar != null) title(model, bar, dim = (bar.from..bar.to).none { monday + it in month }) else div {
+                    flexWeight(1f); minW(0.px); row(); justifyCenter()
+                    if (numbers && week.more[at] > 0) text("+${week.more[at]}") { size(10.px); weight(FontWeight.Medium); color(palette.textMuted); if (monday + at !in month) opacity(0.55f) }
+                }
+                column += if (bar != null) bar.to - bar.from + 1 else 1
+            }
+        }
+    }
+}
+
+private fun ParentElement.title(model: CalendarModel, bar: Bar, dim: Boolean) = div {
+    val event = bar.event
+    flexWeight((bar.to - bar.from + 1).toFloat()); minW(0.px); h((TITLE - 2f).px)
+    // Up to the edge where it goes on beside the week.
+    pl(if (bar.begins) 1.5f.px else 0.px); pr(if (bar.ends) 1.5f.px else 0.px)
+    if (dim) opacity(0.55f)
+    div {
+        row(); itemsCenter(); h((TITLE - 2f).px); px(3.px); overflowHidden()
+        rounded(if (bar.begins) 5.px else 0.px, if (bar.ends) 2.px else 0.px, if (bar.ends) 5.px else 0.px, if (bar.begins) 5.px else 0.px)
+        bg(theme.eventGround(eventColor(model.colorOf(event))))
+        text(event.title.ifBlank { "Untitled" }) {
+            size(10.5f.px); singleLine(); flexNone()
+            if (event.isDone) { lineThrough(); color(theme.palette.textMuted) }
+        }
+    }
+}
+
+private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Boolean, look: MonthLook, dots: Boolean, low: Boolean) = div {
     val palette = theme.palette
     val events = model.on(day)
     val chosen = day == model.day
     val today = day == model.today
     id("day-$day"); col(); itemsCenter(); flex1(); minW(0.px); minH(0.px); cursorPointer(); overflowHidden()
-    if (titles) px(2.px)
     label(CalendarText.long(day, null) + count(events.count { it.task == null }, "event") + count(events.count { it.task != null }, "task"))
     selected(chosen)
     onClick { event ->
         // A second click, as on a desktop's calendars, writes an event into the day.
-        if (event.clickCount == 2 && titles && model.writable.isNotEmpty()) model.newEvent(day * WallTime.DAY + 9 * 60) else model.show(day)
+        if (event.clickCount == 2 && look.wide && model.writable.isNotEmpty()) model.newEvent(day * WallTime.DAY + 9 * 60) else {
+            model.show(day)
+            if (!look.wide) model.showLargeMonth(false)
+        }
     }
     div {
-        size(30.px); mt(4.px); row(); center(); flexNone()
+        size(if (low) 24.px else 30.px); mt(if (low) 1.px else 4.px); row(); center(); flexNone()
         if (chosen) drop(palette.accent, 12f) else if (today) { drop(12f); border(1.5.px, palette.accent) }
         text(CalendarDate.ofEpochDay(day).day.toString()) {
             size(15.px)
@@ -326,17 +483,10 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
         }
     }
     if (!inMonth) opacity(0.55f)
-    if (events.isEmpty()) return@div
-    if (titles) {
-        div {
-            col(); gap(2.px); pt(3.px); wFull(); flex1(); minH(0.px); overflowHidden()
-            for (event in events.take(MOST_TITLES)) div {
-                px(5.px); py(1.px); flexNone(); rounded(5.px, 2.px, 5.px, 5.px); bg(theme.eventGround(eventColor(model.colorOf(event))))
-                text(event.title.ifBlank { "Untitled" }) { size(11.px); ellipsis(); if (event.isDone) { lineThrough(); color(palette.textMuted) } }
-            }
-        }
-    } else {
-        div { h(6.px); mt(2.px); dots(model, events) }
+    if (events.isEmpty() || !dots && look.titles == 1f && !look.moving) return@div
+    div {
+        h(6.px); if (!low) mt(2.px); dots(model, events)
+        if (!dots) animate(look.titles, look.glide) { t -> opacity((1f - t / 0.4f).coerceIn(0f, 1f)) }
     }
 }
 
@@ -346,8 +496,6 @@ internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>) {
     for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
 }
 
-private const val MOST_TITLES = 8
-
 // ", 2 tasks", or nothing where there is none.
 private fun count(count: Int, one: String): String = if (count == 0) "" else ", $count $one" + if (count == 1) "" else "s"
 
@@ -356,7 +504,7 @@ private fun Div.chosenDay(view: CalendarView) {
     val model = view.model
     val palette = theme.palette
     val events = model.on(model.day)
-    text(dayHeading(model, model.day)) { px(20.px); pt(12.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
+    text(dayHeading(model, model.day)) { px(20.px); pt(if (windowSize().width >= 720f) 12.px else 0.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
     div {
         id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); pb(88.px)
         val late = if (model.day == model.today) model.overdue else emptyList()

@@ -2115,3 +2115,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
     and each component needed a rule of its own. *Would help:* hover and pressed states mixed
     from the text's colour by default, so they fit any page.
+256. **A drag around a `pager` never begins on its pages (calendar).** The month is pulled larger by a
+    vertical `onDrag` of the page it is on, the day's list below hands over at its top as it should, but a
+    finger on the month itself did nothing: the pager takes the press as it goes down, for the way
+    to the side, and a press that is taken goes to nobody around it, whichever way it moves. Workaround: the same
+    handler on every page of the pager as well. *Would help:* the pager built on
+    `onDrag(DragAxis.Horizontal)`, so that it leaves the other way to what is around it.
