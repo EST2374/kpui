@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
+  Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
+  lines draw a thousand million shapes, so the picture never came and the memory ran out. A
+  picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
+  on a position that moves along a path) is drawn, the missing number read as 0. Painting it
+  ended in an `IndexOutOfBoundsException`.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
