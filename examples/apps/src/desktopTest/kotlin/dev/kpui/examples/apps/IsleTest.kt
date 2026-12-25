@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.isle.AppPixels
 import dev.kpui.examples.apps.isle.IsleAccent
+import dev.kpui.examples.apps.isle.IsleMeshes
 import dev.kpui.examples.apps.isle.IsleModel
 import dev.kpui.examples.apps.isle.IslePage
 import dev.kpui.examples.apps.isle.IsleSeason
@@ -481,5 +482,53 @@ class IsleTest {
         window.click("go-island")
         window.run(600)
         assertEquals("dock-${model.dock.first().id}", window.window.focused?.key.toString())
+    }
+
+    /** Every corner of [model]: where it is, where it looks, and its colour before the light. */
+    private fun corners(model: Model3D): List<Triple<Point3D, Point3D, Color>> {
+        val seen = ArrayList<Triple<Point3D, Point3D, Color>>()
+        model.recolored { place, normal, color -> seen.add(Triple(place, normal, color)); color }
+        return seen
+    }
+
+    // White or, in the shade worked into a model, a pale blue; never a tile's or a plank's red and brown.
+    private val Color.isSnow: Boolean get() = green > 140 && blue >= red - 10
+
+    @Test
+    fun inWinterSnowLiesOnTheRoofAndNotOnTheFire() {
+        val m = IsleMeshes
+        // The tiles are red; in winter everything of the roof that looks up is snow.
+        fun roof(model: Model3D) = corners(model).filter { (place, normal, _) -> place.y > 0.62f && place.y < 1.1f && normal.y > 0.5f }
+        assertTrue(roof(m.house).none { it.third.isSnow })
+        assertTrue(roof(m.houseSnowy).isNotEmpty())
+        assertTrue(roof(m.houseSnowy).all { it.third.isSnow })
+        // The bench's seat is white, the stones round the fire and its logs are as in summer.
+        fun atTheFire(place: Point3D) = abs(place.x - m.FireAt.x) < 0.32f && abs(place.z - m.FireAt.z) < 0.32f && place.y < 0.15f
+        val seat = corners(m.thingsSnowy).filter { (place, normal, _) -> abs(place.y - 0.21f) < 0.005f && normal.y > 0.9f }
+        assertTrue(seat.isNotEmpty() && seat.all { it.third.isSnow })
+        assertEquals(corners(m.things).filter { atTheFire(it.first) }.map { it.third }, corners(m.thingsSnowy).filter { atTheFire(it.first) }.map { it.third })
+        assertTrue(corners(m.windmillSnowy).any { it.first.y > 1.7f && it.third.isSnow })
+        assertTrue(corners(m.lighthouseSnowy).any { it.first.y > 2.8f && it.third.isSnow })
+    }
+
+    @Test
+    fun aGullsPiecesFitWhereTheyAreTurned() {
+        val m = IsleMeshes
+        // The body looks along x, with the beak in front; a wing begins on its skin.
+        val body = corners(m.gullBody).map { it.first }
+        assertTrue(body.maxOf { it.x } > 0.1f && body.minOf { it.x } < -0.1f)
+        assertEquals(m.GullShoulder.z, body.maxOf { abs(it.z) }, 0.004f)
+        for (wing in 0 until 2) {
+            val side = if (wing == 0) 1f else -1f
+            // An arm goes from the shoulder, at its origin, out to the wrist, where the hand begins.
+            val arm = corners(m.gullArms[wing]).map { it.first.z * side }
+            assertEquals(0f, arm.min(), 0.001f)
+            assertEquals(m.GULL_ARM, arm.max(), 0.001f)
+            val hand = corners(m.gullHands[wing]).map { it.first.z * side }
+            assertEquals(0f, hand.min(), 0.001f)
+            assertTrue(hand.max() > 0.15f)
+            // Both sides of a wing are there: the grey one looks up, the white one down.
+            assertTrue(corners(m.gullArms[wing]).any { it.second.y > 0.9f } && corners(m.gullArms[wing]).any { it.second.y < -0.9f })
+        }
     }
 }

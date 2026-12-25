@@ -31,8 +31,8 @@ private fun model(text: () -> Array<String>): Lazy<Model3D> = lazy { Model3D.glt
 /**
  * The models of the island, each made once. One unit is about a storey. The buildings, what
  * lies about, what grows, the boat and the clouds are modelled in Blender
- * (`examples/apps/models/isle`); what changes from frame to frame, the land, the sea, the gulls,
- * the flame and the apps, is built here. A shape "Shadow" is the outline of a model: a shadow
+ * (`examples/apps/models/isle`), the gulls too, in pieces that are turned here; what changes from
+ * frame to frame, the land, the sea, the flame and the apps, is built here. A shape "Shadow" is the outline of a model: a shadow
  * needs no more, and costs as much as its mesh.
  */
 internal object IsleMeshes {
@@ -50,6 +50,15 @@ internal object IsleMeshes {
     val Chimney = Point3D(0.306f, 1.22f, -0.185f)
 
     private val Stone = rgb(0x8B8F98)
+    private val Snow = rgb(0xF4F8FC)
+
+    /**
+     * [model] in winter: snow on what of it looks up, where [lies] holds for the place. The
+     * same triangles in other colours, so nothing has to be modelled twice for it.
+     */
+    private fun snowy(model: Model3D, lies: (Point3D) -> Boolean = { true }): Model3D = model.recolored { place, normal, color ->
+        if (lies(place)) color.mix(Snow, 0.94f * ((normal.y - 0.4f) / 0.3f).coerceIn(0f, 1f)) else color
+    }
     private val Bark = rgb(0x7A5438)
     private val Plank = rgb(0x9C7148)
 
@@ -112,6 +121,9 @@ internal object IsleMeshes {
     val lighthouse by model { IsleModels.lighthouse }
 
     /** The lamp's glass, lit: a hair outside the dark glass of [lighthouse]. */
+    /** In winter: snow on its rock, its gallery and its roof. */
+    val lighthouseSnowy by lazy { snowy(lighthouse) { it.y < 0.55f || it.y > 2.3f } }
+
     val lampLit by model { IsleModels.lampLit }
 
     val lighthouseShadow = Mesh().apply {
@@ -161,6 +173,9 @@ internal object IsleMeshes {
 
     val windmill by model { IsleModels.windmill }
 
+    /** In winter: snow on its cap. */
+    val windmillSnowy by lazy { snowy(windmill) { it.y > 1.44f } }
+
     /** Four sails about the z axis. */
     val blades by model { IsleModels.blades }
 
@@ -180,6 +195,9 @@ internal object IsleMeshes {
 
     val house by model { IsleModels.house }
 
+    /** The house in winter: snow on its roof and on the chimney's rim. */
+    val houseSnowy by model { IsleModels.houseSnowy }
+
     /** The house's windows alone, lit: a hair before the dark ones of [house]. */
     val houseLights by model { IsleModels.houseLights }
 
@@ -192,6 +210,11 @@ internal object IsleMeshes {
 
     /** What always lies about: rocks, the logs of the fire with stones round them, a bench. */
     val things by model { IsleModels.things }
+
+    /** In winter: snow on the rocks and the bench, none on the fire's logs and the stones round it. */
+    val thingsSnowy by lazy {
+        snowy(things) { it.y > 0.15f || (it.x - FireAt.x) * (it.x - FireAt.x) + (it.z - FireAt.z) * (it.z - FireAt.z) > 0.33f * 0.33f }
+    }
 
     val thingsShadow = Mesh().apply {
         fun rock(x: Float, z: Float, r: Float, seed: Int) = add(
@@ -463,28 +486,20 @@ internal object IsleMeshes {
         }
     }
 
-    /** Gulls: two wings each, that beat; both sides of a wing are drawn. */
-    fun gulls(mesh: Mesh, phase: Float) {
-        mesh.clear()
-        val color = rgb(0xF7F8FA)
-        for (k in 0 until 4) {
-            val turn = phase * (0.16f + 0.03f * k) + k * 1.7f
-            val r = 2.6f + 0.55f * k
-            val x = r * sin(turn)
-            val z = r * cos(turn)
-            val y = 2.5f + 0.35f * k + 0.2f * sin(phase * 0.7f + k)
-            // They fly along the circle and glide between a few beats.
-            val fx = cos(turn); val fz = -sin(turn)
-            val beat = sin(phase * 7f + k * 2f) * (0.5f + 0.5f * sin(phase * 0.6f + k))
-            val nose = Point3D(x + fx * 0.09f, y, z + fz * 0.09f)
-            val tail = Point3D(x - fx * 0.09f, y, z - fz * 0.09f)
-            for (side in intArrayOf(1, -1)) {
-                val tip = Point3D(x + fz * side * 0.3f - fx * 0.07f, y + 0.04f + 0.13f * beat, z - fx * side * 0.3f - fz * 0.07f)
-                mesh.face(nose, tail, tip, color)
-                mesh.face(tail, nose, tip, color)
-            }
-        }
-    }
+    // --- The gulls --------------------------------------------------------------------------
+
+    const val GULLS = 4
+
+    /** A gull's body, looking along x, and where its wings begin: the right one at +z, the left one at -z. */
+    val gullBody by model { IsleModels.gullBody }
+    val GullShoulder = Point3D(0f, 0.012f, 0.027f)
+
+    /** How far it is from a shoulder to the wrist, where a wing bends. */
+    const val GULL_ARM = 0.14f
+
+    /** A wing from the shoulder to the wrist, and from the wrist to the tip: the right ones, then the left ones. */
+    val gullArms: List<Model3D> by lazy { listOf(model { IsleModels.gullArmRight }.value, model { IsleModels.gullArmLeft }.value) }
+    val gullHands: List<Model3D> by lazy { listOf(model { IsleModels.gullHandRight }.value, model { IsleModels.gullHandLeft }.value) }
 
     /**
      * Rain or snow about the island: [count] drops, or flakes with [snow], [fallen] metres into

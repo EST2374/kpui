@@ -1,7 +1,8 @@
 # The models of Isle's island
 
-The house, the lighthouse, the mill and its sails, the rocks, the bench and the fire's logs, the
-jetty, the boat, the trees of every season and the clouds are modelled in Blender, by `isle.py`.
+The house, in summer and under snow, the lighthouse, the mill and its sails, the rocks, the bench
+and the fire's logs, the jetty, the boat, the trees of every season, the clouds and the gulls
+are modelled in Blender, by `isle.py`.
 They end up in `IsleModels.kt`; `IsleMeshes.kt` reads them and says where they stand, and
 `IsleStage.kt` draws them. The land, the sea, the flame, the smoke and the apps' tiles are still
 built in Kotlin, since they change with what the launcher shows.
@@ -25,10 +26,21 @@ the rules both share. What differs here:
   further out (`LIFT`), drawn only when lit.
 - A roof is cut where the walls under it stand, so no piece of it reaches from over the room to
   beyond the eaves.
+- Winter comes two ways. Where snow has a shape, it is modelled: the house has a file of its
+  own with snow in place of the tiles' faces, which hangs over the roof's edge here more and
+  there less (`house(snowy=True)`). Where it only lies on something, the same triangles get
+  another colour in Kotlin, by where they look (`snowy` in `IsleMeshes.kt`, on
+  `Model3D.recolored`): the mill's cap, the lighthouse's roof and rock, the rocks, the bench.
+  That costs no file and no triangle.
+- What moves in itself is modelled in pieces, each with its joint at its origin, and turned in
+  Kotlin: a gull is a body and two wings of an arm and a hand each (`gull_body`, `gull_wing`),
+  which `IsleStage.kt` turns at the shoulder and the wrist. The places of the joints are in
+  both, `GULL_SHOULDER` and `GULL_ARM` here and `GullShoulder` and `GULL_ARM` there; `IsleTest`
+  holds them together.
 - Shadows are cast by the simple meshes that `IsleMeshes.kt` keeps for it (`houseShadow`, ...):
   an outline is all a shadow needs. A model that changes its outline needs its mesh changed too.
-- One unit is about a storey. The island has about 12,400 triangles with everything on it; a
-  tree has about 200 to 300, a building 400 to 800.
+- One unit is about a storey. The island has about 12,700 triangles with everything on it; a
+  tree has about 200 to 300, a building 400 to 800, a gull 88.
 
 ## Drawn in the right order
 

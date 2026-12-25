@@ -145,7 +145,6 @@ internal class IsleStage {
 
     private val land = Mesh()
     private val sea = Mesh()
-    private val gulls = Mesh()
     private val falling = Mesh()
     private val at = Transform3D()
     private val part = Transform3D()
@@ -591,14 +590,16 @@ internal class IsleStage {
         put(sea, layer = UNDER)
         triangles += land.triangleCount
         ground(land)
-        put(m.things)
+        // Snow lies on what stands on the island while its plants are winter's.
+        val winter = (if (seasonPart < 0.5f) seasonFrom else seasonTo) == IsleSeason.Winter
+        put(if (winter) m.thingsSnowy else m.things)
         castShadow(m.thingsShadow)
         put(m.jetty, at.reset().translate(m.JettyAt.x, m.JettyAt.y, m.JettyAt.z).rotateY(m.JETTY_TURN))
 
         // The lighthouse, and its beam once it is dark enough to see one.
         val tower = m.LighthouseAt
         at.reset().translate(tower.x, tower.y, tower.z)
-        put(m.lighthouse, at)
+        put(if (winter) m.lighthouseSnowy else m.lighthouse, at)
         castShadow(m.lighthouseShadow, at)
         val burns = world.lighthouse && sky.dark > 0.02f
         if (burns) {
@@ -611,14 +612,14 @@ internal class IsleStage {
 
         val mill = m.WindmillAt
         at.reset().translate(mill.x, mill.y, mill.z).rotateY(16f)
-        put(m.windmill, at)
+        put(if (winter) m.windmillSnowy else m.windmill, at)
         castShadow(m.windmillShadow, at)
         put(m.blades, part.set(at).translate(0f, m.HUB, m.SAILS).rotateZ(bladeTurn))
         castShadow(m.bladesShadow, part)
 
         val home = m.HouseAt
         at.reset().translate(home.x, home.y, home.z)
-        put(m.house, at)
+        put(if (winter) m.houseSnowy else m.house, at)
         castShadow(m.houseShadow, at)
         // The windows are in the walls; lit ones are a hair before them, so nothing shows through.
         if (sky.dark > 0.3f) put(m.houseLights, at, lit = false)
@@ -669,8 +670,26 @@ internal class IsleStage {
         put(m.boat, at)
 
         if (rain.value < 0.3f && snow.value < 0.3f && sky.dark < 0.6f) {
-            m.gulls(gulls, phase)
-            put(gulls)
+            for (k in 0 until m.GULLS) {
+                // Each flies its own circle about the island, leaning into it, beats its wings a
+                // few times and glides with them bent.
+                val turn = phase * (0.16f + 0.03f * k) + k * 1.7f
+                val r = 2.6f + 0.55f * k
+                val beats = 0.5f + 0.5f * sin(phase * 0.6f + k)
+                val beat = phase * 7f + k * 2f
+                at.reset().translate(r * sin(turn), 2.5f + 0.35f * k + 0.2f * sin(phase * 0.7f + k), r * cos(turn))
+                    .rotateY(turn / RAD).rotateX(-10f)
+                put(m.gullBody, at)
+                for (wing in 0 until 2) {
+                    val side = if (wing == 0) 1f else -1f
+                    // The hand follows the arm a little later, as a wing that is not stiff does.
+                    part.set(at).translate(m.GullShoulder.x, m.GullShoulder.y, side * m.GullShoulder.z)
+                        .rotateX(-side * (10f + 28f * beats * sin(beat)))
+                    put(m.gullArms[wing], part)
+                    part.translate(0f, 0f, side * m.GULL_ARM).rotateX(side * (12f - 18f * beats * sin(beat - 1f)))
+                    put(m.gullHands[wing], part)
+                }
+            }
         }
 
         val models = if (rain.value > 0.3f) m.stormClouds else m.clouds

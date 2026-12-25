@@ -207,6 +207,7 @@ WALL = 0.56
 HALF_X, HALF_Z = 0.49, 0.37
 PITCH = 0.5 / 0.6  # how much the roof rises for each unit towards its ridge
 THICK = 0.052  # the roof's thickness, measured upright
+DEEP = 0.05  # how deep snow lies on it, measured upright
 RIDGE = WALL + HALF_X * PITCH + THICK
 EAVES = 0.62
 VERGE = 0.45
@@ -297,9 +298,28 @@ def panes(model, walls, glass, frame=None, door=None, lift=0.0):
         inlay(model, made[1][0, 0], [(wall, None), (frame, (0.02, 0.98, 0.0, 1.0)), (door, (0.115, 0.885, 0.0, 0.94))], out, lift)
 
 
-def house(name):
-    """Walls with windows and a door, a roof of rows of tiles that stands out all round, and a chimney."""
+def house(name, snowy=False):
+    """
+    Walls with windows and a door, a roof of rows of tiles that stands out all round, and a chimney.
+    `snowy`: snow lies on the roof in place of its tiles' faces, and hangs over its edge a little,
+    here more and there less; the edge's boards begin where the snow ends.
+    """
     pick = random.Random(3)
+    drift = random.Random(11)
+    snow_deep = Vector((0, DEEP if snowy else 0.0, 0))
+    corner = 0.4 * THICK if snowy else 0.0
+
+    def hangs():
+        return drift.uniform(0.1, 0.8) * THICK if snowy else 0.0
+
+    def edge(p, q, hang_p, hang_q, out):
+        """The roof's edge from p to q, both on the tiles: boards, and over them what hangs of the snow."""
+        thick = Vector((0, -THICK, 0))
+        low_p, low_q = p - Vector((0, hang_p, 0)), q - Vector((0, hang_q, 0))
+        if snowy:
+            model.add(facing(sheet([[p + snow_deep, q + snow_deep], [low_p, low_q]]), out), mix(SNOW, rgb(0xD5E0EC), 0.5), smooth=False)
+        model.add(facing(sheet([[low_p, low_q], [p + thick, q + thick]]), out), rgb(0xF6EFE2), smooth=False)
+    ridge_hang = {z: hangs() for z in (-VERGE, VERGE)}
     model = Model(name)
     walls = house_walls(model)
 
@@ -320,18 +340,20 @@ def house(name):
             def tile(z, y, course=course, k=k):
                 if s > 0 and k == 2 and CHIMNEY_Z[0] < z < CHIMNEY_Z[1]:
                     return None  # the chimney stands here, with no roof inside it
+                if snowy:
+                    return mix(SNOW, rgb(0xE1EAF4), 0.3 * pick.random())
                 return mix(course, rgb(0xD87A55), 0.3 * pick.random())
-            cells(model, top, (0, 0, 1), down, ALONG, rows[k:k + 2], tile, normal)
+            cells(model, top + snow_deep, (0, 0, 1), down, ALONG, rows[k:k + 2], tile, normal)
         # Its edge all round, and what shows of it from below: only where it stands out over the walls.
         thick = Vector((0, -THICK, 0))
         eave = top + down * run
-        trim = rgb(0xF6EFE2)
-        for a, b in zip(ALONG, ALONG[1:]):
-            model.add(facing(sheet([[eave + Vector((0, 0, a)), eave + Vector((0, 0, b))], [eave + thick + Vector((0, 0, a)), eave + thick + Vector((0, 0, b))]]), (s, 0, 0)), trim, smooth=False)
+        hang = [corner] + [hangs() for _ in ALONG[1:-1]] + [corner]
+        for i in range(len(ALONG) - 1):
+            edge(eave + Vector((0, 0, ALONG[i])), eave + Vector((0, 0, ALONG[i + 1])), hang[i], hang[i + 1], (s, 0, 0))
         for z in (-VERGE, VERGE):
-            for a, b in zip(rows, rows[1:]):
-                p, q = top + down * a + Vector((0, 0, z)), top + down * b + Vector((0, 0, z))
-                model.add(facing(sheet([[p, q], [p + thick, q + thick]]), (0, 0, z)), trim, smooth=False)
+            hang = [ridge_hang[z]] + [hangs() for _ in rows[1:-1]] + [corner]
+            for i in range(len(rows) - 1):
+                edge(top + down * rows[i] + Vector((0, 0, z)), top + down * rows[i + 1] + Vector((0, 0, z)), hang[i], hang[i + 1], (0, 0, z))
         under = rgb(0x9A7256)
         for a, b in zip(ALONG, ALONG[1:]):
             p, q = top + thick + down * rows[-2], top + thick + down * rows[-1]
@@ -348,7 +370,7 @@ def house(name):
     lip = 0.02
     for (x0, z0), (x1, z1), out in (((x_in, z_front), (x_out, z_front), (0, 0, 1)), ((x_out, z_front), (x_out, z_back), (1, 0, 0)),
                                     ((x_out, z_back), (x_in, z_back), (0, 0, -1)), ((x_in, z_back), (x_in, z_front), (-1, 0, 0))):
-        low0, low1 = roof_at(x0), roof_at(x1)
+        low0, low1 = roof_at(x0) + snow_deep.y, roof_at(x1) + snow_deep.y
         middle = (max(low0, low1) + top_y - 0.05) / 2
         rows = [[(x0, low0, z0), (x1, low1, z1)], [(x0, middle, z0), (x1, middle, z1)], [(x0, top_y - 0.05, z0), (x1, top_y - 0.05, z1)]]
         model.add(facing(sheet(rows), out), lambda p, n: mix(rgb(0x8A4E3B), brick, ease((p[1] - 0.8) / 0.3)), smooth=False)
@@ -360,7 +382,7 @@ def house(name):
         (ox0, oz0), (ox1, oz1) = wider(x0, z0), wider(x1, z1)
         model.add(facing(sheet([[(x0, top_y - 0.05, z0), (x1, top_y - 0.05, z1)], [(ox0, top_y, oz0), (ox1, top_y, oz1)]]), out), rgb(0xB5705A), smooth=False)
     inlay(model, [[(x_in - lip, top_y, z_back - lip), (x_out + lip, top_y, z_back - lip)], [(x_in - lip, top_y, z_front + lip), (x_out + lip, top_y, z_front + lip)]],
-          [(rgb(0xB5705A), None), (rgb(0x3B2A25), (0.25, 0.75, 0.25, 0.75))], (0, 1, 0))
+          [(SNOW if snowy else rgb(0xB5705A), None), (rgb(0x3B2A25), (0.25, 0.75, 0.25, 0.75))], (0, 1, 0))
     return model.shade(strength=0.6, reach=0.22, rays=96, joined=True)
 
 
@@ -817,6 +839,64 @@ def pine(name, snowy, seed, tall=1.0):
 # The sky
 # -------------------------------------------------------------------------------------------
 
+# A gull looks along x. Its wings are two pieces each, which the app turns about x: the arm at
+# the shoulder, the hand at the wrist, so that it beats them and glides with them bent.
+GULL_SHOULDER = (0.0, 0.012, 0.027)  # beside the body's middle, on its skin; the left one at -z
+GULL_ARM = 0.14  # from the shoulder to the wrist
+GULL_WHITE = rgb(0xF7F8FA)
+GULL_GREY = rgb(0xA3AEBD)
+GULL_DARK = rgb(0x2A2D34)
+
+
+def gull_body(name):
+    """Head, body and a flat tail in one skin, and a beak."""
+    model = Model(name)
+    # Along it: where, half its height, half its width, and how far over its middle line.
+    stations = ((0.088, 0.010, 0.009, 0.0), (0.066, 0.023, 0.021, 0.004), (0.025, 0.031, 0.030, 0.0), (-0.035, 0.028, 0.026, 0.0),
+                (-0.08, 0.012, 0.02, 0.004), (-0.13, 0.002, 0.028, 0.006), (-0.13, 0.0, 0.0, 0.006))
+    sides = 6
+
+    def ring(x, high, wide, lift):
+        made = [(x, lift + high * math.cos(2 * math.pi * k / sides), wide * math.sin(2 * math.pi * k / sides)) for k in range(sides)]
+        return made + made[:1]
+    body = away(sheet([ring(*station) for station in stations]), (0, 0, 0))
+    bmesh.ops.remove_doubles(body, verts=body.verts[:], dist=1e-5)
+
+    def feathers(p, n):
+        # Grey on its back between the wings, white everywhere else.
+        back = ease((n[1] - 0.3) / 0.5) * ease((0.05 - p[0]) / 0.03) * ease((p[0] + 0.1) / 0.03)
+        return mix(GULL_WHITE, GULL_GREY, back)
+    model.add(body, feathers)
+    beak = away(sheet([ring(0.118, 0.0, 0.0, -0.004), ring(*stations[0])]), (0.09, 0, 0))
+    bmesh.ops.remove_doubles(beak, verts=beak.verts[:], dist=1e-5)
+    model.add(beak, rgb(0xF2B33D), smooth=False)
+    return model
+
+
+def gull_wing(name, side, hand):
+    """
+    One piece of a wing, flat, with its upper and its lower side: the arm from the shoulder at
+    the origin out to the wrist, or the hand from the wrist at the origin out to the tip.
+    `side`: 1 for the right wing, towards z, -1 for the left one.
+    """
+    model = Model(name)
+    if hand:
+        corners = [[(0.05, 0, 0), (-0.02, 0, 0.17 * side)], [(-0.03, 0, 0), (-0.047, 0, 0.16 * side)]]
+        reach = 0.17
+    else:
+        corners = [[(0.045, 0, 0), (0.05, 0, GULL_ARM * side)], [(-0.04, 0, 0), (-0.03, 0, GULL_ARM * side)]]
+        reach = None
+
+    def feathers(pale):
+        def paint(p, n):
+            # The tip is dark on both sides.
+            return mix(pale, GULL_DARK, ease((abs(p[2]) / reach - 0.45) / 0.3)) if reach else pale
+        return paint
+    model.add(facing(sheet(corners), (0, 1, 0)), feathers(GULL_GREY), smooth=False)
+    model.add(facing(sheet(corners), (0, -1, 0)), feathers(GULL_WHITE), smooth=False)
+    return model
+
+
 def cloud(name, seed):
     """Balls in a row melted into one, flat below as clouds are, white above and a soft grey under them."""
     pick = random.Random(seed)
@@ -851,6 +931,7 @@ def build(folder, keep=False):
         made[file] = export("isle-" + model.name.lower(), folder, keep)
 
     one("house", house("House"))
+    one("houseSnowy", house("HouseSnowy", snowy=True))
     one("houseLights", house_lights("HouseLights"))
     one("lighthouse", lighthouse("Lighthouse"))
     one("lampLit", lamp("LampLit", rgb(0xFFE9A8)))
@@ -869,4 +950,8 @@ def build(folder, keep=False):
         one("pineSnowy" if snowy else "pine", pine("PineSnowy" if snowy else "Pine", snowy, 4))
     for k in range(3):
         one(f"cloud{k}", cloud(f"Cloud{k}", 20 + k))
+    one("gullBody", gull_body("GullBody"))
+    for side, word in ((1, "Right"), (-1, "Left")):
+        one(f"gullArm{word}", gull_wing(f"GullArm{word}", side, hand=False))
+        one(f"gullHand{word}", gull_wing(f"GullHand{word}", side, hand=True))
     return made
