@@ -271,6 +271,13 @@ private fun launcherShots(shot: Shot) {
         window.window.scroll(195f, 500f, 0f, 2000f)
         window.advance(100)
     }
+    // The apps that the drawer leaves out, two of them picked.
+    launcher("launcher-hidden-apps") { window, model ->
+        model.setHidden("sample.browser", true)
+        model.setHidden("sample.files", true)
+        model.openHiddenApps()
+        window.advance(600)
+    }
     // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()

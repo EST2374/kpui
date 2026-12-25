@@ -447,6 +447,10 @@ What the maintainer noticed with the launcher as their home app, and what change
   are its own (`drawer-folder` lines), so an app may be in one there and in one on the home
   screen; an older launcher shows their apps at the end. A dragged folder can be removed, which
   puts its apps where it stood; the search looks into folders.
+  **Hidden apps**, "All apps" > "Hidden apps", lists every app to pick from; the
+  drawer and its search leave the picked ones out, and what the home screen has of them stays.
+  A hidden app leaves its place in the user's order and its folder in the drawer. Saved as
+  `set hidden-apps` with the ids.
   **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`.

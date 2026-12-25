@@ -497,6 +497,8 @@ data class LauncherSettings(
     val dockSize: Int = LauncherModel.DOCK_SIZE,
     /** The [IconPack.id] of the pack the icons come from, `null` for the apps' own. */
     val iconPack: String? = null,
+    /** The ids of the apps that the drawer and its search leave out; the home screen keeps them. */
+    val hiddenApps: Set<String> = emptySet(),
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -513,11 +515,17 @@ data class LauncherSettings(
         GRID to grid.key,
         "icon-shape" to iconShape.name.lowercase(),
         "dock-size" to dockSize.toString(),
-    ).also { if (iconPack != null) it["icon-pack"] = iconPack }
+    ).also {
+        if (iconPack != null) it["icon-pack"] = iconPack
+        if (hiddenApps.isNotEmpty()) it[HIDDEN_APPS] = hiddenApps.joinToString(",")
+    }
 
     companion object {
         /** The key of [grid], which the layout's text needs to be read ([LauncherLayout.grid]). */
         const val GRID = "grid"
+
+        /** The key of [hiddenApps], whose ids the move to the released launcher renames ([movedLayout]). */
+        const val HIDDEN_APPS = "hidden-apps"
 
         /** What the settings offer for [dockSize]. Fewer than five need no choice: the dock spreads what is in it. */
         val DOCK_SIZES: List<Int> = listOf(0, LauncherModel.DOCK_SIZE, 6, LauncherModel.MAX_DOCK_SIZE)
@@ -540,6 +548,7 @@ data class LauncherSettings(
                 iconShape = IconShape.entries.firstOrNull { it.name.lowercase() == map["icon-shape"] } ?: default.iconShape,
                 dockSize = map["dock-size"]?.toIntOrNull()?.takeIf { it in DOCK_SIZES } ?: default.dockSize,
                 iconPack = map["icon-pack"]?.takeIf { it.isNotBlank() },
+                hiddenApps = map[HIDDEN_APPS]?.split(',')?.filterTo(LinkedHashSet()) { it.isNotBlank() }.orEmpty(),
             )
         }
     }
@@ -1026,7 +1035,11 @@ class LauncherModel(
      * or while searching those whose label contains [query], ranked by [rankApps].
      */
     val visibleApps: List<LauncherApp>
-        get() = if (arranging) drawerOrder().flatMap { if (it is HomeCell.Folder) it.apps else listOf((it as HomeCell.App).app) } else rankApps(apps, query, launches)
+        get() = if (arranging) drawerOrder().flatMap { if (it is HomeCell.Folder) it.apps else listOf((it as HomeCell.App).app) } else rankApps(drawerApps, query, launches)
+
+    /** The installed apps that are not hidden ([LauncherSettings.hiddenApps]), by label. */
+    private val drawerApps: List<LauncherApp>
+        get() = settings.hiddenApps.let { hidden -> if (hidden.isEmpty()) apps else apps.filter { it.id !in hidden } }
 
     /** Whether the drawer shows its apps in the user's order, which a drag there changes. */
     private val arranging: Boolean
@@ -1037,8 +1050,8 @@ class LauncherModel(
      * label. All but the app or folder [without], which is being moved.
      */
     private fun drawerOrder(without: String? = null): List<HomeCell> {
-        if (drawerIds.isEmpty()) return apps.mapNotNull { if (it.id == without) null else HomeCell.App(it) }
-        val left = apps.associateByTo(LinkedHashMap()) { it.id }
+        if (drawerIds.isEmpty()) return drawerApps.mapNotNull { if (it.id == without) null else HomeCell.App(it) }
+        val left = drawerApps.associateByTo(LinkedHashMap()) { it.id }
         left.remove(without)
         for (id in drawerIds) for (app in drawerFolders[id]?.apps.orEmpty()) left.remove(app)
         val listed = drawerIds.mapNotNull { id ->
@@ -1703,6 +1716,31 @@ class LauncherModel(
         openSettings()
         if (iconPacks == null) return
         if (settingsNav.top != LauncherSettingsPage.IconPacks) settingsNav.push(LauncherSettingsPage.IconPacks)
+    }
+
+    /** All apps for the page of the hidden ones: those hidden when it was opened first, so that they are found. */
+    var appsToHide by state<List<LauncherApp>>(emptyList())
+        private set
+
+    /** Opens the settings' page of the hidden apps. */
+    fun openHiddenApps() {
+        if (kids.active) return
+        openSettings()
+        appsToHide = apps.sortedBy { it.id !in settings.hiddenApps }
+        if (settingsNav.top != LauncherSettingsPage.HiddenApps) settingsNav.push(LauncherSettingsPage.HiddenApps)
+    }
+
+    /** How many of the installed apps are hidden. */
+    val hiddenCount: Int get() = settings.hiddenApps.count { id -> apps.any { it.id == id } }
+
+    /**
+     * Hides the app [id] from the drawer and its search, or shows it there again. A hidden app
+     * leaves its place in the drawer's order and its folder there; shown again, it comes last.
+     */
+    fun setHidden(id: String, hidden: Boolean) {
+        if (hidden == id in settings.hiddenApps) return
+        changeSettings { it.copy(hiddenApps = if (hidden) it.hiddenApps + id else it.hiddenApps - id) }
+        if (hidden && drawerIds.isNotEmpty()) changeDrawer(drawerIds - id, foldersWithout(id, drawerFolders))
     }
 
     /** Closes that page, back to the list of settings. */
