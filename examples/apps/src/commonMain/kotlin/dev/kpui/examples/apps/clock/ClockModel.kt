@@ -19,6 +19,12 @@ import java.util.TimeZone
 /** The clock app's pages, as the bar at its bottom switches them. */
 enum class ClockTab { Alarms, World, Stopwatch, Timer }
 
+/** The ways to set an alarm's time: a hand on a clock's dial, or a wheel each for the hours and the minutes. */
+enum class TimeInput(val title: String) {
+    Dial("Dial"),
+    Wheels("Wheels"),
+}
+
 /** The screens over a page: an alarm being edited, or the list of cities to add one from. */
 sealed class ClockScreen {
     /** The four pages and their bar. */
@@ -146,6 +152,16 @@ class ClockModel(
         }
 
     private var tabState: ClockTab by state(ClockTab.entries.firstOrNull { it.name == settings[TAB] } ?: ClockTab.Alarms)
+
+    /** How an alarm's time is set, on a dial or on wheels: the way the user chose last. */
+    var timeInput: TimeInput
+        get() = timeInputState
+        set(value) {
+            timeInputState = value
+            settings[TIME_INPUT] = value.name
+        }
+
+    private var timeInputState: TimeInput by state(TimeInput.entries.firstOrNull { it.name == settings[TIME_INPUT] } ?: TimeInput.Dial)
 
     /** The screens: the pages, and an editor or a list over them. */
     val nav = Nav<ClockScreen>(ClockScreen.Pages)
@@ -875,6 +891,7 @@ class ClockModel(
         private const val DAY = 86_400_000L
 
         private const val TAB = "tab"
+        private const val TIME_INPUT = "time-input"
         private const val ALARMS = "alarms"
         private const val TIMER = "timer"
         private const val TIMER_DIGITS = "timer-digits"

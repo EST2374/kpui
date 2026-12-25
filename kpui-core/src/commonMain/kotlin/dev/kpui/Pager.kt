@@ -1,5 +1,6 @@
 package dev.kpui
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -39,6 +40,9 @@ internal class PagerMemory {
     var dragging = false
     var dragX = 0f
     var dragPosition = 0f
+
+    /** How far a settle that the press caught still had to go, in pages; 0 when the pager was still. */
+    var dragLead = 0f
 
     /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
     var pressEpoch = 0
@@ -209,6 +213,7 @@ class Pager internal constructor(
         mem.dragging = true
         mem.dragX = event.position.x
         mem.dragPosition = mem.position
+        mem.dragLead = mem.settle.target - mem.position
         mem.pressEpoch = event.window.pressEpoch
         // A finger down takes over from a settle, wherever it was.
         mem.stay()
@@ -227,6 +232,7 @@ class Pager internal constructor(
             mem.dragging = true
             mem.dragX = event.position.x
             mem.dragPosition = mem.position
+            mem.dragLead = 0f
             mem.stay()
         }
         if (!mem.dragging) return
@@ -259,7 +265,13 @@ class Pager internal constructor(
         mem.dragging = false
         val width = mem.pageWidth
         if (width.isNaN() || width <= 0f) return
-        val target = snapTarget(mem.position, event.velocityX, event.window.touchSettings.minFlingVelocity, count)
+        // The page followed the finger, so what was pressed is still under it: without this a
+        // slow swipe opened what it began on.
+        if (abs(mem.dragX - event.position.x) > event.window.touchSettings.slop) event.window.claimPress()
+        // A flick that catches the pager on its way turns the page it was going to: pages turned
+        // quickly one after the other count each time.
+        val from = if (event.velocityX == 0f) mem.position else (mem.position + mem.dragLead).coerceIn(0f, max(0, count - 1).toFloat())
+        val target = snapTarget(from, event.velocityX, event.window.touchSettings.minFlingVelocity, count)
         // The page the release decided on is the caller's to take; while the pager glides
         // there, it follows its own position, and a caller that refuses snaps it back.
         if (target != mem.followedPage) {

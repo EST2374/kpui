@@ -2062,3 +2062,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     meshes stayed as the outlines that cast the shadows. *Would help:* `castShadow(model)`, and
     in `layer`'s KDoc that it holds for one side only: a scene that is walked round needs its
     decals in the mesh.
+248. **What is dragged to the edge of a list does not scroll it (calendar).** An event carried to the
+    evening has to take the hours along while the finger rests near their edge. The gallery's
+    selection wrote that loop first (a speed from how near the edge is, a coroutine that scrolls
+    every 16 ms and works out anew what is under the finger), the calendar wrote it again.
+    *Would help:* the scroller doing it for an `onDrag` inside it, and sending the drag a move
+    whenever the content passed under a finger that rests.
+249. **A test cannot pick something up (calendar).** `HeadlessWindow.drag` starts at once, which
+    scrolls; `onDragAfterLongPress` needs a finger that waits, so the test presses, advances, draws a
+    frame, moves and lifts by itself. *Would help:* `drag(..., pressMillis = 600)`.

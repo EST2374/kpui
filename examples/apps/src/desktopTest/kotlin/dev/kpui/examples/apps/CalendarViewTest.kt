@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.calendar.Picking
 import dev.kpui.examples.apps.calendar.RecordedCalendarPlatform
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
@@ -20,6 +21,8 @@ import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
 import dev.kpui.examples.apps.clock.SetClockTime
 import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -103,6 +106,30 @@ class CalendarViewTest {
         assertEquals(today, model.day)
     }
 
+    /** Turns the wheel [id] by [rows] with a finger that rests before it lets go. */
+    private fun HeadlessWindow.turn(id: String, rows: Int) {
+        val at = boundsOf(id).center
+        window.touchDown(0, at.x, at.y, 0)
+        for (i in 1..abs(rows)) window.touchMove(0, at.x, at.y - i * 72f * rows.sign, 100L * i)
+        window.touchUp(0, at.x, at.y - rows * 72f, 100L * abs(rows) + 1_000)
+        advance(1_000)
+    }
+
+    @Test
+    fun anEndThatPassesTheStartOnItsWheelLeavesItWhereItWas() {
+        model.newEvent()
+        val editor = model.editor!!
+        editor.startOn(today)
+        editor.startAt(10 * 60)
+        editor.pick(Picking.EndTime)
+        val length = editor.draft.end - editor.draft.start
+        for (hour in listOf(10, 9, 8)) editor.endAt(hour * 60)
+        assertEquals(8 * 60 - length, editor.draft.start - today * WallTime.DAY, "the end before the start takes it along")
+        for (hour in listOf(9, 10, 12)) editor.endAt(hour * 60)
+        assertEquals(10 * 60L, editor.draft.start - today * WallTime.DAY)
+        assertEquals(12 * 60L, editor.draft.end - today * WallTime.DAY)
+    }
+
     @Test
     fun aDayIsChosenKnowingWhatIsOnIt() {
         val window = window()
@@ -130,9 +157,8 @@ class CalendarViewTest {
         window.advance(300)
         window.tap("edit-start-day")
         window.tap("edit-start-time")
-        window.clickText("7")
-        window.advance(300)
-        window.clickText("30")
+        window.turn("hour", 7 - (WallTime.ofDay(model.editor!!.draft.start) / 60).toInt())
+        window.turn("minute", 30)
         window.advance(300)
         window.tap("edit-start-time")
         window.tap("edit-ring")

@@ -39,6 +39,9 @@ sealed interface CalendarScreen {
     /** The events of a file, and which calendar they go to. */
     data object Import : CalendarScreen
 
+    /** The countries whose public holidays there are to choose. */
+    data object Holidays : CalendarScreen
+
     /** The account the calendars sync with. */
     data object Account : CalendarScreen
 }
@@ -119,12 +122,14 @@ class CalendarModel(
     private val subscriptions: SubscribedCalendars? = null,
     /** The birthdays of the contacts, part of [source] too ([JoinedCalendars.withBirthdays]); `null` where there are no contacts. */
     private val birthdays: BirthdayCalendar? = null,
+    /** The public holidays, part of [source] too ([JoinedCalendars.withHolidays]); `null` where they are not offered. */
+    private val holidays: HolidayCalendar? = null,
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
-    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true || birthdays?.on == true
+    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true || birthdays?.on == true || holidays?.on == true
 
     /** Whether only the app's own calendars show, since the phone's may not be read. */
     val lacksPhone: Boolean get() = reads && !access.allowed && access.access != Access.Unknown
@@ -174,6 +179,7 @@ class CalendarModel(
                 CalendarScreen.Edit, CalendarScreen.Import -> null
                 CalendarScreen.Search -> "search"
                 CalendarScreen.Calendars -> "calendars"
+                CalendarScreen.Holidays -> "holidays"
                 CalendarScreen.Account -> "account"
             }
         },
@@ -182,6 +188,7 @@ class CalendarModel(
                 text == "pages" -> CalendarScreen.Pages
                 text == "search" -> CalendarScreen.Search
                 text == "calendars" -> CalendarScreen.Calendars
+                text == "holidays" && holidays != null -> CalendarScreen.Holidays
                 text == "account" -> CalendarScreen.Account
                 text.startsWith("event ") -> CalendarRings.event(text.removePrefix("event "))?.let { CalendarScreen.Event(it.first, it.second) }
                 else -> null
@@ -342,8 +349,42 @@ class CalendarModel(
         }?.let { own(it) }
     }
 
-    /** Reminds of the events of the calendar [id], one from the web or the birthdays, as [leads] says. */
+    // -----------------------------------------------------------------------------------------
+    // Public holidays
+    // -----------------------------------------------------------------------------------------
+
+    /** The places whose public holidays show. */
+    var holidayPlaces: Set<String> by state(holidays?.chosen.orEmpty())
+        private set
+
+    /** The countries whose public holidays can be chosen, the user's own first; empty where they are not offered. */
+    val holidayCountries: List<HolidayPlace> = holidays?.countries.orEmpty()
+
+    /** Whether [place] is the country this device is set to. */
+    fun isHome(place: HolidayPlace): Boolean = holidays?.isHome(place) == true
+
+    /** Shows the public holidays of [place], or takes them out again. */
+    fun showHolidays(place: HolidayPlace, on: Boolean) {
+        val calendar = holidays ?: return
+        // Hidden before it was taken out, it would come back hidden.
+        switched = switched.filterTo(HashSet()) { JoinedCalendars.holidays(it.drop(1)) != place.id }
+        settings.setLines(SWITCHED, switched)
+        if (on) calendar.add(place) else calendar.remove(place)
+        holidayPlaces = calendar.chosen
+        load()
+    }
+
+    /** Reminds of the events of the calendar [id], one from the web, the birthdays or public holidays, as [leads] says. */
     fun remindOf(id: String, leads: CalendarLeads) {
+        val place = JoinedCalendars.holidays(id)
+        if (place != null) {
+            launch {
+                if (leads.any) allowNotifications()
+                holidays?.remind(place, leads.wholeDays)
+                load()
+            }
+            return
+        }
         if (JoinedCalendars.isBirthdays(id)) {
             launch {
                 if (leads.any) allowNotifications()
@@ -366,6 +407,7 @@ class CalendarModel(
         launch {
             if (!source.deleteCalendar(id)) problem = "The calendar could not be deleted."
             hasBirthdays = birthdays?.on == true
+            holidayPlaces = holidays?.chosen.orEmpty()
             load()
         }
     }
@@ -482,13 +524,17 @@ class CalendarModel(
 
     /** Loads the calendars and the events around [day]. */
     fun load() {
+        reading()
+    }
+
+    private fun reading(): Job {
         if (watching == null) watching = own(source.observe { load() })
         val shown = CalendarDate.ofEpochDay(day).firstOfMonth
         // A month's page and its neighbours, and a margin so that not every swipe loads.
         val from = minOf(shown.plusMonths(-3), reached?.plusMonths(-1) ?: shown).epochDay - 7
         val to = maxOf(shown.plusMonths(5), reached?.plusMonths(3) ?: shown).epochDay + 7
         val round = ++loading
-        launch {
+        val job = launch {
             val infos = source.calendars()
             val events = source.events(from, to)
             val tasks = source.tasks()
@@ -509,6 +555,7 @@ class CalendarModel(
         if (nav.top == CalendarScreen.Search) loadSearch()
         loadOpened()
         planRings()
+        return job
     }
 
     // What another app asked for before the calendars were read, or could be.
@@ -691,6 +738,19 @@ class CalendarModel(
         edit(draft, openedRing)
     }
 
+    /** Whether the event whose page is open can be copied: there is a calendar for the copy, and it is nobody's birthday. */
+    val canCopyOpened: Boolean get() = opened?.let { (if (it.task != null) taskCalendars else writable).isNotEmpty() && it.id?.let(JoinedCalendars::person) == null } == true
+
+    /**
+     * Opens the editor on a new event that is as the one whose page is open, for the day to be
+     * changed. A public holiday goes into one's own calendar; a repeat this app cannot show is left out.
+     */
+    fun copyOpened() {
+        val event = opened ?: return
+        val calendar = if (canEditOpened) event.calendar else usual(if (event.task != null) EventKind.Task else EventKind.Event)
+        edit(event.copy(id = null, calendar = calendar, occurrence = null, otherRule = null, task = event.task?.copy(done = null)), openedRing)
+    }
+
     /** Whether the event whose page is open can be changed. */
     val canEditOpened: Boolean get() = opened?.let { calendar(it.calendar)?.writable } == true
 
@@ -746,6 +806,44 @@ class CalendarModel(
         if (draft.task?.dated != false) show(WallTime.day(draft.start))
         load()
         return true
+    }
+
+    /** [event] whole, as it is kept, or `null` when it is gone. */
+    internal suspend fun draftOf(event: CalendarEvent): EventDraft? = source.draft(event.id, event.start)
+
+    /**
+     * Moves [draft] to the time from [start] to [end], for the times [scope] names, and says so
+     * with a way back. Returns once the calendar shows it.
+     */
+    internal suspend fun move(draft: EventDraft, start: Long, end: Long, scope: EditScope) {
+        val id = source.save(EventEditorModel.moved(draft, start, end), scope)
+        if (id == null) {
+            problem = "The event could not be moved. The calendar may not be written to."
+            return
+        }
+        // The rest of a series is an event of its own, and rings as it did.
+        val ring = draft.id?.let(rings::of)
+        if (id != draft.id && ring != null) rings.set(id, ring)
+        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay)
+        val day = CalendarText.medium(what.firstDay, thisYear)
+        say(
+            when {
+                start == draft.start -> "Ends at ${CalendarWords.time(WallTime.ofDay(end), is24Hour)} now."
+                draft.allDay -> "Moved to $day."
+                else -> "Moved to $day, ${CalendarWords.time(WallTime.ofDay(start), is24Hour)}."
+            },
+        ) {
+            launch {
+                val now = source.draft(id, start)
+                if (now != null) {
+                    // All of a series gets its own repeat back; of a part only the times are known.
+                    val back = if (scope == EditScope.All) draft.copy(id = id, occurrence = now.occurrence) else EventEditorModel.moved(now, draft.start, draft.end)
+                    source.save(back, if (scope == EditScope.One && now.repeats) EditScope.One else EditScope.All)
+                }
+                load()
+            }
+        }
+        reading().join()
     }
 
     /**

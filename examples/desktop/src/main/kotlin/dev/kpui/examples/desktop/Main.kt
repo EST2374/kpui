@@ -355,9 +355,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val settings = Kpui.settings(if (folder == null) "calendar" else OWN_CALENDAR_SETTINGS)
             val reminders = if (calendars != null && DesktopNotifications.available) DesktopReminders(calendars, settings) else null
             var opened: DesktopWindow? = null
+            val holidays = calendars?.holidays ?: dev.kpui.examples.apps.calendar.HolidayCalendar(settings)
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                calendars?.all ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), ThisComputer { opened!! }, time, settings,
-                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays,
+                calendars?.all ?: dev.kpui.examples.apps.calendar.JoinedCalendars.withHolidays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), holidays), ThisComputer { opened!! }, time, settings,
+                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays, holidays = holidays,
             )
             fun open(asked: String) {
                 when {

@@ -261,14 +261,27 @@ class ClockView(
         div {
             id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px); gap(20.px)
             val at = alarm.copy(on = true, snoozedUntil = 0L).next(model.now, model.time.zone)
-            text(at?.let { untilText(model.now, it).replaceFirst("Alarm", "Rings") } ?: "") {
-                size(14.px); color(palette.textMuted); selfCenter()
+            // Beside each other, so that the way to delete the alarm stays in view under the dial.
+            div {
+                row(); itemsCenter(); gap(12.px); flexNone()
+                text(at?.let { untilText(model.now, it).replaceFirst("Alarm", "Rings") } ?: "") {
+                    flex1(); size(14.px); color(palette.textMuted)
+                }
+                segmentedButton(TimeInput.entries, model.timeInput, label = { it.title }, style = { id("time-input"); flexNone() }) {
+                    pickingMinutes = false
+                    model.timeInput = it
+                }
             }
-            timePicker(
-                alarm.hour, alarm.minute,
-                if (pickingMinutes) TimePart.Minutes else TimePart.Hours,
-                onPartChange = { pickingMinutes = it == TimePart.Minutes },
-            ) { hour, minute -> model.changeDraft { it.copy(hour = hour, minute = minute) } }
+            when (model.timeInput) {
+                TimeInput.Dial -> timePicker(
+                    alarm.hour, alarm.minute,
+                    if (pickingMinutes) TimePart.Minutes else TimePart.Hours,
+                    onPartChange = { pickingMinutes = it == TimePart.Minutes },
+                ) { hour, minute -> model.changeDraft { it.copy(hour = hour, minute = minute) } }
+                TimeInput.Wheels -> timeWheels(alarm.hour, alarm.minute, style = { selfCenter() }) { hour, minute ->
+                    model.changeDraft { it.copy(hour = hour, minute = minute) }
+                }
+            }
             daysRow(alarm)
             textField(alarm.label, placeholder = "Label", style = { id("edit-label") }) { text ->
                 model.changeDraft { it.copy(label = text.replace('\n', ' ').replace('\t', ' ')) }

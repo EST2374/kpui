@@ -633,6 +633,13 @@ public final class dev/kpui/TimePickerKt {
 	public static synthetic fun timePicker-wYuHetY$default (IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/TimeWheelsKt {
+	public static final fun timeWheels (IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static final fun timeWheels (Ldev/kpui/ParentElement;IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun timeWheels$default (IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun timeWheels$default (Ldev/kpui/ParentElement;IIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/ToggleCommandPalette : dev/kpui/Action {
 	public static final field INSTANCE Ldev/kpui/ToggleCommandPalette;
 	public fun getLabel ()Ljava/lang/String;

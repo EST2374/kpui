@@ -13,11 +13,11 @@ import dev.kpui.examples.apps.withAppNavigation
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
     kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withPickers() })
 
-/** The chosen day and the time picker's chosen part as drops, the apps' shape. */
+/** The band behind the time that is chosen as a drop, the apps' shape, seen on the editor's surface. */
 private fun Theme.withPickers(): Theme = styled {
     // The bar in the editor is 44 px high for a finger; its segments do not follow by themselves.
     rule("segmented.segment") { h(42.px) }
-    rule("timepicker.part.selected") { drop(18f) }
+    rule("timewheels.band") { drop(18f); bg(palette.accent.withAlpha(0.14f)) }
 }
 
 /** The paths of the calendar's own icons, on the 24-unit grid of [AppIcons]. */
@@ -63,6 +63,9 @@ class CalendarView(
     internal val hours = ScrollHandle()
     internal var hoursPlaced = false
 
+    // What is dragged about in them.
+    internal val drag = HoursDrag(this)
+
     // What a delete asks before it happens.
     internal var asking: Confirmation? by state(null)
 
@@ -77,10 +80,14 @@ class CalendarView(
 
     init {
         sync?.let { own(it.backend.onAccountChange(model::accountChanged)) }
+        own(Subscription { drag.release() })
     }
 
     // Whether the tasks page lists what is done.
     internal var showsDone: Boolean by state(false)
+
+    // The country whose parts show among the public holidays, by its id: the user's own to begin with.
+    internal var openCountry: String? by state(model.holidayCountries.firstOrNull(model::isHome)?.id)
 
     private var menuOpen by state(false)
 
@@ -102,12 +109,15 @@ class CalendarView(
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
                 CalendarScreen.Import -> model.importing?.let { importPage(this@CalendarView, it) }
+                CalendarScreen.Holidays -> holidaysPage(this@CalendarView)
                 CalendarScreen.Account -> account?.let { child(it) }
             }
         }
         model.problem?.let { problem ->
             val undo = model.undo
-            snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() }, style = { id("problem"); bottom(28.px) })
+            snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() },
+                // The surface itself reaches under the phone's buttons, where nobody could press "Undo".
+                style = { id("problem"); bottom((16f + SystemAppearance.safeArea.bottom).px) })
         }
     }
 
@@ -201,6 +211,7 @@ class CalendarView(
                 item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
                 if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
                 if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
+                if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }
@@ -521,7 +532,7 @@ internal fun ParentElement.nothing(path: String, words: String) = div {
 // The hours of a day or a week
 // ---------------------------------------------------------------------------------------------
 
-private const val HOUR = 56f
+internal const val HOUR = 56f
 private const val TIMES = 46f
 
 internal fun Div.hoursPage(view: CalendarView, days: Int) {
@@ -562,7 +573,11 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
                     }
                 }
                 val above = model.on(day).filter(CalendarGrid::above)
-                for (event in above.take(if (above.size > 3) 2 else 3)) block(model, event, 0, compact = days > 1) { h(22.px); wFull() }
+                for (event in above.take(if (above.size > 3) 2 else 3)) {
+                    val drag = if (days == 1) null else { it: DragEvent -> view.drag.wholeDays(it, event, day, first, days) }
+                    block(view, event, 0, compact = days > 1, drag) { h(22.px); wFull() }
+                }
+                view.drag.shown?.takeIf { days > 1 && it != view.drag.held && CalendarGrid.above(it) && day in it.firstDay..it.lastDay }?.let { ghost(view, it, 0, compact = true) { h(22.px); wFull() } }
                 if (above.size > 3) text("+${above.size - 2}") { size(11.px); color(palette.textMuted); px(4.px) }
             }
         }
@@ -585,14 +600,15 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
                 onPageChange = { index -> model.show(zero + index * days.toLong() + if (days == 7) model.day - model.weekStart(model.day) else 0L) },
                 key = { "$days-$it" },
                 block = { id("days"); flex1(); minW(0.px); hFull() },
-            ) { index -> hoursOf(model, zero + index * days.toLong(), days) }
+            ) { index -> hoursOf(view, zero + index * days.toLong(), days) }
         }
     }
 }
 
 private const val FIRST_WEEK = 4L
 
-private fun Div.hoursOf(model: CalendarModel, first: Long, days: Int) {
+private fun Div.hoursOf(view: CalendarView, first: Long, days: Int) {
+    val model = view.model
     val palette = theme.palette
     row(); relative()
     canvas({ absolute(); inset(0.px) }) {
@@ -603,12 +619,15 @@ private fun Div.hoursOf(model: CalendarModel, first: Long, days: Int) {
         val day = first + column
         div {
             id("hours-$day"); relative(); flex1(); minW(0.px); hFull()
-            if (model.writable.isNotEmpty()) onClick { event ->
-                // The half hour that was tapped, as a new event there.
-                model.newEvent(day * WallTime.DAY + (event.localPosition.y / HOUR * 2f).toInt().coerceIn(0, 47) * 30)
+            if (model.writable.isNotEmpty()) {
+                onClick { event ->
+                    // The half hour that was tapped, as a new event there.
+                    model.newEvent(day * WallTime.DAY + (event.localPosition.y / HOUR * 2f).toInt().coerceIn(0, 47) * 30)
+                }
+                onDragAfterLongPress { view.drag.fresh(it, day, first, days) }
             }
             for (slot in CalendarGrid.slots(model.on(day), day)) {
-                block(model, slot.event, slot.bottom - slot.top, compact = days > 1) {
+                block(view, slot.event, slot.bottom - slot.top, compact = days > 1, { view.drag.event(it, slot, day, first, days) }) {
                     absolute(); top((slot.top * HOUR / 60f + 1f).px); h(((slot.bottom - slot.top) * HOUR / 60f - 2f).px)
                     left((slot.column * 100f / slot.columns).percent); w((100f / slot.columns).percent)
                 }
@@ -618,12 +637,19 @@ private fun Div.hoursOf(model: CalendarModel, first: Long, days: Int) {
                 div { id("now"); absolute(); left(0.px); right(0.px); top((y - 1f).px); h(2.px); bg(palette.danger) }
                 div { absolute(); left((-4).px); top((y - 4f).px); size(8.px); roundedFull(); bg(palette.danger) }
             }
+            // Over all of it, as wide as the day, what is being dragged.
+            view.drag.shown?.takeIf { it != view.drag.held && day in it.firstDay..it.lastDay }?.let { event ->
+                for (slot in CalendarGrid.slots(listOf(event), day)) ghost(view, event, slot.bottom - slot.top, compact = days > 1) {
+                    absolute(); left(0.px); right(0.px); top((slot.top * HOUR / 60f + 1f).px); h(((slot.bottom - slot.top) * HOUR / 60f - 2f).px)
+                }
+            }
         }
     }
 }
 
-// An event as a block among the hours or above them; [minutes] is how much height it has, 0 for one line.
-private fun ParentElement.block(model: CalendarModel, event: CalendarEvent, minutes: Int, compact: Boolean, place: Div.() -> Unit) = div {
+// An event as a block among the hours or above them; [minutes] is how much height it has, 0 for one line, and [onDrag] picks it up.
+private fun ParentElement.block(view: CalendarView, event: CalendarEvent, minutes: Int, compact: Boolean, onDrag: ((DragEvent) -> Unit)?, place: Div.() -> Unit) = div {
+    val model = view.model
     place(); px(1.px)
     val palette = theme.palette
     // A week on a phone has some forty pixels for a day.
@@ -636,6 +662,11 @@ private fun ParentElement.block(model: CalendarModel, event: CalendarEvent, minu
         active { opacity(0.7f) }
         label(event.title + ", " + CalendarWords.hours(event, model.is24Hour) + if (event.isDone) ", done" else "")
         onClick { model.open(event) }
+        val drags = onDrag != null && model.calendar(event.calendar)?.writable == true
+        // On one that cannot be changed a long press must not draw a new event behind it.
+        if (onDrag != null) onDragAfterLongPress { drag -> if (drags) onDrag(drag) else if (drag.phase == GesturePhase.End && drag.movedX == 0f && drag.movedY == 0f) model.open(event) }
+        if (view.drag.held.let { it != null && it == event && it != view.drag.shown }) opacity(0.35f)
+        if (drags && minutes > 0 && view.drag.hasEnd(event, WallTime.day(event.end - 1))) div { absolute(); left(0.px); right(0.px); bottom(0.px); h(7.px); cursor(Cursor.ResizeVertical) }
         text((if (event.task != null) if (event.isDone) "✓ " else "○ " else "") + event.title.ifBlank { "Untitled" }) {
             if (event.isDone) lineThrough()
             size(if (small) 10.px else if (compact) 12.px else 14.px); if (!small) weight(FontWeight.Medium); color(palette.text)
@@ -645,5 +676,23 @@ private fun ParentElement.block(model: CalendarModel, event: CalendarEvent, minu
             val time = CalendarWords.hours(event, model.is24Hour)
             text(if (event.location.isBlank()) time else "$time · ${event.location}") { size(12.px); color(palette.text); opacity(0.8f); ellipsis() }
         }
+    }
+}
+
+// The event that is dragged, or drawn, where it would be if it were let go now, with its new time.
+private fun ParentElement.ghost(view: CalendarView, event: CalendarEvent, minutes: Int, compact: Boolean, place: Div.() -> Unit) = div {
+    val model = view.model
+    val palette = theme.palette
+    val small = compact && windowSizeClass() == SizeClass.Compact
+    val tint = if (event.id.isEmpty()) palette.accent else eventColor(model.colorOf(event))
+    place(); px(1.px)
+    div {
+        id("dragged"); col(); wFull(); hFull(); overflowHidden(); px(if (compact) 2.px else 8.px); py(if (minutes >= 45) 4.px else 1.px)
+        if (minutes < 45) justifyCenter()
+        rounded(8.px, 3.px, 8.px, 8.px); bg(theme.eventGround(tint)); border(1.5.px, tint); shadow(Color.Black.withAlpha(0.25f), blur = 12.px, offsetY = 4.px)
+        val from = CalendarWords.time(WallTime.ofDay(event.start), model.is24Hour)
+        // A new one has no name yet, and its time is all there is to say.
+        if (event.id.isNotEmpty()) text(event.title.ifBlank { "Untitled" }) { size(if (small) 10.px else if (compact) 12.px else 14.px); weight(FontWeight.Medium); color(palette.text); ellipsis() }
+        if (minutes >= 45 || event.id.isEmpty()) text(if (small) from else CalendarWords.hours(event, model.is24Hour)) { size(if (small) 10.px else 12.px); color(palette.text); ellipsis() }
     }
 }

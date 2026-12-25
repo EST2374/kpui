@@ -3506,6 +3506,16 @@ public final class dev/kpui/VirtualListKt {
 	public static synthetic fun list-X5yPy9g$default (Ldev/kpui/ParentElement;ILkotlin/jvm/functions/Function1;FLdev/kpui/ListHandle;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/VirtualList;
 }
 
+public final class dev/kpui/Wheel : dev/kpui/Div {
+}
+
+public final class dev/kpui/WheelKt {
+	public static final fun wheel-lxhS7uk (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-lxhS7uk$default (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+	public static final fun wheel-tn0n6qE (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-tn0n6qE$default (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+}
+
 public final class dev/kpui/Window {
 	public fun <init> (Ldev/kpui/WindowHost;Ldev/kpui/View;)V
 	public final fun acceptsFiles (FF)Z
