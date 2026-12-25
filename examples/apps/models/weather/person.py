@@ -384,9 +384,33 @@ def head(model, who, hat=None, down=False, band=None):
             model.add(ball((side * 0.035, 1.79, 0.075), (0.04, 0.022, 0.02), 2), silk[1], weights=weights)
         model.add(ball((0, 1.788, 0.082), (0.017, 0.018, 0.017), 1), silk[0], weights=weights)
 
+def tied(model, hair, tie, colour, paint, weights, hair_weights=None):
+    """
+    Hair that stands off a head that is there already, a bun or a tail, with a band around where
+    it leaves the head: the hair ends at the head's skin, and of the band only what is seen is
+    kept. `tie(surface)` gives the band, `surface(place, towards)` being where a ray from a place
+    meets the head.
+    """
+    model.bm.normal_update()
+    tree = BVHTree.FromBMesh(model.bm)
+
+    def surface(place, towards):
+        hit = tree.ray_cast(at(*place), at(*towards))[0]
+        return (hit.x, hit.z, -hit.y)
+    band = tie(surface)
+    # Hair, band and head move as one where they meet, so they are cut right at each other's skin.
+    model.add(outside(hair, model.bm, 0.0005), paint, weights=hair_weights or weights)
+    model.add(outside(band, model.bm, 0.0005), colour, weights=weights)
+
+
 def bun(model, who):
-    model.add(ball((0, 1.79, -0.06), (0.07, 0.062, 0.068), 2), strands(who), weights=only("Head"))
-    model.add(ball((0, 1.752, -0.05), (0.06, 0.018, 0.058), 2), rgb(0xF2B84B), weights=only("Head"))
+    """A bun on the back of the head's top, sunk a little into the hair, and a band around its foot."""
+    def band(surface):
+        ring = [surface((math.cos(a) * 0.057, 2.2, -0.06 + math.sin(a) * 0.057), (0, -1, 0)) for a in (2 * math.pi * k / 12 for k in range(12))]
+        return tube([(x, y + 0.005, z) for x, y, z in ring], 0.011, 6, closed=True)
+    model.bm.normal_update()
+    top = BVHTree.FromBMesh(model.bm).ray_cast(at(0, 2.2, -0.06), at(0, -1, 0))[0].z
+    tied(model, ball((0, top + 0.043, -0.06), (0.07, 0.062, 0.068), 2), band, rgb(0xF2B84B), strands(who), only("Head"))
 
 
 def glasses(model, who):

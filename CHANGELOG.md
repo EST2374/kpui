@@ -15,6 +15,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,
   stretch or hold a mug.
+- A bun and a ponytail in the weather's scenes end at the head, with a band around their foot,
+  instead of going through it.
 - The weather's park is cleaner: the kerb is one even row of stones beside a path of sand, and
   the bench's iron no longer shows through its slats and its seat.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,

@@ -298,10 +298,12 @@ def runner(who):
     if who.glasses == "always":
         glasses(model, who)
     if swings:
-        # And the tail that swings.
-        model.add(ball((0, 1.7, -0.14), (0.026, 0.026, 0.024), 1), who.accent, weights=only("Head"))
-        model.add(tube([(0, 1.7, -0.13), (0, 1.7, -0.2), (0, 1.64, -0.28), (0, 1.55, -0.345), (0, 1.46, -0.39), (0, 1.41, -0.4)], [0.02, 0.045, 0.056, 0.05, 0.033, 0.006], 8),
-                  strands(who), weights=body.near(["Tail", "Tail2"], 0.1))
+        # And the tail that swings, with a band where it leaves the head.
+        def band(surface):
+            ring = [surface((math.cos(a) * 0.031, 1.7 + math.sin(a) * 0.031, -1), (0, 0, 1)) for a in (2 * math.pi * k / 10 for k in range(10))]
+            return tube([(x, y, z - 0.004) for x, y, z in ring], 0.01, 5, closed=True)
+        tied(model, tube([(0, 1.7, -0.1), (0, 1.7, -0.2), (0, 1.64, -0.28), (0, 1.55, -0.345), (0, 1.46, -0.39), (0, 1.41, -0.4)], [0.02, 0.045, 0.056, 0.05, 0.033, 0.006], 8),
+             band, who.accent, strands(who), only("Head"), body.near(["Tail", "Tail2"], 0.1))
     model.shade(strength=0.6, reach=0.16, ground=False)
     body.wear(model)
 
