@@ -1419,7 +1419,7 @@ shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes
 scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
 same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
 canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only
-once it came twice the same, so a mesh that moves every
+once it came twice the same, or at once if it rested before it changed, so a mesh that moves every
 frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
 depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
@@ -1434,6 +1434,34 @@ them gives, which holds only while the frame spans the same distances, as the ke
 depths are relative to those: a figure that comes nearer than everything else is sorted with
 the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
 motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
+What counts to the still ones is dear to change, as that sorts all of the scene once: a mesh that
+moved is put in with the moving ones for its next 40 frames, though it is copied, and only then
+joins them. Somebody who breathes moves in some frames and not in others, and would have the
+room sorted anew each time.
+
+For that is how a figure from a file moves (`ModelPose.updateFor`): a pose of which nothing would
+move by a quarter of a pixel of the screen since it was last worked out is left as it was. Its
+meshes are then the ones of the frame before, and are copied. Whether something would move is asked
+of the bones, not of the vertices: a bone's old and new matrix say how far the middle of the ball
+around what it holds goes (`ModelGrips`) and how much further its rim may, and a vertex
+between bones goes no further than the one that takes it furthest. The difference is always to what
+is on the screen, so slow movements add up instead of being lost. Of the frames of a sleeper in the
+weather's bedroom nineteen of twenty have nothing to do.
+
+Copying the kept ones was then half of what such a frame cost, and the renderer took them all
+in once more. But what is drawn before the first triangle that moves, and after the last one,
+is the same in every frame. So the two ends of each row (`TriangleRow`: the ground, the
+shadows, the rest) go to the scene as operations of their own, out of arrays that stay as they
+are, and only what is between them is written again. Where the moving part begins changes with
+every step of a figure; an end gives way to it with a little to spare and takes back what stayed
+free after some seconds, so that its arrays are filled again a few times and then not any more
+(`StillTriangles.lengthOf`). Such an operation carries an edition (`SceneVisitor.triangles`),
+which says that the same arrays hold what they did: Android's renderer records them once, in a
+render node, and `SceneParts` counts them to what stands still around the moving part of a
+window. A window with a depth buffer gets one operation as before, since depths are compared
+within one, and so does a scene with pictures or finishes. In the weather's office, 7,600 of
+32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62.
 
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.

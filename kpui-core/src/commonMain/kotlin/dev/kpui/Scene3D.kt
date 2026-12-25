@@ -126,7 +126,9 @@ class Lighting(
  * they were and the same call comes again in the same place, with the same mesh, unchanged
  * since, and the same transform, it is copied instead. So in a scene where a person moves
  * through a room, only the person costs a frame its light; and once the same calls were copied
- * for a few frames, only the person's triangles are sorted, too. Of the lamps
+ * for a few frames, only the person's triangles are sorted, too. What moved counts to those
+ * again once it rested for a second or two, so that somebody who only stirs now and then does
+ * not have the whole room sorted each time. Of the lamps
  * ([Lighting.points]) only those count that reach the mesh, so a fire that flickers costs the
  * things about it their light again and leaves the rest as it was. Make meshes once, outside
  * the block: one made anew in every frame is a new mesh and is always worked out again.
@@ -317,21 +319,14 @@ class Scene3DScope internal constructor() {
     private val counts = IntArray(256)
 
     // What the scene gets; kept, see Scene.triangles. With shadows cast, the ground goes
-    // first in arrays of its own, then the shadows in a layer of theirs, then the rest here.
-    private var xy = FloatArray(6 * 256)
-    private var colors = IntArray(3 * 256)
-    private var depthsOut = FloatArray(3 * 256)
-    private var groundXy = EMPTY_FLOATS
-    private var groundColors = EMPTY_INTS
-    private var groundDepths = EMPTY_FLOATS
-    // The pictures on both, once a scene has any.
-    private val pictures = TrianglePictures(0)
-    private val groundPictures = TrianglePictures(0)
+    // first in a row of its own, then the shadows in a layer of theirs, then the rest. Flat on
+    // the ground, the shadows have no use for depths.
+    private val groundRow = TriangleRow(withDepths = true)
+    private val shadowRow = TriangleRow(withDepths = false)
+    private val restRow = TriangleRow(withDepths = true)
     // The depth band of each level that has triangles this frame: a higher level is nearer.
     private val bands = IntArray(256)
     private var bandCount = 1
-    private var shadowXy = EMPTY_FLOATS
-    private var shadowColors = EMPTY_INTS
 
     private val shadowTransform = Transform3D()
 
@@ -649,6 +644,7 @@ class Scene3DScope internal constructor() {
         if (same && entry.turn == turn && entry.filled) {
             // What it added is put among the frame's triangles by [finish], if that needs it.
             entry.copied = true
+            entry.repeats = true
             entry.first = 0
             entry.end = 0
             copiedCalls++
@@ -662,12 +658,15 @@ class Scene3DScope internal constructor() {
         entry.finish = finish
         entry.band = if (smoothEdges) pixel else 0f
         // Filled when the call comes again as it was, so that one that changes every frame
-        // (a moving arm) costs no copying.
+        // (a moving arm) costs no copying; and at once when it did so after its last change,
+        // as somebody does who moves too little to be seen to in most frames.
         val repeated = same && entry.turn == turn
+        val fill = repeated || entry.repeats
+        entry.repeats = repeated
         if (!same) entry.set(mesh, model, lit, level, tint)
         entry.turn = turn
         entry.filled = false
-        keeping = if (repeated) entry else null
+        keeping = if (fill) entry else null
         keepVertices = vertices
         keepTriangles = triangles
         return false
@@ -687,7 +686,7 @@ class Scene3DScope internal constructor() {
             ballX = model[0] * x + model[4] * y + model[8] * z + model[12]
             ballY = model[1] * x + model[5] * y + model[9] * z + model[13]
             ballZ = model[2] * x + model[6] * y + model[10] * z + model[14]
-            ballRadius = mesh.ballRadius * stretch(model)
+            ballRadius = mesh.ballRadius * stretch(model, 0)
         }
         // A little more, for what rounding takes.
         ballRadius *= 1.0001f
@@ -708,17 +707,22 @@ class Scene3DScope internal constructor() {
     }
 
     /**
-     * How many times longer [m] makes a vector at most: exactly that for turns, moves and
-     * scales, and never less when they are mixed so that a shape comes out slanted.
+     * Whether something that is moved by [way] in the world is seen to move: by a quarter of a
+     * pixel of the screen or more. It is within [radius] about ([x], [y], [z]), which [transform]
+     * places in the world.
      */
-    private fun stretch(m: FloatArray): Float {
-        val xx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2]
-        val yy = m[4] * m[4] + m[5] * m[5] + m[6] * m[6]
-        val zz = m[8] * m[8] + m[9] * m[9] + m[10] * m[10]
-        val xy = abs(m[0] * m[4] + m[1] * m[5] + m[2] * m[6])
-        val xz = abs(m[0] * m[8] + m[1] * m[9] + m[2] * m[10])
-        val yz = abs(m[4] * m[8] + m[5] * m[9] + m[6] * m[10])
-        return sqrt(max(xx + xy + xz, max(yy + xy + yz, zz + xz + yz)))
+    internal fun shows(way: Float, transform: Transform3D?, x: Float, y: Float, z: Float, radius: Float): Boolean {
+        var wx = x; var wy = y; var wz = z
+        if (transform != null) {
+            val m = transform.m
+            wx = m[0] * x + m[4] * y + m[8] * z + m[12]
+            wy = m[1] * x + m[5] * y + m[9] * z + m[13]
+            wz = m[2] * x + m[6] * y + m[10] * z + m[14]
+        }
+        val v = view
+        val distance = -(v[6] * wx + v[7] * wy + v[8] * wz + v[11]) - radius
+        // Written so that what is not a number counts as seen.
+        return !(distance > near && way < SEEN_MOVE * pixel * distance)
     }
 
     /** Whether something of a ball about ([x], [y], [z]) in the world can be on the canvas. */
@@ -805,12 +809,20 @@ class Scene3DScope internal constructor() {
         var turn = -1
         var filled = false
 
-        // In this frame: whether the call is copied, and which of the frame's triangles are
-        // its; and whether it was copied in the frame before.
+        // Whether it came again as it was after it last changed.
+        var repeats = false
+
+        // In this frame: whether the call is copied, and which of the frame's triangles are its.
         var copied = false
         var first = 0
         var end = 0
-        var copiedBefore = false
+
+        // In how many frames in a row it was copied, and in how many it has to be until it
+        // counts to what stands still: more once it moved, as it then may again. And whether it
+        // is among that now.
+        var rested = 0
+        var patience = STILL_FRAMES
+        var still = false
 
         // The lamps that reached the mesh.
         var lamps = EMPTY_FLOATS
@@ -846,6 +858,7 @@ class Scene3DScope internal constructor() {
         }
 
         fun set(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int) {
+            patience = if (this.mesh === mesh) STILL_FRAMES_AGAIN else STILL_FRAMES
             this.mesh = mesh
             edition = mesh.edition
             hasModel = model != null
@@ -1556,7 +1569,7 @@ class Scene3DScope internal constructor() {
     }
 
     // What the last frame that was written out consisted of, and how many triangles it gave
-    // the scene: a frame like it leaves [xy] and its siblings as they are.
+    // the scene: a frame like it leaves the rows as they are.
     private var writtenCalls = -1
     private var writtenTriangles = 0
     private var writtenWidth = 0f
@@ -1564,9 +1577,6 @@ class Scene3DScope internal constructor() {
     private var writtenFocalX = 0f
     private var writtenFocalY = 0f
     private var writtenMended = false
-    private var writtenGround = 0
-    private var writtenShadows = 0
-    private var writtenRest = 0
 
     /** How many frames in a row gave the scene what was written before, without sorting; for tests. */
     internal var unchangedFrames = 0
@@ -1575,10 +1585,13 @@ class Scene3DScope internal constructor() {
     // What stood still in the last frames, sorted and as it is written to the scene, so that a
     // frame in which a figure moves through a scene sorts the figure's triangles alone and
     // puts them in between: per triangle that shows its sort key and its call, and its
-    // numbers in [xy], [colors] and [depthsOut]. It holds for frames that copy the same calls
-    // and span the same distances, which the keys and the depths are relative to.
+    // numbers in a row. It holds for frames that copy at least the same calls (the others they
+    // copy are put in with what moves) and span the same distances, which the keys and the
+    // depths are relative to.
     private var stillReady = false
     private var stillCount = 0
+    // Another number whenever these were written.
+    private var stillEdition = 0
     private var stillKeys = EMPTY_INTS
     private var stillCalls = EMPTY_INTS
     private var stillXy = EMPTY_FLOATS
@@ -1610,16 +1623,28 @@ class Scene3DScope internal constructor() {
         var total = triangles
         workedOutTriangles = triangles
         sortedTriangles = 0
-        var sameCalls = call == lastCalls
+        if (call != lastCalls) stillReady = false
         lastCalls = call
+        // The triangles that would stand still from now on, and those of them that do not yet.
+        var resting = 0
+        var joining = 0
         pictured = false
         finished = false
         for (i in 0 until call) {
             val entry = kept[i]
             if (entry.picture != null) pictured = true
             if (entry.finish != null) { pictured = true; finished = true }
-            if (entry.copied != entry.copiedBefore) { sameCalls = false; entry.copiedBefore = entry.copied }
-            if (!entry.copied || entry.triangleCount == 0) continue
+            if (!entry.copied) {
+                entry.rested = 0
+                if (entry.still) { entry.still = false; stillReady = false }
+                continue
+            }
+            if (entry.triangleCount == 0) continue
+            if (entry.rested < STILL_FRAMES_AGAIN) entry.rested++
+            if (entry.rested >= entry.patience) {
+                resting += entry.triangleCount
+                if (!entry.still) joining += entry.triangleCount
+            }
             if (entry.nearest < nearest) nearest = entry.nearest
             if (entry.furthest > furthest) furthest = entry.furthest
             total += entry.triangleCount
@@ -1629,7 +1654,7 @@ class Scene3DScope internal constructor() {
         val sameRange = nearest == lastNearest && furthest == lastFurthest
         lastNearest = nearest
         lastFurthest = furthest
-        if (!sameCalls || !sameRange) stillReady = false
+        if (!sameRange) stillReady = false
         if (total == 0) return
         val sameCanvas = width == writtenWidth && height == writtenHeight && focalX == writtenFocalX && focalY == writtenFocalY
         // Nothing moved: every call copied what it added to the frame before (so the camera and
@@ -1637,7 +1662,7 @@ class Scene3DScope internal constructor() {
         // this would come out as it did then, and that is still in the arrays.
         if (copiedCalls == call && call == writtenCalls && total == writtenTriangles && sameCanvas && mending == writtenMended) {
             unchangedFrames++
-            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            emit(scene, x, y)
             return
         }
         unchangedFrames = 0
@@ -1649,18 +1674,20 @@ class Scene3DScope internal constructor() {
         writtenFocalY = focalY
         writtenMended = mending
         // What was mended may lie elsewhere once something in front of it moved.
-        if (mending) stillReady = false
-        if (stillReady && sameCanvas && merge()) {
+        if (mending || joining > STILL_LEAST) stillReady = false
+        val ready = stillReady && sameCanvas
+        if (!ready) for (i in 0 until call) { val entry = kept[i]; entry.still = entry.copied && entry.rested >= entry.patience }
+        for (i in 0 until call) if (kept[i].copied && !kept[i].still) paste(kept[i])
+        if (ready && merge(hasDepthBuffer)) {
             mergedFrames++
             sortedTriangles = triangles
-            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            emit(scene, x, y)
             return
         }
         mergedFrames = 0
         stillReady = false
-        val moved = triangles
         val movedVertices = vertices
-        for (i in 0 until call) if (kept[i].copied) paste(kept[i])
+        for (i in 0 until call) if (kept[i].still) paste(kept[i])
         project()
         val sameSpan = wNear == lastNear && wFar == lastFar
         lastNear = wNear
@@ -1683,15 +1710,12 @@ class Scene3DScope internal constructor() {
         }
         val cast = castTriangles
         if (mending) mendOrder()
-        makeRoom(under, cast, triangles - under - cast)
-        writtenGround = if (cast > 0) write(0, under, groundXy, groundColors, groundDepths, groundPictures, 0) else 0
-        // Flat on the ground, the shadows have no use for depths.
-        writtenShadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors, null, null, 0) else 0
-        writtenRest = write(under + cast, triangles, xy, colors, depthsOut, pictures, 0)
-        // The second frame with the same calls copied, and most of the scene is theirs: likely
-        // not the last one.
-        if (!mending && sameCalls && sameRange && sameSpan && sameCanvas && triangles - moved > max(moved, STILL_LEAST)) keepStill(movedVertices)
-        emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+        writeAll(groundRow, 0, if (cast > 0) under else 0)
+        writeAll(shadowRow, under, under + cast)
+        writeAll(restRow, if (cast > 0) under + cast else 0, triangles)
+        // Most of the scene stood still for a while: likely not for the last time.
+        if (!mending && sameRange && sameSpan && sameCanvas && resting > max(triangles - resting, STILL_LEAST)) keepStill(movedVertices)
+        emit(scene, x, y)
     }
 
     private var overlaps: OverlapOrder? = null
@@ -1735,34 +1759,16 @@ class Scene3DScope internal constructor() {
         wFar = wMin
     }
 
-    /** Makes the arrays the scene gets large enough for so many triangles in each. */
-    private fun makeRoom(under: Int, cast: Int, over: Int) {
-        if (xy.size < over * 6) {
-            xy = FloatArray(max(over * 6, xy.size * 2))
-            colors = IntArray(max(over * 3, colors.size * 2))
-            depthsOut = FloatArray(max(over * 3, depthsOut.size * 2))
-        }
-        if (pictured) {
-            pictures.ensure(over, keep = false, finished)
-            if (cast > 0) groundPictures.ensure(under, keep = false, finished)
-            pictures.edition++
-            groundPictures.edition++
-        }
-        if (cast > 0) {
-            if (groundXy.size < under * 6) {
-                groundXy = FloatArray(max(under * 6, groundXy.size * 2))
-                groundColors = IntArray(max(under * 3, groundColors.size * 2))
-                groundDepths = FloatArray(max(under * 3, groundDepths.size * 2))
-            }
-            if (shadowXy.size < cast * 6) {
-                shadowXy = FloatArray(max(cast * 6, shadowXy.size * 2))
-                shadowColors = IntArray(max(cast * 3, shadowColors.size * 2))
-            }
-        }
+    /** Writes the sorted triangles from [from] to [to] into [row], all of them. */
+    private fun writeAll(row: TriangleRow, from: Int, to: Int) {
+        row.front.clear()
+        row.back.clear()
+        row.room(to - from, pictured, finished)
+        row.count = write(from, to, row.xy, row.colors, row.depths, row.pictures, 0)
     }
 
     /**
-     * Keeps what the copied calls gave this frame, which is sorted, for [merge]. Their vertices
+     * Keeps what the calls that stand still gave this frame, which is sorted, for [merge]. Their vertices
      * are those from [movedVertices] on.
      */
     private fun keepStill(movedVertices: Int) {
@@ -1774,7 +1780,7 @@ class Scene3DScope internal constructor() {
         for (k in 0 until triangles) {
             val t = order[k]
             val call = callOf[t]
-            if (!kept[call].copied) continue
+            if (!kept[call].still) continue
             val level = levels[t]
             if (!stillLevels[level]) { stillLevels[level] = true; stillLevelCount++ }
             if (stillKeys.size == n) {
@@ -1804,6 +1810,7 @@ class Scene3DScope internal constructor() {
         }
         stillOwnNear = wMax
         stillOwnFar = wMin
+        stillEdition++
         stillReady = true
     }
 
@@ -1815,7 +1822,7 @@ class Scene3DScope internal constructor() {
      * others and writes them between the kept ones, which gives what sorting all of them would.
      * Answers false, having written nothing, when the kept ones do not fit this frame.
      */
-    private fun merge(): Boolean {
+    private fun merge(hasDepthBuffer: Boolean): Boolean {
         // Kept before anything had a picture on it.
         if (pictured != stillPictured || finished != stillFinished) return false
         project()
@@ -1837,50 +1844,66 @@ class Scene3DScope internal constructor() {
             if (!stillLevels[level]) inUse++
         }
         if (inUse != bandCount) return false
-        if (castTriangles == 0) {
-            makeRoom(0, 0, stillCount + triangles)
-            writtenGround = 0
-            writtenShadows = 0
-            writtenRest = mergeInto(0, stillCount, 0, triangles, xy, colors, depthsOut, pictures)
-            return true
-        }
-        val under = stillBefore(0, CAST_LEVEL shl 16, 0)
-        val over = stillBefore(under, (CAST_LEVEL + 1) shl 16, 0)
-        val freshOver = freshUnder + freshCast
-        makeRoom(under + freshUnder, over - under + freshCast, stillCount - over + triangles - freshOver)
-        writtenGround = mergeInto(0, under, 0, freshUnder, groundXy, groundColors, groundDepths, groundPictures)
-        writtenShadows = mergeInto(under, over, freshUnder, freshOver, shadowXy, shadowColors, null, null)
-        writtenRest = mergeInto(over, stillCount, freshOver, triangles, xy, colors, depthsOut, pictures)
+        val cast = castTriangles > 0
+        val under = if (cast) stillBefore(0, CAST_LEVEL shl 16, 0) else 0
+        val over = if (cast) stillBefore(under, (CAST_LEVEL + 1) shl 16, 0) else 0
+        val freshOver = if (cast) freshUnder + freshCast else 0
+        // A depth buffer compares the depths within one operation, so there it stays one.
+        val apart = !hasDepthBuffer && !pictured
+        mergeInto(groundRow, 0, under, 0, if (cast) freshUnder else 0, apart)
+        mergeInto(shadowRow, under, over, if (cast) freshUnder else 0, freshOver, apart)
+        mergeInto(restRow, over, stillCount, freshOver, triangles, apart)
         return true
     }
 
     /**
      * Writes the kept triangles from [stillFrom] to [stillTo] and the frame's own from
-     * [freshFrom] to [freshTo] in [order], both sorted, as one sorted row; says how many.
+     * [freshFrom] to [freshTo] in [order], both sorted, as one sorted [row]: the kept ones
+     * before and after all of the frame's own, if there are enough of them and [apart] is
+     * given, at the row's ends, where they are likely to be already.
      */
-    private fun mergeInto(
-        stillFrom: Int, stillTo: Int, freshFrom: Int, freshTo: Int, xy: FloatArray, colors: IntArray, depths: FloatArray?,
-        pictures: TrianglePictures?,
-    ): Int {
-        var out = 0
+    private fun mergeInto(row: TriangleRow, stillFrom: Int, stillTo: Int, freshFrom: Int, freshTo: Int, apart: Boolean) {
         var from = stillFrom
+        var end = stillTo
+        if (apart) {
+            var before = stillTo
+            var after = stillTo
+            if (freshTo > freshFrom) {
+                val first = order[freshFrom]
+                val last = order[freshTo - 1]
+                before = stillBefore(stillFrom, sortKeys[first], callOf[first], stillTo)
+                after = stillBefore(before, sortKeys[last], callOf[last], stillTo)
+            }
+            from += row.front.lengthOf(before - stillFrom)
+            end -= row.back.lengthOf(stillTo - after)
+            row.front.take(stillXy, stillColors, stillDepths, stillFrom, from, stillEdition)
+            row.back.take(stillXy, stillColors, stillDepths, end, stillTo, stillEdition)
+        } else {
+            row.front.clear()
+            row.back.clear()
+        }
+        row.room(end - from + freshTo - freshFrom, pictured, finished)
+        val depths = row.depths
+        val pictures = row.pictures
+        var out = 0
         var k = freshFrom
         while (true) {
-            val to = if (k == freshTo) stillTo else stillBefore(from, sortKeys[order[k]], callOf[order[k]], stillTo)
+            val to = if (k == freshTo) end else stillBefore(from, sortKeys[order[k]], callOf[order[k]], end)
             if (to > from) {
-                stillXy.copyInto(xy, out * 6, from * 6, to * 6)
-                stillColors.copyInto(colors, out * 3, from * 3, to * 3)
+                stillXy.copyInto(row.xy, out * 6, from * 6, to * 6)
+                stillColors.copyInto(row.colors, out * 3, from * 3, to * 3)
                 if (depths != null) stillDepths.copyInto(depths, out * 3, from * 3, to * 3)
-                if (pictures != null && pictured) pictures.copyFrom(stillPictures, from, to, out)
+                if (pictured) pictures?.copyFrom(stillPictures, from, to, out)
                 out += to - from
                 from = to
             }
-            if (k == freshTo) return out
+            if (k == freshTo) break
             // And those that follow before the next kept one.
             val first = k++
-            while (k < freshTo && (from == stillTo || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
-            out = write(first, k, xy, colors, depths, pictures, out)
+            while (k < freshTo && (from == end || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
+            out = write(first, k, row.xy, row.colors, depths, pictures, out)
         }
+        row.count = out
     }
 
     /**
@@ -1910,42 +1933,53 @@ class Scene3DScope internal constructor() {
     }
 
     /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
-    private fun emit(scene: Scene, x: Float, y: Float, ground: Int, shadows: Int, rest: Int) {
-        if (ground + shadows + rest == 0) return
+    private fun emit(scene: Scene, x: Float, y: Float) {
+        if (groundRow.isEmpty && shadowRow.isEmpty && restRow.isEmpty) return
         if (finished) {
             lampsOfFinishes()
-            pictures.finishLight?.copyFrom(finishLight)
-            groundPictures.finishLight?.copyFrom(finishLight)
+            restRow.pictures?.finishLight?.copyFrom(finishLight)
+            groundRow.pictures?.finishLight?.copyFrom(finishLight)
         }
+        val again = unchangedFrames > 0 && !finished
         scene.pushClip(x, y, width, height)
-        if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths, if (pictured) groundPictures else null)
-        if (shadows > 0) {
+        groundRow.emit(scene, x, y, width, height, pictured, again)
+        if (!shadowRow.isEmpty) {
             // Opaque within a layer that is not: where shadows overlap, the ground is no darker.
             // A renderer makes room off screen for all that a layer may draw, which without a
             // clip is the window: cleared, drawn over it and laid back in every frame, for
             // shadows that lie on a part of it.
-            clipToShadows(scene, x, y, shadows)
+            clipToShadows(scene, x, y)
             scene.pushLayer(shadowOpacity)
-            scene.trianglesWithin(shadowXy, shadowColors, shadows, x, y, 0f, 0f, width, height)
+            shadowRow.emit(scene, x, y, width, height, pictured = false, again)
             scene.popLayer()
             scene.popClip()
         }
-        if (rest > 0) scene.trianglesWithin(xy, colors, rest, x, y, 0f, 0f, width, height, depthsOut, if (pictured) pictures else null)
+        restRow.emit(scene, x, y, width, height, pictured, again)
         scene.popClip()
     }
 
     /**
-     * Clips [scene] to where the first [count] shadows written lie on the canvas at ([x], [y]):
-     * whole pixels with one to spare on each side, so that the clip's own edge touches none.
+     * Clips [scene] to where the shadows written lie on the canvas at ([x], [y]): whole pixels
+     * with one to spare on each side, so that the clip's own edge touches none.
      */
-    private fun clipToShadows(scene: Scene, x: Float, y: Float, count: Int) {
-        val points = shadowXy
+    private fun clipToShadows(scene: Scene, x: Float, y: Float) {
         var left = width
         var top = height
         var right = 0f
         var bottom = 0f
+        val front = shadowRow.front
+        if (front.count > 0) {
+            left = min(left, front.left); top = min(top, front.top)
+            right = max(right, front.right); bottom = max(bottom, front.bottom)
+        }
+        val back = shadowRow.back
+        if (back.count > 0) {
+            left = min(left, back.left); top = min(top, back.top)
+            right = max(right, back.right); bottom = max(bottom, back.bottom)
+        }
+        val points = shadowRow.xy
         var i = 0
-        while (i < count * 6) {
+        while (i < shadowRow.count * 6) {
             val px = points[i]
             val py = points[i + 1]
             if (px < left) left = px
@@ -2096,6 +2130,15 @@ class Scene3DScope internal constructor() {
         // How many triangles must stand still for it to be worth keeping them sorted.
         private const val STILL_LEAST = 256
 
+        // For how many frames a mesh must be copied to count to that, and for how many one
+        // that moved: a second or two, as each change to what counts sorts the scene anew.
+        private const val STILL_FRAMES = 2
+        private const val STILL_FRAMES_AGAIN = 40
+
+        // How far something must move to be seen to, in pixels of the screen. An edge's soft
+        // band is one wide, and changes by a quarter of its strength on that way.
+        private const val SEEN_MOVE = 0.25f
+
         // What of a mesh's triangle shows, in [shown].
         private const val HIDDEN: Byte = 0
         private const val SHOWN: Byte = 1
@@ -2105,6 +2148,23 @@ class Scene3DScope internal constructor() {
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)
     }
+}
+
+/**
+ * How many times longer the 4x4 matrix at [at] in [m] makes a vector at most: exactly that for
+ * turns, moves and scales, and never less when they are mixed so that a shape comes out slanted.
+ */
+internal fun stretch(m: FloatArray, at: Int): Float {
+    val a = m[at]; val b = m[at + 1]; val c = m[at + 2]
+    val d = m[at + 4]; val e = m[at + 5]; val f = m[at + 6]
+    val g = m[at + 8]; val h = m[at + 9]; val i = m[at + 10]
+    val xx = a * a + b * b + c * c
+    val yy = d * d + e * e + f * f
+    val zz = g * g + h * h + i * i
+    val xy = abs(a * d + b * e + c * f)
+    val xz = abs(a * g + b * h + c * i)
+    val yz = abs(d * g + e * h + f * i)
+    return sqrt(max(xx + xy + xz, max(yy + xy + yz, zz + xz + yz)))
 }
 
 // A layer's level in the sort; see CAST_LEVEL.

@@ -65,11 +65,8 @@ internal open class SceneParts {
      */
     protected open fun revisionOf(content: Any): Int = if (content is Path) content.revision else 0
 
-    /**
-     * Whether an operation of this [kind] may draw something else although it is the same: the
-     * triangles of a mesh, whose arrays are filled again in place.
-     */
-    protected open fun restless(kind: Int): Boolean = kind == Scene.TRIANGLES
+    /** Whether an operation of this [kind] may draw something else although it is the same. */
+    protected open fun restless(kind: Int): Boolean = false
 
     /**
      * Compares [scene], the frame at [timeNanos], with the one before and settles this frame's
@@ -226,6 +223,8 @@ internal open class SceneParts {
 
     private fun same(scene: Scene, kind: Int, at: Int, int: Int, obj: Int, lastAt: Int, lastInt: Int, lastObj: Int): Boolean {
         if (restless(kind)) return false
+        // The arrays of a mesh are filled again in place, unless an edition says otherwise.
+        if (kind == Scene.TRIANGLES && scene.ints[int + 1] == 0) return false
         for (k in 0 until Scene.FLOATS[kind]) if (scene.floats[at + k] != last.floats[lastAt + k]) return false
         for (k in 0 until Scene.INTS[kind]) if (scene.ints[int + k] != last.ints[lastInt + k]) return false
         for (k in 0 until Scene.OBJECTS[kind]) {

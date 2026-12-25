@@ -2361,6 +2361,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
 	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;I)V
 	public abstract fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
@@ -2376,6 +2377,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FLdev/kpui/BlendMode;)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;I)V
 }
 
 public final class dev/kpui/ScrollEvent : dev/kpui/InputEvent {
@@ -3953,6 +3955,7 @@ public final class dev/kpui/desktop/SkiaSceneRenderer : dev/kpui/SceneRenderer, 
 	public fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
 	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;I)V
 	public fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 

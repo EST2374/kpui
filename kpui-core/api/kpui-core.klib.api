@@ -550,6 +550,7 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
     open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?, dev.kpui/TrianglePictures?) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?;dev.kpui.TrianglePictures?){}[0]
+    open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?, dev.kpui/TrianglePictures?, kotlin/Int) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?;dev.kpui.TrianglePictures?;kotlin.Int){}[0]
 }
 
 abstract interface dev.kpui/SecretsHost { // dev.kpui/SecretsHost|null[0]
