@@ -1112,6 +1112,28 @@ class ComponentsTest {
     }
 
     @Test
+    fun aDialogTallerThanTheWindowScrolls() {
+        val view = object : View() {
+            override fun render(): Element = div {
+                sizeFull()
+                dialog(true, onClose = {}, title = "Long") {
+                    repeat(12) { row -> div { h(40.px); flexNone(); text("Row $row") } }
+                }
+            }
+        }
+        val window = HeadlessWindow(600, 200, clock = VirtualClock()) { view }
+        try {
+            window.renderPng()
+            assertFalse(window.find { it.text == "Row 11" }.any { it.isVisible })
+            window.window.scroll(300f, 100f, 0f, 2000f)
+            window.renderPng()
+            assertTrue(window.find { it.text == "Row 11" }.single().isVisible)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aDialogCoversThePageAndClosesOnEscapeOrTheScrim() {
         overlays { view, window ->
             window.clickText("Dialog")

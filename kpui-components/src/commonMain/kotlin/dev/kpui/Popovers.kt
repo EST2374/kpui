@@ -419,7 +419,8 @@ fun Div.tooltip(label: String, delayMillis: Long = 500, placement: Placement = P
  * }
  * ```
  *
- * It can be added anywhere; where only decides which elements keys and actions go on to.
+ * It can be added anywhere; where only decides which elements keys and actions go on to. What
+ * is taller than the window, beside the keyboard for one, scrolls inside the box.
  * Style rule: `dialog` for the box.
  */
 fun dialog(
@@ -434,6 +435,8 @@ fun dialog(
 ) {
     val current = theme
     col(); gap(12.px); p(20.px); minW(280.px); maxW(480.px)
+    // A phone held sideways with its keyboard open leaves less height than a form needs.
+    overflowYScroll()
     raised(current.metrics.radius.value * 2f)
     role(Role.Dialog)
     if (title != null) heading(title, level = 3)

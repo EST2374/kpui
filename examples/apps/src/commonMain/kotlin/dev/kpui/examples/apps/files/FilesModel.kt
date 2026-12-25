@@ -277,11 +277,7 @@ class FilesModel(
     )
 
     /** Opens the category [kind]. */
-    fun openCategory(kind: FileKind) {
-        clearSelection()
-        query = ""
-        nav.push(FilesScreen.Category(kind))
-    }
+    fun openCategory(kind: FileKind) = openPlace(FilesScreen.Category(kind))
 
     /** Opens the recent files. */
     fun openRecent() {
@@ -295,6 +291,21 @@ class FilesModel(
         clearSelection()
         launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
         nav.push(FilesScreen.Trash)
+    }
+
+    /**
+     * Opens [screen] from the places that stay beside the lists on a tablet: in place of
+     * whatever is open there. The start itself shows the recent files.
+     */
+    fun openPlace(screen: FilesScreen) {
+        clearSelection()
+        query = ""
+        if (screen == FilesScreen.Trash) launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
+        when {
+            screen == FilesScreen.Home -> nav.popTo { it == FilesScreen.Home }
+            nav.canPop -> nav.reset(listOf(FilesScreen.Home, screen))
+            else -> nav.push(screen)
+        }
     }
 
     /** Back: ends a selection first, then goes up; `false` at the start, where back leaves the app. */

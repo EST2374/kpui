@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.settings
 import dev.kpui.*
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.pageColumn
 
 /**
  * The page "Shape and colour" as a screen of its own, for an app that is released alone and has
@@ -16,7 +17,7 @@ class LookView(
 ) : View() {
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
-        col(); bg(palette.window)
+        col(); bg(palette.window); pageColumn()
         topBar("Shape and colour", onBack = onClose)
         if (followed == null) {
             div { lookPage() }

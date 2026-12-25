@@ -4,12 +4,14 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.pageColumn
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -505,9 +507,10 @@ class WeatherView(
     }
 
     private fun Div.placesScreen() {
+        pageColumn()
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
+            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
             button("places-back", AppIcons.Back, "Back") { model.back() }
             text("Places") { size(20.px); weight(FontWeight.Medium) }
         }

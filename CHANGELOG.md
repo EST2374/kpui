@@ -146,6 +146,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   color)`.
   Nothing to do for an app that uses `surface { }`. Under an input method's keys the strip with
   the buttons has the colour the keys lie on.
+- `kpui-core`: on a phone held sideways the pages beside a `pager`'s page no longer show behind
+  the camera and the system's buttons.
+- `kpui-components`: a `dialog` taller than the window scrolls, as a form is on a phone held
+  sideways with its keyboard open. Its ends lay outside the window.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For

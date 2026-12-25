@@ -9,6 +9,13 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -69,6 +76,18 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         else askVoiceMessage("It is not sent yet.", leave)
     }
 
+    // The list is beside an open conversation on a tablet: what is chosen there may leave it,
+    // for the conversation [next] or for none.
+    private fun leaveFromList(next: Long? = null, leave: () -> Unit) {
+        val open = model.nav.stack.lastOrNull { it is MessagesScreen.Thread } as? MessagesScreen.Thread
+        if (open == null || open.id == next) leave() else leaveConversation(leave)
+    }
+
+    // A page over the conversation keeps what is attached there, only a running recording ends.
+    private fun pageFromList(show: () -> Unit) {
+        if (model.recording) leaveFromList(leave = show) else show()
+    }
+
     private fun askVoiceMessage(detail: String, run: () -> Unit) {
         asking = Confirmation("Delete the voice message?", detail, "Delete", cancel = "Keep it", run = run)
     }
@@ -89,9 +108,28 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
-        navHost(model.nav, back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true }) { screen ->
+        val beside = listBeside()
+        bg(theme.palette.window)
+        if (beside) {
+            row()
+            // The conversations, or the archived ones or the spam while they are open.
+            listHalf {
+                when (model.nav.stack.last { it in MessagesScreen.Lists }) {
+                    MessagesScreen.Archived -> archivedScreen()
+                    MessagesScreen.Spam -> spamScreen()
+                    else -> conversationsScreen()
+                }
+            }
+        } else {
+            col(); pageColumn()
+        }
+        navHost(
+            model.nav, style = { minW(0.px) },
+            back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true },
+        ) { screen ->
+            if (beside && screen !is MessagesScreen.Thread) pageColumn(within = besideWidth())
             when (screen) {
+                in MessagesScreen.Lists if beside -> nothingOpen(AppIcons.Chat, "Choose a conversation.")
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
@@ -106,12 +144,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         confirmDialog(asking, onClose = { asking = null })
     }
 
+    // Without the messages there is no list yet that something could stand beside.
+    private fun listBeside(): Boolean = model.access.allowed && sideBySide()
+
     // -----------------------------------------------------------------------------------------
     // The conversations
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
-        topBar("Messages") {
+        topBar("Messages", style = { awayWhileTyping() }) {
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -122,12 +163,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.MoreVertical) { size(22.px) }
                 }
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    if (model.canBackUp) item("Back up and restore") { model.showBackup() }
-                    if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
+                    if (model.canBackUp) item("Back up and restore") { pageFromList { model.showBackup() } }
+                    if (model.canBlock) item("Blocked numbers") { pageFromList { model.showBlocked() } }
                     val archivedCount = model.archivedConversations.size
-                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { model.showArchived() }
-                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
-                    if (model.canShowChats) item("Chat messages (RCS)") { model.showChats() }
+                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { leaveFromList { model.showArchived() } }
+                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { leaveFromList { model.showSpam() } }
+                    if (model.canShowChats) item("Chat messages (RCS)") { pageFromList { model.showChats() } }
                 }
             }
         }
@@ -217,7 +258,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         id("hit-${hit.messageId}")
         row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
         active { bg(palette.surfacePressed) }
-        onClick { model.openHit(hit) }
+        // The same message again: the list moves back to it.
+        onClick { leaveFromList(hit.conversation) { jumpedTo = null; model.openHit(hit) } }
         if (conversation != null) portrait(conversation, 48.px)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
@@ -234,8 +276,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val unread = conversation.unread > 0
         id("conversation-${conversation.id}")
         row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
+        // Beside its messages, the open conversation's row says that it is the one.
+        if (listBeside() && model.open?.id == conversation.id) bg(openRow())
         active { bg(palette.surfacePressed) }
-        onClick { model.openConversation(conversation) }
+        onClick { leaveFromList(conversation.id) { model.openConversation(conversation) } }
         portrait(conversation, 48.px)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
@@ -295,9 +339,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
         topBar(
-            conversation.title, onBack = { leaveConversation { model.close() } }, subtitle = number,
+            conversation.title, onBack = if (listBeside()) null else ({ leaveConversation { model.close() } }), subtitle = number,
             leading = { portrait(conversation, 36.px) },
-            style = { borderB(1.px); borderColor(palette.border) },
+            style = { borderB(1.px); borderColor(palette.border); awayWhileTyping() },
         ) {
             val blockable = model.canBlock && !conversation.group
             val more = div {
@@ -946,7 +990,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The conversations reported as spam (S6); one opens as from the list. */
     private fun Div.spamScreen() {
         val palette = theme.palette
-        topBar("Spam", onBack = { model.nav.pop() })
+        topBar("Spam", onBack = { leaveFromList { model.close() } })
         val spam = model.spamConversations
         if (spam.isEmpty()) {
             div {
@@ -963,7 +1007,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The archived conversations (S1); one opens as from the list, and a new message brings it back there. */
     private fun Div.archivedScreen() {
         val palette = theme.palette
-        topBar("Archived", onBack = { model.nav.pop() })
+        topBar("Archived", onBack = { leaveFromList { model.close() } })
         val archived = model.archivedConversations
         if (archived.isEmpty()) {
             div {
