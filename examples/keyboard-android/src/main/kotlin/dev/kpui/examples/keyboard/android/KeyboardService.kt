@@ -153,6 +153,10 @@ class KeyboardService : InputMethodService() {
                 InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.Url
                 InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
                 InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> FieldKind.Password
+                // One line of web text that asks for no corrections, as kpui's fields for commands
+                // and addresses do (TextKind.Literal): the keys of an address, and the words stay as typed.
+                InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT ->
+                    if (type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT == 0) FieldKind.Url else FieldKind.Text
                 else -> FieldKind.Text
             }
             else -> FieldKind.Text

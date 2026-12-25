@@ -1740,6 +1740,19 @@ class WindowTest {
     }
 
     @Test
+    fun aLiteralFieldTellsKeyboardsToLeaveItAlone() {
+        val (window, view) = window {
+            div { textInput(text, { text = it }) { w(150.px); literal(text.startsWith(">")) } }
+        }
+        window.click(5f, 5f)
+        assertEquals(TextKind.Line, window.focusedTextKind)
+        window.textInput(">df")
+        window.redraw()
+        assertEquals(TextKind.Literal, window.focusedTextKind, "it changes while the field has the focus")
+        assertEquals(">df", view.text)
+    }
+
+    @Test
     fun aPasswordShowsDotsAndKeepsItsTextInside() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px); password(); placeholder("Token") } }

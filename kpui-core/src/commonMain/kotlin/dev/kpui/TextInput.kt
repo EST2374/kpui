@@ -173,6 +173,8 @@ class TextInput internal constructor(
     var isPassword: Boolean = false
         private set
 
+    private var isLiteral = false
+
     private var placeholder = ""
     private var placeholderColor: Color? = null
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
@@ -242,6 +244,7 @@ class TextInput internal constructor(
                 override val textKind: TextKind get() = when {
                     isPassword -> TextKind.Password
                     isMultiLine -> TextKind.Prose
+                    isLiteral -> TextKind.Literal
                     else -> TextKind.Line
                 }
                 override fun imeText(): ImeText = input.imeText()
@@ -384,6 +387,13 @@ class TextInput internal constructor(
      * read the dots. The value itself is the text typed, as always.
      */
     fun password(): TextInput = apply { isPassword = true }
+
+    /**
+     * Says that the text is meant to the letter: a command, an address, a user name. A phone's
+     * keyboard then neither corrects nor capitalises it, as it does with words
+     * ([TextKind.Literal]). For a field of one line; it may change while the field has the focus.
+     */
+    fun literal(literal: Boolean = true): TextInput = apply { isLiteral = literal }
 
     /**
      * [text] as shown: a dot for every character of a [password], the text itself otherwise.

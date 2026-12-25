@@ -90,6 +90,8 @@ internal class KpuiInputConnection(
         kind = window.focusedTextKind ?: TextKind.Line
         when (kind) {
             TextKind.Line -> {}
+            // Said as for code below, on one line.
+            TextKind.Literal -> type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
             // A text area holds prose (a message, a note): sentences start with a capital, and
             // the keyboard's Enter key breaks the line instead of finishing.
             TextKind.Prose -> {
@@ -129,6 +131,12 @@ internal class KpuiInputConnection(
      */
     fun sync(external: Boolean) {
         if (!active || batchDepth > 0 || !window.acceptsTextInput) return
+        // The field takes another kind of text now (TextInput.literal): keyboards ask only when they start.
+        if (external && window.focusedTextKind.let { it != null && it != kind }) {
+            window.finishComposition()
+            manager.restartInput(view)
+            return
+        }
         val current = state
         val last = reported
         if (current == last) {
@@ -291,7 +299,8 @@ internal class KpuiInputConnection(
     }
 
     // Code starts no word with a capital, wherever the caret is.
-    override fun getCursorCapsMode(reqModes: Int): Int = if (live() && kind != TextKind.Code && kind != TextKind.Password) capsMode(state, reqModes) else 0
+    override fun getCursorCapsMode(reqModes: Int): Int =
+        if (live() && (kind == TextKind.Line || kind == TextKind.Prose)) capsMode(state, reqModes) else 0
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
         if (!live()) return null

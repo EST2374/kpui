@@ -3106,6 +3106,8 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun isMultiLine ()Z
 	public final fun isPassword ()Z
 	public final fun isReadOnly ()Z
+	public final fun literal (Z)Ldev/kpui/TextInput;
+	public static synthetic fun literal$default (Ldev/kpui/TextInput;ZILjava/lang/Object;)Ldev/kpui/TextInput;
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onEnter (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
@@ -3142,6 +3144,7 @@ public final class dev/kpui/TextInputKt {
 public final class dev/kpui/TextKind : java/lang/Enum {
 	public static final field Code Ldev/kpui/TextKind;
 	public static final field Line Ldev/kpui/TextKind;
+	public static final field Literal Ldev/kpui/TextKind;
 	public static final field Password Ldev/kpui/TextKind;
 	public static final field Prose Ldev/kpui/TextKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
