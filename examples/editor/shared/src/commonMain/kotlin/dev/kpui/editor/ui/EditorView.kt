@@ -7,6 +7,7 @@ import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.Indentation
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
@@ -227,6 +228,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.filePath = from ?: name
         code.rope = rope
         code.documentKey = ++opened
+        code.indentation = Indentation.of(rope) ?: code.tokenizer.indentation
         filePath = from
         fileName = name
         code.accessibilityName = name

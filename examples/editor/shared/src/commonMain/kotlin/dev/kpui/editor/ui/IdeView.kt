@@ -4819,7 +4819,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     // A picture says over itself how large it is.
                     if (editor.picture == null) {
                         fact(this, editor.status())
-                        fact(this, "${size.tabSize} spaces")
+                        fact(this, editor.code.indentation.let { if (it == "\t") "Tabs" else "${it?.length ?: size.tabSize} spaces" })
                         fact(this, "UTF-8")
                     }
                 }

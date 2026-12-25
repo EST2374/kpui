@@ -329,14 +329,14 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
-     * Tab: with only carets, inserts spaces up to the next tab stop (or [indentUnit] if that is
+     * Tab: with only carets, inserts spaces up to the next level (or [indentUnit] if that is
      * a tab); with a selection, indents every line it touches by one level.
      */
     fun indent() {
         finishComposition()
         if (selections.all { it.isEmpty }) {
             replaceSelections(Group.None) { sel ->
-                val text = if (indentUnit == "\t") "\t" else " ".repeat(tabSize - columnOf(sel.head) % tabSize)
+                val text = if (indentUnit == "\t") "\t" else " ".repeat(indentWidth - columnOf(sel.head) % indentWidth)
                 Replacement(sel.head, sel.head, text)
             }
             return

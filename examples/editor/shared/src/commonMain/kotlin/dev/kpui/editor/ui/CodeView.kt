@@ -252,6 +252,9 @@ class CodeView : View() {
     /** Spaces per tab stop. */
     var tabSize: Int by state(4)
 
+    /** One level of indentation as the file shown has it, a tab or some spaces; `null` for [tabSize] spaces. */
+    var indentation: String? by state(null)
+
     /** Whether keys and the clipboard leave the text alone; carets still move and text can be copied. */
     var readOnly: Boolean by state(false)
 
@@ -905,10 +908,11 @@ class CodeView : View() {
             return
         }
         val before = rope
+        val step = if (doc.indentUnit == "\t") tabSize else doc.indentUnit.length
         launch {
             val edits = try {
-                if (whole) lsp.format(tabSize, doc.indentUnit != "\t")
-                else lsp.format(tabSize, doc.indentUnit != "\t", rope.lineStart(fromLine), rope.lineEnd(toLine))
+                if (whole) lsp.format(step, doc.indentUnit != "\t")
+                else lsp.format(step, doc.indentUnit != "\t", rope.lineStart(fromLine), rope.lineEnd(toLine))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1036,6 +1040,7 @@ class CodeView : View() {
             highlighter.rope = text
         }
         doc.tabSize = tabSize
+        doc.indentUnit = indentation ?: " ".repeat(tabSize)
         val lines = highlighter
         val colors = CodeColors.forTheme(theme)
         val size = fontSize

@@ -77,7 +77,8 @@ class MoreLanguagesUiTest {
     }
 
     private fun open(path: String, theme: Theme = Theme.light(), scale: Float = 1f): Pair<CodeView, HeadlessWindow> {
-        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.py" to "if tea:\nbrew()\n")
+        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.py" to "if tea:\nbrew()\n",
+            "/work/tea/Cup.java" to "class Cup {\n\tint size;\n}\n", "/work/tea/new.yml" to "")
         val ide = IdeView(files, "/work/tea", emptyList())
         val window = HeadlessWindow(900, 560, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
@@ -132,12 +133,34 @@ class MoreLanguagesUiTest {
         val doc = code.document
         doc.setCaret(page.indexOf("</ul>"))
         window.key(Keys.Enter)
-        assertTrue("  <ul id=\"cups\">\n      \n  </ul>\n" in doc.rope.toString(), doc.rope.toString())
+        assertTrue("  <ul id=\"cups\">\n    \n  </ul>\n" in doc.rope.toString(), doc.rope.toString())
         window.dispose()
         val (python, other) = open("/work/tea/brew.py")
         python.document.setCaret(7)
         other.key(Keys.Enter)
         assertEquals("if tea:\n    \nbrew()\n", python.document.rope.toString())
+    }
+
+    @Test
+    fun aFileKeepsItsOwnIndentation() {
+        val (code, window) = open("/work/tea/Cup.java")
+        assertTrue(window.shows("Tabs"))
+        code.document.setCaret("class Cup {".length)
+        window.key(Keys.Enter)
+        assertEquals("class Cup {\n\t\n\tint size;\n}\n", code.document.rope.toString())
+        window.key(Keys.Tab)
+        assertTrue("{\n\t\t\n" in code.document.rope.toString())
+        window.dispose()
+        // An empty one takes what its language is usually written with.
+        val (yaml, other) = open("/work/tea/new.yml")
+        assertTrue(other.shows("2 spaces"))
+        other.window.textInput("tea:")
+        settle(other)
+        other.key(Keys.Enter)
+        assertEquals("tea:\n  ", yaml.document.rope.toString())
+        other.dispose()
+        val (_, page) = open("/work/tea/index.html")
+        assertTrue(page.shows("2 spaces"))
     }
 
     @Test

@@ -3204,6 +3204,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     pushes a file to the left whose indentation has a meaning: it says that this needs a language
     server. Pictures `language-*`. Not done: language servers for them, tags that close
     themselves, folding by indentation and tags, Vue's and Razor's own code in a page.
+  - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
+    tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
+    lines that show the levels. The status bar says which. The tab size of the settings counts
+    for files that have none yet, but for YAML, which begins with two. Not done: `.editorconfig`.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the

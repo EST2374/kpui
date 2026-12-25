@@ -192,6 +192,9 @@ object YamlTokenizer : Tokenizer {
         return false
     }
 
+    // YAML has no tabs, and nearly everybody's lists stand two spaces in.
+    override val indentation: String get() = "  "
+
     private val WORDS = hashSetOf("true", "false", "null", "~", "yes", "no", "on", "off")
 
     override val lineComment: String get() = "#"

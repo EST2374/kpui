@@ -29,6 +29,9 @@ interface Tokenizer {
     /** Whether brackets alone decide how far a line is indented, so that [Reformat] may do it; not where indentation has a meaning of its own. */
     val isIndentedByBrackets: Boolean get() = true
 
+    /** One level of indentation in a new file, where the language has a usual one; `null` leaves it to the settings. */
+    val indentation: String? get() = null
+
     /** Whether the names of the open files are proposed while typing; prose and lists of values would have a list open at every word. */
     val completes: Boolean get() = true
 
