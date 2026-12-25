@@ -2892,6 +2892,9 @@ among what replaces Samsung's apps; this builds it.
   the next word is offered for 19 % of the words in German and 23 % in English, and whoever picks each word as soon as it is offered needs
   14 % fewer taps (1,080 instead of 1,259 in German). The messages and the pairs are by the same hand, so a person will see less of it.
   `LearnedWordsTest`.
+- **Keys to be heard** (2026-12-25, sprint 8). A switch in the settings, off to begin with: every key plays the phone's own key sound, and
+  the space bar, the backspace and Enter have theirs (`AudioManager.playSoundEffect`, which needs no permission). A silent phone stays
+  silent. `KeyboardTest`.
 
 ### W11 · Log viewer and database client
 

@@ -9,13 +9,14 @@ import kotlin.math.roundToInt
  * with the keys shown as they will be, what it does by itself while typing (corrections, the point two spaces make, the row
  * of digits, the keys' tick), and the words it learned on this phone, each to forget or all at
  * once. Opened by the key among the keyboard's last signs, from kpui Settings and from Android's
- * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onClose] is the
+ * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onSound] a key's sound, [onClose] is the
  * header's way back.
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
     private val themes: Themes = keyboardThemes(look = model.look),
     private val onTick: (KeyTick) -> Unit = {},
+    private val onSound: () -> Unit = {},
     private val onClose: () -> Unit = {},
 ) : View() {
     private var askingToForget by state(false)
@@ -99,6 +100,11 @@ class KeyboardSettingsView(
                         // Felt at once, to choose by.
                         if (it != KeyTick.Off) onTick(it)
                     }
+                }
+                toggle("sound", "Sound on every key", "Silent while the phone is.", model.keySounds) {
+                    model.keySounds = it
+                    // Heard at once, as the tick is felt.
+                    if (it) onSound()
                 }
             }
             heading("Learned words")

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
@@ -25,6 +26,7 @@ import dev.kpui.examples.keyboard.CaretKeys
 import dev.kpui.examples.keyboard.Copied
 import dev.kpui.examples.keyboard.EditKey
 import dev.kpui.examples.keyboard.EmojiList
+import dev.kpui.examples.keyboard.KeySound
 import dev.kpui.examples.keyboard.KeyTick
 import dev.kpui.examples.keyboard.FieldKind
 import dev.kpui.examples.keyboard.KeyboardField
@@ -348,6 +350,8 @@ class KeyboardService : InputMethodService() {
             view?.playTick(tick)
         }
 
+        override fun keySound(sound: KeySound) = playKeySound(sound)
+
         override fun caretFeedback() {
             view?.performHapticFeedback(
                 if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK,
@@ -432,4 +436,19 @@ internal fun AndroidView.playTick(tick: KeyTick) {
         KeyTick.Strong -> HapticFeedbackConstants.LONG_PRESS
     }
     performHapticFeedback(kind)
+}
+
+/**
+ * Plays the phone's own sound for a key. With a volume named, Android plays it whether or not taps
+ * sound in the phone's settings, since the keyboard has its own switch; -1 is the volume the phone's
+ * maker chose. It stays quiet while the phone is silent, and playing it needs no permission.
+ */
+internal fun Context.playKeySound(sound: KeySound) {
+    val effect = when (sound) {
+        KeySound.Key -> AudioManager.FX_KEYPRESS_STANDARD
+        KeySound.Space -> AudioManager.FX_KEYPRESS_SPACEBAR
+        KeySound.Delete -> AudioManager.FX_KEYPRESS_DELETE
+        KeySound.Enter -> AudioManager.FX_KEYPRESS_RETURN
+    }
+    getSystemService(AudioManager::class.java)?.playSoundEffect(effect, -1f)
 }

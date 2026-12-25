@@ -62,6 +62,9 @@ interface TextTarget {
     /** The tick of a key, as strong as [tick] and as the phone's settings allow (K4's haptics). */
     fun keyFeedback(tick: KeyTick) {}
 
+    /** The [sound] of a key, as loud as the phone's settings make it; none while the phone is silent. */
+    fun keySound(sound: KeySound) {}
+
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
 
@@ -118,6 +121,9 @@ data class KeyboardField(
 
 /** How strongly a key ticks under the finger. */
 enum class KeyTick { Off, Light, Normal, Strong }
+
+/** What a key sounds like: the space bar, the backspace and Enter are told apart by ear. */
+enum class KeySound { Key, Space, Delete, Enter }
 
 /** The state of the shift key. */
 enum class ShiftState { Off, Once, Locked }
@@ -291,6 +297,15 @@ class KeyboardModel(
         }
 
     private val ticks: Boolean get() = keyTick != KeyTick.Off
+
+    /** Whether a key is heard as well ([TextTarget.keySound]); off until the user asks for it. */
+    var keySounds: Boolean by saved(KEY_SOUNDS, false, settings)
+
+    /** A key answers the finger: it ticks and sounds, each as the user has it. */
+    private fun answer(target: TextTarget, sound: KeySound = KeySound.Key) {
+        if (ticks) target.keyFeedback(keyTick)
+        if (keySounds) target.keySound(sound)
+    }
 
     // The phone's screen in logical pixels as it is held now; 0 while the host has not said.
     private var screenWidth: Float by state(0f)
@@ -690,7 +705,7 @@ class KeyboardModel(
     fun paste() {
         val text = copied ?: return
         val target = target ?: return
-        if (ticks) target.keyFeedback(keyTick)
+        answer(target)
         pasted = text.id
         copied = null
         endWord()
@@ -806,7 +821,15 @@ class KeyboardModel(
         val press = Press(key, x, y, timeMillis)
         presses[pointer] = press
         held = held + (pointer to key)
-        if (ticks) target.keyFeedback(keyTick)
+        answer(
+            target,
+            when (key.kind) {
+                KeyKind.Space -> KeySound.Space
+                KeyKind.Backspace -> KeySound.Delete
+                KeyKind.Action -> KeySound.Enter
+                else -> KeySound.Key
+            },
+        )
         when (key.kind) {
             KeyKind.Char -> if (control && key.text.length == 1 && key.text[0].isLetter()) {
                 // Ctrl and a letter is a shortcut, not the letter.
@@ -1656,7 +1679,7 @@ class KeyboardModel(
             chosenTones = if (tone == 0) chosenTones - emoji.text else chosenTones + (emoji.text to tone)
             settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
         }
-        if (ticks) target.keyFeedback(keyTick)
+        answer(target)
         copied = null
         own = Own.None
         lastSpaceAt = NEVER
@@ -2084,6 +2107,7 @@ class KeyboardModel(
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
         const val KEY_TICK = "keyboard.keyTick"
+        const val KEY_SOUNDS = "keyboard.keySounds"
         const val EMOJI_RECENT = "keyboard.emoji.recent"
         const val EMOJI_TONES = "keyboard.emoji.tones"
         // Five rows of eight.

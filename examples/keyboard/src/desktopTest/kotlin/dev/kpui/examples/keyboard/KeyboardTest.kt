@@ -123,6 +123,10 @@ class FakeField(initial: String = "") : TextTarget {
         lastTick = tick
     }
 
+    val sounds = ArrayList<KeySound>()
+
+    override fun keySound(sound: KeySound) { sounds += sound }
+
     /** Keys pressed whole, as a hardware keyboard sends them: "Tab", "Ctrl+Left", "Ctrl+s". */
     val pressed = ArrayList<String>()
 
@@ -1415,5 +1419,37 @@ class KeyboardTest {
         assertEquals("ich frage das Haus in Berlin am Montag ", typed(list, "ich frage das haus in berlin am montag "))
         assertEquals("wie geht's dir ", typed(list, "wie gehts dir "))
         assertEquals("wir essen morgen im Garten ", typed(list, "wir essen morgen im garten "), "a verb that is a noun too stays as typed")
+    }
+
+    @Test
+    fun keysAreHeardOnceTheUserAsksForIt() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.start(KeyboardField(capitals = Capitals.None, action = ActionKey.Send), field)
+        fun tap(id: String) {
+            val key = keyboard.rows.flatten().first { it.id == id }
+            pointerTime += 400
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+        }
+        tap("key-a")
+        assertEquals(emptyList(), field.sounds, "quiet to begin with")
+
+        var played = 0
+        val host = HeadlessWindow(390, 1800, clock = clock) { KeyboardSettingsView(keyboard, onSound = { played++ }) }
+        host.renderFrame()
+        host.click("keyboard-sound")
+        assertEquals(1, played, "heard at once")
+        listOf("key-a", "key-space", "key-backspace", "key-action").forEach(::tap)
+        assertEquals(listOf(KeySound.Key, KeySound.Space, KeySound.Delete, KeySound.Enter), field.sounds)
+        keyboard.keyTick = KeyTick.Off
+        tap("key-b")
+        assertEquals(5, field.sounds.size, "with or without the tick")
+        assertTrue(KeyboardModel(settings).keySounds, "kept on the device")
+
+        host.click("keyboard-sound")
+        tap("key-c")
+        assertEquals(1, played)
+        assertEquals(5, field.sounds.size)
     }
 }
