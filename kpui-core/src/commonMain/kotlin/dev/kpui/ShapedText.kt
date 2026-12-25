@@ -1306,6 +1306,10 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 // What joins on to the character before it comes from the same font, or an
                 // accent would not sit on its letter and an emoji sequence would fall apart.
                 i > start && joins(first, codePoint) -> current
+                // A variation selector asks for the coloured picture of a character that the
+                // text's own font draws as a sign: "❤️" beside "😀".
+                (i + if (pair) 2 else 1).let { it < end && text[it] == COLOURED } ->
+                    fonts.emoji(font, codePoint) ?: if (fonts.covers(font, codePoint)) font else fonts.fallback(font, codePoint) ?: font
                 fonts.covers(font, codePoint) -> font
                 current != font && fonts.covers(current, codePoint) -> current
                 else -> fonts.fallback(font, codePoint) ?: font
@@ -1365,6 +1369,9 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private companion object {
         const val ELLIPSIS = "…"
         const val DIGITS = "0123456789"
+
+        /** U+FE0F: the character before it is meant as an emoji. */
+        const val COLOURED = '\uFE0F'
 
         /** How many spaces apart tabs stop, as in a browser and a terminal. */
         const val TAB_SPACES = 8

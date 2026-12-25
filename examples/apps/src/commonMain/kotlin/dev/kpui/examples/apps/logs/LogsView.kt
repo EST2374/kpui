@@ -32,9 +32,6 @@ internal object LogIcons {
 class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() {
     private val list = ScrollHandle()
 
-    // The line whose Copy button says "Copied" for a moment, so that a press is seen to have worked.
-    private var copied by state(-1)
-
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
@@ -141,7 +138,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             focusable()
             onKeyDown { event ->
                 val at = model.selected
-                if (event.key == "c" && event.modifiers.primary && at in 0 until model.total) copy(event.window, at)
+                if (event.key == "c" && event.modifiers.primary && at in 0 until model.total) event.window.copy(model.line(at).raw, key = at)
                 else event.propagate()
             }
         }) { row ->
@@ -173,15 +170,6 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         }
     }
 
-    private fun copy(window: Window, index: Int) {
-        window.clipboardText = model.line(index).raw
-        copied = index
-        launch {
-            kotlinx.coroutines.delay(COPIED_MILLIS)
-            if (copied == index) copied = -1
-        }
-    }
-
     private fun Div.details(line: LogLine) = div {
         val palette = theme.palette
         val index = model.selected
@@ -195,9 +183,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             if (line.source.isNotEmpty()) text(line.source) { size(12.px); color(palette.textMuted) }
             div { flex1() }
             text(line.time) { size(12.px); color(palette.textMuted) }
-            button(if (copied == index) "Copied" else "Copy", ButtonVariant.Ghost) {
-                id("line-copy"); h(30.px); onClick { event -> copy(event.window, index) }
-            }
+            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy"); h(30.px) }
         }
         div {
             overflowYScroll(); minH(0.px)
@@ -218,6 +204,5 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         const val TIME = 92f
         const val TIME_SHORT = 68f
         const val LEVEL = 44f
-        const val COPIED_MILLIS = 1600L
     }
 }

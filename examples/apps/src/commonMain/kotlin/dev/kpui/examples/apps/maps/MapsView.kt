@@ -534,7 +534,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav, back = ::back) { screen ->
+        navHost(model.nav, back = ::back, takesBack = model.nav.canPop || model.closesOnBack) { screen ->
             when (screen) {
                 MapsScreen.Map -> map()
                 MapsScreen.Settings -> settings()
@@ -558,7 +558,6 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun Div.map() = div {
         id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
-        if (model.closesOnBack) onBack { back() }
         child(surface)
         val journeying = model.journey.active
         val routing = model.directions.open && !journeying

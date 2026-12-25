@@ -458,6 +458,88 @@ class DragTest {
     }
 
     @Test
+    fun whatIsCarriedToTheEdgeScrollsItsList() {
+        val handle = ScrollHandle()
+        val window = window {
+            div {
+                div {
+                    size(200.px); overflowYScroll(); trackScroll(handle)
+                    div {
+                        h(1000.px); shrink0()
+                        onDragAfterLongPress { if (it.phase == GesturePhase.Start) it.scrollAtEdges(50.px); events += it }
+                    }
+                }
+            }
+        }
+        window.touchDown(0, 50f, 190f, 0)
+        window.rest(500)
+        repeat(20) { window.rest(16) }
+        assertEquals(0f, handle.scrollY, "a finger that rests where it pressed scrolls nothing")
+        window.touchMove(0, 50f, 175f, 1000)
+        val moves = events.size
+        repeat(30) { window.rest(16) }
+        assertTrue(handle.scrollY > 40f, "half way into the zone it goes slowly: ${handle.scrollY}")
+        assertTrue(events.size > moves + 20, "and says so to a finger that rests")
+        val last = events.last()
+        assertEquals(GesturePhase.Move, last.phase)
+        assertEquals(handle.scrollY, last.scrolledY, 0.01f)
+        assertEquals(-15f, last.movedY)
+        assertEquals(0f, last.deltaY)
+        // The place on what is dragged: its top went up, the finger did not.
+        assertEquals(175f + handle.scrollY, last.localPosition.y, 0.01f)
+
+        window.touchMove(0, 50f, 100f, 2000)
+        val rested = handle.scrollY
+        repeat(5) { window.rest(16) }
+        assertEquals(rested, handle.scrollY, "not in the middle")
+        window.touchMove(0, 50f, -40f, 3000)
+        repeat(200) { window.rest(16) }
+        assertEquals(0f, handle.scrollY, "back to the top, from beyond the edge")
+        assertEquals(0f, events.last().scrolledY, 0.01f)
+        window.testNanos += 16_000_000L
+        val quiet = events.size
+        repeat(5) { window.rest(16) }
+        assertEquals(quiet, events.size, "nothing left to scroll")
+        window.touchUp(0, 50f, -40f, 9000)
+        assertEquals(GesturePhase.End, events.last().phase)
+    }
+
+    @Test
+    fun theWheelCountsWhileSomethingIsCarried() {
+        val handle = ScrollHandle()
+        val window = window {
+            div {
+                div {
+                    size(200.px); overflowYScroll(); trackScroll(handle)
+                    div { h(1000.px); shrink0(); onDrag { if (it.phase == GesturePhase.Start) it.scrollAtEdges(); events += it } }
+                }
+            }
+        }
+        window.mouseDown(50f, 100f)
+        window.mouseMove(50f, 110f)
+        window.scroll(50f, 110f, 0f, 60f)
+        assertEquals(60f, events.last().scrolledY)
+        assertEquals(170f, events.last().localPosition.y)
+        window.rest(16)
+        window.mouseMove(50f, 111f)
+        assertEquals(171f, events.last().localPosition.y, "and the same once the frame is drawn")
+        window.mouseUp(50f, 111f)
+    }
+
+    @Test
+    fun aDragThatDoesNotAskScrollsNothing() {
+        val handle = ScrollHandle()
+        val window = window {
+            div { div { size(200.px); overflowYScroll(); trackScroll(handle); div { h(1000.px); shrink0(); drags("box") } } }
+        }
+        window.mouseDown(50f, 100f)
+        window.mouseMove(50f, 199f)
+        repeat(20) { window.rest(16) }
+        assertEquals(0f, handle.scrollY)
+        window.mouseUp(50f, 199f)
+    }
+
+    @Test
     fun aRowIsPickedUpByAFingerThatRestsAndScrollsUnderOneThatDoesNot() {
         val handle = ScrollHandle()
         val window = window { sortable(handle) }

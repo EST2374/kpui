@@ -350,6 +350,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                         for (swatch in NoteColor.entries) {
                             div {
                                 id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
+                                touchOutset(3.px, 8.px)
                                 label(swatch.label)
                                 bg(tinted(theme, swatch))
                                 when {
@@ -381,7 +382,6 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         if (draft.reading) {
             readingPage()
-            model.exported?.let { exportBar(it, above = 52f) }
             return@div
         }
         val fabInBar = freeHeight() < PAGE_ROOM
@@ -411,14 +411,19 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             // A tap below the text writes at its end.
             div { flex1(); minH(80.px) }
         }
+        exportedAbove()
         bottomBar()
         insertFab(fabInBar)
-        // Above the bar with "Checklist" and the time of the last edit.
+    }
+
+    /** How an export went, over the bar that comes next: a box without a height, whose bottom is the bar's top. */
+    private fun Div.exportedAbove() = div {
+        relative(); flexNone()
         val removed = draft.removed
         val exported = model.exported
-        if (removed != null) {
-            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(64.px) })
-        } else if (exported != null) exportBar(exported, above = 64f)
+        if (removed != null && !draft.reading) {
+            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(12.px) })
+        } else if (exported != null) exportBar(exported, above = 12f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -437,6 +442,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
+        exportedAbove()
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
             div {

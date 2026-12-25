@@ -41,16 +41,17 @@ internal fun pickedFile(resolver: ContentResolver, uri: Uri): PickedFile {
                 if (!cursor.isNull(1)) size = cursor.getLong(1)
             }
         }
-    } catch (e: SecurityException) {
-        // A grant that the restart since the pick took away: name and type stay unknown, the
-        // read below fails on its own when the app comes to it.
+    } catch (e: RuntimeException) {
+        // A grant that the restart since the pick took away, or another app's provider that
+        // fails: name and type stay unknown, the read below fails on its own when the app comes
+        // to it.
     }
     return PickedFile(
-        name ?: uri.lastPathSegment.orEmpty(),
+        name ?: uri.lastPathSegment.orEmpty().substringAfterLast('/'),
         size,
         try {
             resolver.getType(uri)
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) {
             null
         },
     ) {
@@ -157,28 +158,35 @@ private fun openShareSheet(context: Context, uris: List<Uri>, files: List<Shared
 }
 
 /**
- * What another app shares to the app, read from the intent its activity receives.
+ * What another app hands to the app, read from the intent its activity receives.
  */
 object AndroidFiles {
     /**
-     * The files another app shared to the app, as [PickedFile]s: an [Intent.ACTION_SEND] or
-     * [Intent.ACTION_SEND_MULTIPLE] with [Intent.EXTRA_STREAM] (or, from senders that only set
+     * The files another app hands to the app, as [PickedFile]s: the one an "open with" is about
+     * ([Intent.ACTION_VIEW]), or what was shared with [Intent.ACTION_SEND] or
+     * [Intent.ACTION_SEND_MULTIPLE] in [Intent.EXTRA_STREAM] (or, from senders that only set
      * it, the intent's clip data), as the app's activity receives it in `onCreate` and
      * `onNewIntent`. Shares of text only, and intents that share nothing, answer an empty list;
      * the text is the app's to read from the intent itself.
      */
     fun received(intent: Intent): List<PickedFile> {
-        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return emptyList()
         val streams = when (intent.action) {
+            // A link opens an app too; only what a provider or the file system has is a file.
+            Intent.ACTION_VIEW -> return files(listOfNotNull(intent.data?.takeIf { it.scheme == "content" || it.scheme == "file" }))
             Intent.ACTION_SEND -> listOfNotNull(streamOf(intent))
-            else -> streamsOf(intent)
+            Intent.ACTION_SEND_MULTIPLE -> streamsOf(intent)
+            else -> return emptyList()
         }
         val clip = intent.clipData
         val uris = streams.ifEmpty {
             if (clip == null) emptyList() else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         }
+        return files(uris)
+    }
+
+    private fun files(uris: List<Uri>): List<PickedFile> {
         val resolver = KpuiInitProvider.context?.contentResolver ?: return emptyList()
-        return uris.map { pickedFile(resolver, it) }
+        return pickedFiles(resolver, uris)
     }
 }
 

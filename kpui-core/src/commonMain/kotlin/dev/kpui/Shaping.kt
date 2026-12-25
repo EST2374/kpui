@@ -49,6 +49,13 @@ interface FontSystem {
      * of the system has the character.
      */
     fun fallback(font: FontId, codePoint: Int): FontId?
+
+    /**
+     * A face that draws [codePoint] in colour, for text that asks for the emoji of a character
+     * [font] may have as a sign (one followed by U+FE0F, such as "❤️"). `null` if there is none,
+     * or if the platform sees to that while it shapes.
+     */
+    fun emoji(font: FontId, codePoint: Int): FontId? = null
 }
 
 /** A stretch of a text in one font: from where the one before it ends up to [end]. */

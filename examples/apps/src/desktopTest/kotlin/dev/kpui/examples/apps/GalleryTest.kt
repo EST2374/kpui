@@ -839,6 +839,25 @@ class GalleryTest {
         assertFalse(window.shows(month), "gone when the finger lifts")
     }
 
+    @Test
+    fun theGridShowsWhereItIsWhileItScrolls() {
+        val (window, _) = open(editable())
+        fun place() = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.bounds.width == 6f && it.bounds.height == 44f }
+        window.renderPng()
+        assertEquals(0, place().size, "a grid that lies still has nothing at its edge")
+        val strip = window.boundsOf("fast-scroller")
+        window.window.scroll(100f, strip.center.y, 0f, 600f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        val shown = place().single().bounds
+        assertTrue(shown.top > strip.top && shown.bottom < strip.bottom, "$shown in $strip")
+        window.window.scroll(100f, strip.center.y, 0f, 100_000f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        assertEquals(strip.bottom, place().single().bounds.bottom, 1f)
+        repeat(80) { window.advance(20); window.renderFrame() }
+        window.renderPng()
+        assertEquals(0, place().size, "gone a moment after")
+    }
+
     // G6: the default viewer.
 
     @Test
