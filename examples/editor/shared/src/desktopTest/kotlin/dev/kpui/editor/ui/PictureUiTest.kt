@@ -143,7 +143,7 @@ class PictureUiTest {
         for (path in files) {
             val editor = open(ide, window, path)
             assertNull(editor.error, path)
-            assertEquals(30 to 20, editor.picture?.let { it.width to it.height }, path)
+            assertEquals(30f to 20f, editor.picture?.let { it.width to it.height }, path)
         }
     }
 
@@ -292,7 +292,7 @@ class PictureUiTest {
         assertTrue(first === editor.picture, "nothing changed")
         put("logo.png", badge(100, 80))
         editor.followDisk()
-        until(window, "the new picture") { editor.picture?.width == 100 }
+        until(window, "the new picture") { editor.picture?.width == 100f }
         // Half written, or gone: what was there stays.
         File(path).writeBytes(File(path).readBytes().copyOf(60))
         editor.followDisk()
@@ -300,7 +300,7 @@ class PictureUiTest {
         File(path).delete()
         editor.followDisk()
         repeat(5) { pass(window, 100) }
-        assertEquals(100, editor.picture?.width)
+        assertEquals(100f, editor.picture?.width)
         assertNull(editor.error)
     }
 

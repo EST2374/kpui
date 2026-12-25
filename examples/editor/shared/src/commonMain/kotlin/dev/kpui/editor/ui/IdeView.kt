@@ -88,6 +88,7 @@ import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.positionOf
+import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -821,7 +822,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // The editor's own saves come by here too and find nothing new.
     private fun writtenElsewhere(path: String) {
         followGit()
-        if (PictureFile.isPicture(PathText.name(path))) for (editor in editors.values) editor.page?.forgetPictures()
+        val name = PathText.name(path)
+        if (PictureFile.isPicture(name) || VectorPicture.canRead(name)) for (editor in editors.values) editor.page?.forgetPictures()
         if (path !in editors) return
         reported.remove(path)?.cancel()
         reported[path] = launch {

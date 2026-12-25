@@ -344,7 +344,7 @@ internal class TextPageView(private val fs: ProjectFs?) : View() {
             col(); shrink0(); maxW(room.px)
             if (picture.link != null || shown == null) links(this, address)
             if (shown != null) {
-                var wide = (picture.width ?: shown.width).toFloat()
+                var wide = picture.width?.toFloat() ?: shown.width
                 if (wide > room) wide = max(room, 1f)
                 role(Role.Image); label(picture.alt)
                 shown.addTo(this, wide, wide * shown.height / shown.width)

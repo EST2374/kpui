@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.svg.VectorPicture
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,6 +48,37 @@ class LongLinesTest {
             TextPage.read(name, text)
             val took = start.elapsedNow()
             if (took.inWholeMilliseconds >= 700) slow.add("$name took $took for \"$piece\" + \"${between.replace("\n", "\\n")}\"")
+        }
+        assertEquals(emptyList(), slow)
+    }
+
+    // A picture is read again with every pause in the typing, and a short one can ask for millions of shapes.
+    @Test
+    fun picturesCostWhatTheirFileDoes() {
+        fun svg(inside: String) = "<svg viewBox=\"0 0 100 100\">$inside</svg>"
+        val pieces = listOf(
+            "<", "<a", "<a ", "<g>", "<g a", "<g a=", "<g a=\"\"", "a ", "=", "&", "&a;", "<!--", "<![CDATA[", "</g>", "<path d=\"M0 0H9V9z\"/>", "<text>a ", "<text>a</text>", "<use href=\"#a\"/>",
+            "<style>", "<style>/*", "<style>.a{", "<style>.a{fill:red}</style>", "<rect class=\"a b\" width=\"1\" height=\"1\"/>",
+        )
+        val values = listOf("d" to "M0 0", "d" to "z", "d" to "z ", "d" to "-", "d" to "9", "d" to "M0 0C9 9 9 9 9 9", "d" to "a", "transform" to "a", "transform" to "a(", "transform" to "scale(1)", "transform" to "1", "style" to "a", "style" to ":", "style" to "a:b;", "stroke-dasharray" to "1 ", "class" to "a ", "fill" to "url(", "fill" to "var(", "fill" to "rgb(")
+        val files = pieces.map { it to svg(it.repeat(60_000 / it.length)) } +
+            values.map { (name, piece) -> "$name=$piece" to svg("<path d=\"M0 0H9\" stroke=\"red\" $name=\"${piece.repeat(60_000 / piece.length)}\"/>") } +
+            listOf(
+                "use in use" to svg((1..30).joinToString("") { "<g id=\"g$it\">" + "<use href=\"#g${it - 1}\"/>".repeat(10) + "</g>" } + "<g id=\"g0\"><rect width=\"9\" height=\"9\"/></g>"),
+                "itself" to svg("<g id=\"a\"><use href=\"#a\"/><use href=\"#a\"/></g>"),
+                "names in names" to svg("<style>${"g ".repeat(7)}.a{fill:red}</style>" + "<g>".repeat(150) + "<g/>".repeat(5_000)),
+                "a clip of clips" to svg((1..12).joinToString("") { "<clipPath id=\"c$it\">" + "<g>" + "<use href=\"#h${it - 1}\"/>".repeat(9) + "</g></clipPath><g id=\"h$it\">" + "<use href=\"#h${it - 1}\"/>".repeat(9) + "</g>" } + "<g id=\"h0\"><path d=\"M0 0H9\"/></g><rect width=\"9\" height=\"9\" clip-path=\"url(#c12)\"/>"),
+                "a line used often" to svg("<path id=\"p\" stroke=\"red\" d=\"M0 0${"L9 9L1 2".repeat(5_000)}\"/>" + "<use href=\"#p\"/>".repeat(3_000)),
+                "holes" to svg("<path fill-rule=\"evenodd\" d=\"${"M0 0H90V90H0z".repeat(4_000)}\"/>"),
+                "dashes" to svg("<path stroke=\"red\" stroke-dasharray=\".001\" d=\"M0 0${"H90H0".repeat(5_000)}\"/>"),
+                "far away" to svg("<path stroke=\"red\" d=\"M0 0${"C1e30 9 9 1e30 9 9".repeat(2_000)}\"/>"),
+            )
+        val slow = ArrayList<String>()
+        for ((name, file) in files) {
+            val start = TimeSource.Monotonic.markNow()
+            VectorPicture.read(file)
+            val took = start.elapsedNow()
+            if (took.inWholeMilliseconds >= 1_500) slow.add("$took for $name")
         }
         assertEquals(emptyList(), slow)
     }

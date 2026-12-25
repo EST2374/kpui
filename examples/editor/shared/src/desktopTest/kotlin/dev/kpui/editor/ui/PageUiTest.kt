@@ -17,7 +17,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Markdown and AsciiDoc as pages beside their text. */
+/** Markdown and AsciiDoc as pages and SVG as pictures beside their text. */
 class PageUiTest {
     private val root = Files.createTempDirectory("kpui-editor-pages").toFile()
     private var host: HeadlessWindow? = null
@@ -67,6 +67,8 @@ class PageUiTest {
         pass(window)
         return ide.activeEditor!!
     }
+
+    private fun HeadlessWindow.pixels(): BufferedImage = ImageIO.read(renderPng().inputStream())
 
     private fun EditorView.text() = code.document.rope.toString()
 
@@ -196,6 +198,67 @@ class PageUiTest {
         assertNotNull(editor.page)
     }
 
+    private fun openDrawing(ide: IdeView, window: HeadlessWindow, path: String): EditorView {
+        ide.open(path)
+        until(window, path) { ide.activeEditor?.path == path && ide.activeEditor?.loading == false && window.shows("shown without") }
+        return ide.activeEditor!!
+    }
+
+    @Test
+    fun anSvgFileShowsAsAPictureBesideItsText() {
+        val path = put("icon.svg", "<svg viewBox=\"0 0 24 12\"><rect width=\"24\" height=\"12\" fill=\"red\" filter=\"url(#a)\"/></svg>\n")
+        val (ide, window) = window()
+        val editor = openDrawing(ide, window, path)
+        assertNull(editor.page)
+        assertTrue(window.shows("24 × 12"))
+        assertTrue(window.shows("filters"))
+        val picture = window.boundsOf("pictureArea")
+        assertTrue(picture.x > window.boundsOf("code").x + 200f)
+        // As large as there is room for, since it is sharp in any size.
+        fun at(x: Float, y: Float) = window.pixels().let { Color(it.getRGB(x.toInt(), y.toInt())) }
+        val middle = Point(picture.x + picture.width / 2f, picture.y + picture.height / 2f)
+        assertEquals(Color.RED, at(middle.x, middle.y))
+        assertEquals(Color.RED, at(middle.x - 200f, middle.y - 90f))
+        // It follows what is typed, and stays while that makes no sense.
+        editor.code.document.replaceRanges(listOf(editor.text().indexOf("red").let { it..it + 2 }), listOf("blue"))
+        editor.code.refresh()
+        until(window, "the other colour") { at(middle.x, middle.y) == Color.BLUE }
+        editor.code.document.replaceRanges(listOf(0..3), listOf("<sv"))
+        editor.code.refresh()
+        pass(window, 500)
+        pass(window, 500)
+        assertEquals(Color.BLUE, at(middle.x, middle.y))
+        window.click("side:Page")
+        pass(window)
+        assertTrue(window.find { it.key == "code" }.isEmpty())
+        assertTrue(editor.isFocused)
+        // Another file has none.
+        assertNull(open(ide, window, put("a.kt", "val a = 1\n")).drawing)
+    }
+
+    @Test
+    fun aFileWithoutAPictureSaysSo() {
+        val (ide, window) = window()
+        val editor = open(ide, window, put("new.svg", ""))
+        until(window, "the words") { window.shows("There is no picture in this file yet") }
+        editor.focus()
+        window.window.textInput("<svg width='7' height='9'/>")
+        until(window, "the picture") { window.shows("7 × 9") }
+        assertNotNull(editor.drawing)
+    }
+
+    @Test
+    fun aPageShowsSvgPicturesAndFollowsThem() {
+        val picture = put("a.svg", "<svg width='40' height='30'><rect width='40' height='30' fill='red'/></svg>")
+        val (ide, window) = window()
+        ide.changeSettings(ide.settings.copy(pageSide = PageSide.Page))
+        open(ide, window, put("a.md", "![Here](a.svg)\n"))
+        fun shows(color: Color) = window.pixels().let { shot -> (0 until shot.width * shot.height step 7).any { shot.getRGB(it % shot.width, it / shot.width) == color.rgb } }
+        until(window, "the picture") { shows(Color.RED) }
+        File(picture).writeText("<svg width='40' height='30'><rect width='40' height='30' fill='blue'/></svg>")
+        until(window, "the new one") { shows(Color.BLUE) }
+    }
+
     /** Pictures to look at in `build/editor`; run by hand and with the others. */
     @Test
     fun draws() {
@@ -206,8 +269,10 @@ class PageUiTest {
         put("sample.adoc", SAMPLE_ADOC)
         put("README.md", File(repo, "README.md").readText())
         File(repo, "docs/images").copyRecursively(File(root, "docs/images"))
+        File(repo, "docs/images/diagrams/frame-layers.svg").copyTo(File(root, "layers.svg"))
+        File(repo, "examples/editor/desktop/src/main/desktop/kpui-editor.svg").copyTo(File(root, "icon.svg"))
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
-            for (file in listOf("sample.md", "sample.adoc", "README.md")) {
+            for (file in listOf("sample.md", "sample.adoc", "README.md", "layers.svg", "icon.svg")) {
                 val (ide, window) = window(theme, scale = 2f, width = 1500, height = 1000)
                 ide.onOpenUrl = {}
                 open(ide, window, File(root, file).path)

@@ -5,27 +5,52 @@ import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.PictureHeader
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.fileSize
+import dev.kpui.editor.model.PathText
+import dev.kpui.editor.svg.VectorPicture
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-/** A picture of the project, ready to be shown: one that stands [still], or one that [moves]. */
-internal class Picture private constructor(private val still: Image?, private val moves: AnimatedImage?, private val bytes: Int, private val mark: Int) {
-    val width: Int = still?.width ?: moves!!.width
-    val height: Int = still?.height ?: moves!!.height
+/** A picture of the project, ready to be shown: one that stands [still], one that [moves], or one that is [drawn] from shapes. */
+internal class Picture private constructor(
+    private val still: Image?, private val moves: AnimatedImage?, private val drawn: VectorPicture?, private val bytes: Int, private val mark: Int,
+) {
+    val width: Float = drawn?.width ?: (still?.width ?: moves!!.width).toFloat()
+    val height: Float = drawn?.height ?: (still?.height ?: moves!!.height).toFloat()
 
-    /** Its size in pixels and that of its file, and how many frames it has if there is more than one. */
+    /** Whether it is as sharp in any size, so that a small one may be shown larger than it says. */
+    val isDrawn: Boolean get() = drawn != null
+
+    private val drawing = drawn?.let(::VectorDrawing)
+
+    /** Its size in pixels. */
+    val size: String get() = "${plain(width)} × ${plain(height)}"
+
+    /**
+     * Its size and that of its file, how many frames it has if there is more than one, and what
+     * is missing of one that is drawn.
+     */
     val facts: String
-        get() = "$width × $height · ${fileSize(bytes.toLong())}" + (moves?.frameCount?.takeIf { it > 1 }?.let { " · $it frames" } ?: "")
+        get() = buildString {
+            append(size).append(" · ").append(fileSize(bytes.toLong()))
+            moves?.frameCount?.takeIf { it > 1 }?.let { append(" · ").append(it).append(" frames") }
+            drawn?.leftOut?.takeIf { it.isNotEmpty() }?.joinTo(this, prefix = " · shown without ")
+        }
+
+    private fun plain(length: Float): String = if (length == length.roundToInt().toFloat()) "${length.roundToInt()}" else "${(length * 100f).roundToInt() / 100f}"
 
     /** Whether [other] was read from a file with the same in it. */
     fun isSameAs(other: Picture): Boolean = bytes == other.bytes && mark == other.mark
 
     /** Adds the picture to [box], in the size [width] × [height] and playing if it moves. */
     fun addTo(box: Div, width: Float, height: Float) {
-        if (still != null) box.img(still) { w(width.px); h(height.px); fit(ObjectFit.Fill) }
+        if (drawing != null) box.div {
+            // What lies beside the picture's own edges is no part of it.
+            w(width.px); h(height.px); overflowHidden()
+            canvas({ sizeFull() }) { if (inSight) drawing.draw(this, width, height) }
+        } else if (still != null) box.img(still) { w(width.px); h(height.px); fit(ObjectFit.Fill) }
         else box.img(moves!!) { w(width.px); h(height.px); fit(ObjectFit.Fill) }
     }
 
@@ -36,6 +61,9 @@ internal class Picture private constructor(private val still: Image?, private va
          * that is damaged or too large.
          */
         suspend fun read(files: ProjectFs, path: String): Picture? {
+            if (VectorPicture.canRead(PathText.name(path))) {
+                return of(files.readBytes(path, VectorPicture.MAX_BYTES).decodeToString()) ?: throw IllegalStateException("This is no picture that the editor can show")
+            }
             val bytes = files.readBytes(path, PictureFile.MAX_BYTES)
             val header = PictureFile.header(bytes)
             if (header == null) {
@@ -50,9 +78,12 @@ internal class Picture private constructor(private val still: Image?, private va
             }
         }
 
+        /** The picture that the text of an SVG file describes, or `null` when it is none. */
+        fun of(svg: String): Picture? = VectorPicture.read(svg)?.let { Picture(null, null, it, svg.encodeToByteArray().size, svg.hashCode()) }
+
         private fun of(header: PictureHeader, bytes: ByteArray): Picture {
             val moves = if (header.moves) AnimatedImage.read(bytes) else null
-            return Picture(if (moves == null) decodeImage(bytes) else null, moves, bytes.size, bytes.contentHashCode())
+            return Picture(if (moves == null) decodeImage(bytes) else null, moves, null, bytes.size, bytes.contentHashCode())
         }
     }
 }
@@ -66,6 +97,7 @@ internal class Picture private constructor(private val still: Image?, private va
 internal class PictureView : View() {
     private var picture: Picture? by state(null)
     private var name: String by state("")
+    private var problem: String? by state(null)
 
     // How large a pixel of the picture is, or null for as large as lets all of it be seen.
     private var chosen: Float? by state(null)
@@ -91,7 +123,14 @@ internal class PictureView : View() {
         val before = picture
         if (before == null || before.width != next.width || before.height != next.height) chosen = null
         picture = next
+        problem = null
         this.name = name
+    }
+
+    /** Says [what] in place of a picture, until there is one. */
+    fun showProblem(what: String) {
+        picture = null
+        problem = what
     }
 
     /** How large a pixel of the picture is shown, 1 for one of the window's. */
@@ -99,7 +138,9 @@ internal class PictureView : View() {
 
     private fun whole(): Float {
         val shown = picture ?: return 1f
-        return min(1f, min((area.width - 2 * MARGIN) / shown.width, (area.height - 2 * MARGIN) / shown.height)).coerceAtLeast(LEAST)
+        // Something drawn of a few units, an icon say, is looked at closer.
+        val largest = if (shown.isDrawn) max(1f, CLOSER / max(shown.width, shown.height)) else 1f
+        return min(largest, min((area.width - 2 * MARGIN) / shown.width, (area.height - 2 * MARGIN) / shown.height)).coerceAtLeast(LEAST)
     }
 
     /**
@@ -109,8 +150,8 @@ internal class PictureView : View() {
     private fun zoomTo(to: Float, x: Float = area.width / 2f, y: Float = area.height / 2f, before: Point = Point(x, y)) {
         val shown = picture ?: return
         val from = zoom
-        val next = to.coerceIn(min(LEAST, from), max(MOST, from))
-        fun moved(old: Float, at: Float, scrolled: Float, room: Float, pixels: Int): Float {
+        val next = to.coerceIn(min(LEAST, from), max(most(), from))
+        fun moved(old: Float, at: Float, scrolled: Float, room: Float, pixels: Float): Float {
             val beside = max(0f, (room - pixels * from) / 2f)
             val besideNext = max(0f, (room - pixels * next) / 2f)
             return (old + scrolled - beside) / from * next + besideNext - at
@@ -135,15 +176,24 @@ internal class PictureView : View() {
         zoomTo(zoom * times, x, y, Point(x - panX, y - panY))
     }
 
+    // The renderers on the graphics card keep every shape as pixels, in the size it is shown in.
+    private fun most(): Float {
+        val shown = picture?.takeIf { it.isDrawn } ?: return MOST
+        return (LARGEST / max(shown.width, shown.height)).coerceIn(1f, 2 * MOST)
+    }
+
     // The next of the steps the buttons take.
     private fun step(larger: Boolean) {
         val now = zoom
-        zoomTo(if (larger) STEPS.firstOrNull { it > now * 1.01f } ?: MOST else STEPS.lastOrNull { it < now * 0.99f } ?: LEAST)
+        zoomTo(if (larger) STEPS.firstOrNull { it > now * 1.01f } ?: most() else STEPS.lastOrNull { it < now * 0.99f } ?: LEAST)
     }
 
     override fun render(): Element {
-        val shown = picture ?: return div()
         val palette = theme.palette
+        val shown = picture ?: return div {
+            flex1(); center(); p(16.px)
+            problem?.let { text(it) { textColor(palette.textMuted) } }
+        }
         val size = area
         val at = zoom
         val width = shown.width * at
@@ -210,7 +260,7 @@ internal class PictureView : View() {
                             pulledFrom = event.position
                         }
                         div {
-                            id("pictureItself"); role(Role.Image); label("$name, ${shown.width} by ${shown.height} pixels"); shrink0()
+                            id("pictureItself"); role(Role.Image); label("$name, ${shown.size.replace("×", "by")} pixels"); shrink0()
                             shown.addTo(this, width, height)
                         }
                     }
@@ -268,6 +318,12 @@ internal class PictureView : View() {
         /** How small and how large a pixel gets. */
         const val LEAST = 0.01f
         const val MOST = 32f
+
+        /** How large something drawn is shown at first, if it is smaller. */
+        const val CLOSER = 480f
+
+        /** How large the larger side of something drawn gets. */
+        const val LARGEST = 6000f
         val STEPS = floatArrayOf(0.01f, 0.02f, 0.05f, 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f, 16f, 24f, 32f)
 
         /** How much larger a pixel of the wheel's way makes the picture; a notch is about a fifth. */

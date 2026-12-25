@@ -30,6 +30,7 @@ import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
+import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -130,7 +131,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     internal var page: TextPageView? by state(null)
         private set
 
-    /** What is to show of a file with a [page]; where there is no room for both it is the text. */
+    /** The picture that the text of an SVG file describes; `null` for all others. */
+    internal var drawing: PictureView? by state(null)
+        private set
+
+    // What stands beside the text.
+    private val beside: View? get() = page ?: drawing
+
+    /** What is to show of a file with a [page] or a [drawing]; where there is no room for both it is the text. */
     var pageSide: PageSide by state(PageSide.Both)
 
     /** Called when one of the buttons over the file changed [pageSide], for whoever keeps it. */
@@ -151,16 +159,16 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** What shows of the file now. */
     internal val side: PageSide
         get() = when {
-            page == null || textAsked && pageSide == PageSide.Page -> PageSide.Text
+            beside == null || textAsked && pageSide == PageSide.Page -> PageSide.Text
             pageSide == PageSide.Both && width in 1f..<ROOM_FOR_BOTH -> PageSide.Text
             else -> pageSide
         }
 
     private val front: FocusHandle
-        get() = if (picture != null) pictureView.focus else page?.focus?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
+        get() = if (picture != null) pictureView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
 
     /** Whether the keyboard is in what shows of the file. */
-    val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true
+    val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true
 
     /** Puts the keyboard into what shows of the file. */
     fun focus() = front.focus()
@@ -296,6 +304,13 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private fun showPage(name: String, from: String?, rope: Rope) {
         reading?.cancel()
         textAsked = false
+        if (picture == null && VectorPicture.canRead(name)) {
+            val view = drawing ?: PictureView().also { made -> made.onFocus = { code.onFocus?.invoke() } }
+            drawing = view
+            readDrawing(view, name, rope, edited = false)
+        } else {
+            drawing = null
+        }
         if (picture != null || !TextPage.canRead(name)) {
             page = null
             code.onScrolled = null
@@ -326,6 +341,18 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             if (edited && code.focus.isFocused) view.revealLine(code.document.rope.lineOf(code.document.primary.head).coerceAtMost(rope.lineCount - 1))
             anchorOnOpen?.let { view.showAnchor(it) }
             anchorOnOpen = null
+        }
+    }
+
+    // The same for a picture. One that is broken while it is typed stays as it was.
+    private fun readDrawing(view: PictureView, name: String, rope: Rope, edited: Boolean) {
+        reading?.cancel()
+        reading = launch {
+            if (edited) delay(PAGE_DELAY)
+            val tooLarge = rope.length > VectorPicture.MAX_BYTES
+            val read = if (tooLarge) null else withContext(Dispatchers.Default) { Picture.of(rope.toString()) }
+            if (read != null) view.show(read, name)
+            else if (!edited) view.showProblem(if (tooLarge) "The picture is too large to be shown" else "There is no picture in this file yet")
         }
     }
 
@@ -748,6 +775,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.onTextChanged = {
             saveSoon()
             page?.let { readPage(it, fileName.orEmpty(), code.document.rope, edited = true) }
+            drawing?.let { readDrawing(it, fileName.orEmpty(), code.document.rope, edited = true) }
         }
     }
 
@@ -769,7 +797,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Opens the find bar, with the selected text (of one line) to look for, and replace too if [replace]. */
     fun openFind(replace: Boolean = false) {
         // What is found is marked in the text.
-        if (page != null) textAsked = true
+        if (beside != null) textAsked = true
         if (picture != null) return
         val selection = code.document.primary
         if (!selection.isEmpty) {
@@ -875,7 +903,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     conflictBar(this)
                     if (code.showsBefore) beforeConflict(this)
                 }
-                val asPage = page
+                val asPage = beside
                 if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
@@ -886,12 +914,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     // The text, the page or both, under the buttons that choose. The boxes have names, so that
     // the text keeps its place when the page beside it goes.
-    private fun sides(box: Div, view: TextPageView) {
+    private fun sides(box: Div, view: View) {
         val palette = theme.palette
         val phone = windowSizeClass() == SizeClass.Compact
         val now = side
-        view.onOpenUrl = browser()
-        view.fontSize = code.fontSize + 2f
+        if (view is TextPageView) {
+            view.onOpenUrl = browser()
+            view.fontSize = code.fontSize + 2f
+        }
         box.div {
             id("pageBar")
             // On the left, since the find bar opens over the right.
@@ -900,7 +930,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             for (each in PageSide.entries) {
                 // On a phone there is no room for both.
                 if (phone && each == PageSide.Both) continue
-                button(if (each == PageSide.Both) "Both" else each.name, ButtonVariant.Ghost) {
+                button(if (each == PageSide.Page && view !is TextPageView) "Picture" else each.name, ButtonVariant.Ghost) {
                     id("side:${each.name}"); h(if (phone) 44.px else 22.px); px(if (phone) 14.px else 8.px); shrink0(); keepFocus()
                     if (each == now) bg(palette.selection)
                     onClick { choose(each) }

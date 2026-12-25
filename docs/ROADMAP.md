@@ -3214,6 +3214,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     pictures of the project show; those of the web stay their description, since nothing is loaded
     unasked. AsciiDoc has its colours. Not done: files that an AsciiDoc file includes, selecting
     text on the page.
+  - [x] An SVG file shows as a picture beside its text, with the same buttons, and follows what is
+    typed; pages show such pictures too. The editor draws it itself (`VectorPicture`): shapes,
+    lines with their ends, corners and dashes, gradients, groups, symbols, style rules, clips,
+    arrowheads and text. What it leaves out stands over the picture. Not done: filters, masks that
+    fade, patterns, pictures inside a picture, movement.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the
