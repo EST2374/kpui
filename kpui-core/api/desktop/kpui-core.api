@@ -1427,6 +1427,7 @@ public final class dev/kpui/Model3D {
 	public final fun getNodeNames ()Ljava/util/List;
 	public final fun getTriangleCount ()I
 	public final fun pose ()Ldev/kpui/ModelPose;
+	public final fun recolored (Lkotlin/jvm/functions/Function3;)Ldev/kpui/Model3D;
 	public fun toString ()Ljava/lang/String;
 }
 

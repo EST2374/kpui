@@ -35,6 +35,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   passing the target. Sheets, drawers and `pager` move that way too: let go of, they keep the
   finger's speed instead of starting a glide of their own, a sheet caught on its way back stays
   under the finger, and a flick up keeps a sheet however far it was pulled down.
+- The weather's scene is modelled in Blender at every hour of the day, and four people live in it:
+  each place has its own, or one picked in the settings is in all of them (roadmap W5). When it
+  snows, snow lies on the roofs, the trees and the ground.
+- The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
+  window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
+  the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
+  sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
+  building from behind any more.
+- `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
+  colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
+- `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
+  sorted, and what moves is put between what stands still in longer runs. The picture is the same;
+  the 3D of the weather's train takes 1.6 ms a frame instead of 2.5 on a desktop JVM.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

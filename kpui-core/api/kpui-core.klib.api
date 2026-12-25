@@ -1799,6 +1799,7 @@ final class dev.kpui/Model3D { // dev.kpui/Model3D|null[0]
 
     final fun animation(kotlin/String): dev.kpui/ModelAnimation? // dev.kpui/Model3D.animation|animation(kotlin.String){}[0]
     final fun pose(): dev.kpui/ModelPose // dev.kpui/Model3D.pose|pose(){}[0]
+    final fun recolored(kotlin/Function3<dev.kpui/Point3D, dev.kpui/Point3D, dev.kpui/Color, dev.kpui/Color>): dev.kpui/Model3D // dev.kpui/Model3D.recolored|recolored(kotlin.Function3<dev.kpui.Point3D,dev.kpui.Point3D,dev.kpui.Color,dev.kpui.Color>){}[0]
     final fun toString(): kotlin/String // dev.kpui/Model3D.toString|toString(){}[0]
 
     final object Companion { // dev.kpui/Model3D.Companion|null[0]

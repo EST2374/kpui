@@ -615,11 +615,13 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             scene3d(camera, lighting) {
                 smoothEdges = true
                 ground(Village.lawn)
-                mesh(Village.house, housePlace.reset().rotateY(degrees), castsShadow = true)
+                mesh(Village.walls, housePlace.reset().rotateY(degrees), castsShadow = true)
                 // On the wall: sorted by their middles, the wall's large triangles could come out
                 // in front of them, so they go in a layer above. Flat, they vanish with the wall
                 // when it turns away.
                 mesh(Village.doorAndWindows, housePlace, layer = 1)
+                // Its eaves stand out over the walls, and are seen from above.
+                mesh(Village.roof, housePlace, castsShadow = true, layer = 1)
                 mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f), castsShadow = true)
                 walker?.let { pose ->
                     val model = pose.model
@@ -634,7 +636,8 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                     if (wave != null && waving > 0f && waving < 1f) {
                         pose.animate(wave, waving * wave.duration, loop = false, weight = minOf(1f, waving * 8f, (1f - waving) * 8f))
                     }
-                    model(pose, walkerPlace.reset().translate(-1.3f + distance, 0f, 1.3f).rotateY(90f).scale(WALKER_SIZE), castsShadow = true)
+                    // It passes in front of the house, so in front of the door on its layer too.
+                    model(pose, walkerPlace.reset().translate(-1.3f + distance, 0f, 1.3f).rotateY(90f).scale(WALKER_SIZE), castsShadow = true, layer = 2)
                 }
             }
         }
@@ -665,8 +668,8 @@ private object Village {
     val lawn = Mesh.plane(14f, 14f, rgb(0x8DBF6A), segments = 8)
 
     // Walls and a roof made from the outline of a gable.
-    val house: Mesh = Mesh().apply {
-        add(Mesh.box(1.6f, 1f, 1.2f, rgb(0xEDE3D1)))
+    val walls: Mesh = Mesh.box(1.6f, 1f, 1.2f, rgb(0xEDE3D1))
+    val roof: Mesh = Mesh().apply {
         val gable = Path().moveTo(-0.95f, 0f).lineTo(0.95f, 0f).lineTo(0f, -0.75f).close()
         add(Mesh.extrude(gable, 1.4f, rgb(0xB5523B)), Transform3D().translate(0f, 1f, 0f))
     }
