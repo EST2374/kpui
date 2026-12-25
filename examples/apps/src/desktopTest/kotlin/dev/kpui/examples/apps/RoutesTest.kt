@@ -344,20 +344,28 @@ class RoutesTest {
         }
     }
 
-    private class Allowing : PlatformAsker {
+    private class Allowing(var answer: PermissionState = PermissionState.Granted) : PlatformAsker {
+        var asked = 0
+        var settingsOpened = 0
+
         @Suppress("UNCHECKED_CAST")
         override suspend fun <A> ask(request: PlatformRequest<A>): A {
             request as PermissionRequest
-            return PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
+            if (request.ask) asked++
+            // A look without asking cannot tell that it was refused for good.
+            val state = if (request.ask || answer == PermissionState.Granted) answer else PermissionState.Denied
+            return PermissionAnswer(request.permissions.associateWith { state }) as A
         }
 
-        override suspend fun openSettings() {}
+        override suspend fun openSettings() {
+            settingsOpened++
+        }
     }
 
     private class Opened(val window: HeadlessWindow, val model: MapsModel, val server: SampleMapServer, val phone: Phone?)
 
-    private fun open(phone: Phone? = null, width: Int = 390, height: Int = 800, settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0")), server: SampleMapServer = SampleMapServer { pixel }): Opened {
-        val model = MapsModel(server, null, settings, phone, phone?.let { Allowing() }, clock = { now }, language = "en", zone = vienna)
+    private fun open(phone: Phone? = null, width: Int = 390, height: Int = 800, settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0")), server: SampleMapServer = SampleMapServer { pixel }, user: Allowing = Allowing()): Opened {
+        val model = MapsModel(server, null, settings, phone, phone?.let { user }, clock = { now }, language = "en", zone = vienna)
         val view = MapsView(model, mapsThemes(ThemeMode.Light))
         // Another start of the app: the window before is gone, and with it what it waited for.
         host?.dispose()
@@ -376,6 +384,9 @@ class RoutesTest {
         advance(MOTION)
         renderFrame()
     }
+
+    // Whether a screen reader finds [text], however it is broken into lines.
+    private fun HeadlessWindow.says(text: String): Boolean = text in window.semantics().dump()
 
     // Scrolls the list [key] down by a sheet's height.
     private fun HeadlessWindow.scrollDown(key: String) {
@@ -549,6 +560,87 @@ class RoutesTest {
         assertEquals("Harbour", directions.fromText)
         assertEquals(2, server.plansAsked.size)
         assertTrue("fromPlace=${harbour.point.latitude.fmt()}" in server.plansAsked.last())
+    }
+
+    @Test
+    fun aPlaceThatIsTheOtherEndChangesSides() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        val directions = model.directions
+        // Without a destination yet there is nothing to change with: the start is open again.
+        directions.start()
+        directions.pick(RouteEnd.From, museum)
+        directions.pick(RouteEnd.To, museum)
+        assertEquals(null, directions.from)
+        assertEquals(" to Canvas Museum", "${directions.fromText} to ${directions.toText}")
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        directions.pick(RouteEnd.To, museum)
+        window.answered()
+        assertEquals("Harbour to Canvas Museum", "${directions.fromText} to ${directions.toText}")
+        assertTrue("fromPlace=${harbour.point.latitude.fmt()}" in server.plansAsked.last())
+        // Half a name typed over the destination: what stood there becomes the start.
+        directions.type(RouteEnd.To, "Har")
+        directions.pick(RouteEnd.To, harbour)
+        window.answered()
+        assertEquals("Canvas Museum to Harbour", "${directions.fromText} to ${directions.toText}")
+    }
+
+    @Test
+    fun aRouteFromHereDoesNotWaitForAPlaceThatIsRefused() {
+        val phone = Phone(museum.point)
+        val user = Allowing(PermissionState.Denied)
+        val opened = open(phone, user = user)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        // The question was closed without an answer.
+        model.directionsTo(harbour)
+        window.settle()
+        assertEquals(1, user.asked)
+        assertFalse(directions.waiting)
+        assertTrue(window.says("Maps may not see where you are"), "the route says why there is none")
+        // Another way to travel does not ask again, nor open the settings.
+        user.answer = PermissionState.DeniedForGood
+        directions.chooseTravel(TravelMode.Walk)
+        window.settle()
+        assertEquals(1, user.asked)
+        // The button does, and once it is refused for good it leads to the settings.
+        window.click("route-allow-place")
+        window.settle()
+        assertEquals(2, user.asked)
+        assertEquals(0, user.settingsOpened)
+        user.answer = PermissionState.Granted
+        window.click("route-allow-place")
+        window.settle()
+        assertEquals(1, user.settingsOpened)
+        assertTrue(window.says("Waiting for the phone"))
+        // A phone whose location is switched off says nothing: after a while that is said.
+        window.advance(Directions.PATIENCE_MILLIS)
+        window.settle()
+        assertTrue(window.says("Is its location switched on?"))
+        phone.report()
+        window.answered()
+        assertFalse(directions.waiting)
+        assertEquals(1, server.plansAsked.size)
+        assertFalse(window.says("Waiting for the phone") || window.says("Is its location switched on?"))
+    }
+
+    @Test
+    fun yourLocationAsTheDestinationIsTheWayBack() {
+        val opened = open(Phone(museum.point))
+        val (window, model) = opened.window to opened.model
+        model.directionsTo(harbour)
+        window.settle()
+        opened.phone!!.report()
+        window.answered()
+        window.click("route-to")
+        window.settle()
+        window.click("suggest-here")
+        window.answered()
+        assertEquals("Harbour to Your location", "${model.directions.fromText} to ${model.directions.toText}")
+        assertEquals(null, model.directions.editing, "the suggestions go")
+        assertEquals(emptyList(), window.find { it.key == "route-suggestions" })
+        assertEquals(2, opened.server.plansAsked.size)
     }
 
     @Test

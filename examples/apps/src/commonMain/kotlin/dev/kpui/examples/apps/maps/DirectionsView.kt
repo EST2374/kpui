@@ -540,7 +540,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val kept = directions.keptAt
         when {
             directions.from == null || directions.to == null -> message("Choose where to start and where to go.")
-            directions.waiting -> message("Waiting for the phone to say where it is...")
+            directions.placeRefused -> placeRefused()
+            directions.waiting ->
+                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is...")
             directions.planning && directions.plan == null -> message("Looking for routes...")
         }
         if (note != null) {
@@ -580,6 +582,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         button(if (busy) "Looking..." else label, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
             id(key); onClick { onTap() }
         }
+    }
+
+    private fun Div.placeRefused() {
+        message("Maps may not see where you are. Choose a place to start or go to, or allow your location.")
+        button("Allow location", ButtonVariant.Primary) { id("route-allow-place"); selfStart(); ml(16.px); flexNone(); onClick { directions.allowPlace() } }
     }
 
     private fun Div.message(words: String) = div {

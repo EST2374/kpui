@@ -2236,6 +2236,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   save it once more: its kept way has fewer points, so that a tile or two at the edge were
   counted as missing. The tiles are reckoned from the thinned way both times. A case in
   `VectorMapTest`.
+- **A place that is the other end already changes sides.** "Your location" could be the start
+  and the destination at once, for a walk of one minute to where one stands. Whoever chooses it
+  as the destination gets the way back now. A case in `RoutesTest`.
+- **A route does not wait for a place that is refused.** Whoever closed the question about the
+  location read "Waiting for the phone to say where it is" for ever. The list of routes says now
+  that the app may not see it, with a button that asks again (and leads to the settings once it
+  is refused for good); another time or way to travel does not. A phone that says nothing for a
+  quarter of a minute, its location switched off for example, is told so. Found in v14's test
+  on the S24. A case in `RoutesTest`.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name
