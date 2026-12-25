@@ -2837,8 +2837,59 @@ among what replaces Samsung's apps; this builds it.
     simulation of "Short words put right" took 15 %, so its numbers are those of everyday words.
   - On an emulator (Android 12) 11 words drawn over the keys' middles in the example chat came out
     right, with their spaces, a point and a word taken back between them.
-  - Left: the word shown while the finger is still on its way, and a try by a person on a phone.
+  - Left: a try by a person on a phone.
     Tests in `SwipeTest`, pictures `swipe-*.png`.
+- **The action key's sign** (2026-12-24, sprint 7; seen in v13's test on the S24). The ⏎ of the font was
+  thin and small on the green key. It is drawn now, with a stroke half as thick again as the other
+  keys' signs, and so are "send", "search", "go", "next", "back" and "done", which were English words
+  on a German phone. Screen readers still say the word. Pictures `action-*.png`.
+- **The word shown on the way** (2026-12-24, sprint 7, on "Words in one stroke"). While a finger draws,
+  the strip shows the words it would write if it lifted now, looked for every 70 ms and away from the
+  UI thread, so the trail does not wait for them; a finger that rests costs nothing. One of them can
+  be tapped with the other thumb before the stroke ends. Tests in `SwipeTest`. Left: what it costs
+  on a phone (time for each look, battery).
+- **Rarer words in one stroke** (2026-12-24, sprint 7). A clean stroke over "könnten" wrote
+  "können", one over "Gast" wrote "hast" and one over "Dinge" "deine", the words used more often.
+  How well a word fits now counts by the ratio of the costs and no more by their difference
+  (`SwipeCosts.doubt`): a word that fits all but exactly shows a careful hand, and then one that is
+  a little off was not meant, however usual it is; from a hasty hand the same little says nothing.
+  Simulated again, right at once before and after, of 800 words each: any word of the list over the
+  keys' middles 87 and 96 of 100 in German, 85 and 94 in English; careful hands 97 and 98, 95 and
+  98; usual ones 95 and 96, 93 and 95; hasty ones 88 and 89, 89 and 88.
+- **A backspace that did nothing** (2026-12-24, sprint 7; seen once on the emulator). Where Android
+  starts the input anew in the middle of a word, the keyboard forgot the word and the field still held it as
+  being typed. A backspace deletes what is before such a word, so the first one was lost. The keyboard
+  ends the field's word now whenever it starts. `WordAgainTest`.
+- **Words you use often** (2026-12-24, sprint 7). The keyboard learned only words its list lacks; how
+  often its user writes the others left no trace. Now they are counted (`OwnFrequencies`: 2,000
+  words at most, on the phone only, not in private fields, forgotten with the rest in the settings),
+  and a word written more often than others write it is that much more usual when words are completed,
+  corrected and found for a stroke (`WordList.raised`, made anew every ten words in about 2 ms on the
+  desktop). No word becomes rarer. Simulated users whose habits differ from the list, after 8,000 words: the
+  word meant is among three offered after two letters in 73 of 100 cases instead of 68 in German, 62 instead of 52
+  in English. Strokes and corrections gain a word in a hundred or nothing: there the fingers decide.
+  `OwnFrequenciesTest`.
+- **The word you are on your way to** (2026-12-24, sprint 7). While what was typed was no word yet ("tra"),
+  words near it filled the strip ("tea", "tar") and those it goes on to ("training") came after them, so
+  hardly ever. Both now stand in one order, the likelier first, and a beginning with a slip in it is
+  found too ("trsi", `WordList.goingOn`). Simulated typing, 6,000 words a language: in the middle of a word the one
+  meant is in the strip in 56 of 100 cases instead of 37 in German, 58 instead of 35 in English, and picking it as soon as
+  it shows saves 36 letters of 100 instead of 28 and 26; with hasty fingers 34 instead of 19. The price: of the
+  few finished words with a slip that a space does not put right, 1 to 3 in 100 fewer find theirs in the
+  strip. What a space puts in is as before.
+- **Pasting with a tap** (2026-12-24, sprint 7). What was copied in the last three minutes stands above the
+  keys, on one line, until something is typed: an address, a link, a code. A tap writes it, once. Fields for
+  digits, addresses and passwords, which have no words offered, get a row for it. What an app marked as a
+  password (`ClipDescription.EXTRA_IS_SENSITIVE`), and anything in a password field, shows as dots. The text is read
+  only when it is about to be offered, stays in memory until then and is written down nowhere; there is no list of
+  older copies. A switch in the settings turns it off. Android 8 or later, which says when something was
+  copied. `PasteTest`.
+- **Words of many messages** (2026-12-24, sprint 7; found on the S24). "wirk" offered "wirkte" and "wirkt", and "zusa"
+  first "zu sa". Some 600 German words that messages are made of (`EverydayWords`, written for the keyboard) count as more
+  usual than the encyclopedia the list was counted from has them, and two words that lack the space between them are
+  offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
+  source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
+  space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
 
 ### W11 · Log viewer and database client
 

@@ -1,5 +1,6 @@
 package dev.kpui.examples.keyboard.android
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -20,6 +21,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
 import dev.kpui.examples.keyboard.Capitals
 import dev.kpui.examples.keyboard.CaretKeys
+import dev.kpui.examples.keyboard.Copied
 import dev.kpui.examples.keyboard.EditKey
 import dev.kpui.examples.keyboard.EmojiList
 import dev.kpui.examples.keyboard.KeyTick
@@ -61,6 +63,12 @@ class KeyboardService : InputMethodService() {
     // The field typed into, while the keyboard is up.
     private var written: Target? = null
 
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+
+    // Something was copied while the keyboard is up. Asked for only then: what is copied while
+    // it is away is looked at when it comes up, and not at all where that was long ago.
+    private val clips = ClipboardManager.OnPrimaryClipChangedListener { model.copiedChanged() }
+
     override fun onCreateInputView(): AndroidView {
         measureScreen(resources.configuration)
         val created = KpuiView(this)
@@ -99,11 +107,13 @@ class KeyboardService : InputMethodService() {
             reportedWithoutField = model.keysWithoutField
         }
         val created = Target(info)
+        if (written == null) clipboard.addPrimaryClipChangedListener(clips)
         written = created
         model.start(fieldOf(info), created)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (written != null) clipboard.removePrimaryClipChangedListener(clips)
         written = null
         model.finish()
         super.onFinishInputView(finishingInput)
@@ -300,6 +310,19 @@ class KeyboardService : InputMethodService() {
             }
         }
 
+        override fun copied(): Copied? {
+            // Android says when something was copied from version 8 on.
+            if (Build.VERSION.SDK_INT < 26) return null
+            // What it is comes first: the text itself is read only where it will be offered.
+            val about = clipboard.primaryClipDescription ?: return null
+            val age = System.currentTimeMillis() - about.timestamp
+            if (age !in 0 until Copied.OFFERED_MILLIS || !about.hasMimeType("text/*")) return null
+            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return null
+            // One call to the app takes a megabyte at most, together with all others under way.
+            if (text.length > MOST_COPIED) return null
+            return Copied(text.toString(), about.timestamp, age, secret = about.extras?.getBoolean(IS_SENSITIVE) == true)
+        }
+
         override fun openSettings() {
             requestHideSelf(0)
             startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -370,6 +393,11 @@ class KeyboardService : InputMethodService() {
             }
             return KeyboardLanguage.English
         }
+
+        private const val MOST_COPIED = 100_000
+
+        // ClipDescription's constant from API 33 on; password managers set it on older systems too.
+        private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
         private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
