@@ -614,6 +614,12 @@ class CalendarModel(
         if (page == CalendarPage.List && reads) load()
     }
 
+    /** Shows the month of [date]: in this month it is today that matters, in another one the first. */
+    fun showMonth(date: CalendarDate) {
+        val today = CalendarDate.ofEpochDay(today)
+        show((if (date.sameMonth(today)) today else date.firstOfMonth).epochDay)
+    }
+
     /** Chooses [day] and shows the month and the week it is in. */
     fun show(day: Long) {
         this.day = day

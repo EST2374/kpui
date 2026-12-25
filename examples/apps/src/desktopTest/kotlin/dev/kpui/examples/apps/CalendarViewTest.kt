@@ -261,6 +261,40 @@ class CalendarViewTest {
     }
 
     @Test
+    fun theMonthsNameLeadsToAnyMonthAndDay() {
+        val window = window()
+        fun tap(key: String) {
+            window.tap(key)
+            window.slide()
+        }
+        tap("go-to")
+        tap("next-year")
+        tap("month-6")
+        assertEquals(CalendarDate(2027, 6, 1).epochDay, model.day)
+        assertTrue(window.shows("Jun 2027"))
+        assertTrue(window.find { it.key == "go-to-box" }.isEmpty(), "it closes with the choice")
+        // Back in this month today is chosen, as after a swipe.
+        tap("go-to")
+        tap("title")
+        tap("year-2026")
+        tap("month-12")
+        assertEquals(today, model.day)
+        // The week and the day go to a day; back closes the box and nothing else.
+        tap("tab-day")
+        tap("go-to")
+        assertTrue(window.window.back())
+        window.slide()
+        assertEquals(today, model.day)
+        tap("go-to")
+        tap("title")
+        tap("month-2")
+        tap("day-28")
+        assertEquals(CalendarDate(2026, 2, 28).epochDay, model.day)
+        tap("tab-list")
+        assertTrue(window.find { it.key == "go-to" }.isEmpty(), "a list of what comes is nowhere else")
+    }
+
+    @Test
     fun backClosesTheOpenPickerBeforeTheEvent() {
         val window = window()
         window.click("new-event")

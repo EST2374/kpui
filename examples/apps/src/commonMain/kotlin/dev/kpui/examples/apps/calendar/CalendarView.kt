@@ -93,6 +93,12 @@ class CalendarView(
 
     private var menuOpen by state(false)
 
+    // The way to another day, under the month's name: whether it is open, the month it shows, and
+    // whether days, months or years are to choose from.
+    private var goingTo by state(false)
+    private var goMonth by state(CalendarDate.ofEpochDay(model.day))
+    private var goPart by state(DatePart.Days)
+
     // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
     // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
@@ -207,7 +213,12 @@ class CalendarView(
     private fun Div.header() = div {
         // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
         row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
-        text(title()) { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        if (model.page == CalendarPage.List || model.page == CalendarPage.Tasks) {
+            text(title()) { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        } else div {
+            row(); flex1(); minW(0.px)
+            goTo()
+        }
         // Today's number on a sheet of a calendar, which takes back to it.
         iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
             div {
@@ -228,6 +239,40 @@ class CalendarView(
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }
+    }
+
+    // The month's name, which leads to any other day: swiping there takes one page at a time.
+    private fun Div.goTo() = div {
+        val palette = theme.palette
+        val months = model.page == CalendarPage.Month
+        id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); ml((-10).px); drop(14f)
+        cursorPointer(); role(Role.Button); label(title() + ", go to another " + if (months) "month" else "day")
+        active { bg(palette.surfacePressed) }
+        onClick {
+            goMonth = CalendarDate.ofEpochDay(model.day)
+            // The month's page shows days itself; there it is another month that is wanted.
+            goPart = if (months) DatePart.Months else DatePart.Days
+            goingTo = !goingTo
+        }
+        text(title()) { minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        icon(CalendarIcons.Open) { size(20.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+        popover(goingTo, onClose = { goingTo = false }, gap = 6f) {
+            id("go-to-box"); drop(18f); p(12.px); bg(palette.surface); border(1.px, palette.text.withAlpha(0.12f)); shadowLg()
+            datePicker(
+                CalendarDate.ofEpochDay(model.day), goMonth, onMonthChange = { goMonth = it },
+                today = CalendarDate.ofEpochDay(model.today), min = CalendarGrid.FIRST, max = CalendarGrid.LAST, firstDayOfWeek = model.firstDayOfWeek,
+                part = goPart,
+                onPartChange = { part ->
+                    if (months && part == DatePart.Days) {
+                        goingTo = false
+                        model.showMonth(goMonth)
+                    } else goPart = part
+                },
+            ) {
+                goingTo = false
+                model.show(it.epochDay)
+            }
+        }.motion(theme.motion.menu)
     }
 
     // The month shown, with its year when it is another one: "December", "Jan 2027".
@@ -388,11 +433,7 @@ private fun ParentElement.monthGrid(view: CalendarView, look: MonthLook, height:
     val shown = CalendarGrid.monthIndex(model.day)
     pager(
         count = 230 * 12, page = shown,
-        onPageChange = { index ->
-            val first = CalendarGrid.monthOf(index)
-            // Back in this month it is today that matters, elsewhere the first.
-            model.show(if (index == CalendarGrid.monthIndex(model.today)) model.today else first.epochDay)
-        },
+        onPageChange = { model.showMonth(CalendarGrid.monthOf(it)) },
         block = { id("month"); height() },
     ) { index -> month(model, CalendarGrid.monthOf(index), look) }
 }

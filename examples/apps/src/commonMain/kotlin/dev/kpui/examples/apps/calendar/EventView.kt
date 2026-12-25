@@ -254,6 +254,7 @@ private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorMod
     datePicker(
         CalendarDate.ofEpochDay(day), editor.month, onMonthChange = { editor.month = it; model.reach(it) },
         today = CalendarDate.ofEpochDay(model.today), firstDayOfWeek = model.firstDayOfWeek,
+        part = editor.part, onPartChange = { editor.part = it },
         // What else is on that day already, as the month's page shows it.
         below = { date -> h(10.px); pt(3.px); dots(model, model.on(date.epochDay)) },
         style = { bg(Color.Transparent); border(0.px, Color.Transparent) },

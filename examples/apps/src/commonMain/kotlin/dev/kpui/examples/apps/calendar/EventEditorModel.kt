@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
+import dev.kpui.DatePart
 import dev.kpui.Entity
 
 /** Which of the editor's dates and times is open to be picked. */
@@ -47,6 +48,9 @@ class EventEditorModel(
     /** The date or time open to be picked. */
     var picking: Picking? by state(null)
         private set
+
+    /** What the open date picker shows to choose from, such as the years on the way to a birthday. */
+    var part: DatePart by state(DatePart.Days)
 
     /** The month the open date picker shows. */
     var month: CalendarDate by state(CalendarDate.ofEpochDay(WallTime.day(original.start)))
@@ -200,6 +204,7 @@ class EventEditorModel(
             Picking.EndTime -> spanBefore = draft.start..draft.end
             Picking.StartTime -> {}
         }
+        part = DatePart.Days
         picking = which
     }
 

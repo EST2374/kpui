@@ -19,6 +19,10 @@ object CalendarGrid {
     /** The least a block takes, in minutes, so that a reminder and a short event can be read and tapped. */
     const val LEAST = 30
 
+    /** The first and the last day the pages of the month, the week and the day all reach. */
+    val FIRST = CalendarDate(1970, 1, 5)
+    val LAST = CalendarDate(2199, 10, 31)
+
     /** Whether [event] stands above the hours: whole days, and what goes on for a day or more. */
     fun above(event: CalendarEvent): Boolean = event.allDay || event.end - event.start >= WallTime.DAY
 
