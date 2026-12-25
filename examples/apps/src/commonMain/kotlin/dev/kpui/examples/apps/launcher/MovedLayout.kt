@@ -42,6 +42,7 @@ fun movedLayout(text: String?, installed: (String) -> Boolean): MovedLayout? {
             .mapValues { (_, look) -> if (look.icon?.pack == null) look.copy(icon = null) else look }
             .filterValues { it != AppLook() },
         kids = layout.kids.copy(apps = layout.kids.apps.map(::name)),
+        choices = layout.choices.mapValues { name(it.value) },
     )
     val widgets = layout.widgets.orEmpty().keys.count { it != LauncherModel.CLOCK }
     val places = layout.dock + layout.pages.orEmpty().flatten().filterNotNull() + layout.folders.flatMap { it.apps }

@@ -191,6 +191,8 @@ class MovingTest {
                 "a/b" to AppLook("B", OwnIcon(null, "icon1.png")),
                 photos to AppLook(icon = OwnIcon(null, "icon2.png")),
             ),
+            choices = mapOf("Clock" to clock, "Notes" to notes),
+            before = mapOf("Clock" to "a/b"),
         )
         val moved: MovedLayout = movedLayout(old.write()) { it == newClock }!!
         assertEquals(
@@ -207,6 +209,8 @@ class MovingTest {
                 kids = KidsState(false, "1234", listOf(newClock)),
                 // The user's own pictures are in the old launcher's files.
                 looks = mapOf(newClock to AppLook("Time", OwnIcon("org.lines", "ic_clock")), "a/b" to AppLook("B")),
+                // A tap on the time opens the clock that has the old one's icon.
+                choices = mapOf("Clock" to newClock, "Notes" to notes),
             ),
             LauncherLayout.parse(moved.text),
         )
