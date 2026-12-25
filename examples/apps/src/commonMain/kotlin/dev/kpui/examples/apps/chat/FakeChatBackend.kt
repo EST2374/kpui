@@ -1,0 +1,362 @@
+package dev.kpui.examples.apps.chat
+
+import dev.kpui.Kpui
+import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.SampleDates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Made-up chats whose other side answers: what the app shows without a server, in the tests and
+ * in the screenshots. Nothing leaves the device.
+ *
+ * The other side takes its time: a message is read a second after it was sent, and answered
+ * three seconds after. That is real time in the app; tests and screenshots run on a
+ * [dev.kpui.VirtualClock], which moves only when they say so.
+ */
+class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
+    private val held = MutableStateFlow(
+        ChatState(
+            signedIn = signedIn, me = SamplePeople.me, chats = sampleChats(), invites = listOf(SamplePeople.nora), people = SamplePeople.here, contacts = SamplePeople.contacts,
+            checked = setOf(SamplePeople.maya.address, SamplePeople.priya.address),
+            devices = listOf(ChatDevice("computer", "Computer", "Last used yesterday")),
+            recoveryKey = listOf("EsTb", "7cQd", "4mWx", "Kp2R", "9vHn", "uT6y", "Jf3L", "aZ8s", "Dq5G", "wN1e", "Xr7B", "tM4k"),
+            server = "chat.example",
+            // Nothing answers there: example is a domain kept for samples.
+            inviteLink = "https://chat.example/i/7f3k-2qpd",
+            bringsChats = true,
+        ),
+    )
+    override val state: StateFlow<ChatState> = held.asStateFlow()
+
+    private var minutes = 0
+    private var minuteTicker: Job? = null
+    private var nextId = 1000
+    private val replyIndex = HashMap<String, Int>()
+
+    /** It is 9:41 on a Wednesday in every screenshot, and goes on a minute at a time once the first message is sent. */
+    override val dates: Dates = object : Dates by SampleDates(SAMPLE_NOW) {
+        override fun now(): Long = SAMPLE_NOW + minutes * 60_000L
+    }
+
+    /** While set, nothing gets through: a message that is sent fails. */
+    var offline = false
+
+    /** The chat whose people were told that the user is writing. */
+    var userTypesIn: String? = null
+        private set
+
+    // Made with the first coroutine, as an entity's is: by then the window has set its clock.
+    private var scope: CoroutineScope? = null
+
+    private fun launch(block: suspend CoroutineScope.() -> Unit): Job =
+        (scope ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { scope = it }).launch(block = block)
+
+    override fun close() {
+        scope?.cancel()
+        scope = null
+        minuteTicker = null
+    }
+
+    override suspend fun signIn() = held.update { it.copy(signedIn = true) }
+
+    /** Every server is found, and lets everybody in. */
+    override suspend fun findServer(name: String) = ChatServer(name, "https://$name", password = true, browser = true)
+
+    override suspend fun signIn(server: ChatServer, username: String, password: String) = held.update { it.copy(signedIn = true, server = server.name) }
+
+    override suspend fun signInWithBrowser(server: ChatServer) = held.update { it.copy(signedIn = true, server = server.name) }
+
+    override suspend fun signOut() = held.update { it.copy(signedIn = false) }
+
+    // -----------------------------------------------------------------------------------------
+    // Messages
+    // -----------------------------------------------------------------------------------------
+
+    override fun send(chatId: String, message: NewMessage) {
+        val sent = Message(
+            newId(), message.text, mine = true, at = dates.now(), state = MessageState.Sending, replyTo = message.replyTo,
+            picture = message.picture, voice = message.voice, poll = message.poll, forwarded = message.forwarded,
+        )
+        deliver(chatId, sent)
+    }
+
+    override fun retry(chatId: String, messageId: String) {
+        val message = held.value.chats.firstOrNull { it.id == chatId }?.messages?.firstOrNull { it.id == messageId } ?: return
+        if (message.state != MessageState.Failed) return
+        update(chatId) { it.copy(messages = it.messages - message) }
+        deliver(chatId, message.copy(state = MessageState.Sending, at = dates.now()))
+    }
+
+    private fun deliver(chatId: String, message: Message) {
+        if (held.value.chats.none { it.id == chatId }) return
+        update(chatId) { it.copy(messages = it.messages + message) }
+        moveToTop(chatId)
+        startClock()
+        launch {
+            delay(300)
+            if (offline) {
+                updateMessage(chatId, message.id) { it.copy(state = MessageState.Failed) }
+                return@launch
+            }
+            updateMessage(chatId, message.id) { it.copy(state = MessageState.Sent) }
+            delay(700)
+            updateMessage(chatId, message.id) { it.copy(state = MessageState.Read) }
+            delay(400)
+            update(chatId) { it.copy(typing = true) }
+            delay(1_600)
+            reply(chatId)
+        }
+    }
+
+    private fun reply(chatId: String) {
+        val chat = held.value.chats.firstOrNull { it.id == chatId } ?: return
+        val index = replyIndex[chatId] ?: 0
+        replyIndex[chatId] = index + 1
+        // In a group the answers come from its people in turn.
+        val sender = if (chat.group) chat.people.getOrNull(index % maxOf(1, chat.people.size)) else null
+        // Each chat begins elsewhere in the answers, so that two of them don't say the same.
+        val text = replies[((chatId.toIntOrNull() ?: 0) + index) % replies.size]
+        val reply = Message(newId(), text, mine = false, at = dates.now(), sender = sender)
+        update(chatId) { it.copy(messages = it.messages + reply, typing = false, unread = it.unread + 1) }
+        moveToTop(chatId)
+    }
+
+    override suspend fun edit(chatId: String, messageId: String, text: String) =
+        updateMessage(chatId, messageId) { it.copy(text = text, edited = true) }
+
+    override suspend fun delete(chatId: String, messageId: String) = update(chatId) { chat ->
+        chat.copy(
+            messages = chat.messages.mapNotNull { message ->
+                when {
+                    message.id != messageId || !message.mine -> message
+                    message.state == MessageState.Failed -> null
+                    else -> message.copy(text = "", deleted = true, picture = null, voice = null, poll = null, reactions = emptyList(), replyTo = null)
+                }
+            },
+        )
+    }
+
+    override suspend fun react(chatId: String, messageId: String, emoji: String) = updateMessage(chatId, messageId) { message ->
+        val had = message.reactions.firstOrNull { it.mine }?.emoji
+        val without = message.reactions
+            .map { if (it.mine) it.copy(count = it.count - 1, mine = false) else it }
+            .filter { it.count > 0 }
+        when {
+            had == emoji -> message.copy(reactions = without)
+            without.any { it.emoji == emoji } ->
+                message.copy(reactions = without.map { if (it.emoji == emoji) it.copy(count = it.count + 1, mine = true) else it })
+            else -> message.copy(reactions = without + Reaction(emoji, 1, mine = true))
+        }
+    }
+
+    override suspend fun vote(chatId: String, messageId: String, option: Int) =
+        updateMessage(chatId, messageId) { it.copy(poll = it.poll?.voted(option)) }
+
+    override fun markRead(chatId: String, tellOthers: Boolean) = update(chatId) { it.copy(unread = 0) }
+
+    override fun setTyping(chatId: String, typing: Boolean) {
+        userTypesIn = if (typing) chatId else null
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Chats and people
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun setMuted(chatId: String, muted: Boolean) = update(chatId) { it.copy(muted = muted) }
+
+    override suspend fun chatWith(person: Person): String =
+        held.value.chats.firstOrNull { !it.group && it.people.firstOrNull() == person }?.id
+            ?: add(Chat(newId(), person.name, person.hue, emptyList(), people = listOf(person)))
+
+    // The colour is the group's own, from its name: the same group looks the same wherever it is made.
+    override suspend fun newGroup(name: String, people: List<Person>): String =
+        add(Chat(newId(), name, (name.fold(0) { sum, char -> (sum * 31 + char.code) and 0xFFFF } % 360).toFloat(), emptyList(), group = true, people = people))
+
+    override suspend fun leave(chatId: String) = held.update { state -> state.copy(chats = state.chats.filter { it.id != chatId }) }
+
+    override suspend fun accept(person: Person) {
+        held.update { it.copy(invites = it.invites - person) }
+        val hello = Message(newId(), "Hi, it's ${person.firstName} from the climbing gym. Same time next week?", mine = false, at = dates.now())
+        add(Chat(newId(), person.name, person.hue, listOf(hello), unread = 1, people = listOf(person)))
+    }
+
+    override suspend fun decline(person: Person) = held.update { it.copy(invites = it.invites - person) }
+
+    override suspend fun invite(person: Person) = Unit
+
+    override suspend fun confirm(person: Person) = held.update { it.copy(checked = it.checked + person.address) }
+
+    override suspend fun rename(name: String) = held.update { it.copy(me = it.me.copy(name = name)) }
+
+    override suspend fun signOutDevice(device: ChatDevice) = held.update { it.copy(devices = it.devices - device) }
+
+    // -----------------------------------------------------------------------------------------
+
+    private fun newId(): String = "${nextId++}"
+
+    private fun add(chat: Chat): String {
+        held.update { it.copy(chats = listOf(chat) + it.chats) }
+        return chat.id
+    }
+
+    private inline fun update(id: String, crossinline change: (Chat) -> Chat) =
+        held.update { state -> state.copy(chats = state.chats.map { if (it.id == id) change(it) else it }) }
+
+    private inline fun updateMessage(chatId: String, messageId: String, crossinline change: (Message) -> Message) = update(chatId) { chat ->
+        chat.copy(messages = chat.messages.map { if (it.id == messageId) change(it) else it })
+    }
+
+    private fun moveToTop(id: String) = held.update { state ->
+        val (moved, others) = state.chats.partition { it.id == id }
+        state.copy(chats = moved + others)
+    }
+
+    private fun startClock() {
+        if (minuteTicker != null) return
+        minuteTicker = launch {
+            while (true) {
+                delay(60_000)
+                minutes++
+            }
+        }
+    }
+
+    private companion object {
+        val replies = listOf(
+            "Sounds good 👍",
+            "Haha, true",
+            "Give me five minutes, I'm on the train.",
+            "Can you send me the details later?",
+            "Perfect, see you then!",
+            "Wait, really? Tell me more.",
+            "I'll check and get back to you.",
+        )
+    }
+}
+
+/** The people of the samples: those who are here already, and contacts who are not. */
+internal object SamplePeople {
+    val me = Person("Alex Berger", 150f, "@alex")
+    val aiko = Person("Aiko Tanaka", 300f, "@aiko")
+    val jonas = Person("Jonas Weber", 120f, "@jonas")
+    val leo = Person("Leo Martins", 60f, "@leo")
+    val maya = Person("Maya Lindqvist", 200f, "@maya")
+    val mum = Person("Mum", 270f, "@ingrid")
+    val nora = Person("Nora Haddad", 20f, "@nora")
+    val priya = Person("Priya Shah", 330f, "@priya")
+    val tom = Person("Tom Keller", 10f, "@tom")
+
+    val here = listOf(aiko, jonas, leo, maya, mum, priya, tom)
+    val contacts = listOf(
+        Person("Emil Novak", 15f, "Mobile"),
+        Person("Hannah Berg", 175f, "Mobile"),
+        Person("Sam Okafor", 240f, "E-mail"),
+    )
+}
+
+/** The chats a new installation shows, with one message of every kind the app knows. */
+internal fun sampleChats(): List<Chat> {
+    var id = 1
+    // [time] on a day so many [days] before the samples' today.
+    fun msg(
+        text: String, mine: Boolean, time: String, days: Int = 0, sender: Person? = null, replyTo: String? = null,
+        reactions: List<Reaction> = emptyList(), picture: SamplePicture? = null, voice: Int? = null, poll: Poll? = null,
+    ) = Message(
+        "${id++}", text, mine, sampleTime(time, days), MessageState.Read, sender = sender, replyTo = replyTo, reactions = reactions,
+        picture = picture, voice = voice, poll = poll,
+    )
+
+    return with(SamplePeople) {
+        listOf(
+            Chat(
+                "1", maya.name, maya.hue,
+                listOf(
+                    msg("Are we still on for Saturday?", false, "18:02", 1),
+                    msg("Yes! Hiking at ten, I'll bring snacks.", true, "18:05", 1),
+                    msg("Great. Weather looks perfect", false, "18:06", 1),
+                    msg("Good morning ☀️", false, "8:57"),
+                    msg("Did you see the trail is closed after the bridge?", false, "8:58"),
+                    msg("Oh no. We could take the lake loop instead, it's about the same length.", true, "9:12", replyTo = "5"),
+                    msg("From last year", false, "9:20", picture = SamplePicture.Lake, reactions = listOf(Reaction("❤️", 1, mine = true))),
+                    msg("", true, "9:26", voice = 18),
+                    msg("Lake loop it is. Meet at the parking lot?", false, "9:30"),
+                ),
+                people = listOf(maya),
+            ),
+            Chat(
+                "2", "Weekend Crew", 30f,
+                listOf(
+                    msg("Last weekend in three pictures", false, "19:40", 3, sender = priya, picture = SamplePicture.Dunes),
+                    msg("", false, "19:41", 3, sender = priya, picture = SamplePicture.Sea),
+                    msg("", false, "19:41", 3, sender = priya, picture = SamplePicture.Dusk),
+                    msg("Who has the projector?", false, "8:10", sender = priya),
+                    msg("Not me, I gave it back in autumn.", true, "8:21"),
+                    msg(
+                        "", false, "8:30", sender = tom,
+                        poll = Poll("Which evening?", listOf(PollOption("Friday", 3, mine = true), PollOption("Saturday", 1))),
+                    ),
+                    msg("Friday is good. I'll bring something to eat.", false, "8:39", sender = maya),
+                    msg("Found it", false, "8:43", sender = tom),
+                    msg("I have the projector", false, "8:44", sender = tom),
+                    msg("Perfect, then Friday at mine", false, "8:44", sender = priya),
+                ),
+                unread = 3, group = true, people = listOf(maya, priya, tom),
+            ),
+            Chat(
+                "3", jonas.name, jonas.hue,
+                listOf(
+                    msg("Thanks for the review yesterday", false, "16:20", 1),
+                    msg("Anytime! The layout code looks much cleaner now.", true, "16:31", 1),
+                ),
+                people = listOf(jonas),
+            ),
+            Chat(
+                "4", priya.name, priya.hue,
+                listOf(msg("The photos from the concert are up 🎶", false, "22:15", 2)),
+                unread = 1, people = listOf(priya),
+            ),
+            Chat(
+                "5", mum.name, mum.hue,
+                listOf(
+                    msg("Call me when you have a minute", false, "17:02", 3),
+                    msg("Will do ❤️", true, "17:10", 3),
+                    msg("", false, "17:12", 3, voice = 42),
+                ),
+                people = listOf(mum),
+            ),
+            Chat(
+                "6", "Book Club", 160f,
+                listOf(msg("Next pick: something short please 😅", false, "11:05", 4, sender = aiko)),
+                unread = 12, muted = true, group = true, people = listOf(aiko, jonas),
+            ),
+            Chat(
+                "7", leo.name, leo.hue,
+                listOf(msg("Do you still have my charger?", false, "19:48", 5)),
+                people = listOf(leo),
+            ),
+            Chat(
+                "8", aiko.name, aiko.hue,
+                listOf(msg("ありがとう! See you in Kyoto", false, "12:26", 6)),
+                people = listOf(aiko),
+            ),
+        )
+    }
+}
+
+/** Wednesday, 23 December 2026, 9:41: the moment every screenshot shows. */
+private const val SAMPLE_NOW = SampleDates.DEC_6_2026_NOON - SampleDates.DAY / 2 + 17 * SampleDates.DAY + (9 * 60 + 41) * 60_000L
+
+/** The moment [time] ("8:57") on the day [days] before [SAMPLE_NOW]. */
+private fun sampleTime(time: String, days: Int): Long {
+    val (hours, minutes) = time.split(':').map { it.toInt() }
+    return SAMPLE_NOW - SAMPLE_NOW % SampleDates.DAY - days * SampleDates.DAY + (hours * 60 + minutes) * 60_000L
+}

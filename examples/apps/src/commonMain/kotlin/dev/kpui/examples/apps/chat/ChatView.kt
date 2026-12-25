@@ -29,12 +29,18 @@ class ChatView(
     private val pages = PageView(model)
     private val start = StartView(model)
 
+    init {
+        model.follow()
+    }
+
     private var menuOpen by state(false)
 
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
     override fun render(): Element = surface(themes) {
+        // Asking the system for the session takes a moment at the start, too short for a sign.
+        if (!model.ready) return@surface
         if (!model.signedIn || model.keepingKey) {
             col(); child(start)
             return@surface
@@ -96,7 +102,7 @@ class ChatView(
         ChatTab.You -> AppIcons.Contacts
     }
 
-    private fun Div.chatsPage(selected: Int?) {
+    private fun Div.chatsPage(selected: String?) {
         val forwarding = model.forwarding
         if (forwarding != null) onBack { model.cancelForwarding() }
         topBar("Chats") {
@@ -105,7 +111,7 @@ class ChatView(
             val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
             more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("Mark all as read", enabled = model.chats.any { it.unread > 0 }) { model.markAllRead() }
-                item("Bring old chats along") { model.open(ChatPage.Import) }
+                if (model.bringsChats) item("Bring old chats along") { model.open(ChatPage.Import) }
             }
         }
         div {
@@ -182,7 +188,7 @@ class ChatView(
                 if (chat.muted) icon(ChatIcons.BellOff) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 spacer()
                 chat.last?.let { last ->
-                    text(last.time) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
+                    text(model.dates.listTime(last.at)) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
                 }
             }
             div {
@@ -228,10 +234,16 @@ class ChatView(
     }
 }
 
-/** One tick when sent, two once read, in green. */
+/** A clock while it is on its way, one tick when sent, two once read, in green, and a red mark if it did not get through. */
 internal fun ParentElement.ticks(message: Message, sent: Color, read: Color = theme.palette.accent) {
-    icon(if (message.read) AppIcons.DoubleCheck else AppIcons.Check) {
-        size(16.px); stroke(1.8f); flexNone()
-        color(if (message.read) read else sent)
+    val sign = when (message.state) {
+        MessageState.Sending -> AppIcons.Clock
+        MessageState.Sent -> AppIcons.Check
+        MessageState.Read -> AppIcons.DoubleCheck
+        MessageState.Failed -> ChatIcons.NotSent
+    }
+    icon(sign) {
+        size(if (message.state == MessageState.Sending) 13.px else 16.px); stroke(1.8f); flexNone()
+        color(if (message.read) read else if (message.state == MessageState.Failed) theme.palette.danger else sent)
     }
 }

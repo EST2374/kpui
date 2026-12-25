@@ -3,12 +3,22 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.Chat
+import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatFilter
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatProblem
+import dev.kpui.examples.apps.chat.ChatServer
+import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.Message
+import dev.kpui.examples.apps.chat.MessageState
+import dev.kpui.examples.apps.chat.NoAccount
+import dev.kpui.examples.apps.chat.dayLabel
+import dev.kpui.examples.apps.chat.listTime
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -43,19 +53,19 @@ class ChatTest {
         HeadlessWindow(width, height, clock = VirtualClock()) { view() }.also { host = it; it.renderPng() }
 
     /** A phone with the chat [id] open. */
-    private fun openChat(id: Int): HeadlessWindow {
+    private fun openChat(id: String): HeadlessWindow {
         val window = open()
         model.select(id)
         window.renderPng()
         return window
     }
 
-    private fun chat(id: Int): Chat = model.chats.first { it.id == id }
+    private fun chat(id: String): Chat = model.chats.first { it.id == id }
 
-    private fun message(chatId: Int, id: Int): Message = chat(chatId).messages.first { it.id == id }
+    private fun message(chatId: String, id: String): Message = chat(chatId).messages.first { it.id == id }
 
     /** Right-clicks the bubble of message [id], which opens its menu as a long press does. */
-    private fun HeadlessWindow.menuOn(id: Int) {
+    private fun HeadlessWindow.menuOn(id: String) {
         val at = find { it.key == id && it.isVisible }.first().center
         window.mouseDown(at.x, at.y, MouseButton.Right)
         window.mouseUp(at.x, at.y, MouseButton.Right)
@@ -68,8 +78,8 @@ class ChatTest {
 
     @Test
     fun aLongPressOnABubbleOpensItsMenu() {
-        val window = openChat(1)
-        window.drag(9, 0f, 0f, holdMillis = 700)
+        val window = openChat("1")
+        window.drag("9", 0f, 0f, holdMillis = 700)
         window.renderPng()
         assertTrue(window.shows("Reply"))
         assertFalse(window.shows("Delete for everyone"), "nobody deletes what somebody else wrote")
@@ -79,10 +89,10 @@ class ChatTest {
     @Test
     fun theMenuStaysInTheWindowWhereverTheBubbleIs() {
         val window = open(390, 480)
-        model.select(1)
+        model.select("1")
         window.renderPng()
         // The newest message is right above the composer: there is no room for the menu below it.
-        window.menuOn(9)
+        window.menuOn("9")
         for (key in listOf("reply", "copy", "forward")) {
             val entry = window.boundsOf(key)
             assertTrue(entry.y >= 0f && entry.y + entry.height <= 480f, "$key at $entry")
@@ -94,15 +104,15 @@ class ChatTest {
 
     @Test
     fun aReplyQuotesWhatItAnswers() {
-        val window = openChat(1)
-        window.menuOn(9)
+        val window = openChat("1")
+        window.menuOn("9")
         window.click("reply")
         assertTrue(window.shows("Reply to Maya"))
         // The composer has the focus, so the user just writes.
         window.window.textInput("Yes, at ten")
         window.click("send")
-        val sent = chat(1).messages.last()
-        assertEquals("Yes, at ten" to 9, sent.text to sent.replyTo)
+        val sent = chat("1").messages.last()
+        assertEquals("Yes, at ten" to "9", sent.text to sent.replyTo)
         assertFalse(window.shows("Reply to Maya"))
         assertNull(model.replyingTo)
     }
@@ -110,93 +120,93 @@ class ChatTest {
     @Test
     fun aTapOnAQuoteLeadsToItsMessage() {
         val window = open(390, 480)
-        model.select(1)
-        model.replyTo(1)
-        model.setDraft(1, "We are")
+        model.select("1")
+        model.replyTo("1")
+        model.setDraft("1", "We are")
         window.renderPng()
         window.click("send")
         window.renderPng()
-        assertFalse(window.shows("Are we still on for Saturday?") && window.find { it.key == 1 && it.isVisible }.isNotEmpty(), "the first message is far above")
+        assertFalse(window.shows("Are we still on for Saturday?") && window.find { it.key == "1" && it.isVisible }.isNotEmpty(), "the first message is far above")
         val quote = window.find { it.key == "quote" && it.isVisible }.last()
         window.click(quote)
         window.renderPng()
-        assertTrue(window.find { it.key == 1 && it.isVisible }.isNotEmpty(), "the quoted message is on the screen")
+        assertTrue(window.find { it.key == "1" && it.isVisible }.isNotEmpty(), "the quoted message is on the screen")
     }
 
     @Test
     fun editingChangesTheMessageAndGivesTheDraftBack() {
-        val window = openChat(1)
-        model.setDraft(1, "half a thought")
+        val window = openChat("1")
+        model.setDraft("1", "half a thought")
         window.renderPng()
-        window.menuOn(6)
+        window.menuOn("6")
         window.click("edit")
         assertTrue(window.shows("Edit message"))
         window.window.keyDown(Keys.End, Modifiers(control = true))
         window.window.textInput(" Or longer.")
         window.click("send")
-        val edited = message(1, 6)
+        val edited = message("1", "6")
         assertTrue(edited.edited)
         assertTrue(edited.text.endsWith("length. Or longer."), edited.text)
         assertTrue(window.shows("Edited 9:12"))
-        assertEquals("half a thought", model.draft(1))
-        assertEquals(9, chat(1).messages.size, "nothing was sent")
+        assertEquals("half a thought", model.draft("1"))
+        assertEquals(9, chat("1").messages.size, "nothing was sent")
     }
 
     @Test
     fun escapeLeavesAnEditedMessageAsItWas() {
-        val window = openChat(1)
-        val before = message(1, 6)
-        window.menuOn(6)
+        val window = openChat("1")
+        val before = message("1", "6")
+        window.menuOn("6")
         window.click("edit")
         window.window.textInput("nonsense")
         window.window.keyDown(Keys.Escape)
         window.renderPng()
-        assertEquals(before, message(1, 6))
-        assertEquals("", model.draft(1))
+        assertEquals(before, message("1", "6"))
+        assertEquals("", model.draft("1"))
         assertFalse(window.shows("Edit message"))
     }
 
     @Test
     fun aDeletedMessageLeavesItsPlace() {
-        val window = openChat(1)
-        window.menuOn(6)
+        val window = openChat("1")
+        window.menuOn("6")
         window.click("delete")
         window.renderPng()
         assertTrue(window.shows("You deleted this message"))
         assertFalse(window.shows("lake loop"))
         // On one line: the note is as wide as it needs.
-        assertTrue(window.boundsOf(9).y > 0f)
+        assertTrue(window.boundsOf("9").y > 0f)
         assertEquals(1, window.find { it.text?.startsWith("You deleted this message") == true }.size)
-        model.delete(1, 9)
-        assertFalse(message(1, 9).deleted, "somebody else's stays")
+        model.delete("1", "9")
+        assertFalse(message("1", "9").deleted, "somebody else's stays")
     }
 
     @Test
     fun reactionsAreOneForEachPerson() {
-        openChat(1)
-        assertEquals(1, message(1, 7).reactions.single().count)
-        model.react(1, 7, "👍")
-        assertEquals(listOf("👍"), message(1, 7).reactions.map { it.emoji }, "the heart was the user's own")
-        model.react(1, 7, "👍")
-        assertEquals(emptyList(), message(1, 7).reactions)
+        openChat("1")
+        assertEquals(1, message("1", "7").reactions.single().count)
+        model.react("1", "7", "👍")
+        assertEquals(listOf("👍"), message("1", "7").reactions.map { it.emoji }, "the heart was the user's own")
+        model.react("1", "7", "👍")
+        assertEquals(emptyList(), message("1", "7").reactions)
     }
 
     @Test
     fun anEmojiOfTheMenuLandsUnderTheBubble() {
-        val window = openChat(1)
-        window.menuOn(9)
+        val window = openChat("1")
+        window.menuOn("9")
         window.click("emoji-😂")
         window.renderPng()
-        assertEquals("😂", message(1, 9).reactions.single().emoji)
+        assertEquals("😂", message("1", "9").reactions.single().emoji)
         // A tap on it takes it back.
         window.click("reaction-😂")
-        assertEquals(emptyList(), message(1, 9).reactions)
+        assertEquals(emptyList(), message("1", "9").reactions)
     }
 
     @Test
     fun copyPutsTheWordsOnTheClipboard() {
-        val window = openChat(1)
-        window.menuOn(9)
+        val window = openChat("1")
+        window.menuOn("9")
         window.click("copy")
         assertEquals("Lake loop it is. Meet at the parking lot?", window.clipboardText)
         assertTrue(window.shows("Copied"))
@@ -207,15 +217,15 @@ class ChatTest {
 
     @Test
     fun forwardingAsksForTheChat() {
-        val window = openChat(1)
-        window.menuOn(9)
+        val window = openChat("1")
+        window.menuOn("9")
         window.click("forward")
         window.renderPng()
         assertTrue(window.shows("Forward to…"))
         window.clickText("Jonas Weber")
         window.renderPng()
-        assertEquals(3, model.selectedId)
-        val sent = chat(3).messages.last()
+        assertEquals("3", model.selectedId)
+        val sent = chat("3").messages.last()
         assertEquals("Lake loop it is. Meet at the parking lot?" to true, sent.text to sent.forwarded)
         assertTrue(window.shows("Forwarded"))
     }
@@ -231,27 +241,27 @@ class ChatTest {
         window.window.textInput("one")
         window.window.keyDown(Keys.Enter, Modifiers(shift = true))
         window.window.textInput("two")
-        assertEquals("one\ntwo", model.draft(1))
+        assertEquals("one\ntwo", model.draft("1"))
         window.window.keyDown(Keys.Enter)
-        assertEquals("one\ntwo", chat(1).messages.last().text)
+        assertEquals("one\ntwo", chat("1").messages.last().text)
         window.resize(390, 800)
         window.renderPng()
         window.clickText("Message")
         window.window.textInput("three")
         window.window.keyDown(Keys.Enter)
-        assertEquals("three\n", model.draft(1))
+        assertEquals("three\n", model.draft("1"))
     }
 
     @Test
     fun aVoiceMessageIsRecordedSentAndPlayed() {
-        val window = openChat(1)
+        val window = openChat("1")
         window.click("record")
         window.advance(3_000)
         window.renderPng()
         assertTrue(window.shows("0:03"))
         window.click("send-recording")
         window.renderPng()
-        val sent = chat(1).messages.last()
+        val sent = chat("1").messages.last()
         assertEquals(3, sent.voice)
         assertFalse(model.recording)
 
@@ -264,27 +274,27 @@ class ChatTest {
 
     @Test
     fun aThrownAwayRecordingSendsNothing() {
-        val window = openChat(1)
+        val window = openChat("1")
         window.click("record")
         window.advance(2_000)
         window.click("cancel-recording")
         window.renderPng()
-        assertEquals(9, chat(1).messages.size)
+        assertEquals(9, chat("1").messages.size)
         assertTrue(window.shows("Message"), "the composer is back")
     }
 
     @Test
     fun aPictureTakesTheDraftAsItsCaption() {
-        val window = openChat(1)
+        val window = openChat("1")
         window.clickText("Message")
         window.window.textInput("Look")
         window.click("attach")
         window.renderPng()
         window.click("picture-Dunes")
-        val sent = chat(1).messages.last()
+        val sent = chat("1").messages.last()
         assertEquals("Look", sent.text)
         assertEquals("Dunes", sent.picture?.name)
-        assertEquals("", model.draft(1))
+        assertEquals("", model.draft("1"))
         // Tapped, it shows large.
         window.renderPng()
         window.click(window.find { it.key == "picture" && it.isVisible }.last())
@@ -296,7 +306,7 @@ class ChatTest {
 
     @Test
     fun aPollNeedsAQuestionAndTwoAnswers() {
-        val window = openChat(2)
+        val window = openChat("2")
         window.click("attach")
         window.renderPng()
         window.click("new-poll")
@@ -305,31 +315,31 @@ class ChatTest {
         window.click("poll-answer-0")
         window.window.textInput("Tom")
         window.click("poll-send")
-        assertNull(chat(2).messages.last().poll, "one answer is no choice")
+        assertNull(chat("2").messages.last().poll, "one answer is no choice")
         window.click("poll-answer-1")
         window.window.textInput("Maya")
         window.click("poll-send")
         window.renderPng()
-        val poll = chat(2).messages.last().poll!!
+        val poll = chat("2").messages.last().poll!!
         assertEquals("Who drives?" to listOf("Tom", "Maya"), poll.question to poll.options.map { it.text })
         assertTrue(window.shows("Who drives?"))
     }
 
     @Test
     fun aVoteMovesFromOneAnswerToTheOther() {
-        openChat(2)
-        val id = chat(2).messages.first { it.poll != null }.id
-        fun votes() = message(2, id).poll!!.options.map { it.votes }
+        openChat("2")
+        val id = chat("2").messages.first { it.poll != null }.id
+        fun votes() = message("2", id).poll!!.options.map { it.votes }
         assertEquals(listOf(3, 1), votes())
-        model.vote(2, id, 1)
+        model.vote("2", id, 1)
         assertEquals(listOf(2, 2), votes())
-        model.vote(2, id, 1)
+        model.vote("2", id, 1)
         assertEquals(listOf(2, 1), votes(), "a second tap takes the vote back")
     }
 
     @Test
     fun theSearchInAChatWalksThroughItsHits() {
-        val window = openChat(1)
+        val window = openChat("1")
         window.click("search-chat")
         window.renderPng()
         window.window.textInput("lake")
@@ -341,7 +351,137 @@ class ChatTest {
         window.window.keyDown(Keys.Escape)
         window.renderPng()
         assertFalse(window.shows("2 of 2"))
-        assertEquals(1, model.selectedId, "Escape closed the search, not the chat")
+        assertEquals("1", model.selectedId, "Escape closed the search, not the chat")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the server says
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aMessageThatDidNotGetThroughIsSentAgain() {
+        val server = FakeChatBackend().apply { offline = true }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        model.setDraft("1", "On my way")
+        window.renderPng()
+        window.click("send")
+        fun sent() = model.chats.first { it.id == "1" }.messages.single { it.text == "On my way" }
+        assertEquals(MessageState.Sending, sent().state)
+        window.advance(5_000)
+        window.renderPng()
+        assertEquals(MessageState.Failed, sent().state)
+        assertTrue(window.shows("Not sent."))
+        assertEquals("On my way", model.chats.first().messages.last().text, "nobody answers what they don't have")
+
+        // Still without a way out, then with one.
+        window.clickText("Try again")
+        window.advance(1_000)
+        assertEquals(MessageState.Failed, sent().state)
+        server.offline = false
+        window.renderPng()
+        window.clickText("Try again")
+        window.renderPng()
+        assertFalse(window.shows("Not sent."))
+        window.advance(500)
+        assertEquals(MessageState.Sent, sent().state)
+        window.advance(600)
+        assertEquals(MessageState.Read, sent().state)
+        window.advance(3_000)
+        assertFalse(model.chats.first().messages.last().mine, "the answer")
+    }
+
+    @Test
+    fun theMenuOnAnUnsentMessageDropsItOrTriesAgain() {
+        val server = FakeChatBackend().apply { offline = true }
+        val model = ChatModel(server)
+        val window = open { ChatView(model) }
+        model.select("1")
+        model.setDraft("1", "Never mind")
+        window.renderPng()
+        window.click("send")
+        window.advance(1_000)
+        window.renderPng()
+        window.menuOn(model.chats.first().messages.last().id)
+        assertTrue(window.find { it.key == "again" }.isNotEmpty())
+        assertFalse(window.shows("Reply"), "nobody else has it yet")
+        assertTrue(window.find { it.key == "all-emoji" }.isEmpty())
+        window.click("delete")
+        window.renderPng()
+        assertEquals(9, model.chats.first().messages.size)
+        assertFalse(window.shows("You deleted this message"), "it leaves no trace")
+    }
+
+    @Test
+    fun whatComesIntoAClosedChatCountsAndIsMarkedInIt() {
+        val window = open()
+        model.select("3")
+        model.setDraft("3", "Done")
+        window.renderPng()
+        window.click("send")
+        window.click("back")
+        window.advance(4_000)
+        window.renderPng()
+        assertEquals(1, chat("3").unread)
+        assertEquals("chat-3", window.find { (it.key as? String)?.startsWith("chat-") == true && it.isVisible }.minBy { it.bounds.y }.key)
+        window.clickText("Jonas Weber")
+        window.renderPng()
+        assertTrue(window.shows("1 new message"))
+        assertEquals(0, chat("3").unread)
+    }
+
+    @Test
+    fun whatComesIntoTheOpenChatIsRead() {
+        val window = openChat("1")
+        model.setDraft("1", "Hello")
+        window.renderPng()
+        window.click("send")
+        window.advance(4_000)
+        assertFalse(chat("1").messages.last().mine)
+        assertEquals(0, chat("1").unread)
+    }
+
+    @Test
+    fun othersLearnThatTheUserWritesOnlyIfTheUserWantsIt() {
+        val server = FakeChatBackend()
+        val model = ChatModel(server)
+        open { ChatView(model) }
+        model.select("1")
+        model.setDraft("1", "Hel")
+        assertNull(server.userTypesIn, "off until it is turned on")
+        model.showsTyping = true
+        model.setDraft("1", "Hell")
+        assertEquals("1", server.userTypesIn)
+        model.setDraft("1", "")
+        assertNull(server.userTypesIn)
+        model.setDraft("1", "Hello")
+        model.send("1")
+        assertNull(server.userTypesIn)
+        model.setDraft("1", "Bye")
+        model.closeChat()
+        assertNull(server.userTypesIn)
+    }
+
+    @Test
+    fun whatTheServerRefusesIsSaid() {
+        val refusing = object : ChatBackend by FakeChatBackend() {
+            override suspend fun leave(chatId: String) = throw ChatProblem("The server can't be reached")
+        }
+        val model = ChatModel(refusing)
+        val window = open { ChatView(model) }
+        model.remove("2")
+        window.renderPng()
+        assertTrue(window.shows("The server can't be reached"))
+        assertEquals(8, model.chats.size, "the chat stays")
+    }
+
+    @Test
+    fun olderDaysAreNamedByTheirWeekdayOrDate() {
+        val dates = model.dates
+        fun ago(days: Int) = dates.now() - days * SampleDates.DAY
+        assertEquals(listOf("Today", "Yesterday", "Monday", "Thursday", "Wednesday, 16 December"), listOf(0, 1, 2, 6, 7).map { dates.dayLabel(ago(it)) })
+        assertEquals(listOf("9:41", "Yesterday", "Mon", "Thu", "16 Dec"), listOf(0, 1, 2, 6, 7).map { dates.listTime(ago(it)) })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -350,11 +490,11 @@ class ChatTest {
 
     @Test
     fun whatIsNewIsMarkedWhereItBegins() {
-        val window = openChat(2)
+        val window = openChat("2")
         assertTrue(window.shows("3 new messages"))
-        assertEquals("Found it", message(2, model.newSince!!.first).text)
+        assertEquals("Found it", message("2", model.newSince!!.first).text)
         window.click("back")
-        model.select(2)
+        model.select("2")
         window.renderPng()
         assertFalse(window.shows("new messages"), "read once, nothing is new")
     }
@@ -363,9 +503,9 @@ class ChatTest {
     fun theFiltersShowUnreadChatsAndGroups() {
         val window = open()
         window.click("filter-Unread")
-        assertEquals(listOf(2, 4, 6), model.visibleChats.map { it.id })
+        assertEquals(listOf("2", "4", "6"), model.visibleChats.map { it.id })
         window.click("filter-Groups")
-        assertEquals(listOf(2, 6), model.visibleChats.map { it.id })
+        assertEquals(listOf("2", "6"), model.visibleChats.map { it.id })
         window.renderPng()
         assertFalse(window.shows("Nora Haddad"), "an invite is no group")
         model.filter = ChatFilter.All
@@ -408,7 +548,7 @@ class ChatTest {
         window.clickText("People")
         window.renderPng()
         window.clickText("Jonas Weber")
-        assertEquals(3, model.selectedId)
+        assertEquals("3", model.selectedId)
         model.write(model.peopleHere("tom").single())
         assertEquals("Tom Keller" to 9, model.selected!!.name to model.chats.size)
         window.renderPng()
@@ -434,7 +574,7 @@ class ChatTest {
 
     @Test
     fun comparingEmojiChecksAPerson() {
-        val window = openChat(3)
+        val window = openChat("3")
         window.click("about-chat")
         window.renderPng()
         window.click("private")
@@ -446,7 +586,7 @@ class ChatTest {
 
     @Test
     fun leavingAGroupAsksFirst() {
-        val window = openChat(2)
+        val window = openChat("2")
         model.open(ChatPage.Info)
         window.renderPng()
         window.window.scroll(195f, 600f, 0f, 2_000f)
@@ -455,18 +595,18 @@ class ChatTest {
         window.renderPng()
         window.click("confirm-no")
         window.renderPng()
-        assertEquals(2, model.selectedId)
+        assertEquals("2", model.selectedId)
         window.click("leave")
         window.renderPng()
         window.click("confirm-yes")
         window.renderPng()
-        assertTrue(model.chats.none { it.id == 2 })
+        assertTrue(model.chats.none { it.id == "2" })
         assertTrue(window.shows("You left Weekend Crew"))
     }
 
     @Test
     fun theFirstStartEndsWithTheKeyKept() {
-        val fresh = ChatModel(signedIn = false)
+        val fresh = ChatModel(FakeChatBackend(signedIn = false))
         val window = open { ChatView(fresh) }
         assertTrue(window.shows("Write to the people"))
         window.click("sign-in")
@@ -478,6 +618,105 @@ class ChatTest {
         window.renderPng()
         assertFalse(fresh.keepingKey)
         assertTrue(window.shows("Chats"))
+    }
+
+    /** A server that lets nobody in before [open], and that this device has no account for. */
+    private class Door(private val inside: FakeChatBackend = FakeChatBackend(signedIn = false)) : ChatBackend by inside {
+        var open = false
+        var hasAccount = false
+        var back: (() -> Unit)? = null
+        var signedIn: (() -> Unit)? = null
+
+        override suspend fun signIn() = if (hasAccount) inside.signIn() else throw NoAccount()
+
+        override fun accountView(onBack: () -> Unit, onSignedIn: () -> Unit): View {
+            back = onBack
+            signedIn = onSignedIn
+            return AccountPage()
+        }
+
+        override suspend fun findServer(name: String): ChatServer =
+            if (open) ChatServer(name, "https://$name", password = true, browser = false) else throw ChatProblem("The server can't be reached")
+
+        override suspend fun signIn(server: ChatServer, username: String, password: String) =
+            if (password == "right") inside.signIn(server, username, password) else throw ChatProblem("The name or the password is wrong.")
+    }
+
+    private class AccountPage : View() {
+        override fun render(): Element = div { text("The account's page") }
+    }
+
+    @Test
+    fun anotherServerIsNamedAndAsksForAPassword() {
+        val door = Door()
+        val fresh = ChatModel(door)
+        val window = open { ChatView(fresh) }
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        assertTrue(window.shows("The server can't be reached"))
+        door.open = true
+        window.click("start-answer")
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        assertFalse(window.shows("can't be reached"))
+        assertTrue(window.shows("Sign in to chat.example"))
+        window.click("start-name")
+        window.window.textInput("anna")
+        window.click("start-password")
+        window.window.textInput("wrong")
+        window.click("start-go")
+        window.renderPng()
+        assertTrue(window.shows("The name or the password is wrong."))
+        // Giving up forgets the server and what went wrong there.
+        window.click("start-cancel")
+        window.renderPng()
+        assertNull(fresh.entryServer)
+        assertNull(fresh.entryProblem)
+        assertFalse(fresh.signedIn)
+    }
+
+    @Test
+    fun aDeviceWithoutAnAccountGetsOneFirst() {
+        val door = Door()
+        val fresh = ChatModel(door)
+        val window = open { ChatView(fresh) }
+        window.click("sign-in")
+        window.renderPng()
+        assertTrue(window.shows("The account's page"))
+        door.back!!()
+        window.renderPng()
+        assertTrue(window.shows("Write to the people"))
+        // An invite is for the account as well.
+        window.click("have-invite")
+        window.renderPng()
+        assertTrue(window.shows("The account's page"))
+        door.hasAccount = true
+        door.signedIn!!()
+        window.renderPng()
+        assertTrue(fresh.signedIn, "nobody has to press the button again")
+        assertFalse(window.shows("The account's page"))
+    }
+
+    @Test
+    fun theStartWaitsForTheSessionAndSaysWhyThereIsNone() {
+        val now = MutableStateFlow(ChatState(ready = false))
+        val server = object : ChatBackend by FakeChatBackend() {
+            override val state = now
+        }
+        val window = open { ChatView(ChatModel(server)) }
+        assertFalse(window.shows("Write to the people"), "somebody may be signed in")
+        now.value = ChatState(signedOutBecause = "example.org signed this device out.")
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("example.org signed this device out."))
+        now.value = ChatState(signedIn = true, server = "example.org")
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("No chats"))
     }
 
     @Test

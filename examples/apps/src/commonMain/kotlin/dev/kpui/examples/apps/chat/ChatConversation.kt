@@ -18,22 +18,22 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private var moreOpen by state(false)
     private var emojiOpen by state(false)
     private var attachOpen by state(false)
-    private var pollFor by state<Int?>(null)
+    private var pollFor by state<String?>(null)
 
     // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
-    private var menuOn by state<Pair<Int, Rect>?>(null)
+    private var menuOn by state<Pair<String, Rect>?>(null)
     private var allEmoji by state(false)
 
     // The picture shown large.
     private var viewing by state<Message?>(null)
 
     // The search in this conversation: the chat it is in, its words, and the hit it stands on.
-    private var searching by state<Int?>(null)
+    private var searching by state<String?>(null)
     private var words by state("")
     private var hit by state(0)
 
     // The message a jump led to, ringed for a moment.
-    private var found by state<Int?>(null)
+    private var found by state<String?>(null)
     private var finding: Job? = null
 
     override fun render(): Element {
@@ -128,7 +128,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     /** Scrolls to a message and rings it for a moment. */
-    private fun jump(id: Int, window: Window) {
+    private fun jump(id: String, window: Window) {
         val list = window.find { (it.key as? String)?.startsWith("messages-") == true }.firstOrNull() ?: return
         val bubble = window.find { it.key == id }.firstOrNull() ?: return
         messages.scrollToY(messages.scrollY + bubble.bounds.y - list.bounds.y - list.bounds.height / 3f)
@@ -171,12 +171,12 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 for ((index, message) in chat.messages.withIndex()) {
                     val before = chat.messages.getOrNull(index - 1)
                     val after = chat.messages.getOrNull(index + 1)
-                    val newDay = before?.day != message.day
+                    val newDay = before == null || !before.sameDayAs(message)
                     val marked = new?.first == message.id
-                    if (newDay) dayLabel(message.day)
+                    if (newDay) dayLabel(model.dates.dayLabel(message.at))
                     if (marked) newMessages(new.second)
                     val first = newDay || marked || !before.sameSideAs(message)
-                    val last = after == null || after.day != message.day || after.id == new?.first || !message.sameSideAs(after)
+                    val last = after == null || !after.sameDayAs(message) || after.id == new?.first || !message.sameSideAs(after)
                     messageRow(chat, message, first, last, actions)
                 }
             }
@@ -185,6 +185,8 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     /** Whether this message and [other] come from the same person. */
     private fun Message.sameSideAs(other: Message): Boolean = mine == other.mine && sender == other.sender
+
+    private fun Message.sameDayAs(other: Message): Boolean = model.dates.day(at) == model.dates.day(other.at)
 
     private fun ParentElement.dayLabel(day: String) = div {
         row(); center(); py(8.px); flexNone()
@@ -212,6 +214,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
             bubble(model, chat, message, first, actions).maxW(Fraction(1f))
             if (message.reactions.isNotEmpty()) reactions(model, chat, message)
+            if (message.state == MessageState.Failed) notSent(model, chat, message)
         }
     }
 
@@ -391,7 +394,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     /** Sends the draft and shows it, even when the conversation was scrolled up. */
-    private fun send(chatId: Int) {
+    private fun send(chatId: String) {
         val changes = model.editing != null
         model.send(chatId)
         if (!changes) messages.scrollToBottom()
@@ -430,7 +433,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             div {
                 absolute(); top(y.px); col(); gap(GAP.px)
                 if (message.mine) { right((left + width - bounds.right).px); itemsEnd() } else { left((bounds.x - left).px); itemsStart() }
-                div {
+                if (!message.isOut) div { h(EMOJI_BAR.px); flexNone() } else div {
                     row(); itemsCenter(); h(EMOJI_BAR.px); px(6.px); flexNone(); control(18f); bg(palette.surface)
                     onClick { }
                     val mine = message.reactions.firstOrNull { it.mine }?.emoji
@@ -454,10 +457,14 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private class Entry(val key: String, val label: String, val icon: String, val danger: Boolean = false, val run: (Window) -> Unit)
 
     private fun entries(chat: Chat, message: Message): List<Entry> = buildList {
-        add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
+        // What the others don't have yet, nobody can answer or change; it can be sent again or dropped.
+        val failed = message.state == MessageState.Failed
+        if (failed) add(Entry("again", "Try again", AppIcons.Send) { model.retry(chat.id, message.id) })
+        if (message.isOut) add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
         if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
         add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
-        if (message.mine) {
+        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        else if (message.mine && message.isOut) {
             if (message.text.isNotEmpty() && message.picture == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
             add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
         }

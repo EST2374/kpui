@@ -15,6 +15,10 @@ dokka = "2.3.0"
 # The camera example's QR codes (APPS-ROADMAP W6): a decoder in plain Java, no Google services.
 zxing = "3.5.3"
 shizuku = "13.1.5"
+# Matrix for the messenger (MESSENGER-ROADMAP C2): Apache 2.0 and in common Kotlin, so the
+# browser can follow. It brings Ktor, whose engine has to be of the version it was built with.
+trixnity = "5.13.0"
+ktor = "3.5.2"
 android-compileSdk = "37"
 android-minSdk = "24"
 
@@ -30,6 +34,9 @@ shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+trixnity-api = { module = "de.connect2x.trixnity:trixnity-clientserverapi-client", version.ref = "trixnity" }
+ktor-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

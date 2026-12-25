@@ -315,3 +315,19 @@ object Iso {
         return c.timeInMillis + fraction - offset
     }
 }
+
+/** Where a server's chat server (a Matrix homeserver) is, and how one signs in there with an account of the server. */
+data class ChatConfig(
+    /** The address of its API, without a path. */
+    val homeserver: String,
+    /** The part of the names there after the colon: `example.org` in `@anna:example.org`. */
+    val serverName: String,
+    /** The name it knows kpui's server by, as a way to sign in. */
+    val identityProvider: String,
+    /** The address the last step of a sign-in leads to. Nothing is there: the app reads the token out of it. */
+    val redirectUrl: String,
+) {
+    internal companion object {
+        fun of(m: Map<String, Any?>) = ChatConfig(m.need("homeserver"), m.need("server_name"), m.need("identity_provider"), m.need("redirect_url"))
+    }
+}

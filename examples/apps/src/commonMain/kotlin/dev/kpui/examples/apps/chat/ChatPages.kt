@@ -22,16 +22,17 @@ internal class PeopleView(private val model: ChatModel) : View() {
         }
         div {
             id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
-            if (query.isBlank()) {
+            val writes = model.peopleHere("").isNotEmpty()
+            if (query.isBlank() && (writes || model.inviteLink.isNotEmpty())) {
                 div {
                     row(); gap(8.px); px(12.px); flexNone()
-                    tile("New group", ChatIcons.People, "new-group") {
+                    if (writes) tile("New group", ChatIcons.People, "new-group") {
                         groupName = ""
                         members = emptySet()
                         grouping = true
                     }
-                    tile("Invite link", AppIcons.Copy, "invite-link") {
-                        it.window.clipboardText = INVITE_LINK
+                    if (model.inviteLink.isNotEmpty()) tile("Invite link", AppIcons.Copy, "invite-link") {
+                        it.window.clipboardText = model.inviteLink
                         model.say("Link copied. It works once, for seven days.")
                     }
                 }
@@ -57,7 +58,8 @@ internal class PeopleView(private val model: ChatModel) : View() {
             if (here.isEmpty() && contacts.isEmpty()) {
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
-                    text("Nobody by that name. Whoever isn't here yet can come with an invite link.") {
+                    val whoElse = if (model.inviteLink.isEmpty()) "" else " Whoever isn't here yet can come with an invite link."
+                    text((if (query.isBlank()) "Nobody here yet." else "Nobody by that name.") + whoElse) {
                         size(14.px); color(theme.palette.textMuted); textCenter()
                     }
                 }
@@ -114,11 +116,6 @@ internal class PeopleView(private val model: ChatModel) : View() {
             }
         }
     }
-
-    private companion object {
-        // Nothing answers there: example is a domain kept for samples.
-        const val INVITE_LINK = "https://chat.example/i/7f3k-2qpd"
-    }
 }
 
 /** Someone with a second line under the name; [block] adds what stands at the end, or a click. */
@@ -159,13 +156,13 @@ internal class YouView(private val model: ChatModel) : View() {
             }
             section("Safety")
             sheetOfRows {
-                settingRow(ChatIcons.Key, "Recovery key", "Opens old messages on a new device", "recovery", onClick = { model.open(ChatPage.Recovery) }) { forth() }
+                if (model.recoveryKey.isNotEmpty()) settingRow(ChatIcons.Key, "Recovery key", "Opens old messages on a new device", "recovery", onClick = { model.open(ChatPage.Recovery) }) { forth() }
                 val others = model.devices.size
                 settingRow(
                     ChatIcons.Phone, "Devices", if (others == 0) "Only this one" else if (others == 1) "This one and one more" else "This one and $others more",
                     "devices", onClick = { model.open(ChatPage.Devices) },
                 ) { forth() }
-                settingRow(ChatIcons.Server, "Server", "Yours, at home", "server", onClick = { model.open(ChatPage.Server) }) { forth() }
+                settingRow(ChatIcons.Server, "Server", model.server, "server", onClick = { model.open(ChatPage.Server) }) { forth() }
             }
             section("What others see")
             sheetOfRows {
@@ -174,7 +171,7 @@ internal class YouView(private val model: ChatModel) : View() {
             }
             section("Chats")
             sheetOfRows {
-                settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
+                if (model.bringsChats) settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
                 switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
             }
             div { h(12.px); flexNone() }
@@ -198,7 +195,7 @@ internal class YouView(private val model: ChatModel) : View() {
             }
         }
         confirm(
-            leaving, "Sign out here?", "This device forgets your chats. With your recovery key they come back when you sign in again.", "Sign out",
+            leaving, "Sign out here?", "This device forgets your chats." + if (model.recoveryKey.isEmpty()) "" else " With your recovery key they come back when you sign in again.", "Sign out",
             onClose = { leaving = false },
         ) { model.signOut() }
     }
@@ -363,9 +360,9 @@ internal class PageView(private val model: ChatModel) : View() {
         lead("Every device here can read your messages. Sign out what you no longer use.")
         sheetOfRows {
             settingRow(ChatIcons.Phone, "This device", "In use now", "this-device")
-            for ((name, line) in model.devices) {
-                settingRow(ChatIcons.Computer, name, line, "device-$name") {
-                    button("Sign out") { id("sign-out-$name"); h(44.px); onClick { model.signOutDevice(name) } }
+            for (device in model.devices) {
+                settingRow(ChatIcons.Computer, device.name, device.lastUsed, "device-${device.id}") {
+                    button("Sign out") { id("sign-out-${device.id}"); h(44.px); onClick { model.signOutDevice(device) } }
                 }
             }
         }
@@ -374,7 +371,7 @@ internal class PageView(private val model: ChatModel) : View() {
     private fun Div.server() {
         lead("Your messages go through this server and wait there until everyone has them. It can't read them.")
         sheetOfRows {
-            settingRow(ChatIcons.Server, "chat.example", "Runs at your home", "server-name")
+            settingRow(ChatIcons.Server, model.server, "You are ${model.me.address} there", "server-name")
             settingRow(AppIcons.Lock, "What it knows", "Who writes with whom, and when. Not what.", "server-knows")
         }
     }

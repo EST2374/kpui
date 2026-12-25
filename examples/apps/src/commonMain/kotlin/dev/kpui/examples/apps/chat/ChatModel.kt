@@ -1,25 +1,80 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Dates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /**
- * The chats and everything that happens in them: selecting, drafts, sending, answering, voice
- * messages, polls, and the replies that come back; and around them the people, the settings
- * and the first start. Made-up data throughout: what is behind it one day is C1 to C7 of
- * docs/MESSENGER-ROADMAP.md.
- *
- * The other side takes its time: after a message is sent, a coroutine of the model waits with
- * `delay` before they read it, type and answer. That is real time in the app; tests and
- * screenshots run the model on a [dev.kpui.VirtualClock], which moves only when they say so.
+ * What the messenger's screens show and do. The chats, the people and the account are the
+ * [backend]'s; kept here is what belongs to the screen: which chat is open, what is typed and
+ * not sent, the search, the voice message that plays.
  */
-class ChatModel(signedIn: Boolean = true) : Entity() {
-    var chats by state(sampleChats())
-        private set
+class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
+    /** What [backend] held last. */
+    private var held by state(backend.state.value)
+
+    /** The clock and the calendar the messages' times are shown in. */
+    val dates: Dates get() = backend.dates
+
+    val chats: List<Chat> get() = held.chats
+
+    private var following: Job? = null
+
+    /**
+     * Shows from now on what comes in by itself. The view calls it when it is made: by then the
+     * window has set the clock its coroutines run on.
+     */
+    fun follow() {
+        if (following != null) return
+        following = launch { backend.state.collect { take() } }
+    }
+
+    private fun take() {
+        held = backend.state.value
+        // What comes into the open chat is read there.
+        val open = selected ?: return
+        if (open.unread > 0) {
+            backend.markRead(open.id, tellOthers = readTicks)
+            held = backend.state.value
+        }
+    }
+
+    // Of the commands. It is not the entity's scope, because they start in the caller's place.
+    private var commands: CoroutineScope? = null
+
+    /**
+     * Has the backend do something, and says so if it could not. It begins at once and not in
+     * the next turn of the event loop, so what the backend changes right away is in the same frame.
+     */
+    private fun ask(command: suspend () -> Unit) {
+        commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                command()
+            } catch (problem: ChatProblem) {
+                say(problem.message)
+            }
+            take()
+        }
+    }
+
+    private fun commandScope(): CoroutineScope =
+        commands ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { commands = it }
+
+    override fun release() {
+        super.release()
+        commands?.cancel()
+        backend.close()
+    }
 
     /** The open conversation; `null` shows the list alone on a phone. */
-    var selectedId by state<Int?>(null)
+    var selectedId by state<String?>(null)
         private set
 
     var search by state("")
@@ -28,14 +83,8 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     var filter by state(ChatFilter.All)
 
     /** What is typed but not sent, per chat. */
-    var drafts by state(emptyMap<Int, String>())
+    var drafts by state(emptyMap<String, String>())
         private set
-
-    // Not state: no view shows the clock, only the messages that took their time from it.
-    private var minutes = 0
-    private var minuteTicker: Job? = null
-    private var nextId = 1000
-    private val replyIndex = HashMap<Int, Int>()
 
     /** The chats that match [search] and [filter], most recent first. */
     val visibleChats: List<Chat>
@@ -57,16 +106,6 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     /** The conversation a window shows that always shows one: [selected], else the newest. */
     val shown: Chat? get() = selected ?: chats.firstOrNull()
 
-    /**
-     * The time new messages show. It starts at 9:41, the same in every screenshot, and goes on
-     * a minute at a time once the first message is sent.
-     */
-    val clock: String
-        get() {
-            val total = 9 * 60 + 41 + minutes
-            return "${total / 60 % 24}:${(total % 60).toString().padStart(2, '0')}"
-        }
-
     // -----------------------------------------------------------------------------------------
     // Where the user is
     // -----------------------------------------------------------------------------------------
@@ -80,7 +119,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
         private set
 
     /** The first message the open chat had not shown before, and how many came with it. */
-    var newSince by state<Pair<Int, Int>?>(null)
+    var newSince by state<Pair<String, Int>?>(null)
         private set
 
     /** Opens [tab], back at its start. */
@@ -99,7 +138,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
         page = null
     }
 
-    fun select(id: Int) {
+    fun select(id: String) {
         val chat = chats.firstOrNull { it.id == id } ?: return
         page = null
         if (id != selectedId) {
@@ -108,7 +147,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
             newSince = if (chat.unread in 1..chat.messages.size) chat.messages[chat.messages.size - chat.unread].id to chat.unread else null
         }
         selectedId = id
-        update(id) { it.copy(unread = 0) }
+        take()
     }
 
     /** Back to the list on a phone. */
@@ -119,6 +158,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     }
 
     private fun stopComposing() {
+        tellTyping(null)
         cancelEditing()
         replyingTo = null
         cancelRecording()
@@ -130,24 +170,36 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     // -----------------------------------------------------------------------------------------
 
     /** The message the next one answers. */
-    var replyingTo by state<Int?>(null)
+    var replyingTo by state<String?>(null)
         private set
 
     /** The message being changed: the composer holds its text. */
-    var editing by state<Int?>(null)
+    var editing by state<String?>(null)
         private set
 
     // What stood in the composer before a message was edited in it.
-    private var draftBeforeEditing: Pair<Int, String>? = null
+    private var draftBeforeEditing: Pair<String, String>? = null
 
-    fun draft(chatId: Int): String = drafts[chatId].orEmpty()
+    fun draft(chatId: String): String = drafts[chatId].orEmpty()
 
-    fun setDraft(chatId: Int, text: String) {
+    fun setDraft(chatId: String, text: String) {
         drafts = drafts + (chatId to text)
+        tellTyping(if (text.isEmpty()) null else chatId)
+    }
+
+    // The chat whose people were told that the user is writing.
+    private var typingIn: String? = null
+
+    private fun tellTyping(chatId: String?) {
+        val now = if (showsTyping) chatId else null
+        if (now == typingIn) return
+        typingIn?.let { backend.setTyping(it, false) }
+        now?.let { backend.setTyping(it, true) }
+        typingIn = now
     }
 
     /** The next message sent answers [messageId]. */
-    fun replyTo(messageId: Int) {
+    fun replyTo(messageId: String) {
         cancelEditing()
         replyingTo = messageId
     }
@@ -157,7 +209,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     }
 
     /** Puts the user's own message [messageId] into the composer to change it. */
-    fun edit(chatId: Int, messageId: Int) {
+    fun edit(chatId: String, messageId: String) {
         val message = message(chatId, messageId) ?: return
         if (!message.mine || message.deleted || editing == messageId) return
         cancelEditing()
@@ -176,68 +228,53 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     }
 
     /**
-     * Sends the draft of [chatId]. A second later the other side reads it, starts typing
-     * shortly after, and answers three seconds after it was sent. While a message is edited,
-     * the draft takes its place instead.
+     * Sends the draft of [chatId]. While a message is edited, the draft takes its place instead.
      */
-    fun send(chatId: Int) {
+    fun send(chatId: String) {
         val text = draft(chatId).trim()
         if (text.isEmpty()) return
         val edited = editing
         if (edited != null) {
-            updateMessage(chatId, edited) { if (it.text == text) it else it.copy(text = text, edited = true) }
+            if (message(chatId, edited)?.text != text) ask { backend.edit(chatId, edited, text) }
             cancelEditing()
             return
         }
-        val message = Message(nextId++, text, mine = true, time = clock, read = false, replyTo = replyingTo)
+        val message = NewMessage(text, replyTo = replyingTo)
         replyingTo = null
         drafts = drafts - chatId
         post(chatId, message)
     }
 
     /** Sends [picture] with the draft as its caption. */
-    fun sendPicture(chatId: Int, picture: SamplePicture) {
+    fun sendPicture(chatId: String, picture: SamplePicture) {
         val caption = if (editing == null) draft(chatId).trim() else ""
         if (editing == null) drafts = drafts - chatId
-        post(chatId, Message(nextId++, caption, mine = true, time = clock, read = false, picture = picture, replyTo = replyingTo))
+        post(chatId, NewMessage(caption, replyTo = replyingTo, picture = picture))
         replyingTo = null
     }
 
     /** Asks the chat [question]; empty [answers] are left out. `false` when that leaves nothing to pick from. */
-    fun sendPoll(chatId: Int, question: String, answers: List<String>): Boolean {
+    fun sendPoll(chatId: String, question: String, answers: List<String>): Boolean {
         val options = answers.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (question.isBlank() || options.size < 2) return false
-        post(chatId, Message(nextId++, "", mine = true, time = clock, read = false, poll = Poll(question.trim(), options.map { PollOption(it) })))
+        post(chatId, NewMessage("", poll = Poll(question.trim(), options.map { PollOption(it) })))
         return true
     }
 
-    private fun post(chatId: Int, message: Message) {
+    private fun post(chatId: String, message: NewMessage) {
         if (chats.none { it.id == chatId }) return
         newSince = null
+        tellTyping(null)
         // A wide window shows the newest chat before one is picked; writing there picks it.
         if (selectedId == null) selectedId = chatId
-        update(chatId) { it.copy(messages = it.messages + message) }
-        moveToTop(chatId)
-        startClock()
-        launch {
-            delay(1_000)
-            updateMessage(chatId, message.id) { it.copy(read = true) }
-            delay(400)
-            update(chatId) { it.copy(typing = true) }
-            delay(1_600)
-            reply(chatId)
-        }
+        backend.send(chatId, message)
+        take()
     }
 
-    private fun reply(chatId: Int) {
-        val chat = chats.firstOrNull { it.id == chatId } ?: return
-        // In a group the answers come from its people in turn.
-        val sender = if (chat.group) chat.people.getOrNull((replyIndex[chatId] ?: 0) % maxOf(1, chat.people.size)) else null
-        val reply = Message(nextId++, nextReply(chatId), mine = false, time = clock, sender = sender)
-        update(chatId) {
-            it.copy(messages = it.messages + reply, typing = false, unread = if (chatId == selectedId) 0 else it.unread + 1)
-        }
-        moveToTop(chatId)
+    /** Sends a message again that did not get through. */
+    fun retry(chatId: String, messageId: String) {
+        backend.retry(chatId, messageId)
+        take()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -245,36 +282,22 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     // -----------------------------------------------------------------------------------------
 
     /** The message [messageId] of [chatId], if both exist. */
-    fun message(chatId: Int, messageId: Int): Message? =
+    fun message(chatId: String, messageId: String): Message? =
         chats.firstOrNull { it.id == chatId }?.messages?.firstOrNull { it.id == messageId }
 
     /** Puts [emoji] under a message, instead of another one of the user's, or takes it away again. */
-    fun react(chatId: Int, messageId: Int, emoji: String) = updateMessage(chatId, messageId) { message ->
-        val had = message.reactions.firstOrNull { it.mine }?.emoji
-        val without = message.reactions
-            .map { if (it.mine) it.copy(count = it.count - 1, mine = false) else it }
-            .filter { it.count > 0 }
-        when {
-            had == emoji -> message.copy(reactions = without)
-            without.any { it.emoji == emoji } ->
-                message.copy(reactions = without.map { if (it.emoji == emoji) it.copy(count = it.count + 1, mine = true) else it })
-            else -> message.copy(reactions = without + Reaction(emoji, 1, mine = true))
-        }
-    }
+    fun react(chatId: String, messageId: String, emoji: String) = ask { backend.react(chatId, messageId, emoji) }
 
     /** Takes back the user's own message, for everyone in the chat. */
-    fun delete(chatId: Int, messageId: Int) {
+    fun delete(chatId: String, messageId: String) {
         if (editing == messageId) cancelEditing()
         if (replyingTo == messageId) replyingTo = null
         if (playing == messageId) playing = null
-        updateMessage(chatId, messageId) {
-            if (!it.mine) it
-            else it.copy(text = "", deleted = true, picture = null, voice = null, poll = null, reactions = emptyList(), replyTo = null)
-        }
+        if (message(chatId, messageId)?.mine == true) ask { backend.delete(chatId, messageId) }
     }
 
     /** Picks an answer of a poll, or takes the pick back. */
-    fun vote(chatId: Int, messageId: Int, option: Int) = updateMessage(chatId, messageId) { it.copy(poll = it.poll?.voted(option)) }
+    fun vote(chatId: String, messageId: String, option: Int) = ask { backend.vote(chatId, messageId, option) }
 
     /** The message on its way to another chat, while the list asks which. */
     var forwarding by state<Message?>(null)
@@ -294,14 +317,14 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     }
 
     /** Sends the message being forwarded to [chatId] and opens it. */
-    fun forwardTo(chatId: Int) {
+    fun forwardTo(chatId: String) {
         val message = forwarding ?: return
         forwarding = null
         select(chatId)
         post(
             chatId,
-            Message(
-                nextId++, message.text, mine = true, time = clock, read = false, picture = message.picture, voice = message.voice,
+            NewMessage(
+                message.text, picture = message.picture, voice = message.voice,
                 poll = message.poll?.let { poll -> poll.copy(options = poll.options.map { PollOption(it.text) }) }, forwarded = true,
             ),
         )
@@ -312,7 +335,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     // -----------------------------------------------------------------------------------------
 
     /** The voice message that plays. */
-    var playing by state<Int?>(null)
+    var playing by state<String?>(null)
         private set
 
     /** How far [playing] is, in milliseconds. */
@@ -368,11 +391,11 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     }
 
     /** Ends the recording and sends it. One shorter than a second was a slip and is dropped. */
-    fun sendRecording(chatId: Int) {
+    fun sendRecording(chatId: String) {
         val seconds = recordedSeconds
         cancelRecording()
         if (seconds < 1) return
-        post(chatId, Message(nextId++, "", mine = true, time = clock, read = false, voice = seconds, replyTo = replyingTo))
+        post(chatId, NewMessage("", replyTo = replyingTo, voice = seconds))
         replyingTo = null
     }
 
@@ -381,83 +404,77 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     // -----------------------------------------------------------------------------------------
 
     /** People who want to write to the user and wait for a yes. */
-    var invites by state(listOf(SamplePeople.nora))
-        private set
+    val invites: List<Person> get() = held.invites
 
     /** The contacts who got an invitation from here. */
     var invited by state(emptySet<String>())
         private set
 
     /** The people whose device the user compared emoji with. */
-    var checked by state(setOf(SamplePeople.maya.address, SamplePeople.priya.address))
-        private set
+    val checked: Set<String> get() = held.checked
 
     /** Lets [person] in: their chat stands on top of the list. */
-    fun accept(person: Person) {
-        invites = invites - person
-        val hello = Message(nextId++, "Hi, it's ${person.firstName} from the climbing gym. Same time next week?", mine = false, time = clock)
-        chats = listOf(Chat(nextId++, person.name, person.hue, listOf(hello), unread = 1, people = listOf(person))) + chats
-    }
+    fun accept(person: Person) = ask { backend.accept(person) }
 
-    fun decline(person: Person) {
-        invites = invites - person
+    fun decline(person: Person) = ask {
+        backend.decline(person)
         say("${person.name} can't write to you")
     }
 
     /** Everyone already here, by name, that [query] finds. */
-    fun peopleHere(query: String): List<Person> = SamplePeople.here.filter { it.found(query) }
+    fun peopleHere(query: String): List<Person> = held.people.filter { it.found(query) }
 
     /** The contacts who are not here yet, that [query] finds. */
-    fun contacts(query: String): List<Person> = SamplePeople.contacts.filter { it.found(query) }
+    fun contacts(query: String): List<Person> = held.contacts.filter { it.found(query) }
 
     private fun Person.found(query: String): Boolean =
         name.contains(query.trim(), ignoreCase = true) || address.contains(query.trim(), ignoreCase = true)
 
     /** Opens the chat with [person], a new one if there is none yet. */
-    fun write(person: Person) {
-        val chat = chats.firstOrNull { !it.group && it.people.firstOrNull() == person }
-            ?: Chat(nextId++, person.name, person.hue, emptyList(), people = listOf(person)).also { chats = listOf(it) + chats }
-        tab = ChatTab.Chats
-        select(chat.id)
-    }
+    fun write(person: Person) = ask { showChat(backend.chatWith(person)) }
 
     /** Makes a group of [people] and opens it. */
     fun newGroup(name: String, people: List<Person>) {
         if (people.isEmpty()) return
-        val title = name.trim().ifEmpty { people.joinToString(", ") { it.firstName } }
-        // A colour of its own, from the name: the same group looks the same wherever it is made.
-        val hue = (title.fold(0) { sum, char -> (sum * 31 + char.code) and 0xFFFF } % 360).toFloat()
-        val chat = Chat(nextId++, title, hue, emptyList(), group = true, people = people)
-        chats = listOf(chat) + chats
-        tab = ChatTab.Chats
-        select(chat.id)
+        ask { showChat(backend.newGroup(name.trim().ifEmpty { people.joinToString(", ") { it.firstName } }, people)) }
     }
 
-    fun invite(person: Person) {
+    /** Opens a chat the backend has just made or found. */
+    private fun showChat(chatId: String) {
+        take()
+        tab = ChatTab.Chats
+        select(chatId)
+    }
+
+    fun invite(person: Person) = ask {
+        backend.invite(person)
         invited = invited + person.name
         say("${person.firstName} gets your invitation")
     }
 
     /** The user compared the emoji with [person] and they were the same. */
-    fun confirm(person: Person) {
-        checked = checked + person.address
+    fun confirm(person: Person) = ask {
+        backend.confirm(person)
         say("${person.firstName} is checked")
     }
 
-    fun setMuted(chatId: Int, muted: Boolean) = update(chatId) { it.copy(muted = muted) }
+    fun setMuted(chatId: String, muted: Boolean) = ask { backend.setMuted(chatId, muted) }
 
     fun markAllRead() {
-        chats = chats.map { it.copy(unread = 0) }
+        for (chat in chats) if (chat.unread > 0) backend.markRead(chat.id, tellOthers = readTicks)
+        take()
     }
 
     /** Leaves a group or deletes a chat: it is gone from this device. */
-    fun remove(chatId: Int) {
+    fun remove(chatId: String) {
         val chat = chats.firstOrNull { it.id == chatId } ?: return
-        if (chatId == selectedId) closeChat()
-        page = null
-        chats = chats - chat
-        drafts = drafts - chatId
-        say(if (chat.group) "You left ${chat.name}" else "Chat with ${chat.firstName} deleted")
+        ask {
+            backend.leave(chatId)
+            if (chatId == selectedId) closeChat()
+            page = null
+            drafts = drafts - chatId
+            say(if (chat.group) "You left ${chat.name}" else "Chat with ${chat.firstName} deleted")
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -465,8 +482,7 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     // -----------------------------------------------------------------------------------------
 
     /** The user as others see them. */
-    var me by state(Person("Alex Berger", 150f, "@alex"))
-        private set
+    val me: Person get() = held.me
 
     /** Whether others see that the user has read their messages. */
     var readTicks by state(true)
@@ -478,46 +494,123 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
     var previews by state(true)
 
     /** The user's other devices; this one is not among them. */
-    var devices by state(listOf("Computer" to "Last used yesterday"))
-        private set
+    val devices: List<ChatDevice> get() = held.devices
+
+    /** What the user's server is called. */
+    val server: String get() = held.server
 
     fun rename(name: String) {
-        if (name.isNotBlank()) me = me.copy(name = name.trim())
+        if (name.isNotBlank()) ask { backend.rename(name.trim()) }
     }
 
-    fun signOutDevice(name: String) {
-        devices = devices.filter { it.first != name }
-        say("$name is signed out")
+    fun signOutDevice(device: ChatDevice) = ask {
+        backend.signOutDevice(device)
+        say("${device.name} is signed out")
     }
+
+    /** Whether it is known yet who is signed in; until then no page is the right one. */
+    val ready: Boolean get() = held.ready
 
     /** Whether somebody is signed in; otherwise the app shows its welcome. */
-    var signedIn by state(signedIn)
-        private set
+    val signedIn: Boolean get() = held.signedIn
+
+    /** The link that lets somebody new in, or empty. */
+    val inviteLink: String get() = held.inviteLink
+
+    /** Whether chats from another messenger can be brought along. */
+    val bringsChats: Boolean get() = held.bringsChats
+
+    /** Why the welcome shows although the user did not sign out. */
+    val signedOutBecause: String? get() = held.signedOutBecause
 
     /** Whether the new account's recovery key is shown and not yet put away. */
     var keepingKey by state(false)
         private set
 
-    /** Signs in. The first thing after it is the recovery key: later nobody looks for it. */
-    fun signIn() {
-        signedIn = true
-        keepingKey = true
+    /** Whether a sign-in, or the search for a server, is under way. */
+    var entering by state(false)
+        private set
+    private var entry: Job? = null
+
+    /** Why the last try to sign in did not work. */
+    var entryProblem by state<String?>(null)
+        private set
+
+    /** The server the user named, once it is found; the form asks for what it wants. */
+    var entryServer by state<ChatServer?>(null)
+        private set
+
+    /** The page of the kpui account, while the user needs one to sign in. */
+    var accountPage by state<View?>(null)
+        private set
+
+    /** Signs in with this device's kpui account, or first asks for one. */
+    fun signIn() = enter { backend.signIn() }
+
+    /** Shows where the user signs in to a kpui account, or makes one with an invite; `false` where there is no such page. */
+    fun openAccount(): Boolean {
+        accountPage = backend.accountView(onBack = { closeAccount() }, onSignedIn = { closeAccount(); signIn() })
+        return accountPage != null
+    }
+
+    fun closeAccount() {
+        // Its view may be the one that is calling, so it is let go and not released.
+        accountPage = null
+    }
+
+    fun findServer(name: String) = enter { entryServer = backend.findServer(name.trim()) }
+
+    fun signIn(server: ChatServer, username: String, password: String) = enter { backend.signIn(server, username.trim(), password) }
+
+    fun signInWithBrowser(server: ChatServer) = enter { backend.signInWithBrowser(server) }
+
+    /** Gives up on what [entering] says, and on the server that was found. */
+    fun cancelEntry() {
+        entry?.cancel()
+        entry = null
+        entering = false
+        entryProblem = null
+        entryServer = null
+    }
+
+    private fun enter(step: suspend () -> Unit) {
+        if (entering) return
+        entering = true
+        entryProblem = null
+        entry = commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
+            var problem: ChatProblem? = null
+            try {
+                step()
+            } catch (e: ChatProblem) {
+                problem = e
+            }
+            // A server may still answer after the user gave up, and then another try may be under way.
+            ensureActive()
+            if (problem is NoAccount) openAccount() else entryProblem = problem?.message
+            entering = false
+            take()
+            if (signedIn) {
+                entryServer = null
+                // The first thing after signing in: later nobody looks for it.
+                keepingKey = recoveryKey.isNotEmpty()
+            }
+        }
     }
 
     fun keyIsSafe() {
         keepingKey = false
     }
 
-    fun signOut() {
+    fun signOut() = ask {
+        backend.signOut()
         closeChat()
         show(ChatTab.Chats)
-        signedIn = false
+        drafts = emptyMap()
+        search = ""
     }
 
-    /** The key that opens the old messages on a new device: twelve groups of four. */
-    val recoveryKey: List<String> = listOf(
-        "EsTb", "7cQd", "4mWx", "Kp2R", "9vHn", "uT6y", "Jf3L", "aZ8s", "Dq5G", "wN1e", "Xr7B", "tM4k",
-    )
+    /** The key that opens the old messages on a new device: twelve groups of four. Empty while there is none. */
+    val recoveryKey: List<String> get() = held.recoveryKey
 
     /** The chats that come along from WhatsApp; empty until the user picked their exports. */
     var imported by state(emptyList<ImportedChat>())
@@ -563,49 +656,10 @@ class ChatModel(signedIn: Boolean = true) : Entity() {
         }
     }
 
-    private fun startClock() {
-        if (minuteTicker != null) return
-        minuteTicker = launch {
-            while (true) {
-                delay(60_000)
-                minutes++
-            }
-        }
-    }
-
-    private fun nextReply(chatId: Int): String {
-        val index = replyIndex[chatId] ?: 0
-        replyIndex[chatId] = index + 1
-        return replies[(chatId + index) % replies.size]
-    }
-
-    private inline fun update(id: Int, change: (Chat) -> Chat) {
-        chats = chats.map { if (it.id == id) change(it) else it }
-    }
-
-    private inline fun updateMessage(chatId: Int, messageId: Int, change: (Message) -> Message) = update(chatId) { chat ->
-        chat.copy(messages = chat.messages.map { if (it.id == messageId) change(it) else it })
-    }
-
-    private fun moveToTop(id: Int) {
-        val chat = chats.firstOrNull { it.id == id } ?: return
-        chats = listOf(chat) + chats.filter { it.id != id }
-    }
-
     private companion object {
         /** How often a playing voice message says how far it is. */
         const val PLAY_STEP = 100L
         const val IMPORT_STEP = 40L
         const val SAID_MILLIS = 4_000L
-
-        val replies = listOf(
-            "Sounds good 👍",
-            "Haha, true",
-            "Give me five minutes, I'm on the train.",
-            "Can you send me the details later?",
-            "Perfect, see you then!",
-            "Wait, really? Tell me more.",
-            "I'll check and get back to you.",
-        )
     }
 }

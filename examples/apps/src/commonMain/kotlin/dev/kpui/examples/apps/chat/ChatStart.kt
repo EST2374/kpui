@@ -5,20 +5,29 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
 
-/** What the app shows before there are chats: the welcome, and right after signing in the recovery key. */
+/** What the app shows before there are chats: the welcome with the ways in, and right after signing in the recovery key. */
 internal class StartView(private val model: ChatModel) : View() {
-    // The field for an invite or a server's address, whichever the user asked for.
-    private var asking by state<String?>(null)
+    // Which question the dialog asks, and what is typed into it.
+    private var asking by state<Question?>(null)
     private var answer by state("")
+    private var password by state("")
     private var kept by state(false)
+
+    private enum class Question { Invite, Server, Login }
 
     override fun render(): Element = div {
         col(); flex1(); minH(0.px); wFull(); maxW(460.px); mxAuto()
-        if (model.keepingKey) {
-            topBar("Recovery key")
-            div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); recoveryKey(model, KeyStep(kept, keep = { kept = it }, done = { model.keyIsSafe() })) } }
-        } else {
-            welcome()
+        val account = model.accountPage
+        when {
+            model.keepingKey -> {
+                topBar("Recovery key")
+                div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); recoveryKey(model, KeyStep(kept, keep = { kept = it }, done = { model.keyIsSafe() })) } }
+            }
+            account != null -> {
+                onBack { model.closeAccount() }
+                child(account)
+            }
+            else -> welcome()
         }
     }
 
@@ -29,26 +38,91 @@ internal class StartView(private val model: ChatModel) : View() {
         text("Messages are locked on your device before they leave it. The server passes them on and can't read them. No phone number needed.") {
             size(15.px); lineHeight(1.45f); color(theme.palette.textMuted); mt(12.px); mb(24.px)
         }
+        // A dialog says itself what went wrong in it.
+        val trouble = (model.entryProblem ?: model.signedOutBecause)?.takeIf { asking == null }
+        if (trouble != null) text(trouble) { size(15.px); lineHeight(1.4f); color(theme.palette.danger); mb(16.px); flexNone() }
         val wide: Div.() -> Unit = { wFull(); h(50.px); flexNone() }
-        button("Sign in with your kpui account", ButtonVariant.Primary) { id("sign-in"); wide(); onClick { signIn() } }
-        button("I have an invite") { id("have-invite"); wide(); mt(10.px); onClick { ask("Your invite") } }
-        button("Use another server", ButtonVariant.Ghost) { id("other-server"); wide(); mt(6.px); onClick { ask("Address of the server") } }
-        dialog(asking != null, onClose = { asking = null }, title = asking, style = { w(340.px) }) {
+        val busy = model.entering && asking == null
+        button(if (busy) "Signing in…" else "Sign in with your kpui account", ButtonVariant.Primary, enabled = !busy) { id("sign-in"); wide(); onClick { signIn() } }
+        button("I have an invite", enabled = !busy) { id("have-invite"); wide(); mt(10.px); onClick { if (!model.openAccount()) ask(Question.Invite) } }
+        button("Use another server", ButtonVariant.Ghost, enabled = !busy) { id("other-server"); wide(); mt(6.px); onClick { ask(Question.Server) } }
+        question()
+    }
+
+    /** The dialog for what a way in needs: an invite, a server's name, and then what that server asks for. */
+    private fun Div.question() {
+        val server = model.entryServer
+        val question = if (asking == Question.Server && server != null) Question.Login else asking
+        val title = when (question) {
+            Question.Invite -> "Your invite"
+            Question.Login -> "Sign in to ${server?.name}"
+            else -> "Name of the server"
+        }
+        dialog(question != null, onClose = { close() }, title = title, style = { w(340.px) }) {
             id("start-form")
-            fun go() {
-                if (answer.isBlank()) return
-                asking = null
-                signIn()
-            }
-            textField(answer, placeholder = if (asking == "Your invite") "Link or code" else "chat.example", style = {
-                id("start-answer"); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
-            }) { answer = it }
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Cancel") { id("start-cancel"); onClick { asking = null } }
-                button("Continue", ButtonVariant.Primary, enabled = answer.isNotBlank()) { id("start-go"); onClick { go() } }
+            when (question) {
+                Question.Login -> if (server != null) login(server)
+                else -> single(question == Question.Invite)
             }
         }
+    }
+
+    /** The form with one field. */
+    private fun Div.single(invite: Boolean) {
+        fun go() {
+            if (answer.isBlank()) return
+            if (invite) {
+                close()
+                signIn()
+            } else {
+                model.findServer(answer)
+                answer = ""
+            }
+        }
+        textField(answer, placeholder = if (invite) "Link or code" else "chat.example", enabled = !model.entering, style = {
+            id("start-answer"); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
+        }) { answer = it }
+        problem()
+        actions(if (model.entering) "Looking…" else "Continue", "start-go", answer.isNotBlank()) { go() }
+    }
+
+    /** What [server] takes: a name and a password, its own page in the browser, or either. */
+    private fun Div.login(server: ChatServer) {
+        fun go() {
+            if (answer.isNotBlank() && password.isNotEmpty()) model.signIn(server, answer, password)
+        }
+        if (server.password) {
+            val field: TextInput.() -> Unit = { h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() } }
+            textField(answer, placeholder = "Name", enabled = !model.entering, style = { id("start-name"); autoFocus(); field() }) { answer = it }
+            textField(password, placeholder = "Password", enabled = !model.entering, style = { id("start-password"); password(); field() }) { password = it }
+        } else {
+            text("${server.name} asks for your name on its own page. It opens in your browser and brings you back here.") {
+                size(15.px); lineHeight(1.4f); color(theme.palette.textMuted)
+            }
+        }
+        if (!server.password && !server.browser) text("This app can't sign in there from this device.") { size(15.px); color(theme.palette.danger) }
+        problem()
+        if (server.password && server.browser) {
+            button("Use the browser instead", ButtonVariant.Ghost, enabled = !model.entering) { id("start-browser"); selfStart(); onClick { model.signInWithBrowser(server) } }
+        }
+        if (server.password) actions(if (model.entering) "Signing in…" else "Sign in", "start-go", answer.isNotBlank() && password.isNotEmpty()) { go() }
+        else actions(if (model.entering) "Waiting for the browser…" else "Open the browser", "start-go", server.browser) { model.signInWithBrowser(server) }
+    }
+
+    private fun Div.problem() {
+        model.entryProblem?.let { text(it) { size(14.px); lineHeight(1.4f); color(theme.palette.danger) } }
+    }
+
+    private fun Div.actions(label: String, key: String, ready: Boolean, go: () -> Unit) = div {
+        row(); justifyEnd(); gap(8.px)
+        button("Cancel") { id("start-cancel"); onClick { close() } }
+        button(label, ButtonVariant.Primary, enabled = ready && !model.entering) { id(key); onClick { go() } }
+    }
+
+    private fun close() {
+        asking = null
+        password = ""
+        model.cancelEntry()
     }
 
     private fun signIn() {
@@ -56,8 +130,10 @@ internal class StartView(private val model: ChatModel) : View() {
         model.signIn()
     }
 
-    private fun ask(what: String) {
+    private fun ask(what: Question) {
         answer = ""
+        password = ""
+        model.cancelEntry()
         asking = what
     }
 
