@@ -46,7 +46,7 @@ interface ImeEditable {
 
     /**
      * Makes the text from [start] to [end] what is composed, without changing it, and returns
-     * that text: the next composition replaces it. The caret stays where it is if it is inside.
+     * that text: the next composition replaces it. The caret stays where it is, inside or not.
      * Nothing is being composed when this is called.
      */
     fun imeCompose(start: Int, end: Int): String

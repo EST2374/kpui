@@ -303,6 +303,9 @@ private const val BAR_NEIGHBOUR = 8f
 private const val DARK_BELOW = 0.18f
 private const val LIGHT_ABOVE = 0.45f
 
+/** The luminance of a ground from which on dark signs are the more legible ones, if nobody says. */
+internal const val DARK_OR_LIGHT = (DARK_BELOW + LIGHT_ABOVE) / 2f
+
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
  * something drives continuously, as a dragged slider does, is followed, not chased.
@@ -467,6 +470,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // and where the pointer was at that element's last event.
     private var dragDecided = false
     private var dragging: ElementId? = null
+    // Which of the element's two handlers has the drag, and what drags it.
+    private var dragHeld = false
+    private var dragPointer = PointerKind.Mouse
     private var dragX = 0f
     private var dragY = 0f
     // The platform view that shares the press, which then makes no click, and whether an
@@ -516,6 +522,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
     private var pendingFocus: ElementId? = null
+
+    // Whether the finger went further than a tap's since then.
+    private var touchDragged = false
 
     // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
     // the platform takes back (Android's back gesture starts as one at the window's edge) must
@@ -1707,8 +1716,9 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun isDarkBehindNavigationBar(): Boolean? {
         val said = contentIsDarkBehindButtons ?: contentIsDark ?: SystemAppearance.contentIsDark
         return when {
-            // The keyboard is part of the safe area; the bar is at the foot of it.
-            barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
+            // The keyboard is part of the safe area; the bar is at the foot of it, or at a side
+            // and nothing but the keyboard is at the foot.
+            barBottom + SystemAppearance.keyboardHeight < height - 0.5f -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
             barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
             else -> said
@@ -1723,9 +1733,15 @@ class Window(private val host: WindowHost, private val root: View) {
         return when {
             light < DARK_BELOW -> true
             light > LIGHT_ABOVE -> false
-            else -> said ?: (light < (DARK_BELOW + LIGHT_ABOVE) / 2f)
+            else -> said ?: (light < DARK_OR_LIGHT)
         }
     }
+
+    /**
+     * What the last frame drew at the window's foot, for a host whose system has a strip under
+     * it: a colour that is not opaque where the scene does not tell ([Scene.colorAt]).
+     */
+    internal fun colorAtFoot(): Color = scene.colorAt(width / 2f, height - 1f)
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)
@@ -2766,6 +2782,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val candidates = ArrayList<ElementId>()
         // A modal popover, or one that has focus, keeps it.
         val trap = focusTrap()
+        val covered = coveredElements(trap?.popover?.box ?: rootElement)
         val first = trap?.boxFirst ?: 0
         val end = trap?.boxEnd ?: hitboxes.size
         // How many candidates were painted before the focused element, when it is none itself.
@@ -2774,6 +2791,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val element = hitboxes.elements[i] ?: continue
             val id = hitboxes.ids[i] ?: continue
             if (id == focused) before = candidates.size
+            if (covered != null && element in covered) continue
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
             if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
         }
@@ -2798,6 +2816,23 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         setFocus(candidates[next], visible = true)
         revealFocused()
+    }
+
+    /** The elements under [root] that lie behind one with [Div.modal]; `null` when there is none, as nearly always. */
+    private fun coveredElements(root: Element): Set<Div>? {
+        var covered: HashSet<Div>? = null
+        fun visit(element: Element, behind: Boolean) {
+            when (element) {
+                is ViewElement -> element.shownContent?.let { visit(it, behind) }
+                is Div -> {
+                    if (behind) (covered ?: HashSet<Div>().also { covered = it }).add(element)
+                    val first = element.firstInReach()
+                    for (i in element.children.indices) visit(element.children[i], behind || i < first)
+                }
+            }
+        }
+        visit(root, behind = false)
+        return covered
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3340,6 +3375,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
+    // What each live region said last, by its node's id: one that a dialog covered for a while
+    // speaks again only if it changed meanwhile.
+    private val liveSaid = HashMap<Int, String>()
+
     /**
      * Called after every frame with what changed for a screen reader, while it is set: a host
      * sets it once an assistive technology is on, and passes the changes on (on Android as
@@ -3350,12 +3389,14 @@ class Window(private val host: WindowHost, private val root: View) {
         set(value) {
             field = value
             reportedSemantics = null
+            liveSaid.clear()
         }
 
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * them, in reading order, without what lies behind a modal popover or an element with
+     * [Div.modal]. Built when asked, once for a frame and those after it in which
      * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
@@ -3364,7 +3405,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
-            SemanticsBuilder(this).build(rootElement, openPopovers.map { it.popover.box })
+            SemanticsBuilder(this).build(
+                rootElement, openPopovers.map { it.popover.box },
+                firstInReach = openPopovers.indexOfLast { it.popover.modal },
+            )
         } finally {
             building = null
         }
@@ -3387,6 +3431,7 @@ class Window(private val host: WindowHost, private val root: View) {
         reportedSemantics = tree
         reportedChanges = frameChanges
         if (before == null) {
+            for (node in tree.nodes) if (node.liveRegion != null) liveSaid[node.id] = tree.spokenText(node.id)
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
@@ -3405,10 +3450,11 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         // A live region speaks when its text as a whole changed, which can be a text deep inside
         // it, or when it appeared with something to say.
+        if (liveSaid.isNotEmpty()) liveSaid.keys.retainAll { tree.node(it)?.liveRegion != null || it in tree.behind }
         for (node in tree.nodes) {
             if (node.liveRegion == null) continue
             val said = tree.spokenText(node.id)
-            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            val earlier = liveSaid.put(node.id, said) ?: ""
             if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
         }
         val speaks = live ?: emptyList()
@@ -3460,6 +3506,8 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The element behind the node [id] of the last [semantics], if it is still shown. */
     private fun semanticElement(id: Int): Pair<ElementId, Div>? {
         val elementId = semanticElements[id] ?: return null
+        // Behind something modal it is out of reach, as it is for the pointer.
+        if (builtSemantics?.behind?.contains(id) == true) return null
         val element = elementOf(elementId) ?: return null
         return elementId to element
     }
@@ -4071,26 +4119,39 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
-            val handler = element.dragHandler
-            if (handler != null && dragFits(hitbox, dx, dy)) {
-                val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
-                handler(event)
-                // The handler may have ended the press itself, by closing what it is in.
-                if (pressed.isEmpty()) return true
-                if (!event.propagating) {
-                    dragging = hitbox.id
-                    dragX = pressX
-                    dragY = pressY
-                    claimPress()
-                    leavePressTo(hitbox.id)
-                    // One that let go may have ended the press, as the handler may.
-                    if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
-                    return true
-                }
+            val plain = element.dragHandler != null && dragFits(hitbox, dx, dy)
+            // Only a finger has a long press to wait for.
+            val held = !plain && element.heldDragHandler != null && pointerKind != PointerKind.Touch
+            if ((plain || held) && startDrag(hitbox, held, modifiers)) {
+                // The handler, or one that let go, may have ended the press.
+                if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
+                return true
             }
             if (hitbox.id == pressTaker) return false
         }
         return false
+    }
+
+    /**
+     * Begins the drag of the element of [hitbox] where it was pressed, with its handler for a
+     * drag after a long press if [held]; `false` when the element passes it on.
+     */
+    private fun startDrag(hitbox: Hitbox, held: Boolean, modifiers: Modifiers): Boolean {
+        val element = hitbox.element
+        val handler = (if (held) element.heldDragHandler else element.dragHandler) ?: return false
+        dragPointer = pointerKind
+        val event = dragEvent(hitbox, GesturePhase.Start, pressX, pressY, 0f, 0f, 0f, 0f, false, modifiers)
+        handler(event)
+        // The handler may have ended the press itself, by closing what it is in.
+        if (pressed.isEmpty()) return true
+        if (event.propagating) return false
+        dragging = hitbox.id
+        dragHeld = held
+        dragX = pressX
+        dragY = pressY
+        claimPress()
+        leavePressTo(hitbox.id)
+        return true
     }
 
     /**
@@ -4099,9 +4160,6 @@ class Window(private val host: WindowHost, private val root: View) {
      * would take the speed of its release for a flick of its own.
      */
     private fun leavePressTo(element: ElementId) {
-        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
-        focusPending = false
-        pendingFocus = null
         val others = pressed.filter { it != element }
         pressed = listOf(element)
         for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
@@ -4128,7 +4186,7 @@ class Window(private val host: WindowHost, private val root: View) {
         dragX = x
         dragY = y
         val hitbox = hitbox(dragging ?: return) ?: return
-        val handler = hitbox.element.dragHandler ?: return
+        val handler = (if (dragHeld) hitbox.element.heldDragHandler else hitbox.element.dragHandler) ?: return
         handler(dragEvent(hitbox, phase, x, y, dx, dy, velocityX, velocityY, cancelled, modifiers))
     }
 
@@ -4143,7 +4201,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val step = turned(turn, dx, dy)
         val moved = turned(turn, x - pressX, y - pressY)
         val speed = turned(turn, velocityX, velocityY)
-        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, pointerKind, modifiers)
+        val event = DragEvent(phase, position, step.x, step.y, moved.x, moved.y, speed.x, speed.y, cancelled, dragPointer, modifiers)
         event.bounds = hitbox.bounds
         event.window = this
         return event
@@ -4213,6 +4271,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (sharedWith == null && chain.none { it.element.keepsFocus }) {
                 val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
                 focusPending = touch
+                touchDragged = false
                 pendingFocus = if (touch) target else null
                 if (!touch) setFocus(target, visible = false)
             } else if (sharedWith == null && composition != null && chain.none { it.id == focused }) {
@@ -4246,7 +4305,11 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
             val tapped = pendingFocus
-            if (tapped != null && tapped == focused) {
+            if (touchDragged && chainAt(point).none { it.id == tapped }) {
+                // The finger went somewhere else: a swipe over free space beside a text field is
+                // no tap there and leaves its keyboard open, as a scroll does. One that slipped
+                // a little on what it pressed still means that.
+            } else if (tapped != null && tapped == focused) {
                 // The user closed the soft keyboard and the field kept focus: a tap asks for it again,
                 // as on a native text field.
                 if (elementOf(tapped)?.textInputHandler != null) host.setTextInputActive(true)
@@ -4317,12 +4380,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
-     * dragged down) has it, and what is under the finger when it lifts was not tapped. For
+     * dragged down) has it, and what is under the finger when it lifts was not tapped. As when a
+     * list scrolls, a finger then leaves focus, and with it the soft keyboard, where it is. For
      * gestures built from [Div.onMouseMove]; [Div.onDrag] does it by itself.
      */
     fun claimPress() {
         if (pressed.isEmpty()) return
         holdPress()
+        focusPending = false
+        pendingFocus = null
         pressClaimed = true
         bumpPressEpoch()
     }
@@ -4526,8 +4592,13 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key != null) host.takePlatformPress(key)
     }
 
+    /** The touch went too far for a tap and scrolls nothing: see [touchDragged]. */
+    internal fun touchBecameDrag() {
+        touchDragged = true
+    }
+
     internal fun wantsLongPress(x: Float, y: Float): Boolean =
-        chainAt(Point(x, y)).any { it.element.longPressHandler != null }
+        chainAt(Point(x, y)).any { it.element.longPressHandler != null || it.element.heldDragHandler != null }
 
     /** Gives the long press to the pressed elements; `true` when one took it. */
     internal fun dispatchLongPress(x: Float, y: Float): Boolean {
@@ -4537,6 +4608,10 @@ class Window(private val host: WindowHost, private val root: View) {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return false
+            if (element.heldDragHandler != null) {
+                if (!pressClaimed && startDrag(hitbox, held = true, Modifiers.None)) return true
+                continue
+            }
             val handler = element.longPressHandler ?: continue
             place(event, hitbox)
             event.window = this
@@ -5264,11 +5339,18 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Inserts what is composed, as [commitComposition] does, and does nothing when nothing is.
      * Android's input methods say this (`finishComposingText`) whenever they let go of a word,
-     * also when they composed nothing.
+     * also when they composed nothing. The caret stays where it is in or beside the word. Hosts
+     * call it, too, before a key that the input method let through: it edits the text with the
+     * word in it, and does not replace the word.
      */
     fun finishComposition(): Boolean {
         if (composition == null) return textTarget() != null
-        return commitComposition()
+        val before = imeTarget()?.imeText()
+        if (!commitComposition()) return false
+        if (before != null && before.compositionStart >= 0 && (before.selectionStart != before.compositionEnd || before.selectionEnd != before.compositionEnd)) {
+            setImeSelection(before.offset + before.selectionStart, before.offset + before.selectionEnd)
+        }
+        return true
     }
 
     // The calls below edit the text of the focused field around the caret, as Android's input
@@ -5344,7 +5426,12 @@ class Window(private val host: WindowHost, private val root: View) {
             return true
         }
         echo = null
-        val state = input.imeText()
+        var state = input.imeText()
+        // A word that is marked beside the caret is no part of what is deleted around the caret.
+        if (state.compositionStart >= 0 && (state.selectionEnd < state.compositionStart || state.selectionStart > state.compositionEnd)) {
+            finishComposition()
+            state = input.imeText()
+        }
         val start = if (state.compositionStart >= 0) min(state.compositionStart, state.selectionStart) else state.selectionStart
         val end = if (state.compositionEnd >= 0) max(state.compositionEnd, state.selectionEnd) else state.selectionEnd
         val text = state.text
