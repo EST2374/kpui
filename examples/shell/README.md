@@ -49,7 +49,10 @@ examples/shell/install/install.sh
 ```
 
 installs it for the user: `~/.local/bin/kpui-shell` runs the shell and starts it again after a
-crash, `kpui-shell stop` ends it. `install/hyprland.lua` is what Hyprland's configuration needs
+crash, `kpui-shell stop` ends it. A single thing that fails inside it (a notification it cannot
+read, a service that answers something else) does not end it: it is written into
+`~/.local/state/kpui-shell/faults.log`, which is what to send along with a report, and the rest
+goes on. `install/hyprland.lua` is what Hyprland's configuration needs
 for it: the start with the session and a key for each command.
 
 ## Locking

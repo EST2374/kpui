@@ -75,7 +75,7 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         readBluetooth()
     }
 
-    private fun trouble(text: String) { CoroutineScope(dev.kpui.Kpui.uiDispatcher).launch { model.trouble = text } }
+    private fun trouble(text: String) { CoroutineScope(dev.kpui.Kpui.uiDispatcher + faults.handler).launch { model.trouble = text } }
 
     suspend fun readPower() {
         val whole = bus.properties(UPOWER, "/org/freedesktop/UPower/devices/DisplayDevice", UPOWER_DEVICE)

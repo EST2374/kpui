@@ -111,7 +111,7 @@ internal class LinuxShell : ShellSystem {
     }
 
     fun start(onCommand: (String) -> Unit) {
-        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher + faults.handler)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, machine, ::onUi)
         followClock { model.followMinute() }
@@ -139,7 +139,7 @@ internal class LinuxShell : ShellSystem {
         notifier = Notifier(model, scope, session, pictures, { readMedia() }, onCommand)
         notifier.start { read -> watcher(read = read) }
         val questions = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-        scope.launch { for (question in questions) question() }
+        scope.launch { for (question in questions) faults.tried(question) }
         agent = BluetoothAgent(model, { path -> withContext(Threads.reads) { devices.nameOf(path) } }) { questions.trySend(it) }
         lateinit var changes: BusListener
         changes = BusListener(
@@ -175,7 +175,9 @@ internal class LinuxShell : ShellSystem {
         scope.launch {
             while (true) {
                 // Again soon after a failure, such as a network that is not up yet.
-                delay(if (Threads.aside { readWeather() }) 30 * 60_000L else 60_000L)
+                var read = false
+                faults.tried { read = Threads.aside { readWeather() } }
+                delay(if (read) 30 * 60_000L else 60_000L)
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
@@ -195,7 +197,7 @@ internal class LinuxShell : ShellSystem {
         val asked = Channel<Unit>(Channel.CONFLATED)
         scope.launch {
             while (true) {
-                withContext(on) { read() }
+                faults.tried { withContext(on) { read() } }
                 if (millis == NEVER) asked.receive() else withTimeoutOrNull(millis) { asked.receive() }
                 if (settle > 0) delay(settle)
             }
@@ -213,7 +215,7 @@ internal class LinuxShell : ShellSystem {
         scope.launch {
             while (true) {
                 if (looking !in pages) { turned.receive(); continue }
-                withContext(Threads.reads) { read() }
+                faults.tried { withContext(Threads.reads) { read() } }
                 withTimeoutOrNull(millis) { turned.receive() }
             }
         }
@@ -268,7 +270,7 @@ internal class LinuxShell : ShellSystem {
     private fun set(what: String, command: String) {
         touched = millis()
         setters.getOrPut(what) {
-            Channel<String>(Channel.CONFLATED).also { channel -> scope.launch { for (next in channel) withContext(Threads.sets) { output(next) } } }
+            Channel<String>(Channel.CONFLATED).also { channel -> scope.launch { for (next in channel) faults.tried { withContext(Threads.sets) { output(next) } } } }
         }.trySend(command)
     }
 
@@ -383,7 +385,7 @@ internal class LinuxShell : ShellSystem {
 
     /** What the lock screen's own process follows: the time, what plays and the battery. */
     fun startLock() {
-        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher + faults.handler)
         devices = Devices(model, machine, ::onUi)
         followClock()
         readMedia = watcher { readPlayer() }
@@ -399,7 +401,7 @@ internal class LinuxShell : ShellSystem {
             while (true) {
                 delay(millisToNextMinute())
                 model.clock = now()
-                onMinute()
+                faults.tried { onMinute() }
             }
         }
     }
