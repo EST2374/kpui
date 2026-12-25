@@ -1027,6 +1027,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     transparent shadow in `focus`, since nothing removes the ring). *Would help:* a plain
     variant of `textField`/`textArea` (or a `bare()` call) for fields that sit inside a frame
     of the app's own, with the focus shown on that frame instead (a `focusWithin { }` rule).
+    *Done:* both; the messages' composer is `bare()`.
 118. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
     preview focuses on a tap and changes the mode on a swipe; `onMouseUp` comes before
     `onClick`, and a drag that ends on the element is still its click, so the view keeps where
@@ -1359,7 +1360,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     coroutine as in `LogsView`. *Would help:* a `window.copy(text, label)` that writes the
     clipboard, says so where the platform does not (desktop, Android 12 and older, a screen
     reader's announcement) and tells the caller for how long, and a copy glyph among the
-    components' icons.
+    components' icons. *Done:* `window.copy(text)` with `justCopied(text)` in `render`, the component
+    `copyButton`, which tells a screen reader too, and `Icons.Copy`. Android's own note comes as
+    before: the word on the button stays beside it, since not every maker's Android shows the note.
 160. **A list cannot sit at its bottom while it is short (S1).** Google's Messages shows a
     conversation of one or two messages right above the composer; `list { stickToBottom() }`
     starts at the end of a long one, but rows that do not fill the list start at its top, and
@@ -1970,7 +1973,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
     finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
     rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
-    the inspector could say which views render in every frame of a gesture.
+    the inspector could say which views render in every frame of a gesture. *Done in part:*
+    `FrameStats.rendered` names the views of each frame to a test, and the core's springs go on
+    at the speed they are given.
 236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
     stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
     every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
@@ -1979,7 +1984,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     views a step instead of one, found by a test that counted them). *Now:* what moves is in small
     entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
     that a change reaches every reader of the entity, and a way for a test to name the views that
-    rendered (`FrameStats` only counts them; the inspector knows).
+    rendered (`FrameStats` only counts them; the inspector knows). *Done:* the word in the KDoc,
+    and `FrameStats.rendered`.
 237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
     even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
     of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with

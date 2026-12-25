@@ -1669,6 +1669,62 @@ class WindowTest {
     }
 
     @Test
+    fun aFrameShowsThatSomethingInsideItHasFocus() {
+        val black = Color.Black
+        // The field is in a view of its own, so that what focus changes is painted by another.
+        val field = CountingView { div { id("field"); size(20.px); focusable() } }
+        val frame = CountingView {
+            div {
+                div {
+                    id("frame"); size(100.px); bg(Color.White)
+                    focusWithin { bg(black) }
+                    child(field)
+                    div { id("other"); size(20.px); focusable() }
+                }
+                div { id("outside"); size(20.px); focusable() }
+            }
+        }
+        val (window, _) = open(frame)
+        fun shown(): Boolean = window.draw(400f, 300f).ops.any { it is DrawOp.Quad && it.fill == black }
+        assertFalse(shown())
+        window.click("field")
+        assertTrue(shown())
+        window.click("other")
+        assertTrue(shown(), "from one thing inside to another")
+        window.click("outside")
+        assertFalse(shown())
+        window.click("field")
+        assertTrue(shown())
+        window.blur()
+        assertFalse(shown())
+        window.dispose()
+    }
+
+    @Test
+    fun aCopySaysSoForAMoment() {
+        val word = CountingView { div { text(if (justCopied("link")) "Copied" else "Copy") } }
+        val other = CountingView { div { text(if (justCopied(7)) "Seven" else "None") } }
+        val (window, host) = open(CountingView { div { child(word); child(other) } })
+        fun texts(millis: Long): List<String> =
+            window.draw(400f, 300f, timeNanos = millis * 1_000_000L).ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertEquals(listOf("Copy", "None"), texts(1_000))
+        window.copy("link")
+        assertEquals("link", host.clipboardText)
+        assertEquals(listOf("Copied", "None"), texts(1_100))
+        assertEquals(listOf("Copied", "None"), texts(2_600))
+        assertEquals(listOf("Copy", "None"), texts(2_700))
+        // The same text by a name of its own, and another copy before that is over.
+        window.copy("link", key = 7)
+        assertEquals(listOf("Copy", "Seven"), texts(3_000))
+        window.copy("link")
+        assertEquals(listOf("Copied", "None"), texts(4_000))
+        assertEquals(listOf("Copied", "None"), texts(5_500))
+        assertEquals(listOf("Copy", "None"), texts(5_600))
+        assertFalse(justCopied("link"), "outside a window's frame")
+        window.dispose()
+    }
+
+    @Test
     fun focusVisibleStylesFollowTheKeyboardAndNotThePointer() {
         val plain = rgb(0xFF0000)
         val ring = rgb(0x00FF00)
@@ -2638,10 +2694,12 @@ class WindowTest {
         var calls = 0
         var ops = -1
         var views = -1
+        var rendered = emptyList<View>()
         window.onFrameStats = { stats ->
             calls++
             ops = stats.drawOps
             views = stats.viewsRendered
+            rendered = stats.rendered.toList()
             assertTrue(stats.renderNanos >= 0 && stats.layoutNanos >= 0 && stats.paintNanos >= 0)
             assertTrue(stats.renderNanos + stats.layoutNanos + stats.paintNanos <= stats.totalNanos)
         }
@@ -2650,9 +2708,11 @@ class WindowTest {
         assertEquals(1, calls)
         assertEquals(scene.ops.size, ops)
         assertEquals(2, views, "the root view and the one it embeds")
+        assertTrue(inner in rendered && rendered.size == 2, "and which they were")
 
         window.redraw()
         assertEquals(2, calls)
+        assertEquals(emptyList(), rendered)
         assertEquals(0, views, "counters start again with every frame, and unchanged views do not render")
         assertEquals(scene.ops.size, ops)
 

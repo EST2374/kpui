@@ -30,9 +30,6 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
     private var historyOpen by state(false)
 
-    // The cell whose Copy button says "Copied" for a moment, so that a press is seen to have worked.
-    private var copied by state<Pair<Int, Int>?>(null)
-
     // The rows scroll up and down in their list, the whole grid sideways.
     private val rowsList = ListHandle()
     private val sideways = ScrollHandle()
@@ -354,12 +351,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
 
     private fun copy(window: Window, cell: Pair<Int, Int>) {
         // NULL is copied as nothing: an empty clipboard pastes as it would be written.
-        window.clipboardText = model.result?.rows?.getOrNull(cell.first)?.getOrNull(cell.second).orEmpty()
-        copied = cell
-        launch {
-            kotlinx.coroutines.delay(COPIED_MILLIS)
-            if (copied == cell) copied = null
-        }
+        window.copy(model.result?.rows?.getOrNull(cell.first)?.getOrNull(cell.second).orEmpty(), key = cell)
     }
 
     private fun Div.cellDetails(result: QueryResult, cell: Pair<Int, Int>) = div {
@@ -383,7 +375,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                     id("edit-save"); h(30.px); onClick { model.commitEdit() }
                 }
             } else {
-                button(if (copied == cell) "Copied" else "Copy", ButtonVariant.Ghost) {
+                button(if (justCopied(cell)) "Copied" else "Copy", ButtonVariant.Ghost) {
                     id("cell-copy"); h(30.px); onClick { event -> copy(event.window, cell) }
                 }
                 if (model.editable) {
@@ -433,6 +425,5 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         const val MIN = 56f
         const val MAX = 340f
         const val SAMPLE = 200
-        const val COPIED_MILLIS = 1600L
     }
 }

@@ -58,7 +58,14 @@ open class Entity {
     /** The view cache that recorded a read of this entity last; spares a search for duplicates. */
     internal var trackedBy: Any? = null
 
-    /** A property that calls [notify] whenever it is assigned a different value. */
+    /**
+     * A property that calls [notify] whenever it is assigned a different value.
+     *
+     * That reaches every view that read anything of this entity, not only those that read this
+     * property: a view depends on whole entities. What changes with every step of a gesture or an
+     * animation therefore belongs in a small entity of its own, or everything drawn from its
+     * neighbours renders with it. `FrameStats.rendered` names the views a frame rendered.
+     */
     protected fun <T> state(initial: T): StateProperty<T> = StateProperty(this, initial)
 
     /**

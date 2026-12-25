@@ -69,9 +69,6 @@ class PhoneView(
     /** The letter under the finger on the letter bar while it is held, shown large beside it. */
     private var heldLetter: Char? by state(null)
 
-    /** The number or address on a contact's page that was copied last. */
-    private var copied: String? by state(null)
-
     /** Whether the account screen lies over the pages. */
     private var syncing: Boolean by state(false)
 
@@ -417,10 +414,10 @@ class PhoneView(
         val first = contact.numbers.firstOrNull()
         div {
             col(); flex1(); minH(0.px)
-            onBack { copied = null; model.closeContact() }
+            onBack { model.closeContact() }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
+                roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() }
                 div { flex1() }
                 roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }
@@ -694,21 +691,19 @@ class PhoneView(
     /** A number or an address on the contact's page that nothing here can call: a tap copies it. */
     private fun Div.copyRow(key: String, value: String, about: String) {
         val palette = theme.palette
+        val copied = justCopied(value)
         px(12.px); py(3.px)
         div {
             id(key); row(); itemsCenter(); gap(12.px); minH(64.px); pl(16.px); pr(20.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
             role(Role.Button); label("Copy $value")
-            onClick {
-                it.window.clipboardText = value
-                copied = value
-            }
+            onClick { it.window.copy(value) }
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(if (key.startsWith("number-")) model.contacts.format(value) else value) { size(16.px); ellipsis() }
-                text(if (copied == value) "Copied" else about) { size(13.px); color(if (copied == value) palette.accent else palette.textMuted) }
+                text(if (copied) "Copied" else about) { size(13.px); color(if (copied) palette.accent else palette.textMuted) }
             }
-            icon(if (copied == value) AppIcons.Check else AppIcons.Copy) { size(18.px); stroke(2f); color(palette.textMuted) }
+            icon(if (copied) AppIcons.Check else AppIcons.Copy) { size(18.px); stroke(2f); color(palette.textMuted) }
         }
     }
 

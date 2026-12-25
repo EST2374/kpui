@@ -57,6 +57,7 @@ public final class dev/kpui/CommandPaletteKt {
 }
 
 public final class dev/kpui/ComponentsKt {
+	public static final fun bare (Ldev/kpui/TextInput;)Ldev/kpui/TextInput;
 	public static final fun button (Ldev/kpui/ParentElement;Ljava/lang/String;Ldev/kpui/ButtonVariant;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun button (Ljava/lang/String;Ldev/kpui/ButtonVariant;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun button$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ldev/kpui/ButtonVariant;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
@@ -77,6 +78,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun chip (Ljava/lang/String;ZZLjava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun chip$default (Ldev/kpui/ParentElement;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun chip$default (Ljava/lang/String;ZZLjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun copyButton (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/ButtonVariant;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun copyButton (Ljava/lang/String;Ljava/lang/String;Ldev/kpui/ButtonVariant;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun copyButton$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/ButtonVariant;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun copyButton$default (Ljava/lang/String;Ljava/lang/String;Ldev/kpui/ButtonVariant;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun divider (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun divider (ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun divider$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
@@ -175,6 +180,7 @@ public final class dev/kpui/Icons {
 	public static final field ChevronLeft Ljava/lang/String;
 	public static final field ChevronRight Ljava/lang/String;
 	public static final field Close Ljava/lang/String;
+	public static final field Copy Ljava/lang/String;
 	public static final field INSTANCE Ldev/kpui/Icons;
 	public static final field Minus Ljava/lang/String;
 	public static final field Plus Ljava/lang/String;

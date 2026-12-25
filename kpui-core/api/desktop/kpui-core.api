@@ -364,6 +364,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun filesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun focusWithin (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;
 	public static synthetic fun focusable$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun getChildren ()Ljava/util/ArrayList;
@@ -915,6 +916,7 @@ public final class dev/kpui/FrameStats {
 	public final fun getLayoutNanos ()J
 	public final fun getPaintNanos ()J
 	public final fun getRenderNanos ()J
+	public final fun getRendered ()Ljava/util/List;
 	public final fun getScene3dNanos ()J
 	public final fun getScenes3d ()I
 	public final fun getTotalNanos ()J
@@ -3511,6 +3513,8 @@ public final class dev/kpui/Window {
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
 	public final fun contentHeight (F)F
+	public final fun copy (Ljava/lang/String;Ljava/lang/Object;)V
+	public static synthetic fun copy$default (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public final fun deleteSurroundingText (IIZ)Z
 	public static synthetic fun deleteSurroundingText$default (Ldev/kpui/Window;IIZILjava/lang/Object;)Z
 	public final fun dispatch (Ldev/kpui/Action;)Z
@@ -3669,6 +3673,7 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 }
 
 public final class dev/kpui/WindowInfo {
+	public final fun getCopied ()Ljava/lang/Object;
 	public final fun getDensity ()F
 	public final fun getSize ()Ldev/kpui/Size;
 	public final fun getSizeClass ()Ldev/kpui/SizeClass;
@@ -3677,6 +3682,7 @@ public final class dev/kpui/WindowInfo {
 
 public final class dev/kpui/WindowInfoKt {
 	public static final fun contentSize ()Ldev/kpui/Size;
+	public static final fun justCopied (Ljava/lang/Object;)Z
 	public static final fun windowActive ()Z
 	public static final fun windowDensity ()F
 	public static final fun windowSize ()Ldev/kpui/Size;

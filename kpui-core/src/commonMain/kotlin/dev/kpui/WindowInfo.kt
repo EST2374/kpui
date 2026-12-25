@@ -36,6 +36,7 @@ class WindowInfo internal constructor() {
     private val classHolder = Holder(SizeClass.Compact)
     private val activeHolder = Holder(true)
     private val densityHolder = Holder(1f)
+    private val copiedHolder = Holder<Any?>(null)
 
     /** The window's size in logical pixels. A view that reads it renders on every resize. */
     val size: Size get() = sizeHolder.value
@@ -57,6 +58,13 @@ class WindowInfo internal constructor() {
      * renders when the window comes to a screen with another one.
      */
     val density: Float get() = densityHolder.value
+
+    /** The key of what [Window.copy] copied a moment ago, else `null`; views ask with [justCopied]. */
+    val copied: Any? get() = copiedHolder.value
+
+    internal fun copied(key: Any?) {
+        copiedHolder.value = key
+    }
 
     internal fun update(active: Boolean) {
         activeHolder.value = active
@@ -143,3 +151,11 @@ fun windowActive(): Boolean = currentInfo().isActive
  * Outside a window's frame it is 1.
  */
 fun windowDensity(): Float = currentInfo().density
+
+/**
+ * Whether [Window.copy] put what [key] stands for on the clipboard a moment ago, in the window that
+ * is rendering the view: read it in `render` to say "Copied" where the user tapped. It is `true` for
+ * a second and a half; the view renders again when that is over. The key is the copied text, or what
+ * was given for it.
+ */
+fun justCopied(key: Any): Boolean = currentInfo().copied == key

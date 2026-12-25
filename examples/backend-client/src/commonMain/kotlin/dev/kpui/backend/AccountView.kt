@@ -43,7 +43,6 @@ class AccountView(
     private var made: Invite? by state(null)
     private var inviting by state(false)
     private var inviteError: String? by state(null)
-    private var copied by state(false)
 
     // Whether the platform no longer asks about the home network, so that only its settings help.
     private var refusedForGood by state(false)
@@ -350,13 +349,7 @@ class AccountView(
                     text("Send it to one person. In the app they choose \"I have an invite\" and paste it.") { size(13.px); color(palette.textMuted) }
                     div {
                         row(); gap(10.px); wrap()
-                        button(if (copied) "Copied" else "Copy", ButtonVariant.Primary) {
-                            id("invite-copy")
-                            onClick {
-                                it.window.clipboardText = message
-                                copied = true
-                            }
-                        }
+                        copyButton(message, variant = ButtonVariant.Primary) { id("invite-copy") }
                         button("Done", ButtonVariant.Default) { id("invite-done"); onClick { made = null } }
                     }
                 }
@@ -371,7 +364,6 @@ class AccountView(
         if (inviting) return
         inviting = true
         inviteError = null
-        copied = false
         launch {
             try {
                 made = backend.invite()

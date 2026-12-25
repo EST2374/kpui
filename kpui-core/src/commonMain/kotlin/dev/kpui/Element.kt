@@ -263,6 +263,7 @@ class ViewElement(val view: View) : Element() {
                     view.render().also {
                         stats.renderNanos += cx.statsNanos() - started
                         stats.viewsRendered++
+                        stats.renderedViews.add(view)
                     }
                 }
                 val stray = rendered.parent
@@ -457,6 +458,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
     internal var focusVisibleStyle: (StyleScope.() -> Unit)? = null
+    internal var focusWithinStyle: (StyleScope.() -> Unit)? = null
     internal var disabledStyle: (StyleScope.() -> Unit)? = null
     internal var clickHandler: ((ClickEvent) -> Unit)? = null
     internal var mouseDownHandler: ((MouseEvent) -> Unit)? = null
@@ -591,6 +593,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("filesOver", filesOverStyle, into)
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
+        describeRefinement("focusWithin", focusWithinStyle, into)
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
@@ -766,6 +769,13 @@ open class Div : Element(), Styled, ParentElement {
      * tap. The place for focus rings on elements that are not text fields.
      */
     fun focusVisible(block: StyleScope.() -> Unit): Div = apply { focusVisibleStyle = chain(focusVisibleStyle, block) }
+
+    /**
+     * Style overrides while the element or anything inside it has focus, like CSS's
+     * `:focus-within`: a frame around a text field and its buttons shows with it that one types
+     * there. [focus] and [focusVisible] of the element itself come after it.
+     */
+    fun focusWithin(block: StyleScope.() -> Unit): Div = apply { focusWithinStyle = chain(focusWithinStyle, block) }
 
     /** Style overrides while the element is disabled with `enabled(false)`. */
     fun whenDisabled(block: StyleScope.() -> Unit): Div = apply { disabledStyle = chain(disabledStyle, block) }
@@ -1268,6 +1278,7 @@ open class Div : Element(), Styled, ParentElement {
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
+            focusWithinStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll ||
             semantics != null || this is PlatformView
@@ -1308,6 +1319,7 @@ open class Div : Element(), Styled, ParentElement {
                     (filesOverStyle != null && cx.isFilesOver(elementId)) ||
                     (focusStyle != null && cx.isFocused(elementId)) ||
                     (focusVisibleStyle != null && cx.isFocusVisible(elementId)) ||
+                    (focusWithinStyle != null && cx.isFocusWithin(elementId)) ||
                     (activeStyle != null && cx.isActive(elementId))
             } else {
                 disabledStyle != null
@@ -1317,6 +1329,7 @@ open class Div : Element(), Styled, ParentElement {
                 val scope = StyleScope(resolved)
                 if (enabled) {
                     if (cx.isHovered(elementId)) hoverStyle?.invoke(scope)
+                    if (focusWithinStyle != null && cx.isFocusWithin(elementId)) focusWithinStyle?.invoke(scope)
                     if (cx.isFocused(elementId)) focusStyle?.invoke(scope)
                     if (cx.isFocusVisible(elementId)) focusVisibleStyle?.invoke(scope)
                     if (cx.isActive(elementId)) activeStyle?.invoke(scope)

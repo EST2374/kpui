@@ -3,6 +3,7 @@ package dev.kpui
 import dev.kpui.desktop.HeadlessWindow
 import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
+import java.io.File
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -419,6 +420,14 @@ class ButtonsSample : View() {
     }
 }
 
+class CopyButtonSample : View() {
+    override fun render() = surface {
+        row(); itemsCenter(); gap(2); p(4)
+        text("kpui.example/invite")
+        copyButton("https://kpui.example/invite", "Copy link")
+    }
+}
+
 class IconButtonSample : View() {
     private var starred by state(false)
 
@@ -596,6 +605,21 @@ class TextFieldSample : View() {
         col(); gap(2); p(4); w(280.px)
         textField(query, placeholder = "Search") { query = it }
         caption(if (query.isEmpty()) "Type to search" else "Searching for $query")
+    }
+}
+
+class ComposerSample : View() {
+    private var draft by state("")
+
+    override fun render() = surface {
+        p(4); w(320.px)
+        div {
+            row(); itemsCenter(); px(2); rounded(24.px)
+            border(1.px, theme.palette.border)
+            focusWithin { borderColor(theme.palette.accent) }
+            textField(draft, placeholder = "Message", style = { bare(); flex1() }) { draft = it }
+            iconButton(Icons.Close, "Clear") { onClick { draft = "" } }
+        }
     }
 }
 
@@ -1068,6 +1092,28 @@ class GuideSamplesTest {
         window.window.keyDown(Keys.Enter)
         window.renderFrame()
         assertTrue(window.shows("Opened App.kt"))
+        window.dispose()
+    }
+
+    @Test
+    fun theCopyButtonSampleCopiesTheLink() {
+        val window = HeadlessWindow(400, 100) { CopyButtonSample() }
+        window.clickText("Copy link")
+        assertEquals("https://kpui.example/invite", window.clipboardText)
+        assertTrue(window.shows("Copied"))
+        window.screenshot(File("build/samples/copy-button.png"))
+        window.dispose()
+    }
+
+    @Test
+    fun theComposerSampleTakesTextAndClearsIt() {
+        val window = HeadlessWindow(400, 120) { ComposerSample() }
+        window.screenshot(File("build/samples/composer.png"))
+        window.clickText("Message")
+        window.window.textInput("Hello")
+        window.screenshot(File("build/samples/composer-focused.png"))
+        window.click(window.find { it.key == 1 && it.text == null }.last().bounds.let { it.x + it.width / 2f }, 40f)
+        assertTrue(window.shows("Message"))
         window.dispose()
     }
 

@@ -212,8 +212,9 @@ whichever way it runs. A box inside can turn back with <code>textDirection(TextD
 it is placed from the right and laid out from the left inside.</p>
 
 <h2 id="states">Hover, active, focus</h2>
-<p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and
-<code>focusVisible { }</code> take the same calls and apply while the element is in that state.
+<p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code>,
+<code>focusVisible { }</code> and <code>focusWithin { }</code> (the element or something inside it
+has focus) take the same calls and apply while the element is in that state.
 They do not render the view again: the window lays out and paints the elements it has, which is
 cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
 same way.</p>

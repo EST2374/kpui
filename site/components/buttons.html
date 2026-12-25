@@ -62,7 +62,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>button</code></p>
+<p class="eyebrow">Component · <code>button</code>, <code>copyButton</code></p>
 <h1>Buttons</h1>
 <p class="lead">A button starts an action. Four variants rank the actions of a place: one <code>Primary</code> for the main action, <code>Default</code> for the others, <code>Ghost</code> where a frame would be noise (toolbars, lists), <code>Danger</code> for what cannot be undone.</p>
 <figure class="demo">
@@ -118,6 +118,16 @@
     <tr><td><code>button.primary</code></td><td>one variant: <code>.default</code>, <code>.primary</code>, <code>.ghost</code>, <code>.danger</code></td></tr>
   </tbody>
 </table>
+<h2 id="copy-button">Copy button</h2>
+<p><code>copyButton(text)</code> puts a text on the clipboard and says "Copied" for a moment, to a screen reader too. <code>label</code> is what it says before that. For a row or a chip of your own, <code>window.copy(text)</code> copies and <code>justCopied(text)</code> is true in <code>render</code> for that moment.</p>
+<pre class="code"><code class="language-kotlin">class CopyButtonSample : View() {
+    override fun render() = surface {
+        row(); itemsCenter(); gap(2); p(4)
+        text(&quot;kpui.example/invite&quot;)
+        copyButton(&quot;https://kpui.example/invite&quot;, &quot;Copy link&quot;)
+    }
+}</code></pre>
+
 <h2 id="icon-button">Icon button</h2>
 <p><code>iconButton(icon, label)</code> is a round button with an icon and no text, for toolbars and bars: back, search, more. <code>icon</code> is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>; <code>label</code> is what a screen reader says. <code>selected = true</code> draws the icon in the accent colour, for a toggle that is on. It is as tall as a button; a phone's 48 pixel target is <code>size(48.px); p(12.px)</code>, since the icon fills the box inside its padding.</p>
 <pre class="code"><code class="language-kotlin">class IconButtonSample : View() {

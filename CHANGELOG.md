@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Window.copy(text)` puts a text on the clipboard and `justCopied(text)` tells `render`
+  for a moment that it did; `kpui-components`: `copyButton(text)` says "Copied" with them, and
+  `Icons.Copy`.
+- `kpui-core`: `focusWithin { }` styles an element while it or anything in it has focus;
+  `kpui-components`: `bare()` in a text field's `style` takes the field's own look away, for one
+  that sits in a frame of the app's.
+- `kpui-core` for tests: `FrameStats.rendered` names the views a frame rendered.
 - `kpui-core`: `ColorMatrix` and `img(photo) { colorFilter(ColorMatrix.Sepia) }`, also for loaded and
   animated pictures and in a `canvas`: a photo's filters and its sliders for light and colour,
   drawn by every renderer without making new pixels. `Scene.picture` and `SceneVisitor.picture` take

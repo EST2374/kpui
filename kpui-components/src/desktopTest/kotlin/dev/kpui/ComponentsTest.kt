@@ -2,6 +2,8 @@ package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaTextSystem
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -265,12 +267,57 @@ private class DrawerScreen : View() {
     }
 }
 
+/** A round frame that holds a bare field, as a chat's composer does, and something to copy. */
+private class Composer : View() {
+    var draft by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(12.px); p(16.px); bg(Color.White)
+        div {
+            id("frame"); row(); itemsCenter(); h(48.px); px(8.px); rounded(24.px); bg(rgb(0xDDEEFF))
+            focusWithin { bg(rgb(0xFFEEDD)) }
+            textField(draft, style = { id("field"); bare(); flex1() }) { draft = it }
+        }
+        copyButton("kpui.example/invite", "Copy link") { id("copy") }
+    }
+}
+
 class ComponentsTest {
     private val view = Form()
     private val host = HeadlessWindow(320, 320) { view }
     private val window = host.window
 
     private fun frame() { host.renderPng() }
+
+    @Test
+    fun aBareFieldLeavesItsLookToTheFrameAroundIt() {
+        val view = Composer()
+        val host = HeadlessWindow(320, 160) { view }
+        val field = host.boundsOf("field")
+        // Nothing but the frame's own colour at the field's edges, at rest, under the pointer and with focus.
+        fun colours(): Set<Int> {
+            val picture = ImageIO.read(ByteArrayInputStream(host.renderPng()))
+            val y = field.y.toInt()
+            return (field.x.toInt()..(field.x + field.width).toInt() step 3).map { picture.getRGB(it, y) and 0xFFFFFF }.toSet()
+        }
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.window.mouseMove(field.x + 40f, field.y + 10f)
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.click("field")
+        assertEquals(setOf(0xFFEEDD), colours())
+        host.window.dispose()
+    }
+
+    @Test
+    fun aCopyButtonSaysThatItWorked() {
+        val host = HeadlessWindow(320, 160) { Composer() }
+        host.click("copy")
+        assertEquals("kpui.example/invite", host.clipboardText)
+        assertTrue(host.shows("Copied"))
+        host.advance(1_700)
+        assertTrue(host.shows("Copy link") && !host.shows("Copied"))
+        host.window.dispose()
+    }
 
     // Every frame of these tests also checks that the components render only from state.
     private val staleReads = ArrayList<StaleRead>()
