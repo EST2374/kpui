@@ -3,7 +3,10 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** The directions' icons, outlines on the 24 unit grid of [AppIcons]. */
@@ -169,29 +172,72 @@ internal fun linePath(xs: DoubleArray, ys: DoubleArray, camera: MapCamera, world
     return path
 }
 
-// A walk as a row of dots, one every few pixels along its way.
+// A walk as a row of dots, one every few pixels along its way. Only the dots inside the canvas
+// are made: close in, a walk is many thousands of pixels long, and one with an end far outside
+// the map (a route's server and a kept route can say anything) had so many that the app ran out
+// of memory before the frame was drawn.
 private fun walkDots(scope: PaintScope, leg: RouteLeg, camera: MapCamera, world: Double, middleX: Float, middleY: Float) {
     val xs = leg.mercatorX
     val ys = leg.mercatorY
     if (xs.isEmpty()) return
     val ink = LegMode.Walk.color
+    // The canvas with room for a dot whose middle is just outside.
+    val right = middleX * 2f + DOT * 2f
+    val bottom = middleY * 2f + DOT * 2f
     var carry = 0f
     var px = middleX + ((xs[0] - camera.x) * world).toFloat()
     var py = middleY + ((ys[0] - camera.y) * world).toFloat()
-    scope.quad(Rect(px - DOT, py - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+    if (px >= -DOT * 2f && px <= right && py >= -DOT * 2f && py <= bottom) {
+        scope.quad(Rect(px - DOT, py - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+    }
     for (i in 1 until xs.size) {
         val x = middleX + ((xs[i] - camera.x) * world).toFloat()
         val y = middleY + ((ys[i] - camera.y) * world).toFloat()
-        val length = hypot(x - px, y - py)
-        var along = DOT_GAP - carry
-        while (along <= length) {
-            val t = along / length
-            val dx = px + (x - px) * t
-            val dy = py + (y - py) * t
-            scope.quad(Rect(dx - DOT, dy - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
-            along += DOT_GAP
+        val dx = x.toDouble() - px
+        val dy = y.toDouble() - py
+        val length = hypot(dx, dy)
+        // A point that is nowhere has no way to it; the dots begin again after it.
+        if (!length.isFinite()) {
+            carry = 0f
+            px = x
+            py = y
+            continue
         }
-        carry = (carry + length) % DOT_GAP
+        // The part of this piece inside the canvas, from 0 at its start to 1 at its end.
+        var from = 0.0
+        var to = 1.0
+        if (dx == 0.0) {
+            if (px < -DOT * 2f || px > right) to = -1.0
+        } else {
+            val a = (-DOT * 2f - px) / dx
+            val b = (right - px) / dx
+            from = max(from, min(a, b))
+            to = min(to, max(a, b))
+        }
+        if (dy == 0.0) {
+            if (py < -DOT * 2f || py > bottom) to = -1.0
+        } else {
+            val a = (-DOT * 2f - py) / dy
+            val b = (bottom - py) / dy
+            from = max(from, min(a, b))
+            to = min(to, max(a, b))
+        }
+        if (from <= to) {
+            // The dots before the canvas are counted, not made. From there on in doubles: a piece
+            // that began a world away has its dots millions of pixels along, where a float is
+            // several pixels coarse.
+            val first = (DOT_GAP - carry).toDouble()
+            var along = first + floor(max(0.0, (from * length - first) / DOT_GAP)) * DOT_GAP
+            var dots = ((to * length - along) / DOT_GAP).toInt() + 2
+            while (along <= length && dots-- > 0) {
+                val t = along / length
+                val dotX = (px + dx * t).toFloat()
+                val dotY = (py + dy * t).toFloat()
+                scope.quad(Rect(dotX - DOT, dotY - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+                along += DOT_GAP
+            }
+        }
+        carry = ((carry + length) % DOT_GAP).toFloat()
         px = x
         py = y
     }

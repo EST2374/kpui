@@ -21,6 +21,11 @@ import dev.kpui.examples.apps.maps.PlaceTag
 import dev.kpui.examples.apps.maps.RouteEnd
 import dev.kpui.examples.apps.maps.RouteException
 import dev.kpui.examples.apps.maps.RouteRequest
+import dev.kpui.examples.apps.maps.Itinerary
+import dev.kpui.examples.apps.maps.MapCamera
+import dev.kpui.examples.apps.maps.RouteLeg
+import dev.kpui.examples.apps.maps.RouteStop
+import dev.kpui.examples.apps.maps.routeOnMap
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
 import dev.kpui.examples.apps.maps.SavedRoutes
@@ -1385,4 +1390,91 @@ class RoutesTest {
     }
 
     private fun Double.fmt() = String.format(java.util.Locale.US, "%.6f", this)
+
+    // What Json read, as maps and lists that can be changed.
+    private fun loose(value: Any?): Any? = when (value) {
+        is Map<*, *> -> value.entries.associateTo(LinkedHashMap<String, Any?>()) { it.key as String to loose(it.value) }
+        is List<*> -> value.mapTo(ArrayList()) { loose(it) }
+        else -> value
+    }
+
+    @Test
+    fun aRouteNamesOnlyPlacesOnEarth() {
+        val route = Transitous.read(runBlocking { SampleMapServer { pixel }.get("https://routes.example/plan?fromPlace=${museum.point.latitude},${museum.point.longitude}&toPlace=${harbour.point.latitude},${harbour.point.longitude}&time=2026-12-21T20%3A00%3A00Z", emptyMap()) }.body.decodeToString()).transit[0]
+        val text = Json.write(Transitous.write(route))
+        val whole = Transitous.itinerary(Json.parse(text))!!
+        assertTrue(whole.legs.size > 1 && whole.legs[0].path.size > 2, "the sample's route has legs with a way")
+
+        // The route as a server or a kept journey could give it, with one thing in its first leg changed.
+        @Suppress("UNCHECKED_CAST")
+        fun read(change: (MutableMap<String, Any?>) -> Unit): Itinerary? {
+            val answer = loose(Json.parse(text)) as MutableMap<String, Any?>
+            change((answer["legs"] as List<*>)[0] as MutableMap<String, Any?>)
+            return Transitous.itinerary(answer)
+        }
+        @Suppress("UNCHECKED_CAST")
+        fun MutableMap<String, Any?>.part(name: String) = this[name] as MutableMap<String, Any?>
+        fun onEarth(point: GeoPoint) = point.latitude in -90.0..90.0 && point.longitude in -180.0..180.0
+
+        // An end that is nowhere: the leg is not taken, as one without an end is not.
+        for (nowhere in listOf("lat" to 91.0, "lat" to -1e308, "lat" to Double.NaN, "lon" to 1e6, "lon" to -180.5, "lon" to Double.POSITIVE_INFINITY)) {
+            for (end in listOf("from", "to")) {
+                val read = read { it.part(end)[nowhere.first] = nowhere.second }!!
+                assertEquals(whole.legs.size - 1, read.legs.size, "$end $nowhere")
+                assertTrue(read.legs.all { leg -> onEarth(leg.from.point) && onEarth(leg.to.point) && leg.path.all(::onEarth) }, "$end $nowhere")
+            }
+        }
+        // A way with a point that is nowhere: the leg goes straight from its start to its end.
+        val odd = read { it.part("legGeometry")["points"] = Polyline.encode(listOf(museum.point, GeoPoint(47.0, 5000.0), harbour.point)) }!!
+        assertEquals(listOf(whole.legs[0].from.point, whole.legs[0].to.point), odd.legs[0].path)
+        // A precision that is none is the usual one: with 10^-300 every point was far outside.
+        for (precision in listOf(-300.0, 0.0, 400.0, Double.NaN)) {
+            val read = read { it.part("legGeometry")["precision"] = precision }!!
+            assertEquals(whole.legs[0].path, read.legs[0].path, "$precision")
+        }
+        // The edges of the map are places.
+        val edge = read { it.part("from")["lat"] = -90.0; it.part("from")["lon"] = 180.0 }!!
+        assertEquals(GeoPoint(-90.0, 180.0), edge.legs[0].from.point)
+    }
+
+    @Test
+    fun aWalkDrawsOnlyTheDotsOnTheMap() {
+        val sydney = GeoPoint(-33.87, 151.21)
+        fun walk(path: List<GeoPoint>) = Itinerary(
+            listOf(RouteLeg(LegMode.Walk, RouteStop("Here", path.first()), RouteStop("There", path.last()), now, now + 60_000L, now, now + 60_000L, path = path)),
+            now, now + 60_000L, 0,
+        )
+        // How much of the picture is the walk's grey.
+        fun dots(route: Itinerary, zoom: Float): Int {
+            val window = HeadlessWindow(390, 800, clock = VirtualClock()) {
+                object : View() {
+                    override fun render(): Element = div {
+                        size(390.px, 800.px); bg(Color.White)
+                        div { absolute(); left(195.px); top(400.px); routeOnMap(MapCamera(museum.point, zoom), 390f, 800f, route) }
+                    }
+                }
+            }
+            val began = System.nanoTime()
+            val picture = org.jetbrains.skia.Image.makeFromEncoded(window.renderPng())
+            assertTrue((System.nanoTime() - began) / 1_000_000 < 5_000, "a frame took ${(System.nanoTime() - began) / 1_000_000} ms")
+            val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(picture)
+            val grey = LegMode.Walk.color.argb and 0xFFFFFF
+            var count = 0
+            for (y in 0 until picture.height) for (x in 0 until picture.width) if (bitmap.getColor(x, y) and 0xFFFFFF == grey) count++
+            return count
+        }
+        // A walk of a few streets, wholly on the map: as many dots as before.
+        val near = dots(walk(listOf(museum.point, GeoPoint(museum.point.latitude + 0.0004, museum.point.longitude + 0.0002))), 19f)
+        assertTrue(near > 50, "$near")
+        // To the other side of the world, drawn from close in: 60 million pixels of way, of which
+        // the map shows 400. Every dot of it was made, and the app ran out of memory.
+        val far = dots(walk(listOf(museum.point, sydney)), 19f)
+        assertTrue(far in 50..near * 4, "$far beside $near")
+        // The same from a way that comes back onto the map, and with points that are nowhere,
+        // which the reader no longer takes and the drawing must not hang on either.
+        assertTrue(dots(walk(listOf(sydney, museum.point, sydney)), 19f) > far)
+        for (nowhere in listOf(GeoPoint(47.0, 1e12), GeoPoint(47.0, Double.POSITIVE_INFINITY), GeoPoint(47.0, Double.NaN), GeoPoint(47.0, 1e300))) {
+            assertTrue(dots(walk(listOf(museum.point, nowhere, museum.point, harbour.point)), 17f) > 20, "$nowhere")
+        }
+    }
 }
