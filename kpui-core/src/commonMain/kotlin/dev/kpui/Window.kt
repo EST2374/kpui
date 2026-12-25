@@ -291,6 +291,12 @@ private class Animation(var value: Float) {
 
     /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
     var glidedAtNanos = Long.MIN_VALUE
+
+    /** The value on a [Spring], once one moves it; [value] and [to] follow it. */
+    var spring: SpringGlide? = null
+
+    /** Whether a finger had the value in the last frame, see [Window.animate] with a [Spring]. */
+    var held = false
 }
 
 // How wide and high a box is at least whose background goes on behind a system bar, in logical
@@ -1896,7 +1902,49 @@ class Window(private val host: WindowHost, private val root: View) {
                 else animation.from + (animation.to - animation.from) * easing.transform(t)
             if (animation.value != animation.to) requestAnimationFrame()
         }
+        // A spring that moved it before starts over from here, and from rest.
+        animation.spring?.rest(animation.value, frameTimeNanos)
+        animation.held = false
         return animation.value
+    }
+
+    /**
+     * Moves a value to [target] on [spring] and returns where it is in this frame. Where a
+     * finger has the value ([held]) it is at [target] at once; when the finger lets go, it goes
+     * on at [velocity], in the value's units a second. A target that changes while the value is
+     * on its way keeps the value's own speed, whatever [velocity] says: that is the finger's,
+     * and counts once.
+     *
+     * The first call for a given [id] and [key] starts at [from]. When the system asks for no
+     * motion at all ([MotionPreference.None]), the value is at its target at once.
+     */
+    fun animate(
+        id: ElementId,
+        key: Any,
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+    ): Float {
+        val animation = state(id).slot(key) { Animation(from) }
+        val glide = animation.spring ?: SpringGlide(animation.value).also { animation.spring = it }
+        if (held || SystemAppearance.motion == MotionPreference.None) {
+            glide.rest(target, frameTimeNanos)
+        } else {
+            if (glide.target != target || (animation.held && glide.value != target)) {
+                val since = movingSince(glide)
+                glide.step(since)
+                glide.go(target, spring, if (animation.held) velocity else glide.speed, since)
+            }
+            glide.step(frameTimeNanos)
+            if (glide.moving) requestAnimationFrame()
+        }
+        animation.held = held
+        animation.value = glide.value
+        animation.from = glide.value
+        animation.to = glide.target
+        return glide.value
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3069,8 +3117,8 @@ class Window(private val host: WindowHost, private val root: View) {
         transition.kind = kind
         transition.distance = motion.distance
         transition.from = motion.from
-        transition.fling = 0f
-        transition.rate = 1f
+        transition.letGo = false
+        transition.glide.rest(0f, frameTimeNanos)
         return transition
     }
 
@@ -3157,17 +3205,6 @@ class Window(private val host: WindowHost, private val root: View) {
                 forgetPopover(transition)
                 continue
             }
-            // A sheet that a finger pulled away goes on from where the finger had it, and no
-            // slower than the finger was.
-            val away = abs(transition.awayX) + abs(transition.awayY)
-            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
-                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
-                transition.progress = 1f - cbrt(gone)
-                val left = 1f - transition.progress
-                val own = 3f * left * left / transition.outMillis
-                val finger = transition.fling / 1000f
-                transition.rate = if (finger > own) min(MAX_FLING_RATE, finger / max(own, 1e-6f)) else 1f
-            }
             transition.leaving = true
             // Its way out starts when it was closed, not when it was last painted open: a window
             // draws nothing while a popover rests (on a phone, under a mouse that keeps still),
@@ -3178,6 +3215,17 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.lastNanos,
                 if (closed in 1L..frameTimeNanos) closed else frameTimeNanos - FIRST_FRAME_NANOS,
             )
+            // A sheet that a finger pulled away goes on from where the finger had it, and as
+            // fast as the finger was, on a spring that looks as quick as its own way out.
+            val away = abs(transition.awayX) + abs(transition.awayY)
+            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
+                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
+                transition.progress = 1f - cbrt(gone)
+                if (transition.letGo) {
+                    transition.glide.rest(gone, transition.lastNanos)
+                    transition.glide.go(1f, Spring(transition.outMillis * 4 / 3), transition.speed, transition.lastNanos)
+                }
+            }
             leaving.add(transition)
         }
         if (leaving.isEmpty()) return
@@ -3187,7 +3235,12 @@ class Window(private val host: WindowHost, private val root: View) {
             val transition = leaving[k]
             val elapsed = (frameTimeNanos - transition.lastNanos) / 1_000_000f
             transition.lastNanos = frameTimeNanos
-            transition.progress -= elapsed / transition.outMillis * transition.rate
+            if (transition.glide.moving) {
+                transition.glide.step(frameTimeNanos)
+                transition.progress = 1f - cbrt(max(0f, transition.glide.value))
+            } else {
+                transition.progress -= elapsed / transition.outMillis
+            }
             if (transition.progress <= 0f) {
                 leaving.removeAt(k)
                 forgetPopover(transition)
@@ -3254,11 +3307,20 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Called when a finger lets go of a sheet to close it, at [speed] in the sheet's own sizes a
-     * second: its way out starts where the finger had it, and is no slower than the finger was.
+     * second: its way out starts where the finger had it, and as fast as the finger was.
      */
     internal fun popoverLetGo(id: ElementId, speed: Float) {
-        transitions[id]?.fling = max(0f, speed)
+        val transition = transitions[id] ?: return
+        transition.letGo = true
+        transition.speed = speed
     }
+
+    /**
+     * Since when what sets out in this frame is on its way: since the last frame that moved
+     * [glide], or it would stand still for one as the finger lifts. While nothing moves there may
+     * have been none for long; then a frame's time counts.
+     */
+    internal fun movingSince(glide: SpringGlide): Long = max(glide.nanos, frameTimeNanos - FIRST_FRAME_NANOS)
 
     /**
      * After a frame: focus moves into popovers that opened and returns from those that closed,
@@ -5520,9 +5582,6 @@ class Window(private val host: WindowHost, private val root: View) {
         /** How far on its way a popover is in the frame it opens or closes in: the time of a frame at 60 Hz. */
         const val FIRST_FRAME_MILLIS = 16f
         private const val FIRST_FRAME_NANOS = (FIRST_FRAME_MILLIS * 1_000_000f).toLong()
-
-        /** How many times quicker than its own way out a flicked sheet leaves at most. */
-        const val MAX_FLING_RATE = 4f
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L

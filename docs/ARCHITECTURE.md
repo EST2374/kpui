@@ -1026,7 +1026,13 @@ each frame in `Window.draw`, which asks the host for the next frame itself. A dr
 the same speed, within the fling's limits, as `MouseEvent.velocityX/velocityY` of its
 `mouseUp`, so an element that follows the finger (a drawer, a sheet, a card swiped away)
 decides by speed as well as distance; a tap, a mouse and a finger that stopped before lifting
-give 0. A finger that stays
+give 0. The element hands that speed to `animate` with a `Spring`, which goes on with it: a
+critically damped spring, solved exactly for the time since the last frame (`SpringGlide`), so
+the way does not depend on the frame rate. Such a spring still passes its target when the
+finger was faster than its pace times the distance left; it then takes the pace at which it
+comes in without. `Window.animate` counts from the frame before the one in which the finger let
+go (`movingSince`), or the value would stand still for a frame. Sheets, drawers and pagers step
+a `SpringGlide` of their own. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
 makes no click, and the window plays `Haptic.LongPress` through the host
