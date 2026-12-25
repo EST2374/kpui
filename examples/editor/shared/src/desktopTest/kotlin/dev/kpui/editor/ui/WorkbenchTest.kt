@@ -112,7 +112,8 @@ class WorkbenchTest {
         assertTrue(window.shows("kpui Editor"))
         assertTrue(window.shows("Open Folder…") && window.shows("Open File…"))
         assertTrue(window.shows("No project was opened yet."))
-        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file"), "the keys are said")
+        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file, and so does dragging one here."), "the keys are said, in one line")
+        assertFalse(window.shows("Open a folder as a project, or a single file."), "the buttons say that")
         // Ctrl+Shift+O asks for a folder, starting at home.
         window.key("o", ctrlShift)
         val picker = assertNotNull(bench.picker)

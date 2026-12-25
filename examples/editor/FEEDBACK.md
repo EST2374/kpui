@@ -439,3 +439,13 @@ and what would have helped. When a framework change resolves a point, mark it *D
     it the same way. `selectAllOnFocus()` is all or nothing, and the field's selection is not
     its caller's to set. Workaround: none, the prompt selects the whole name. *Would help:*
     `selectOnFocus(range)`, or a selection next to `value` as Compose's `TextFieldValue` has.
+
+## After the pass for plain interfaces
+
+71. **A dialog is too high when a row in it has a name with `flex1()`.** The settings dialog
+    was 516 px high for 290 px of content: its two rows "Font size" and "Tab size" are
+    `row { text(name) { flex1() }; button; text; button }`, and the dialog's height came out as
+    if each name were broken into one letter a line, although it is then laid out on one. A
+    popover's box is as large as its content, so its height seems to be asked for before the
+    box has its width. Workaround: `maxLines(1)` on the name. *Would help:* the height of a box
+    that is as large as its content measured at the width it gets.
