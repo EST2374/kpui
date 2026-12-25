@@ -6,6 +6,7 @@ import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.MemoryTransport
 import dev.kpui.editor.model.lsp.asInt
 import dev.kpui.editor.model.lsp.get
@@ -126,13 +127,13 @@ class LanguageTest {
         return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) transport else null }))
     }
 
-    private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f): HeadlessWindow {
+    private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f, file: String = "/work/kpui/src/main/App.kt"): HeadlessWindow {
         // The colouring is asked for at once, not after a pause in typing.
         ide.languages.colourDelayMillis = 0
         val window = HeadlessWindow(1000, 560, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         settle(window)
-        ide.open("/work/kpui/src/main/App.kt")
+        ide.open(file)
         settle(window)
         return window
     }
@@ -762,6 +763,71 @@ class LanguageTest {
         window.window.keyDown("b", Modifiers(control = true))
         settle(window, 300)
         assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+    }
+
+    @Test
+    fun aMissingServerThatIsOnlyAnExtraIsNotNamed() {
+        fs = project()
+        val window = open(IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin"), isExtra = true) { null })))
+        assertFalse(window.shows("Fake is not installed"))
+    }
+
+    @Test
+    fun aProposalWithPlacesToFillInIsFilledInWithTab() {
+        // As the servers for HTML and CSS do: `color` brings its colon, and asks for the values.
+        val (client, end) = MemoryTransport.pair()
+        server = FakeLanguageServer(end, mapOf("textDocumentSync" to mapOf("openClose" to true, "change" to 2), "completionProvider" to mapOf("triggerCharacters" to listOf(":"))))
+        server.start(serverScope)
+        fun item(label: String, text: String, line: Long, from: Int, to: Int, suggests: Boolean = false) = mapOf(
+            "label" to label, "insertTextFormat" to 2, "textEdit" to mapOf("range" to FakeLanguageServer.range(line.toInt(), from, to = to), "newText" to text),
+        ) + if (suggests) mapOf("command" to mapOf("title" to "Suggest", "command" to "editor.action.triggerSuggest")) else emptyMap()
+        server.answer = { method, params ->
+            val line = params["position"]["line"] as? Long ?: 0
+            val before = server.texts["file:///work/kpui/src/main/App.css"]?.lines()?.getOrNull(line.toInt())?.take(params["position"]["character"].asInt() ?: 0).orEmpty()
+            when {
+                method != "textDocument/completion" -> null
+                ':' in before -> listOf(item("url", "url(\${1:where}) \${2:how}\$0", line, before.length, before.length))
+                else -> listOf(
+                    item("background-image", "background-image: \$0;", line, 2, before.length, suggests = true),
+                    item("image-rendering", "image-rendering: \$0;", line, 2, before.length, suggests = true),
+                )
+            }
+        }
+        fs = MemoryFs("/work/kpui/src/main/App.css" to "a {\n}\n")
+        val spec = LanguageServerSpec("Fake", mapOf(".css" to "css"), options = { ServerOptions(snippets = true, initialization = mapOf("provideFormatter" to true)) }) { client }
+        val ide = IdeView(fs, "/work/kpui", listOf(spec))
+        val window = open(ide, file = "/work/kpui/src/main/App.css")
+        val asked = server.messages.first { it["method"] == "initialize" }["params"]
+        assertEquals(true, asked["initializationOptions"]["provideFormatter"])
+        assertEquals(true, asked["capabilities"]["textDocument"]["completion"]["completionItem"]["snippetSupport"])
+
+        val code = ide.activeEditor!!.code
+        window.window.click(window.pointIn("a {", 0).x, window.pointIn("a {", 0).y)
+        window.window.keyDown(Keys.End)
+        window.window.keyDown(Keys.Enter)
+        for (c in "background-i") {
+            window.window.textInput(c.toString())
+            settle(window, 50)
+        }
+        settle(window, 150)
+        assertEquals(listOf("background-image"), code.completionLabels(), "the name goes on after its dash")
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        fun text() = code.document.rope.toString()
+        assertTrue("background-image: ;" in text(), text())
+        assertEquals(text().indexOf(';'), code.document.primary.head)
+        assertEquals(listOf("url"), code.completionLabels(), "the values are listed at once")
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        assertTrue("url(where) how;" in text(), text())
+        window.window.textInput("a.png")
+        window.window.keyDown(Keys.Tab)
+        window.window.textInput("fixed")
+        window.window.keyDown(Keys.Tab)
+        settle(window)
+        assertTrue("background-image: url(a.png) fixed;" in text(), text())
+        assertEquals(text().indexOf(';'), code.document.primary.head)
+        assertFalse(server.messages.any { it["method"] == "workspace/executeCommand" }, "that command is the editor's own")
     }
 
     @Test

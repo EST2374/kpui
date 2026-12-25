@@ -8,6 +8,7 @@ import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.asBoolean
 import dev.kpui.editor.model.lsp.asList
 import dev.kpui.editor.model.lsp.asObject
@@ -50,7 +51,7 @@ class RemoteProject private constructor(
     private val randomBytes: (Int) -> ByteArray,
     /** The project's folder on the host. */
     val root: String,
-    servers: List<Pair<String, Map<String, String>>>,
+    servers: List<Served>,
     private val managesFiles: Boolean,
     private val deletesToTrash: Boolean,
     private val knowsGit: Boolean,
@@ -76,9 +77,12 @@ class RemoteProject private constructor(
     val fs: ProjectFs = Files(first)
 
     /** The host's language servers, each reached through a connection of its own. */
-    val servers: List<LanguageServerSpec> = servers.map { (name, languages) ->
-        LanguageServerSpec(name, languages) { ServerTransport(name, saysEnd) }
+    val servers: List<LanguageServerSpec> = servers.map { server ->
+        LanguageServerSpec(server.name, server.languages, options = { server.options }, isExtra = server.isExtra) { ServerTransport(server.name, saysEnd) }
     }
+
+    /** A language server as the host describes it; what it is told is worked out there, where its files are. */
+    private class Served(val name: String, val languages: Map<String, String>, val isExtra: Boolean, val options: ServerOptions)
 
     /** Ends the files' connection; language servers end with their own. */
     override fun close() {
@@ -327,7 +331,9 @@ class RemoteProject private constructor(
             val servers = welcome["servers"].asList().orEmpty().mapNotNull { server ->
                 val name = server["name"].asString() ?: return@mapNotNull null
                 val languages = server["languages"].asObject()?.mapNotNull { (ext, id) -> id.asString()?.let { ext to it } }?.toMap()
-                if (languages.isNullOrEmpty()) null else name to languages
+                // A host from before says neither of the other two.
+                if (languages.isNullOrEmpty()) null
+                else Served(name, languages, server["extra"].asBoolean() == true, ServerOptions.from(server["options"]))
             }
             val managesFiles = welcome["managesFiles"].asBoolean() == true
             val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true

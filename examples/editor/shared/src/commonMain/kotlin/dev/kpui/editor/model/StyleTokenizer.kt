@@ -130,6 +130,8 @@ class StyleTokenizer private constructor(private val nested: Boolean) : Tokenize
 
     override val blockComment: Pair<String, String> get() = "/*" to "*/"
 
+    override val hasDashedNames: Boolean get() = true
+
     companion object {
         /** CSS as browsers read it. */
         val Css: StyleTokenizer = StyleTokenizer(nested = false)

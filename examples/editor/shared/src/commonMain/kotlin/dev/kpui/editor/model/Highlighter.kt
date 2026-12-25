@@ -35,6 +35,9 @@ interface Tokenizer {
     /** Whether the names of the open files are proposed while typing; prose and lists of values would have a list open at every word. */
     val completes: Boolean get() = true
 
+    /** Whether a `-` belongs to a name, as in `font-size`; elsewhere it takes away. */
+    val hasDashedNames: Boolean get() = false
+
     /** Whether a new line behind [before], a line up to the caret, belongs one level deeper, beyond what an opening bracket says already (Python's `:`). */
     fun opensBlock(before: CharSequence): Boolean = false
 

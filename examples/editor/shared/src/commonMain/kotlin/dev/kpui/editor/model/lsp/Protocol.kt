@@ -225,33 +225,38 @@ data class CompletionItem(
     val takesArguments: Boolean
         get() = labelDetail != null && labelDetail.startsWith("(") && !labelDetail.startsWith("()")
 
+    /**
+     * What the proposal writes with its places to fill in marked ([ServerSnippet]), where it has
+     * any; [insertText] and [edit] are the same without the marks.
+     */
+    internal var snippet: String? = null
+
     // The proposal as the server sent it, for asking it about the rest (`completionItem/resolve`).
     internal var json: Any? = null
 
     internal companion object {
         fun from(json: Any?): CompletionItem? {
             val label = json["label"].asString() ?: return null
-            // Snippets are not asked for; a server that sends one anyway gets its placeholders dropped.
-            val snippet = json["insertTextFormat"].asInt() == 2
-            fun clean(text: String) = if (snippet) stripSnippet(text) else text
-            val edit = TextEdit.from(json["textEdit"])?.let { it.copy(newText = clean(it.newText)) }
+            val isSnippet = json["insertTextFormat"].asInt() == 2
+            fun clean(text: String) = if (isSnippet) ServerSnippet.expand(text).text else text
+            val written = TextEdit.from(json["textEdit"])
+            val edit = written?.let { it.copy(newText = clean(it.newText)) }
             return CompletionItem(
                 label = label,
                 detail = json["detail"].asString() ?: json["labelDetails"]["description"].asString(),
                 kind = json["kind"].asInt() ?: 0,
-                insertText = clean(json["insertText"].asString() ?: label),
+                insertText = json["insertText"].asString()?.let(::clean) ?: label,
                 edit = edit,
                 sortText = json["sortText"].asString() ?: label,
                 filterText = json["filterText"].asString() ?: label,
                 additionalEdits = json["additionalTextEdits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList(),
                 command = LspCommand.from(json["command"]),
                 labelDetail = json["labelDetails"]["detail"].asString(),
-            ).also { it.json = json }
+            ).also {
+                it.json = json
+                if (isSnippet) it.snippet = written?.newText ?: json["insertText"].asString()
+            }
         }
-
-        // `$1`, `${2:name}` and `$0` of a snippet: the names stay, the markers go.
-        private fun stripSnippet(text: String): String =
-            Regex("""\$\{\d+:([^}]*)}|\$\{\d+}|\$\d+""").replace(text) { it.groupValues[1] }
     }
 }
 

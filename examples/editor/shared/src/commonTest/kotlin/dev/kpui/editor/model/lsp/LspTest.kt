@@ -531,7 +531,7 @@ class LspTest {
         val server = FakeLanguageServer(end)
         server.start(backgroundScope)
         val analysis = mapOf("extraPaths" to listOf("/work/app/lib"))
-        val spec = LanguageServerSpec("Fake", mapOf(".py" to "python"), settings = { mapOf("python" to mapOf("analysis" to mapOf("extraPaths" to listOf("$it/lib")))) }) { client }
+        val spec = LanguageServerSpec("Fake", mapOf(".py" to "python"), options = { ServerOptions(mapOf("python" to mapOf("analysis" to mapOf("extraPaths" to listOf("$it/lib"))))) }) { client }
         LanguageService("/work/app", listOf(spec)) { backgroundScope }.attach("/work/app/a.py", Document("x"))
         runCurrent()
         server.request(77, "workspace/configuration", mapOf("items" to listOf("python", "python.analysis", "pyright", "python.x.y").map { mapOf("section" to it) }))

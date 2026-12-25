@@ -85,7 +85,7 @@ class RemoteHost(
             val welcome = mapOf(
                 "proof" to RemoteProtocol.hostProof(token, clientNonce),
                 "root" to root,
-                "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages) },
+                "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages, "extra" to it.isExtra, "options" to it.options(root).toJson()) },
                 "managesFiles" to fs.managesFiles,
                 "deletesToTrash" to fs.deletesToTrash,
                 "git" to (fs.git != null),

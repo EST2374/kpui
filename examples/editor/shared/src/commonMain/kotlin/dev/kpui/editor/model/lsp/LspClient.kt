@@ -23,8 +23,7 @@ class LspClient(
     transport: LspTransport,
     private val rootUri: String,
     private val rootName: String = rootUri.substringAfterLast('/'),
-    /** What to tell the server when it asks for settings, by section, as maps in maps. */
-    private val settings: Map<String, Any?> = emptyMap(),
+    private val options: ServerOptions = ServerOptions(),
     /** Whether [filesChanged] will be called, so that a server need not watch the disk itself. */
     private val tellsFiles: Boolean = false,
 ) {
@@ -94,8 +93,11 @@ class LspClient(
                 // Where there is no setting of ours, the server's own: null for the item asked for.
                 "workspace/configuration" -> params["items"].asList()?.map { item ->
                     val section = item["section"].asString()
-                    if (section.isNullOrEmpty()) settings.takeIf { it.isNotEmpty() } else section.split('.').fold<String, Any?>(settings) { found, name -> found[name] }
+                    if (section.isNullOrEmpty()) options.settings.takeIf { it.isNotEmpty() } else section.split('.').fold<String, Any?>(options.settings) { found, name -> found[name] }
                 } ?: emptyList<Any?>()
+                // The servers for JSON and YAML ask for a schema that a file names by its address on the
+                // web. The editor loads nothing unasked: anything is allowed by this one.
+                "vscode/content" -> "{}"
                 "window/workDoneProgress/create" -> null
                 "client/registerCapability" -> {
                     for (one in params["registrations"].asList() ?: emptyList()) {
@@ -131,16 +133,18 @@ class LspClient(
     /** Connects in [scope] and initializes the server for the project at [rootUri]; returns what it can do. */
     suspend fun start(scope: CoroutineScope, processId: Int? = null): ServerCapabilities {
         rpc.start(scope)
-        val result = rpc.request("initialize", mapOf(
+        val result = rpc.request("initialize", mapOfNotNull(
             "processId" to processId,
             "clientInfo" to mapOf("name" to "kpui Editor"),
             "rootUri" to rootUri,
             "workspaceFolders" to listOf(mapOf("uri" to rootUri, "name" to rootName)),
-            "capabilities" to if (tellsFiles) TELLING_CAPABILITIES else CLIENT_CAPABILITIES,
+            "capabilities" to capabilitiesOf(tellsFiles, options.snippets),
+            options.initialization?.let { "initializationOptions" to it },
         ))
         capabilities = ServerCapabilities(result["capabilities"])
         serverName = result["serverInfo"]["name"].asString()
         rpc.notify("initialized", emptyMap<String, Any?>())
+        for (name in options.afterStart) rpc.notify(name, null)
         return capabilities
     }
 
@@ -337,15 +341,22 @@ class LspClient(
 
         private const val WATCHED_FILES = "workspace/didChangeWatchedFiles"
 
-        private val CLIENT_CAPABILITIES: Map<String, Map<String, Any?>> = mapOf(
+        private fun mapOfNotNull(vararg pairs: Pair<String, Any?>?): Map<String, Any?> = pairs.filterNotNull().toMap()
+
+        /**
+         * What the editor says it can do. That it [tellsFiles] is said only where it is true: some
+         * servers watch the disk themselves for an editor that does not.
+         */
+        private fun capabilitiesOf(tellsFiles: Boolean, snippets: Boolean): Map<String, Any?> = mapOf(
             "general" to mapOf("positionEncodings" to listOf("utf-16")),
-            "workspace" to mapOf(
+            "workspace" to mapOfNotNull(
                 "workspaceFolders" to true,
                 "configuration" to true,
                 "applyEdit" to true,
                 "workspaceEdit" to mapOf("documentChanges" to true),
                 "semanticTokens" to mapOf("refreshSupport" to true),
                 "diagnostics" to mapOf("refreshSupport" to true),
+                if (tellsFiles) "didChangeWatchedFiles" to mapOf("dynamicRegistration" to true, "relativePatternSupport" to true) else null,
             ),
             "textDocument" to mapOf(
                 "synchronization" to mapOf("didSave" to true, "dynamicRegistration" to false),
@@ -353,7 +364,7 @@ class LspClient(
                 "definition" to mapOf("linkSupport" to true),
                 "references" to emptyMap<String, Any?>(),
                 "completion" to mapOf(
-                    "completionItem" to mapOf("snippetSupport" to false, "labelDetailsSupport" to true),
+                    "completionItem" to mapOf("snippetSupport" to snippets, "labelDetailsSupport" to true),
                     "contextSupport" to false,
                 ),
                 "rename" to mapOf("prepareSupport" to true),
@@ -387,10 +398,6 @@ class LspClient(
                 "diagnostic" to mapOf("dynamicRegistration" to false, "relatedDocumentSupport" to false),
             ),
         )
-
-        // Said only where it is true: some servers watch the disk themselves for an editor that does not.
-        private val TELLING_CAPABILITIES = CLIENT_CAPABILITIES + ("workspace" to CLIENT_CAPABILITIES.getValue("workspace") +
-            ("didChangeWatchedFiles" to mapOf("dynamicRegistration" to true, "relativePatternSupport" to true)))
     }
 }
 

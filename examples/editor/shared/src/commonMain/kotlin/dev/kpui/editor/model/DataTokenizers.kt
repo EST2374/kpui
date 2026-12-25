@@ -199,6 +199,8 @@ object YamlTokenizer : Tokenizer {
 
     override val lineComment: String get() = "#"
 
+    override val hasDashedNames: Boolean get() = true
+
     override val isIndentedByBrackets: Boolean get() = false
 
     override val completes: Boolean get() = false

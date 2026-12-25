@@ -9,7 +9,7 @@ class ServerCommandTest {
     fun argumentsReplaceTheDefaultsForTheirExtensions() {
         val rejected = ArrayList<String>()
         val servers = ServerCommand.fromArguments(listOf("src", "--lsp=.kt=kotlin:/opt/kls/bin/kotlin-lsp --stdio", "--lsp=nonsense")) { rejected.add(it) }
-        assertEquals(listOf("kotlin-lsp", "csharp-ls", "clangd", "jdtls", "TypeScript 7", "pyright", "rust-analyzer", "gopls"), servers.map { it.name })
+        assertEquals(listOf("kotlin-lsp", "csharp-ls", "clangd", "jdtls", "TypeScript 7", "pyright", "rust-analyzer", "gopls", "HTML", "CSS", "JSON", "YAML", "bash-language-server"), servers.map { it.name })
         assertEquals(mapOf("DOTNET_ROLL_FORWARD" to "Major"), servers[1].environment)
         assertEquals(listOf("/opt/kls/bin/kotlin-lsp", "--stdio"), servers[0].command)
         assertEquals(mapOf(".kt" to "kotlin"), servers[0].languages)
@@ -40,6 +40,15 @@ class ServerCommandTest {
         assertEquals(listOf("/usr/bin/tsc", "--lsp", "--stdio"), taken(typescript, "tsc"))
         assertNull(taken(typescript, "tsc", files = old))
         assertEquals(listOf("/usr/bin/typescript-language-server", "--stdio"), taken(typescript, "tsc", "typescript-language-server", files = old))
+    }
+
+    @Test
+    fun aJsonFileThatMayHaveCommentsIsSaidToBeOne() {
+        val json = ServerCommand.defaults.single { it.name == "JSON" }
+        val spec = LanguageServerSpec(json.name, json.languages) { null }
+        assertEquals("jsonc", spec.languageIdOf("/work/tsconfig.json"))
+        assertEquals("jsonc", spec.languageIdOf("/work/.vscode/settings.json"))
+        assertEquals("json", spec.languageIdOf("/work/settings.json"))
     }
 
     @Test

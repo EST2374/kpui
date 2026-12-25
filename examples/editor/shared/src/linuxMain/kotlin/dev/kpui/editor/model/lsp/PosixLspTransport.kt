@@ -217,7 +217,7 @@ class PosixLspTransport(
          * the spec's connect gives `null` when the program is not installed.
          */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.settings(root, ::namesIn) }) { root ->
+            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.options(root, ::namesIn) }, server.isExtra) { root ->
                 val command = server.installed(::find, exists = { access(it, F_OK) == 0 }, resolve = ::resolved)
                 command?.let { PosixLspTransport(it, root, server.environment, log) }
             }

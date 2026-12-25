@@ -6,10 +6,10 @@ package dev.kpui.editor.model.lsp
  * [LanguageServerSpec]), and the [command] that starts it, its first word looked up on the
  * `PATH`, with [environment] added to the editor's own. Where that is not installed, the first
  * of [others] that is takes its place: other servers for the same language. [help] says how to
- * install it, for where all are missing. [settings] are what [LanguageServerSpec.settings]
- * asks for, given the project's folder and a function that lists the names in a folder (none
- * for one that is not there). The desktop's and the native program's transports turn it into a
- * [LanguageServerSpec].
+ * install it, for where all are missing, but for one that [isExtra]. [options] are what
+ * [LanguageServerSpec.options] asks for, given the project's folder and a function that lists
+ * the names in a folder (none for one that is not there). The desktop's and the native
+ * program's transports turn it into a [LanguageServerSpec].
  */
 class ServerCommand(
     val name: String,
@@ -18,7 +18,8 @@ class ServerCommand(
     val environment: Map<String, String> = emptyMap(),
     val help: String? = null,
     val others: List<List<String>> = emptyList(),
-    val settings: (rootPath: String, namesIn: (folder: String) -> List<String>) -> Map<String, Any?> = { _, _ -> emptyMap() },
+    val isExtra: Boolean = false,
+    val options: (rootPath: String, namesIn: (folder: String) -> List<String>) -> ServerOptions = { _, _ -> ServerOptions() },
 ) {
     /**
      * The command to start, its first word as the full path that [find] gives for a program;
@@ -48,7 +49,8 @@ class ServerCommand(
          * The servers the editor looks for: JetBrains' Kotlin language server (`kotlin-lsp`, from
          * github.com/Kotlin/kotlin-lsp) for Kotlin, `csharp-ls` for C# (`dotnet tool install
          * --global csharp-ls`), clangd for C and C++, `jdtls` for Java, TypeScript's own for it and
-         * JavaScript, pyright or another for Python, `rust-analyzer` for Rust, `gopls` for Go.
+         * JavaScript, pyright or another for Python, `rust-analyzer` for Rust, `gopls` for Go,
+         * and as extras those that VS Code uses for pages, styles, settings and shell scripts.
          * Each is used only when installed, and only from the machine, never from a project's own
          * folders: opening a project someone else wrote must not run a program in it.
          */
@@ -78,12 +80,37 @@ class ServerCommand(
                 "pyright", mapOf(".py" to "python", ".pyi" to "python", ".pyw" to "python"), listOf("basedpyright-langserver", "--stdio"),
                 help = "Install one from your system's packages, or with: npm install --global pyright",
                 others = listOf(listOf("pyright-langserver", "--stdio"), listOf("pylsp"), listOf("jedi-language-server")),
-                settings = ::pythonSettings,
+                options = { root, namesIn -> ServerOptions(pythonSettings(root, namesIn)) },
             ),
             ServerCommand("rust-analyzer", mapOf(".rs" to "rust"), listOf("rust-analyzer"),
                 help = "Install it with: rustup component add rust-analyzer"),
             ServerCommand("gopls", mapOf(".go" to "go"), listOf("gopls"),
                 help = "Install it with: go install golang.org/x/tools/gopls@latest"),
+            // Those of VS Code, each a program of its own (npm's vscode-langservers-extracted). They
+            // format only when told to, and what is a comment in a JSON file with comments is no mistake.
+            ServerCommand("HTML", mapOf(".html" to "html", ".htm" to "html"), listOf("vscode-html-language-server", "--stdio"),
+                others = listOf(listOf("vscode-html-languageserver", "--stdio")), isExtra = true, options = { _, _ -> WEB }),
+            ServerCommand("CSS", mapOf(".css" to "css", ".scss" to "scss", ".less" to "less"), listOf("vscode-css-language-server", "--stdio"),
+                others = listOf(listOf("vscode-css-languageserver", "--stdio")), isExtra = true, options = { _, _ -> WEB }),
+            ServerCommand(
+                "JSON",
+                mapOf("tsconfig.json" to "jsonc", "jsconfig.json" to "jsonc", ".jsonc" to "jsonc", "/.vscode/settings.json" to "jsonc", ".json" to "json"),
+                listOf("vscode-json-language-server", "--stdio"),
+                others = listOf(listOf("vscode-json-languageserver", "--stdio")), isExtra = true, options = { _, _ -> WEB },
+            ),
+            // It would ask a web site which files have which shape, and load the shapes; the editor loads
+            // nothing unasked. That notification makes it ask the editor instead (`vscode/content`).
+            ServerCommand("YAML", mapOf(".yaml" to "yaml", ".yml" to "yaml"), listOf("yaml-language-server", "--stdio"), isExtra = true,
+                options = { _, _ -> ServerOptions(mapOf("yaml" to mapOf("schemaStore" to mapOf("enable" to false))), snippets = true, afterStart = listOf("yaml/registerContentRequest")) }),
+            ServerCommand("bash-language-server", mapOf(".sh" to "shellscript", ".bash" to "shellscript"), listOf("bash-language-server", "start"), isExtra = true),
+        )
+
+        // Settings of theirs that are missing altogether make the first two stop looking for mistakes.
+        private val WEB = ServerOptions(
+            settings = listOf("css", "scss", "less", "html", "javascript").associateWith { emptyMap<String, Any?>() },
+            snippets = true,
+            // Of the addresses a JSON file can name its schema by, those on this machine only.
+            initialization = mapOf("provideFormatter" to true, "handledSchemaProtocols" to listOf("file")),
         )
 
         /**

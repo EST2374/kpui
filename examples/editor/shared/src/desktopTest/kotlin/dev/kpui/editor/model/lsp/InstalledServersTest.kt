@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.lsp
 
+import com.sun.net.httpserver.HttpServer
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.NioProjectFs
 import kotlinx.coroutines.CoroutineScope
@@ -9,13 +10,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The client against the servers for TypeScript, Python, Rust, Go and C#. A machine without one of
+ * The client against the servers for TypeScript, Python, Rust, Go, C#, and those for pages,
+ * settings and shell scripts. A machine without one of
  * them skips its test, as [ClangdTest] does without clangd.
  */
 class InstalledServersTest {
@@ -104,6 +109,71 @@ class InstalledServersTest {
         }
     }
 
+    @Test
+    fun pagesAndStylesHaveTheirServers() {
+        val style = "a {\n  colr: red;\n  background-c\n}\n"
+        withServer("CSS", "a.css", mapOf("a.css" to style)) { lsp ->
+            withTimeout(20_000) { while (lsp.diagnostics.none { "colr" in it.message }) delay(50) }
+            val color = lsp.completion(style.indexOf("background-c") + 12).items.first { it.label == "background-color" }
+            assertEquals("background-color: ;", color.edit!!.newText)
+            assertTrue("$" in color.snippet!!, color.snippet)
+            assertEquals("editor.action.triggerSuggest", color.command?.command)
+        }
+        val page = "<body>\n<a hr></a>\n<style>a { colr: red }</style>\n<p>one</p></body>\n"
+        withServer("HTML", "a.html", mapOf("a.html" to page)) { lsp ->
+            withTimeout(20_000) { while (!lsp.isReady) delay(50) }
+            val href = lsp.completion(page.indexOf("hr") + 2).items.first { it.label == "href" }
+            assertEquals("href=\"\"", href.edit!!.newText)
+            withTimeout(20_000) { while (lsp.diagnostics.none { "colr" in it.message }) delay(50) }
+            assertTrue(lsp.capabilities.formatting, "the server formats when told to")
+        }
+    }
+
+    @Test
+    fun settingsAndScriptsHaveTheirServers() {
+        withServer("JSON", "a.json", mapOf("a.json" to "{\n  // why\n  \"a\": 1,\n}\n")) { lsp ->
+            withTimeout(20_000) { while (lsp.diagnostics.none { "Comments" in it.message }) delay(50) }
+        }
+        // Where comments are allowed nothing is wrong with one; the missing value still is.
+        withServer("JSON", "tsconfig.json", mapOf("tsconfig.json" to "{\n  // why\n  \"a\": \n}\n")) { lsp ->
+            withTimeout(20_000) { while (lsp.diagnostics.isEmpty()) delay(50) }
+            assertTrue(lsp.diagnostics.none { "Comments" in it.message }, lsp.diagnostics.toString())
+        }
+        withServer("YAML", "a.yaml", mapOf("a.yaml" to "a: 1\na: 2\n")) { lsp -> lsp.waitForError("unique") }
+        val script = "greet() { echo hi; }\ngre\n"
+        withServer("bash-language-server", "a.sh", mapOf("a.sh" to script)) { lsp ->
+            withTimeout(20_000) { while (!lsp.isReady) delay(50) }
+            withTimeout(20_000) { while (lsp.completion(script.length - 1).items.none { it.label == "greet" }) delay(200) }
+        }
+    }
+
+    @Test
+    fun whatAFileNamesOnTheWebIsNotLoaded() {
+        val asked = AtomicInteger()
+        val web = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        web.createContext("/") { exchange ->
+            asked.incrementAndGet()
+            exchange.sendResponseHeaders(404, -1)
+            exchange.close()
+        }
+        web.start()
+        try {
+            val schema = "http://127.0.0.1:${web.address.port}/schema.json"
+            // A mistake of its own shows that the server is through with the file.
+            withServer("JSON", "a.json", mapOf("a.json" to "{\n  \"\$schema\": \"$schema\",\n  \"a\": 1,,\n}\n")) { lsp ->
+                withTimeout(20_000) { while (lsp.diagnostics.isEmpty()) delay(50) }
+                assertTrue(lsp.diagnostics.none { "schema" in it.message }, lsp.diagnostics.toString())
+            }
+            withServer("YAML", "a.yaml", mapOf("a.yaml" to "# yaml-language-server: \$schema=$schema\na: 1\na: 2\n")) { lsp ->
+                lsp.waitForError("unique")
+                assertTrue(lsp.diagnostics.none { "schema" in it.message }, lsp.diagnostics.toString())
+            }
+            assertEquals(0, asked.get())
+        } finally {
+            web.stop(0)
+        }
+    }
+
     private suspend fun LspDocument.waitForError(text: String) = withTimeout(120_000) {
         while (diagnostics.none { it.severity == Severity.Error && text in it.message }) delay(50)
     }
@@ -121,7 +191,8 @@ class InstalledServersTest {
                     val lsp = service.attach(path, Document(files.getValue(open)))!!
                     withTimeout(60_000) { while (service.stateFor(path) is ServerState.Starting) delay(20) }
                     val state = service.stateFor(path)
-                    if (state is ServerState.Failed && state.isMissing) println("$name is not installed; skipped")
+                    // Nothing is said of an extra one that is missing.
+                    if (state == null || state is ServerState.Failed && state.isMissing) println("$name is not installed; skipped")
                     else if (state is ServerState.Failed) error("${state.reason}: ${state.details}")
                     else test(lsp)
                     service.stop()

@@ -174,6 +174,8 @@ class MarkupTokenizer private constructor(private val isPage: Boolean) : Tokeniz
 
     override val blockComment: Pair<String, String> get() = "<!--" to "-->"
 
+    override val hasDashedNames: Boolean get() = true
+
     override val isIndentedByBrackets: Boolean get() = false
 
     override val completes: Boolean get() = false

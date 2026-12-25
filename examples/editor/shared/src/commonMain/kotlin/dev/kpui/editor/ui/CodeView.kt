@@ -60,6 +60,7 @@ import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.ServerSnippet
 import dev.kpui.editor.model.lsp.SignatureHelp
 import dev.kpui.editor.model.lsp.TextEdit
 import dev.kpui.editor.model.lsp.CodeAction
@@ -673,7 +674,14 @@ class CodeView : View() {
     // A live template being filled in: its stops left to visit, where the caret ends, and the
     // length of the text when the caret came to the current stop, so that what is typed in it
     // moves the stops after it.
-    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int)
+    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int) {
+        /** Follows text of [count] characters that was written before all of it. */
+        fun moveBy(count: Int) {
+            for (i in stops.indices) stops[i] = (stops[i].first + count)..(stops[i].last + count)
+            end += count
+            length += count
+        }
+    }
 
     private var snippet: Snippet? = null
     // Parameter info over the call the caret is in: the server's signatures, and the row it
@@ -1793,7 +1801,7 @@ class CodeView : View() {
         return start
     }
 
-    private fun isNamePart(c: Char) = c.isLetterOrDigit() || c == '_' || c == '$'
+    private fun isNamePart(c: Char) = c.isLetterOrDigit() || c == '_' || c == '$' || c == '-' && languageAtCaret().hasDashedNames
 
     /**
      * Asks the server what could be typed at the primary caret and lists it, as Ctrl+Space
@@ -1852,7 +1860,7 @@ class CodeView : View() {
         val rope = document.rope
         val keywords = languageAtCaret().keywords
         val prefix = rope.substring(start, caret)
-        val words = Words.complete(prefix, rope, start, otherFiles(), keywords)
+        val words = Words.complete(prefix, rope, start, otherFiles(), keywords, languageAtCaret().hasDashedNames)
         return words.map { word ->
             CompletionItem(word, null, if (word in keywords) KEYWORD_KIND else TEXT_KIND, word, null, word, word)
         } + importProposals(prefix, start, words.toHashSet())
@@ -2224,7 +2232,11 @@ class CodeView : View() {
         val edit = item.edit
         val from = if (edit != null) rope.offsetOf(edit.range.start) else list.start
         val to = maxOf(caret, if (edit != null) rope.offsetOf(edit.range.end) else caret)
-        val text = edit?.newText ?: item.insertText
+        val expansion = item.snippet?.let {
+            val line = rope.lineOf(from)
+            ServerSnippet.expand(it, rope.line(line).takeWhile { c -> c == ' ' || c == '\t' }, document.indentUnit, Generate.lineBreakOf(rope))
+        }
+        val text = expansion?.text ?: edit?.newText ?: item.insertText
         // What the other edits add before the name moves where the caret ends.
         var shift = 0
         for (other in item.additionalEdits) {
@@ -2232,8 +2244,15 @@ class CodeView : View() {
             if (range.last < from) shift += other.newText.length - (range.last + 1 - range.first)
         }
         document.applyEdits(listOf(TextEdit(LspRange(rope.positionOf(from), rope.positionOf(to)), text)) + item.additionalEdits)
-        document.setCaret(from + shift + text.length)
-        intoParentheses(item)
+        snippet?.moveBy(shift)
+        val at = from + shift
+        if (expansion != null && expansion.stops.isNotEmpty()) {
+            visit(expansion.stops.map { (at + it.first)..(at + it.last) }, at + expansion.end)
+        } else {
+            // A template that is being filled in goes on: this was written into one of its places.
+            document.setCaret(at + (expansion?.end ?: text.length))
+            if (expansion == null) intoParentheses(item)
+        }
         // Between the parentheses of a call: what goes there, as IntelliJ shows it.
         if (item.takesArguments) showParameterInfo(explicit = false)
         refresh(reveal = true)
@@ -2241,6 +2260,9 @@ class CodeView : View() {
         // The server's own step: `kotlin-lsp` edits nothing above (what was typed since the
         // list was asked for is taken out, as the server expects) and inserts the name now.
         val command = item.command ?: return
+        // Two are not for the server but for the editor, by the names VS Code has for them.
+        if (command.command == "editor.action.triggerSuggest") return showCompletion(explicit = false)
+        if (command.command == "editor.action.triggerParameterHints") return showParameterInfo(explicit = false)
         val lsp = language ?: return
         launch {
             val before = document.version
@@ -2279,7 +2301,9 @@ class CodeView : View() {
             val (ranges, texts) = rangesOf(rope, edits)
             if (ranges.any { it.last >= from }) return@launch
             if (document.isComposing) lastWindow?.endComposition()
+            val length = now.length
             document.addToLastStep(ranges, texts)
+            snippet?.moveBy(document.rope.length - length)
             refresh()
         }
     }

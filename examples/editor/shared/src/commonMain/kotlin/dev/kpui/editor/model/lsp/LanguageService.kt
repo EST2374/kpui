@@ -17,15 +17,16 @@ import kotlin.time.TimeSource
  * [languages] (`".kt"`), each mapped to the protocol's language id for them (`"kotlin"`), with
  * a [name] to show. [connect] starts the server (or connects to it) and returns the
  * transport, or `null` when it is not there (not installed); it is called once, when the first
- * such file opens, and again when it is restarted. [help] says how to install it. [settings]
- * gives what the server is told when it asks for settings, by section (`"python"`), as maps in
- * maps; what is not in there stays as the server has it.
+ * such file opens, and again when it is restarted. [help] says how to install it. [options]
+ * gives what else the server is told, for the project in a folder. One that [isExtra] is good to
+ * have, but nobody is told where it is missing.
  */
 class LanguageServerSpec(
     val name: String,
     val languages: Map<String, String>,
     val help: String? = null,
-    val settings: (rootPath: String) -> Map<String, Any?> = { emptyMap() },
+    val options: (rootPath: String) -> ServerOptions = { ServerOptions() },
+    val isExtra: Boolean = false,
     val connect: (rootPath: String) -> LspTransport?,
 ) {
     /** Whether this server is for the file at [path]. */
@@ -33,6 +34,32 @@ class LanguageServerSpec(
 
     /** The language id of the file at [path]. */
     fun languageIdOf(path: String): String = languages.entries.first { path.endsWith(it.key) }.value
+}
+
+/**
+ * What a server is told of the editor's: the [settings] it may ask for, by section (`"python"`), as
+ * maps in maps, where what is not in there stays as the server has it; whether its proposals may
+ * have places to fill in ([snippets]), without which some servers propose nothing at all;
+ * the [initialization] options of its own that it gets at the start; and the notifications it
+ * gets right [afterStart], by name.
+ */
+class ServerOptions(
+    val settings: Map<String, Any?> = emptyMap(),
+    val snippets: Boolean = false,
+    val initialization: Map<String, Any?>? = null,
+    val afterStart: List<String> = emptyList(),
+) {
+    internal fun toJson(): Map<String, Any?> =
+        mapOf("settings" to settings, "snippets" to snippets, "initialization" to initialization, "afterStart" to afterStart)
+
+    internal companion object {
+        fun from(json: Any?): ServerOptions = ServerOptions(
+            json["settings"].asObject() ?: emptyMap(),
+            json["snippets"].asBoolean() ?: false,
+            json["initialization"].asObject(),
+            json["afterStart"].asList()?.mapNotNull { it.asString() } ?: emptyList(),
+        )
+    }
 }
 
 /** The problems a server found in one file: its [uri], its [path] when the project's file system has it, and the [diagnostics]. */
@@ -122,8 +149,12 @@ class LanguageService(
         }.also { it.start() }
     }
 
-    /** The state of the server for files like [path], or `null` when there is none for them or it has not been asked for. */
-    fun stateFor(path: String): ServerState? = specs.firstOrNull { it.handles(path) }?.let { servers[it]?.state }
+    /** The state of the server for files like [path], or `null` when there is none for them, it has not been asked for, or it is an extra that is missing or never ran. */
+    fun stateFor(path: String): ServerState? {
+        val spec = specs.firstOrNull { it.handles(path) } ?: return null
+        val server = servers[spec] ?: return null
+        return server.state.takeUnless { spec.isExtra && it is ServerState.Failed && !server.hasRun }
+    }
 
     /** The URI of the file at [path]. */
     fun uriOf(path: String): String = uris.uriOf(path)
@@ -218,6 +249,10 @@ class LanguageService(
         val capabilities: ServerCapabilities get() = client?.capabilities ?: ServerCapabilities(null)
         val isReady: Boolean get() = state is ServerState.Running
 
+        /** Whether it ever got as far as answering. */
+        var hasRun = false
+            private set
+
         fun start() {
             val runIn = started ?: scope().also { started = it }
             val start = ++starts
@@ -270,7 +305,7 @@ class LanguageService(
                 state = ServerState.Failed("${spec.name} is not installed", spec.help, isMissing = true)
                 return
             }
-            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), spec.settings(rootPath), files?.watchesProjects == true)
+            val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), spec.options(rootPath), files?.watchesProjects == true)
             lsp.onDiagnostics = { uri, found ->
                 published[uri] = found
                 compare(uri)
@@ -301,6 +336,7 @@ class LanguageService(
             try {
                 lsp.start(runIn)
                 if (start != starts) return
+                hasRun = true
                 state = ServerState.Running(lsp.serverName ?: spec.name)
                 for (document in documents) document.opened()
             } catch (cancelled: CancellationException) {

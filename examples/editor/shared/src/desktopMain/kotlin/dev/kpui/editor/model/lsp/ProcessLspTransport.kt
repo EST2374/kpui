@@ -117,7 +117,7 @@ class ProcessLspTransport(
 
         /** [server] as a [LanguageServerSpec] that starts it as a process, when it or one of its others is installed. */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.settings(root) { File(it).list().orEmpty().toList() } }) { root ->
+            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.options(root) { File(it).list().orEmpty().toList() } }, server.isExtra) { root ->
                 val command = server.installed(
                     find = { name -> (find(name) ?: File(name).takeIf { it.isFile && it.canExecute() })?.path },
                     exists = { File(it).exists() },

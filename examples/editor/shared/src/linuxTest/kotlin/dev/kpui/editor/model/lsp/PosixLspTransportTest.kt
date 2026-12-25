@@ -53,12 +53,12 @@ class PosixLspTransportTest {
     @Test
     fun aSpecTakesTheFirstServerThatIsThere() = runBlocking {
         // "cat" is there, and the names in the root folder are read for the settings.
-        val server = ServerCommand("Any", mapOf(".x" to "x"), listOf("no-such-server"), others = listOf(listOf("cat", "-u")), settings = { root, namesIn -> mapOf("names" to namesIn(root)) })
+        val server = ServerCommand("Any", mapOf(".x" to "x"), listOf("no-such-server"), others = listOf(listOf("cat", "-u")), options = { root, namesIn -> ServerOptions(mapOf("names" to namesIn(root))) })
         val spec = PosixLspTransport.spec(server)
         assertNotNull(spec.connect("/")).close()
-        val names = spec.settings("/")["names"] as List<*>
+        val names = spec.options("/").settings["names"] as List<*>
         assertTrue("tmp" in names && "." !in names, names.toString())
-        assertEquals(emptyList<String>(), spec.settings("/no/such/folder")["names"])
+        assertEquals(emptyList<String>(), spec.options("/no/such/folder").settings["names"])
         assertNull(PosixLspTransport.spec(ServerCommand("None", mapOf(".x" to "x"), listOf("no-such-server"))).connect("/"))
     }
 

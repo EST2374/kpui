@@ -10,6 +10,7 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
 import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
@@ -139,6 +140,19 @@ class RemoteTest {
         server.send("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
         assertEquals("""/work/app: {"jsonrpc":"2.0","id":1,"method":"initialize"}""", server.receive())
         server.close()
+        project.close()
+    }
+
+    @Test
+    fun whatAServerIsToldComesFromTheHost() = runTest {
+        // Which packages a project has is known where its files are.
+        val options = ServerOptions(mapOf("yaml" to mapOf("validate" to false)), snippets = true, initialization = mapOf("provideFormatter" to true), afterStart = listOf("yaml/registerContentRequest"))
+        val spec = LanguageServerSpec("Fake", mapOf(".yaml" to "yaml"), options = { root -> options.also { assertEquals("/work/app", root) } }, isExtra = true) { null }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(spec), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        val there = project.servers.single()
+        assertEquals(true, there.isExtra)
+        assertEquals(options.toJson(), there.options("elsewhere").toJson())
         project.close()
     }
 
