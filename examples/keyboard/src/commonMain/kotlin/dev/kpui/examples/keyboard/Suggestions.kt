@@ -112,6 +112,15 @@ class WordList private constructor(
         return if (index < 0) -1 else frequencyAt(index)
     }
 
+    /**
+     * How usual [typed] is as it was typed, or -1: an abbreviation typed small is hardly it ("sas"
+     * was meant as "das").
+     */
+    internal fun usualAs(typed: String): Int {
+        val index = find(typed.lowercase())
+        return if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
+    }
+
     /** Whether [word] is one of the most usual, which are never taken for a slip. */
     fun isUsual(word: String): Boolean {
         val index = find(word.lowercase())
@@ -352,10 +361,10 @@ class WordList private constructor(
     /**
      * The likeliest words to have been drawn in one stroke, best first and [limit] at most, by
      * what the stroke [costs] for each and how often it is used. Those far less likely than the
-     * best are left out.
+     * best are left out, and so are those that score [under] or more, which are not even looked at closely.
      */
-    internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
-        val best = Best(limit)
+    internal fun swiped(costs: SwipeCosts, limit: Int, under: Float = SwipeCosts.NEVER): List<Swiped> {
+        val best = Best(limit, under)
         // The user's own first, as they are the likeliest; they are found again among the others,
         // as usual as those are with everyone, and count once.
         own?.swiped(costs, best, OFTEN[0] - 1)
@@ -369,14 +378,14 @@ class WordList private constructor(
     }
 
     // The best words found for a stroke so far, best first.
-    private class Best(val limit: Int) {
+    private class Best(val limit: Int, private val under: Float) {
         private val lists = arrayOfNulls<WordList>(limit)
         private val places = IntArray(limit)
         private val scores = FloatArray(limit)
         private var found = 0
 
         /** The score a word must stay under to be among them. */
-        val most: Float get() = if (found == 0) SwipeCosts.NEVER else min(scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
+        val most: Float get() = if (found == 0) under else minOf(under, scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
 
         fun add(list: WordList, index: Int, score: Float) {
             var at = if (found < limit) found++ else limit - 1
@@ -432,11 +441,11 @@ class WordList private constructor(
      * others ("Schneeregen"). A usual word is changed only into one of the hundred that are in every
      * other sentence, where the finger was all but on another key ("det" for "der", "yo" for "to"),
      * and never one that is common itself ("mir" for "mit").
+     *
+     * [elsewhere] is how usual [typed] is in another language that may be meant, or -1.
      */
-    fun correction(typed: String, corrections: List<Correction>): Correction? {
-        // An abbreviation typed small is hardly it: "sas" was meant as "das".
-        val index = find(typed.lowercase())
-        val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
+    fun correction(typed: String, corrections: List<Correction>, elsewhere: Int = -1): Correction? {
+        val own = maxOf(usualAs(typed), elsewhere)
         // One that is never offered (a frequency of 0) was meant so by whoever typed it.
         if (own == 0 || own >= COMMON) return null
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
@@ -718,7 +727,7 @@ class WordList private constructor(
         private const val LONE_FREQUENCY = 110
 
         // How much more than the best word for a stroke one may cost, to be offered beside it.
-        private const val SWIPED_APART = 5f
+        internal const val SWIPED_APART = 5f
 
         // How usual words are that are gone through together for a stroke, from the first of
         // these numbers to the second, and so on; and how short a list is that goes without.
@@ -1381,6 +1390,7 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val NOW = 90
     private const val MANY_MESSAGES = 150
     private const val EVERY_MESSAGE = 175
     private const val EVERY_SENTENCE = 200
@@ -1503,6 +1513,42 @@ object EverydayWords {
     // stroke for "sie" was mostly taken for "die" otherwise.
     private val germanEverySentence = listOf("ich", "du", "sie", "wir", "er", "es")
 
+    // What came up since the list was made (2014), and what is said in Austria: known and offered, but
+    // behind the usual words. Not here: what is mostly a slip of one of those ("haten", "sus").
+    private val germanNow = (
+        // Doing things with a phone or a computer.
+        "checke checkst checkt checken gecheckt cancle cancelt canceln gecancelt code codest codet coden gecodet merge mergen gemergt " +
+            "committen committet pushe pushen gepusht pullen gepullt deploye deployen deployt debugge debuggen gedebuggt refactoren patchen gepatcht " +
+            "hosten gehostet reposten repostet like likst likt disliken gedisliket zocke zockst zockt game gamest gamen gegamt chille chillst chillt " +
+            "chillen gechillt chillig cringe flexen geflext roaste roasten geroastet triggere triggert triggern getriggert ghoste ghostet ghosten geghostet shippen " +
+            "crushen simpen faken gefakt mobben mobbt gemobbt google googelst googelt snappen gesnappt whatsappen screenshotten update updaten " +
+            "updatet geupdatet downloade downloaden downgeloadet gedownloadet uploade uploaden upgeloadet geuploadet runtergeladen raufgeladen raufladen deinstalliert " +
+            "deinstalliere neustarten neugestartet entsperre entsperrt entsperren einloggen eingeloggt ausloggen ausgeloggt deabonnieren entfolgen " +
+            "stummschalten stummgeschaltet swipen geswipt scrolle scrollst scrollen gescrollt spoilern gespoilert joggen gejoggt bouldern gebouldert " +
+            // Names.
+            "TikTok TikToks Insta YouTube YouTuber YouTuberin Reddit Discord Twitch Netflix Spotify ChatGPT Claude Gemini GitHub GitLab Kotlin AirPods " +
+            "Billa Bipa Hofer MediaMarkt Willhaben Zalando Shein Temu Vinted Klarna PayPal Airbnb Almdudler Aperol Railjet Moodle WebUntis Untis " +
+            "KI KIs Alexa Siri iPhone iPad MacBook " +
+            // Things.
+            "Streamer Streamerin Gamer Follower Abos Powerbank Handyhülle Displayschutz Bildschirmfoto Videocall Videoanruf Gruppenchat Memes Meme Reel Reels " +
+            "Playlist Trailer Deadline Workflow Token Tokens Prompt Prompts Branch Branches Commit Commits Release Releases Bug Bugs Feature Features Thread Threads " +
+            "Flugmodus Dunkelmodus Ladestation Smartwatch Laptoptasche Jetlag Proteinshake Workout Gym Hoodie Hoodies Leggings Smoothie Bubbletea " +
+            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush " +
+            // School, and the way there.
+            "Schulübung Hausübungen Hü Hüs Schularbeit Schularbeiten Matura Maturant Maturantin Maturanten HTL HAK Klassenvorstand Klassensprecher " +
+            "Klassensprecherin Supplierstunde Supplierstunden Supplierung supplieren suppliert Freistunde Freistunden Pausenhof Turnsaal Turnstunde Religionsstunde " +
+            "Mathestunde Englischstunde Deutschstunde Nachzipf Laptopklasse Projektwoche Skikurs Schikurs Sportwoche Wandertag Elternsprechtag " +
+            "Öffi Öffis Klimaticket Jugendticket Anschlusszug Schienenersatzverkehr Mopedschein Bankomatkarte Erlagschein " +
+            // Food and feasts.
+            "Erdäpfel Erdäpfelsalat Erdäpfelpüree Paradeiser Schlagobers Obers Topfen Topfenstrudel Apfelstrudel Marille Marillen Marillenknödel Ribisel Ribiseln Karfiol " +
+            "Fisolen Melanzani Eierschwammerl Schwammerl Palatschinke Palatschinken Kaiserschmarrn Germknödel Leberkäse Leberkäsesemmel Leberkässemmel Käsekrainer " +
+            "Langos Schweinsbraten Backhendl Grillhendl Hendl Faschiertes faschierte faschierten Kasnocken Kasspatzen Tafelspitz Krapfen Kipferl Vanillekipferl " +
+            "Lebkuchen Punsch Glühwein Raclette Krügerl Seidl Spritzer Eistee Krampus Christkind Christkindl Christkindlmarkt Adventkalender Adventkranz " +
+            // How it is said there.
+            "eh oida heast bissi bisserl gscheit gscheid deppert urfad urcool urgut fesch leiwand sudern tschick grantig hatschen gehatscht latschen gelatscht " +
+            "hackeln raunzen schifahren skifahren rodeln schifoan pfiat griaß servas bussal bissal daham heuriger Heuriger Heurigen"
+        ).split(' ').distinct()
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
             "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
@@ -1511,6 +1557,6 @@ object EverydayWords {
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
-            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY }
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY } + germanNow.map { it to NOW }
         else (english + englishTalk).map { it to FREQUENCY }
 }

@@ -2965,6 +2965,45 @@ among what replaces Samsung's apps; this builds it.
   offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
   source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
   space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
+- **Emoji for words** (2026-12-24, sprint 7; the rest of "Later, maybe" for the strip). A word that stands for a picture
+  is offered it in the last place above the keys, while it is typed or drawn and after its space: "Pizza" and its slice. A
+  tap ends the word as a space does, which puts "pizzs" right too, and writes the emoji after it, in the skin tone
+  chosen for it. The words, some 400 in German and 340 in English (`EmojiWords`), are written for the keyboard: the
+  emoji's own names are those of pictures ("Weinglas") and their search words fit too much. Illness and
+  death have none. Words of two and three letters wait for their space, since "bee" is mostly the beginning of "been". The
+  emoji list is loaded when the first such word is typed, not with the keyboard. A switch in the settings turns it off.
+  `EmojiForWordsTest`.
+- **Long words in the strip** (2026-12-24, sprint 7; found on the emulator). "zusammengefasst" ran over its neighbour's place
+  and the edge of the screen. A word too long for its third is written smaller, down to 11 px; of one that is too long
+  even so ("Zusammengehörigkeitsgefühl") the middle goes, since such words are told apart by their ends.
+- **Two languages at once** (2026-12-25, sprint 8). Whoever writes German on a phone writes English there as well, and
+  the German list took it for slips: "could" became "Gould", "night" "nicht". Now the words of both lists count, whatever the
+  letters. Which language is written is told by the last words before the caret (`leaning`), and its list is the one that
+  offers, corrects and is drawn from; a word of the other one counts there as 45 steps rarer than its own list says
+  (`STRANGE`), which is enough to be kept as it was typed and to be found where nothing of the first is as near. Simulated
+  with 30 messages in each language and 20 mixed ones: of an English message typed on the German keys with thumbs that
+  scatter by 9 px, 2.5 % of the words come out wrong instead of 25.5 (none instead of 10 % typed without a slip), as many as on the
+  English keys (2.4); German ones stay at 2.9 (2.8), mixed ones go from 8.7 to 4.8. Of 4,000 words drawn from a German
+  dictionary 123 are changed instead of 121. An English word drawn in one stroke among German ones is found 87 times of 100
+  instead of 22, and German ones as often as before. Looking for a stroke takes a quarter longer on the desktop, the words for the
+  strip twice as long (0.7 ms), both away from the key itself. Words of the other language are not kept as the user's own. A switch in the
+  settings turns it off; it is off from the start only where both the phone and the keyboard are English.
+  The second list takes 5 MB on an Android 12 emulator. `TwoLanguagesTest`. Not tried on a phone.
+- **Words of now, and of Austria** (2026-12-25, sprint 8). LatinIME's list is of 2014 and of Germany: of 440 words of phones, school,
+  shops and food it lacked 160, and typed right "gecheckt" became "gescheckt", "gehostet" "gekostet" and "Billa" "Villa". Some 370 are
+  added (`EverydayWords`), less usual than what was there, so that they come after it. 3 of the 440 are changed now instead of 20, all
+  three slips of far more usual words ("haten" for "hatten"). In the messages above that mix both languages 3.7 % come out wrong instead
+  of 4.8, and in the German ones as many as before. `WordListTest`.
+- **The next word, from the first day** (2026-12-25, sprint 8). After a space the strip was empty until the user had written the same two
+  words before. `UsualNext` has what usually follows some 300 words of messages in both languages ("guten": "Morgen", "Abend", "Tag"),
+  written for the keyboard. The user's own come before them, and those that begin with the letters typed come before other words that do
+  ("habe" after "ich h"). A field that asks not to learn shows these too, since they are nobody's history. In the simulated messages above
+  the next word is offered for 19 % of the words in German and 23 % in English, and whoever picks each word as soon as it is offered needs
+  14 % fewer taps (1,080 instead of 1,259 in German). The messages and the pairs are by the same hand, so a person will see less of it.
+  `LearnedWordsTest`.
+- **Keys to be heard** (2026-12-25, sprint 8). A switch in the settings, off to begin with: every key plays the phone's own key sound, and
+  the space bar, the backspace and Enter have theirs (`AudioManager.playSoundEffect`, which needs no permission). A silent phone stays
+  silent. `KeyboardTest`.
 
 ### W11 · Log viewer and database client
 

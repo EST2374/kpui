@@ -1,6 +1,7 @@
 package dev.kpui.examples.keyboard
 
 import dev.kpui.*
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,5 +77,44 @@ class LearnedWordsTest {
         next.record("ganz", "neu")
         assertEquals(listOf("neu"), next.after("ganz", 1))
         assertEquals(5000, next.size)
+    }
+
+    @Test
+    fun whatUsuallyFollowsIsOfferedBeforeAnythingWasLearned() {
+        val model = keyboard()
+        model.wordLists += KeyboardLanguage.English to WordList(listOf("how" to 170, "are" to 200, "thank" to 150, "the" to 222))
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("du ", model)
+        assertEquals(listOf("hast", "bist", "kannst"), model.suggestions.map { it.word })
+        model.pick(model.suggestions.first())
+        assertEquals("du hast ", field.value)
+        type("das ich h", model)
+        assertEquals("habe", model.suggestions.first { !it.typed }.word, "and before the others that begin so")
+        // What the user writes there comes first from then on.
+        type("ier du h", model)
+        type("eute du heute du ", model)
+        assertEquals("heute", model.suggestions.first().word)
+
+        val english = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), english)
+        type("how ", model)
+        assertEquals("are", model.suggestions.first().word, "in the language that is written")
+        model.bothLanguages = false
+        assertTrue(model.suggestions.isEmpty(), "${model.suggestions}")
+    }
+
+    @Test
+    fun theUsualPairsAreWordsTheListsKnow() {
+        for (language in KeyboardLanguage.entries) {
+            val file = File("../keyboard-android/src/main/assets/keyboard/${if (language == KeyboardLanguage.German) "de" else "en"}.txt")
+            if (!file.exists()) return
+            val list = WordList.parse(file.readText()).plus(EverydayWords.of(language))
+            for (word in UsualNext.words(language)) {
+                val next = UsualNext.after(word, language)
+                assertTrue(next.isNotEmpty() && next.distinct() == next, "$word: $next")
+                assertEquals(emptyList(), (next + word).filter { list.frequency(it) < 0 }, "after $word")
+            }
+        }
     }
 }

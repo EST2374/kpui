@@ -9,13 +9,14 @@ import kotlin.math.roundToInt
  * with the keys shown as they will be, what it does by itself while typing (corrections, the point two spaces make, the row
  * of digits, the keys' tick), and the words it learned on this phone, each to forget or all at
  * once. Opened by the key among the keyboard's last signs, from kpui Settings and from Android's
- * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onClose] is the
+ * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onSound] a key's sound, [onClose] is the
  * header's way back.
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
     private val themes: Themes = keyboardThemes(look = model.look),
     private val onTick: (KeyTick) -> Unit = {},
+    private val onSound: () -> Unit = {},
     private val onClose: () -> Unit = {},
 ) : View() {
     private var asking by state<Confirmation?>(null)
@@ -65,6 +66,10 @@ class KeyboardSettingsView(
                 toggle("correct", "Correct words", "A space puts the word meant in place of a mistyped one.", model.autoCorrect) {
                     model.autoCorrect = it
                 }
+                val other = KeyboardLanguage.entries.first { it != model.language }.name
+                toggle("both-languages", "$other words too", "They stay as you type them, and are offered while you write $other.", model.bothLanguages) {
+                    model.bothLanguages = it
+                }
                 toggle("swipes", "Swipe words", "Go over a word's letters without lifting the finger.", model.swipes) {
                     model.swipes = it
                 }
@@ -76,6 +81,9 @@ class KeyboardSettingsView(
                 }
                 toggle("copied", "Offer what you copied", "Above the keys for three minutes, to paste with a tap. It is not kept.", model.offersCopied) {
                     model.offersCopied = it
+                }
+                toggle("emoji-words", "Offer emoji for words", "\"Pizza\" brings its slice, to write after the word with a tap.", model.offersEmoji) {
+                    model.offersEmoji = it
                 }
                 toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
                     model.numberRow = it
@@ -92,6 +100,11 @@ class KeyboardSettingsView(
                         // Felt at once, to choose by.
                         if (it != KeyTick.Off) onTick(it)
                     }
+                }
+                toggle("sound", "Sound on every key", "Silent while the phone is.", model.keySounds) {
+                    model.keySounds = it
+                    // Heard at once, as the tick is felt.
+                    if (it) onSound()
                 }
             }
             heading("Learned words")

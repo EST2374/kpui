@@ -238,4 +238,17 @@ class WordListTest {
         assertEquals(255, list.frequency("über"), "no more than the scale has")
         assertEquals(0, WordList.parse("").size)
     }
+
+    @Test
+    fun wordsOfNowAndOfAustriaAreKnownBehindTheUsualOnes() {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val list = WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German))
+        val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        fun put(typed: String) = list.capitalFor(typed) ?: list.correction(typed, list.corrections(typed, keys, 4))?.word ?: typed
+        for (word in listOf("gecheckt", "mergen", "gehostet", "chillig", "gamen", "Billa", "Schulübung", "Eierschwammerl")) assertEquals(word, put(word.lowercase()))
+        assertEquals("hatten", put("haten"), "still a slip, though some say it")
+        assertEquals("Morgen", list.completions("morg", 3).first().replaceFirstChar { it.uppercaseChar() })
+        assertTrue(list.frequency("checken") < list.frequency("schauen"))
+    }
 }
