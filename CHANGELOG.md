@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `renderWidget(context, size, open, tap) { dark -> view }` (`dev.kpui.android`) makes the
+  `RemoteViews` of an Android home-screen widget from a kpui view: its picture for the light and the
+  dark theme, a tap on every element with an `id` and an `onClick`, and what a screen reader says.
+  `widgetSize(options)` is the size the home screen gives it, `@layout/kpui_widget` an empty one for
+  the provider's `initialLayout`.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

@@ -2036,7 +2036,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     heights and margins of the kpui view repeated in four XML files; when one side changes the
     other must follow, and only a finger notices. *Would help:* the picture together with the
     places of its elements (`renderWidget(...)`: the bitmap, and for each element with an `id`, a
-    label and an `onClick` its box), from which a host makes the transparent views itself.
+    label and an `onClick` its box), from which a host makes the transparent views itself. *Done:*
+    `renderWidget` in `dev.kpui.android`, which the calendar's, the steps' and the weather's widgets
+    use; their layout files are gone but for the weather's two clocks.
 241. **A notification's button reaches only a process that already listens (calendar).** Android
     starts the app for the press of "Done" on a task's reminder, without any activity.
     `Kpui.notifications.respond` keeps a response until somebody asks for its channel, which is right

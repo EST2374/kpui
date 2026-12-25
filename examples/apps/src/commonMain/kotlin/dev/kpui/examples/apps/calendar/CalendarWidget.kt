@@ -4,10 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 
-/**
- * One line of the calendar's home-screen widget. Its [height] is fixed, since the home screen
- * lays invisible, tappable rows of the same heights over the picture of the widget.
- */
+/** One line of the calendar's home-screen widget. Its [height] is fixed, so that the plan knows how many have room. */
 sealed class CalendarWidgetLine(val height: Float) {
     /** An event, which a tap opens, in the colour [color] (`0xRRGGBB`). */
     data class Event(val event: CalendarEvent, val color: Int) : CalendarWidgetLine(EVENT)
@@ -126,7 +123,8 @@ class CalendarWidgetPlan private constructor(
 
 /**
  * The picture of the calendar's home-screen widget: [plan] in the light or the [dark] theme.
- * `null` instead of a plan asks to open the app, which may not read the calendars yet.
+ * `null` instead of a plan asks to open the app, which may not read the calendars yet. What a
+ * tap does is the host's, by the ids: [ADD], and the [CalendarEvent] for an event's row.
  */
 class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : View() {
     private val look = calendarThemes().let { if (dark) it.dark else it.light }
@@ -150,7 +148,7 @@ class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : Vie
                 text(CalendarText.weekday(date).take(3)) { size(14.px); weight(FontWeight.Medium); color(palette.accent) }
                 text(date.day.toString()) { size(40.px); weight(FontWeight.Light); lineHeight(1.1f) }
                 div { flex1() }
-                plus()
+                plus(below = CalendarWidgetPlan.PADDING).selfStart()
             }
             lines(plan)
         } else {
@@ -160,15 +158,22 @@ class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : Vie
                 text(date.day.toString()) { size(28.px); weight(FontWeight.Light) }
                 text(CalendarText.weekday(date).take(3)) { size(14.px); weight(FontWeight.Medium); color(palette.accent) }
                 div { flex1() }
-                plus()
+                plus(below = (CalendarWidgetPlan.TOP - PLUS) / 2)
             }
             lines(plan)
         }
     }
 
-    private fun Div.plus() = div {
-        size(PLUS.px); flexNone(); row(); center(); drop(theme.palette.accent, 14f)
-        icon(AppIcons.Plus) { size(20.px); stroke(2f); color(theme.palette.onAccent) }
+    // As large as a finger, out to the widget's corner, with the plus in its own place. [below] is
+    // what is free under it, down to the edge or to the first line.
+    private fun Div.plus(below: Float) = div {
+        val room = CalendarWidgetPlan.PADDING.px
+        id(ADD); label("New event"); onClick { }
+        flexNone(); p(room); m(-room); pb(below.px); mb(-below.px)
+        div {
+            size(PLUS.px); row(); center(); drop(theme.palette.accent, 14f)
+            icon(AppIcons.Plus) { size(20.px); stroke(2f); color(theme.palette.onAccent) }
+        }
     }
 
     private fun Div.lines(plan: CalendarWidgetPlan) = div {
@@ -176,6 +181,10 @@ class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : Vie
         col(); flex1(); minW(0.px)
         for (line in plan.lines) div {
             row(); itemsCenter(); h(line.height.px); flexNone(); gap(10.px); px(4.px)
+            if (line is CalendarWidgetLine.Event) {
+                id(line.event); onClick { }
+                label(line.event.title.ifBlank { "Untitled" } + ", " + plan.time(line.event))
+            }
             when (line) {
                 is CalendarWidgetLine.Words -> text(line.text) { size(12.px); weight(FontWeight.Medium); color(palette.textMuted); ellipsis() }
                 is CalendarWidgetLine.Event -> {
@@ -193,5 +202,8 @@ class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : Vie
     companion object {
         /** The side of the plus, which a tap makes a new event with. */
         const val PLUS = 36f
+
+        /** The id of the plus. */
+        const val ADD = "add"
     }
 }

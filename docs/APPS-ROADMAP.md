@@ -1829,7 +1829,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
-  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderBitmap`), the
+  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderWidget`), the
   clock's time and date are the system's `TextClock`s over it, and a tap opens the app. They
   are drawn again when the app goes to the background and every half hour, when they also
   fetch a forecast older than that (`WeatherWidget` in common code, `WeatherWidgets.kt` in
@@ -3132,8 +3132,8 @@ that "remind me on that day to do this" rings.
   for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
   writes a new one. It is drawn anew when the calendar changes, whichever app or sync changed
   it, and at the minute an event ends or a day begins, without waking the phone. The picture
-  is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
-  aloud (FEEDBACK 234).
+  is kpui's, and so is what takes the taps and is read aloud: `renderWidget` finds the rows in
+  the view (FEEDBACK 240).
 - [x] **Calendar files** (`CalendarFile`): an `.ics` file, a school's timetable or a ticket, opens
   from a mail, a chat or the files (Android's "Open with" and "Share"; on the desktop the menu
   entry of `installToolbox` takes such files), or with "Add from a file" in the menu. The app

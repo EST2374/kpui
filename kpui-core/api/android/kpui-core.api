@@ -3976,3 +3976,9 @@ public final class dev/kpui/android/KpuiViewKt {
 	public static final fun setKpuiContent (Landroid/app/Activity;Lkotlin/jvm/functions/Function0;)Ldev/kpui/android/KpuiView;
 }
 
+public final class dev/kpui/android/KpuiWidgetKt {
+	public static final fun renderWidget (Landroid/content/Context;Ldev/kpui/Size;Landroid/app/PendingIntent;Lkotlin/jvm/functions/Function1;ZLandroid/widget/RemoteViews;Lkotlin/jvm/functions/Function1;)Landroid/widget/RemoteViews;
+	public static synthetic fun renderWidget$default (Landroid/content/Context;Ldev/kpui/Size;Landroid/app/PendingIntent;Lkotlin/jvm/functions/Function1;ZLandroid/widget/RemoteViews;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroid/widget/RemoteViews;
+	public static final fun widgetSize (Landroid/os/Bundle;Ldev/kpui/Size;)Ldev/kpui/Size;
+}
+
