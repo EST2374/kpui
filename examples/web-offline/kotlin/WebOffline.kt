@@ -1,4 +1,4 @@
-package dev.kpui.examples.isle.web
+package dev.kpui.examples.offline
 
 /**
  * Has the page open without a network from now on: hands the files it was loaded from to its
@@ -9,7 +9,7 @@ package dev.kpui.examples.isle.web
  * An installed page also asks the browser not to clear away what is written in it when the disk
  * fills up. A page in a tab does not, since Firefox puts that question to the user.
  */
-internal fun keepForOffline(base: String, others: List<String>) = keepForOffline(base, others.joinToString(" "))
+internal fun keepForOffline(base: String, others: List<String> = emptyList()) = keepForOffline(base, others.joinToString(" "))
 
 private fun keepForOffline(base: String, others: String) {
     js(
@@ -21,7 +21,7 @@ private fun keepForOffline(base: String, others: String) {
                     if (!navigator.serviceWorker) return;
                     await navigator.serviceWorker.register(base + 'offline.js');
                     const worker = (await navigator.serviceWorker.ready).active;
-                    worker.postMessage({ keep: performance.getEntriesByType('resource').map(file => file.name).concat(others.split(' ').map(path => base + path)) });
+                    worker.postMessage({ keep: performance.getEntriesByType('resource').map(file => file.name).concat(others.split(' ').filter(path => path).map(path => base + path)) });
                 } catch (e) {
                     console.info('The page needs the network: ' + e);
                 }

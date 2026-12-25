@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.toolbox.ToolboxGroup
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.ToolboxModel
 import dev.kpui.examples.apps.toolbox.ToolboxView
+import dev.kpui.examples.offline.keepForOffline
 import dev.kpui.rgb
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow

@@ -1,16 +1,18 @@
-// The page's service worker: with it the apps open without a network, once they were open with one.
+// The service worker of a page that is a kpui program (the example apps, the editor): with it the
+// page opens without a network, once it was open with one.
 //
 // The page is asked of its server first, so that a new version shows at once, and comes from here
 // where the server does not answer. What is kept is always one whole version: a page that is up
 // and running names the files it is made of (WebOffline.kt), and only then do they take the place
 // of the ones before. A new script never stays here without its WebAssembly.
 
-const CACHE = 'kpui-isle-page';
 /** How long the server has for an answer before the page is taken from here. */
 const PATIENCE_MILLIS = 4000;
 /** How long the rest of the page then comes from here at once, all of it of one version. */
 const SILENT_MILLIS = 30000;
 const home = self.registration.scope;
+// A site's pages share one storage, and each keeps only its own files in its part.
+const CACHE = 'kpui-page ' + home;
 
 /** Named after what is in them: such a file never changes. */
 const isHashed = url => /\/[0-9a-f]{20}\.wasm$/.test(url);
@@ -20,6 +22,9 @@ const plain = url => url.replace(/[?#].*$/, '').replace(/\/index\.html$/, '/');
 const find = (cache, url) => cache.match(url, { ignoreVary: true });
 
 self.addEventListener('install', () => self.skipWaiting());
+
+// What the example apps' page kept under its first name, before there was a second page.
+self.addEventListener('activate', event => event.waitUntil(caches.delete('kpui-isle-page')));
 
 self.addEventListener('fetch', event => {
     const request = event.request;
