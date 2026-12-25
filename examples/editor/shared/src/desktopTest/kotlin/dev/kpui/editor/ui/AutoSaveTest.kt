@@ -313,6 +313,20 @@ class AutoSaveTest {
     }
 
     @Test
+    fun theSettingsAreAsHighAsWhatIsInThem() {
+        val (ide, window) = open()
+        window.window.keyDown("s", Modifiers(control = true, alt = true))
+        pass(window, 500)
+        assertTrue(ide.settingsOpen)
+        assertFalse(window.shows("not kept after the editor closes"), "the settings are kept, and no line says otherwise")
+        val nodes = window.window.semantics().nodes
+        val dialog = nodes.first { it.role == Role.Dialog }.bounds
+        val done = nodes.first { it.role == Role.Button && it.label == "Done" }.bounds
+        // The dialog's padding below its last row, and nothing more: it was 220 px of empty box.
+        assertEquals(20f, dialog.bottom - done.bottom, 2f)
+    }
+
+    @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf("ide-changed-on-disk" to Theme.light(), "ide-changed-on-disk-dark" to Theme.dark())) {

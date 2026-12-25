@@ -3171,7 +3171,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     }
                 }
             }
-            text("A double click in the project opens a file too") { color(palette.textMuted); textSize(12.px) }
         }
     }
 
@@ -3910,7 +3909,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun settingsContent(box: Div) {
         val now = settings
         box.apply {
-            val palette = theme.palette
             text("Appearance") { medium() }
             div {
                 row(); gap(16.px)
@@ -3923,14 +3921,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 { if (now.tabSize > 1) changeSettings(now.copy(tabSize = now.tabSize - 1)) },
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
             checkbox(now.autoSave, "Save files automatically") { changeSettings(now.copy(autoSave = it)) }
-            text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
         }
     }
 
     private fun stepper(box: Div, name: String, value: String, less: () -> Unit, more: () -> Unit) {
         box.div {
             row(); itemsCenter(); gap(8.px)
-            text(name) { flex1() }
+            // One line: a name that may wrap is measured narrow, and the dialog was 220 px too high for it (FEEDBACK 71).
+            text(name) { flex1(); maxLines(1) }
             button("−", ButtonVariant.Ghost) { id("$name less"); label("Less $name"); onClick { less() } }
             text(value) { minW(72.px); textCenter() }
             button("+", ButtonVariant.Ghost) { id("$name more"); label("More $name"); onClick { more() } }
