@@ -186,6 +186,7 @@ class SideBySideTest {
             assertEquals(tab, window.boundsOf("tab-contacts"), "the bar stays where it is")
             window.press("contact-6")
             assertEquals("Ben Hoffmann", model.openContact?.name)
+            assertTrue(window.boundsOf("contact-search").right >= 340f, "as wide as a phone, so that no number is cut off")
             assertTrue(window.has("contact-7"), "the list is still there")
             assertFalse(window.has("contact-back"), "nothing to go back to")
             window.press("contact-7")

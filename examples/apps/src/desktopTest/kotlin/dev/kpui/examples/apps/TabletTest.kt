@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
 import dev.kpui.examples.apps.phone.SampleCallControl
+import dev.kpui.examples.apps.settings.LookView
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -59,6 +60,13 @@ class TabletTest {
         for (key in listOf("base-Hex", "base-Bin", "key-7", "key-equals")) {
             assertTrue(window.boundsOf(key).let { it.top >= 24f && it.bottom <= 752f }, "$key at ${window.boundsOf(key)}")
         }
+    }
+
+    @Test
+    fun shapeAndColourStayInTheMiddle() {
+        val window = open(1280, 800) { LookView() }
+        val shapes = window.find { it.key.toString().startsWith("shape-") }.map { it.bounds }
+        assertTrue(shapes.size > 2 && shapes.all { it.left >= 280f && it.right <= 1000f }, "$shapes")
     }
 
     @Test
