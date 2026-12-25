@@ -835,6 +835,13 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   complete. Nothing is read before the search first opens. Android's geocoder is the phone's
   (Google's on the S24), which asks its server with the coordinates of one photo per cell;
   nothing else leaves the phone. Ten cases in `GallerySearchTest`, four screenshots.
+- The names are the user's choice since 2026-12-24, and off until then: "Show town names" under
+  "Places" in the search (`GalleryModel.townNames`, kept in the settings) says that Android looks
+  them up, on most phones at Google, and what it is told. While it is off, `townAt` is never
+  called, the places go by their coordinates, also those whose town is known from before, and
+  nothing about them leaves the phone. Turned off in the middle, the next place is not asked for
+  any more. A phone without a geocoder does not show the switch. Four more cases in
+  `GallerySearchTest`, a screenshot (`photos-search-town-names`).
 - Checked on the S24 (release build): 3014 photos read for their positions in about four
   seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
   as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
@@ -864,8 +871,15 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   copy beside the original. Screenshots `photos-viewer`, `photos-edit-crop`,
   `photos-edit-adjust`. Tried on the S24: open, swipe, turn, 1:1, a corner drag, saturation,
   save; the copy appears in `DCIM/Camera` and opens.
-- Left for later: changing the original (`createWriteRequest`), straightening by small
-  angles, filters, keeping the original's other EXIF (camera, place), and a preview drawn by
+- Straightening (2026-12-24): a slider between "Turn" and "Mirror" leans the picture by up to 30
+  degrees to either side, in halves, and enlarges it until no empty corner is left
+  (`PhotoEdit.tilt`); a tap on the number takes it back. A saved copy keeps the camera, the
+  exposure and the place of its original on Android: before, an edited photo was gone from its
+  place under "Search". The preview shows the newest edit while a slider moves, where every step
+  used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
+  against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
+  `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
+- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
   the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages

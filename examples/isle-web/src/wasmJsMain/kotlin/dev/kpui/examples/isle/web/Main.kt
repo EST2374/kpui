@@ -4,6 +4,7 @@ import dev.kpui.Kpui
 import dev.kpui.ToggleInspector
 import dev.kpui.View
 import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.Feedback
 import dev.kpui.examples.apps.toolbox.ToolboxApp
 import dev.kpui.examples.apps.toolbox.ToolboxGroup
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
@@ -38,6 +39,9 @@ fun main() {
     lateinit var window: BrowserWindow
     val shown = shownPage(queryValue("app"), WebHost(base, hasQuery("sample")) { window.window })
     describePage(shown.name, shown.shape)
+    // A report from an app's feedback button goes to the visitor's mail program, or to GitHub.
+    Feedback.open = ::openBeside
+    Feedback.platform = browserName()
     MainScope().launch {
         try {
             val fonts = WebFonts()
@@ -101,6 +105,14 @@ private fun queryValue(name: String): String = js("new URLSearchParams(location.
 
 /** Loads the page of the app [id]; what else the address says (`?webgl`, `?sample`) stays. */
 private fun goTo(id: String) { js("{ const next = new URL(location.href); next.searchParams.set('app', id); location.href = next.href; }") }
+
+/** Opens [address], a page or a `mailto:`, beside this page: a mail program can be a web page too, and must not replace the app. */
+private fun openBeside(address: String) {
+    js("{ const a = document.createElement('a'); a.href = address; a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove(); }")
+}
+
+/** The browser as a report names it: "Firefox 146". */
+private fun browserName(): String = js("(navigator.userAgent.match(/(Firefox|Edg|Chrome)[/][0-9]+/) || ['Browser'])[0].replace('/', ' ').replace('Edg ', 'Edge ')")
 
 private fun fetchJson(url: String): Promise<JsAny> = js("fetch(url).then(r => r.json())")
 

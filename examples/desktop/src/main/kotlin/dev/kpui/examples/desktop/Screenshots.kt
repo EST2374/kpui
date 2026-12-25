@@ -1537,6 +1537,17 @@ private fun appShots(shot: Shot) {
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }
+        // Once the mail app has it: sending is still to be done there.
+        shot("feedback-mailed", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.window.clickText("What would you like the app to do?")
+            window.window.textInput("A dark mode for the list of notes.")
+            window.advance(300)
+            window.click("feedback-send")
+            window.advance(300)
+        }
         // The same form where a build names the project's feedback service: it sends by itself.
         dev.kpui.examples.apps.Feedback.server = "https://feedback.example.org/reports"
         shot("feedback-service", 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
@@ -2453,6 +2464,11 @@ private fun appShots(shot: Shot) {
         model.editor!!.aspect(dev.kpui.examples.apps.gallery.Aspect.FourThree)
         model.editor!!.dragCorner(dev.kpui.examples.apps.gallery.Corner.TopLeft, model.editor!!.edit.crop, 0.15f, 0f, last = true)
     }
+    photo("photos-edit-straighten") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.straighten(-6.5f)
+    }
     photo("photos-edit-adjust") { model, window ->
         window.click("viewer-edit")
         window.advance(0)
@@ -2582,7 +2598,7 @@ private fun appShots(shot: Shot) {
         model.openAlbum(model.albums.first { it.name == "Camera" })
     }
     // The search (G8): the places, and what a query finds.
-    fun photoSearch(name: String, mode: ThemeMode, query: String) {
+    fun photoSearch(name: String, mode: ThemeMode, query: String, towns: Boolean = false) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -2591,6 +2607,7 @@ private fun appShots(shot: Shot) {
             model.resume()
             window.advance(0)
             model.openSearch()
+            model.showTownNames(towns)
             model.query = query
             window.advance(600)
             repeat(2) {
@@ -2600,9 +2617,10 @@ private fun appShots(shot: Shot) {
         }
     }
     photoSearch("photos-search", ThemeMode.Light, "")
-    photoSearch("photos-search-dark", ThemeMode.Dark, "")
+    photoSearch("photos-search-dark", ThemeMode.Dark, "", towns = true)
+    photoSearch("photos-search-town-names", ThemeMode.Light, "", towns = true)
     photoSearch("photos-search-found", ThemeMode.Light, "nov")
-    photoSearch("photos-search-place", ThemeMode.Light, "vienna")
+    photoSearch("photos-search-place", ThemeMode.Light, "vienna", towns = true)
 
     // The camera (W6), with a made-up camera: the grid, a tap's focus ring, the zoom at 2 and
     // the last photo; the self-timer counting; the photo another app asked for; no permission.

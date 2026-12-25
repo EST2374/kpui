@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -632,15 +633,33 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             block = { id("places"); flex1() }) { index ->
             if (index == 0) {
                 col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
-                text("Search by album, month, year, place or file name.") { size(13.px); color(palette.textMuted) }
+                text(if (model.townNames) "Search by album, month, year, place or file name." else "Search by album, month, year or file name.") {
+                    size(13.px); color(palette.textMuted)
+                }
                 if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.Medium) }
                 if (status != null) text(status) { size(13.px); color(palette.textMuted) }
+                // Once there is something to name, and always while it is on, to turn it off.
+                if (model.canNameTowns && (places.isNotEmpty() || model.townNames)) townNamesSwitch()
                 return@list
             }
             row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
             val r = index - 1
             for (i in r * columns until minOf(places.size, (r + 1) * columns)) albumCard(places[i], side)
         }
+    }
+
+    // The names come from Android, which on most phones asks Google: the switch says so before
+    // anything is asked, and it is off until the user turns it on.
+    private fun ParentElement.townNamesSwitch() = div {
+        row(); itemsCenter(); gap(16.px); pt(8.px)
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text("Show town names") { size(16.px) }
+            text("Android looks them up, on most phones at Google. It is told where your photos were taken, but gets no photos.") {
+                size(13.px); color(theme.palette.textMuted)
+            }
+        }
+        switch(model.townNames, style = { id("town-names"); label("Show town names") }) { model.showTownNames(it) }
     }
 
     private fun Div.grid() {
@@ -1515,7 +1534,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             if (info.exposure.isNotEmpty()) line("Exposure", info.exposure)
             if (info.latitude != null && info.longitude != null) {
                 val exact = PlaceIndex.exact(info.latitude, info.longitude)
-                line("Place", model.placeOf(item)?.let { "$it ($exact)" } ?: exact)
+                line("Place", model.townOf(item)?.let { "$it ($exact)" } ?: exact)
             }
         }
     }
@@ -1700,8 +1719,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.cropPanel(editor: PhotoEditor) {
         div {
-            row(); justifyCenter(); gap(10.px)
+            row(); itemsCenter(); gap(12.px)
             roundButton("edit-turn", GalleryIcons.Rotate, "Turn") { editor.turn() }
+            div {
+                col(); flex1(); gap(2.px)
+                val tilt = editor.edit.tilt
+                div {
+                    id("edit-straight")
+                    row(); justifyCenter(); h(22.px)
+                    // Back to nothing: hard to hit with the slider itself.
+                    if (tilt != 0f) { cursorPointer(); role(Role.Button); label("Do not straighten"); onClick { editor.straighten(0f) } }
+                    text(if (tilt == 0f) "Straighten" else "Straighten  ${tiltText(tilt)}") { size(14.px); color(White) }
+                }
+                slider(tilt, -MAX_TILT..MAX_TILT, step = 0.5f, style = { id("edit-tilt"); label("Straighten") }) { editor.straighten(it) }
+            }
             roundButton("edit-flip", GalleryIcons.Flip, "Mirror") { editor.flip() }
         }
         div {
@@ -1742,6 +1773,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         slider(value, -1f..1f, step = 0.01f) { editor.adjust(editor.adjustment, it) }
     }
+}
+
+/** "+2.5°" or "−4°". */
+private fun tiltText(degrees: Float): String {
+    val halves = (abs(degrees) * 2).roundToInt()
+    return (if (degrees > 0) "+" else "\u2212") + halves / 2 + (if (halves % 2 == 1) ".5" else "") + "\u00b0"
 }
 
 /** The space between the viewer's pages, seen while they follow the finger. */

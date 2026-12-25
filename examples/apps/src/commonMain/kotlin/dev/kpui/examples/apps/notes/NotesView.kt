@@ -17,6 +17,15 @@ fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, s
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
 
+/** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
+private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
+
+/** And the insert button its place on the page, with a line to write above it: header, bar, button, line. */
+private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
+
+/** The height between the system's bars, or the keyboard: little on a phone on its side that is typed on. */
+private fun freeHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
@@ -153,7 +162,9 @@ class NotesView(
                 }
             }
         }
-        // A new note, at the bottom on the right where the thumb is.
+        // A new note, at the bottom on the right where the thumb is. It makes way where it would
+        // lie on the search field that is being typed in.
+        val fits = freeHeight() >= LIST_ROOM
         div {
             id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
             // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
@@ -161,6 +172,11 @@ class NotesView(
             drop(22f); bg(palette.accent)
             if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
             active { opacity(0.8f) }
+            animate(if (fits) 1f else 0f, if (fits) 150 else 100) { t ->
+                // At rest the pressed look above stays.
+                if (t < 1f) opacity(t)
+                if (t == 0f) hidden()
+            }
             label("New note")
             onClick { model.create() }
             icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
@@ -352,11 +368,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             model.exported?.let { exportBar(it, above = 52f) }
             return@div
         }
+        val fabInBar = freeHeight() < PAGE_ROOM
         div {
             id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
             // The insert button floats over the page's lower right corner: the line being
             // written in stays above it, and the last one can scroll there.
-            scrollPadding(bottom = FAB_CLEARANCE.px)
+            scrollPadding(bottom = (if (fabInBar) 8f else FAB_CLEARANCE).px)
             // The title breaks into lines as the body does, so a long one shows from its start:
             // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
             // goes on to the text below instead of breaking the title, which is one line.
@@ -379,7 +396,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             div { flex1(); minH(80.px) }
         }
         bottomBar()
-        insertFab()
+        insertFab(fabInBar)
         // Above the bar with "Checklist" and the time of the last edit.
         val removed = draft.removed
         val exported = model.exported
@@ -554,11 +571,13 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
      * What can be inserted, behind a round button over the page's bottom right, where the thumb
      * is (the maintainer's idea, instead of three buttons side by side in the bar): it unfolds
      * into *Markdown* (text as Markdown writes it) and *Components* (blocks the note draws),
-     * and each of the two opens its menu.
+     * and each of the two opens its menu. With hardly a line's room above the keyboard it lies
+     * in the bar ([inBar]), which keeps its right end free for it, and not on the header.
      */
-    private fun ParentElement.insertFab() = div {
+    private fun ParentElement.insertFab(inBar: Boolean) = div {
         val palette = theme.palette
-        id("insert"); absolute(); right(16.px); bottom(64.px); size(52.px); row(); center(); cursorPointer()
+        id("insert"); absolute(); right(16.px); row(); center(); cursorPointer()
+        if (inBar) { bottom(4.px); size(44.px) } else { bottom(FAB_CLEARANCE.px); size(52.px) }
         drop(18f); bg(palette.accent)
         if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
         label("Insert")
