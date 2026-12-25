@@ -21,6 +21,8 @@ internal class WebStart(private val fs: WebProjectFs, private val bench: Workben
     init {
         bench.opensFiles = false
         bench.askForFolder = ::openFolder
+        bench.takeDropped = ::openDropped
+        fs.followDrops()
         show()
     }
 
@@ -29,6 +31,13 @@ internal class WebStart(private val fs: WebProjectFs, private val bench: Workben
         val root = if (fs.opensDisk) fs.pick() else fs.copyIn { bench.notice = "Copying the folder into the browser…" }
         bench.notice = null
         if (root != null) bench.openFolder(root)
+    }
+
+    /** Opens what was let go over the page, or its copy. */
+    private fun openDropped() = work {
+        val paths = fs.takeDropped { bench.notice = "Copying into the browser…" }
+        bench.notice = null
+        if (paths.isNotEmpty()) bench.openDropped(paths)
     }
 
     /** Makes the sample project; its path. */
