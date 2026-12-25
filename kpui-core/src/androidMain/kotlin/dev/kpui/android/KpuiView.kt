@@ -39,6 +39,7 @@ import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.luminance
 import dev.kpui.Edges
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
@@ -113,6 +114,9 @@ class KpuiView @JvmOverloads constructor(
     private var appliedDarkStatus: Boolean? = null
     private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
+    private var told = false
+    private var toldGround: Color? = null
+    private var toldGroundDark: Boolean? = null
     private var scrimOff = false
 
     // Whether an input method's last layout is from before its safe area changed.
@@ -494,12 +498,24 @@ class KpuiView @JvmOverloads constructor(
             // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
         }
-        val status = window.isDarkBehindStatusBar()
+        val behind = window.lookBehindStatusBar()
+        val status = window.isDarkBehindStatusBar(behind)
+        tellStatusBarGround(activity, window.statusBarGround(behind), status)
         val buttons = window.isDarkBehindNavigationBar()
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons
         shadeSigns(activity.window, status, buttons)
+    }
+
+    private fun tellStatusBarGround(activity: Activity, color: Color?, dark: Boolean?) {
+        @OptIn(ExperimentalKpuiApi::class)
+        val listener = onStatusBarGround ?: return
+        if (told && color == toldGround && dark == toldGroundDark) return
+        told = true
+        toldGround = color
+        toldGroundDark = dark
+        listener(activity, color, dark)
     }
 
     /**
@@ -1114,6 +1130,20 @@ class KpuiView @JvmOverloads constructor(
         inputConnection?.active = false
         connection.active = true
         inputConnection = connection
+    }
+
+    companion object {
+        /**
+         * Hears what each activity of this process shows behind the status bar, whenever that
+         * changes, on the main thread: for a status bar of one's own that lies over the system's
+         * and is to look like the app below it, as the system's does. The colour is one for the
+         * whole strip, not opaque where the UI shows a picture there and reported none
+         * ([dev.kpui.reportContentBehindBars]), and `null` for a view that does not reach behind
+         * the bar. The last value says whether the signs there should be light, `null` where
+         * nobody knows.
+         */
+        @ExperimentalKpuiApi
+        var onStatusBarGround: ((activity: Activity, color: Color?, dark: Boolean?) -> Unit)? = null
     }
 }
 

@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: `KpuiView.onStatusBarGround` (experimental) hears the colour that the
+  activity in front shows behind the status bar, whenever it changes, for a status bar of one's own
+  that is to look like the app below it. kpui's own status bar uses it: over the weather at night
+  it is as dark blue as the sky, where it had the theme's grey over every app.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

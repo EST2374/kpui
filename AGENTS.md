@@ -105,6 +105,7 @@ examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
                    for that app and for the released ones
+examples/status-bar-teller/  tells kpui's own status bar the colour of the app in front, in every APK
 examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
                    flavor per app, with its manifest, version and store texts in src/<app>/
 src               a link to examples/released-apps/src: F-Droid reads the apps' store texts only there

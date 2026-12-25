@@ -1712,10 +1712,28 @@ class Window(private val host: WindowHost, private val root: View) {
      * be light: from the colours in the scene, and where those do not say (a picture, a 3D
      * scene, the wallpaper) or lie in the middle, from [contentIsDark]. `null` if nobody said.
      */
-    internal fun isDarkBehindStatusBar(): Boolean? {
+    internal fun isDarkBehindStatusBar(drawn: Color = lookBehindStatusBar()): Boolean? =
+        isDark(drawn, contentIsDark ?: SystemAppearance.contentIsDark)
+
+    /**
+     * What the last frame drew behind the status bar's signs, one colour between those at its two
+     * ends; not opaque where the scene does not tell ([Scene.colorAt]) or no bar is there.
+     */
+    internal fun lookBehindStatusBar(): Color {
+        if (barTop <= 0f) return Color.Transparent
         val y = barTop / 2f
-        val said = contentIsDark ?: SystemAppearance.contentIsDark
-        return if (barTop <= 0f) said else isDarkAt(width * 0.12f, y, width * 0.88f, y, said)
+        return between(scene.colorAt(width * 0.12f, y), scene.colorAt(width * 0.88f, y))
+    }
+
+    /**
+     * The colour for a status bar that lies over this window and is to look like it: the one
+     * [drawn] there, else the one that the content reported. Not opaque where neither knows,
+     * `null` for a window that does not reach behind the bar.
+     */
+    internal fun statusBarGround(drawn: Color = lookBehindStatusBar()): Color? = when {
+        barTop <= 0f -> null
+        drawn.alpha == 0xFF -> drawn
+        else -> contentColor ?: SystemAppearance.windowColor ?: Color.Transparent
     }
 
     /** [isDarkBehindStatusBar] for the bar with the system's buttons, at the foot or at a side. */
@@ -1731,16 +1749,24 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
-    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float, said: Boolean?): Boolean? {
-        val first = scene.colorAt(x0, y0)
-        val second = scene.colorAt(x1, y1)
-        if (first.alpha < 0xFF || second.alpha < 0xFF) return said
-        val light = (first.luminance() + second.luminance()) / 2f
+    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float, said: Boolean?): Boolean? =
+        isDark(between(scene.colorAt(x0, y0), scene.colorAt(x1, y1)), said)
+
+    private fun isDark(ground: Color, said: Boolean?): Boolean? {
+        if (ground.alpha < 0xFF) return said
+        val light = ground.luminance()
         return when {
             light < DARK_BELOW -> true
             light > LIGHT_ABOVE -> false
             else -> said ?: (light < DARK_OR_LIGHT)
         }
+    }
+
+    // Halfway between two colours of the scene, and not opaque where one of them is not known.
+    private fun between(first: Color, second: Color): Color = when {
+        first == second || first.alpha < 0xFF -> first
+        second.alpha < 0xFF -> second
+        else -> first.mix(second, 0.5f)
     }
 
     /**

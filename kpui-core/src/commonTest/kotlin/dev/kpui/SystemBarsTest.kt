@@ -334,6 +334,40 @@ class SystemBarsTest {
     }
 
     @Test
+    fun aStatusBarOverTheWindowCanLookLikeIt() {
+        val sky = rgb(0x1B2240)
+        val (window, screen) = window {
+            root {
+                reportContentBehindBars(dark = true, color = page)
+                div { h(40.px); bg(if (flag) sky else head) }
+            }
+        }
+        assertEquals(head, window.statusBarGround())
+        screen.flag = true
+        window.redraw()
+        assertEquals(sky, window.statusBarGround())
+        // Two halves side by side: the colour between them.
+        val (halves, _) = window {
+            div { row(); sizeFull(); div { flex1(); bg(rgb(0x000000)) }; div { flex1(); bg(rgb(0x204060)) } }
+        }
+        assertEquals(rgb(0x102030), halves.statusBarGround())
+        SystemAppearance.safeArea = Edges.Zero
+        window.redraw()
+        assertEquals(null, window.statusBarGround())
+    }
+
+    @Test
+    fun overAPictureAStatusBarTakesTheColourTheRootReported() {
+        val (window, _) = window {
+            div {
+                col(); sizeFull(); bg(Color.Transparent)
+                reportContentBehindBars(dark = true, color = page)
+            }
+        }
+        assertEquals(page, window.statusBarGround())
+    }
+
+    @Test
     fun whereTheSceneDoesNotTellTheRootsWordCounts() {
         var said = true
         val (window, _) = window {

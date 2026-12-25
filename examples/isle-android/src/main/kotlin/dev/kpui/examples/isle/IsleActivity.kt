@@ -31,6 +31,7 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.statusbar.StatusBarTeller
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -56,6 +57,8 @@ class IsleActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Isle's sky is behind kpui's own status bar too.
+        StatusBarTeller.start(application)
         setKpuiContent { IsleView(model) }
     }
 

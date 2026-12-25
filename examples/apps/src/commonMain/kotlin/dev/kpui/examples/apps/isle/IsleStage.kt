@@ -278,6 +278,10 @@ internal class IsleStage {
 
     // --- Drawing ----------------------------------------------------------------------------
 
+    /** The sky's colour at the status bar's lower edge in the last frame, `null` before the first. */
+    var skyBehindBar: Color? = null
+        private set
+
     fun draw(scope: PaintScope, world: IsleWorld) = with(scope) {
         val now = frameTimeNanos
         val first = minute < 0f
@@ -506,6 +510,12 @@ internal class IsleStage {
         val up = lift.value
         val low = sky.horizon.mix(rgb(0xDDE6FF), flash * 0.3f).mix(rgb(0x1A2350), up)
         val top = sky.top.mix(rgb(0xDDE6FF), flash * 0.22f).mix(rgb(0x05081A), up)
+        // Where the bar ends, so that no step is seen below one that has a single colour.
+        val behindBar = if (horizon <= 0f) low else top.mix(low, SystemAppearance.safeArea.top / horizon)
+        if (behindBar != skyBehindBar) {
+            skyBehindBar = behindBar
+            reportContentBehindBars(dark = true, color = behindBar)
+        }
         quad(Rect(0f, 0f, width, height), low)
         if (horizon <= 0f) return
         quad(Rect(0f, 0f, width, horizon), linearGradient(90f, top, low))

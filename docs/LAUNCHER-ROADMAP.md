@@ -690,9 +690,15 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
   the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
   Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
   shows as well. A tap opens the app; a song beside it keeps its cover.
+- **Over kpui's apps it has their colour**, as the system's bar would: the weather's sky by day
+  and by night, a page of a note. Each app says what it draws there (`KpuiView.onStatusBarGround`),
+  in every process and package, to the provider of the launcher that has the bar, which answers
+  only apps with its signature (`StatusBarTeller`, `StatusBarGrounds`). An app has nothing to do
+  for it, but a root that draws a picture there reports a colour that fits
+  (`reportContentBehindBars`), since the scene does not tell one.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
-  drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
-  data are only switched on the system's own pages.
+  drawn below; nor does Android say which colour the apps of others have there, so over those it
+  has the theme's. Wi-Fi, Bluetooth and mobile data are only switched on the system's own pages.
 - **Groups and players.** Notifications that their app or Android put in one group (a chat's
   messages) share a card that names the first three and counts the rest; a tap unfolds it into
   the single cards, "Show less" folds it, a swipe takes the whole group away, and all are folded

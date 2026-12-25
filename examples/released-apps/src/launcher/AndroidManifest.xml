@@ -125,5 +125,13 @@
             android:authorities="${applicationId}.apps"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
+
+        <!-- Where kpui's apps in other processes and packages say which colour they have behind
+             kpui's own status bar (StatusBarGrounds.kt): only those with the same signature. -->
+        <provider
+            android:name="dev.kpui.examples.android.StatusBarProvider"
+            android:authorities="${applicationId}.statusbar"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>
