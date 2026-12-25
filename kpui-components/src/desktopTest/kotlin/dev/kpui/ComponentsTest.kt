@@ -352,6 +352,14 @@ class ComponentsTest {
             assertEquals(0.25f, page.level)
             assertEquals(0, page.ends)
             assertTrue(phone.boundsOf("level").y < slider.y, "the page scrolled")
+            // At its top the page goes no further down: the finger still meant the page.
+            phone.window.scroll(100f, 300f, 0f, -500f)
+            phone.renderFrame()
+            assertEquals(slider.y, phone.boundsOf("level").y)
+            touch(Point(far, y), Point(far, y + 12f), Point(far, y + 60f))
+            touch(Point(far, y), Point(far, y + 9f))
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
             // A tap picks, and so does a finger that moves to the side, wherever it goes then.
             val now = phone.boundsOf("level").center.y
             touch(Point(slider.center.x, now))
