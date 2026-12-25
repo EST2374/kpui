@@ -95,6 +95,25 @@ interface MediaSource {
      */
     suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? = null
 
+    /**
+     * The pictures of the video [item] at [times] (milliseconds from its start), upright and no
+     * side longer than [maxSide], handed to [onFrame] with their index one by one as they come;
+     * one that cannot be read is left out. Switches to a background thread itself and calls
+     * [onFrame] where it was called.
+     */
+    suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {}
+
+    /**
+     * Saves the video [item] as [edit] says as a new one next to it, as [saveCopy] does a photo,
+     * and tells [progress] how much of it is done (0 to 1) where it was called. `null` when it
+     * could not be saved. It takes about as long as the video plays; cancelled, it leaves
+     * nothing behind.
+     */
+    suspend fun saveVideo(item: MediaItem, edit: PhotoEdit, progress: (Float) -> Unit): Long? = null
+
+    /** Whether [frames] and [saveVideo] work: a video has an editor only then. */
+    val canEditVideos: Boolean get() = false
+
     /** An image to show [pixels] with, or `null` where this source cannot make one. */
     fun image(pixels: Pixels): Image? = null
 
@@ -446,6 +465,35 @@ class SampleMedia(
         return Pixels(w, h, argb)
     }
 
+    override val canEditVideos: Boolean get() = true
+
+    // The item's made-up picture, darker towards the video's end.
+    override suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {
+        val whole = pixels(item, maxSide) ?: return
+        times.forEachIndexed { i, at ->
+            val light = 1f - 0.6f * at / maxOf(1L, item.durationMillis)
+            onFrame(i, PhotoEdit(filter = PhotoFilter.Mono, filterStrength = 1f - light).apply(whole))
+        }
+    }
+
+    /** The videos saved with [saveVideo], by id, with what was done to them. */
+    val savedVideos = HashMap<Long, PhotoEdit>()
+
+    /** What [saveVideo] waits for after each tenth of its work: nothing unless a test gives it something. */
+    var savingStep: suspend () -> Unit = {}
+
+    override suspend fun saveVideo(item: MediaItem, edit: PhotoEdit, progress: (Float) -> Unit): Long? {
+        for (i in 1..10) {
+            savingStep()
+            progress(i / 10f)
+        }
+        val id = (items.maxOfOrNull { it.id } ?: 0L) + 1
+        savedVideos[id] = edit
+        val (w, h) = edit.videoSize(item.width, item.height)
+        add(item.copy(id = id, width = w, height = h, durationMillis = edit.clip.plays(item.durationMillis), mime = "video/mp4"))
+        return id
+    }
+
     override fun image(pixels: Pixels): Image? = toImage?.invoke(pixels)
 
     override fun write(look: LabelLook, lineHeight: Int): Pixels? = writer?.invoke(look, lineHeight)
@@ -618,10 +666,26 @@ class SampleMedia(
         private var from = 0L
         private var since = 0L
 
+        /** How fast it plays, and the edit it shows (the editor's preview). */
+        var speed = 1f
+            private set
+        var shows = PhotoEdit()
+            private set
+
+        override fun speed(factor: Float) {
+            from = position
+            since = clock()
+            speed = factor
+        }
+
+        override fun show(edit: PhotoEdit) {
+            shows = edit
+        }
+
         override val position: Long
             get() {
                 if (!playing) return from
-                val at = from + (clock() - since)
+                val at = from + ((clock() - since) * speed).toLong()
                 if (item.durationMillis in 1..at) {
                     from = item.durationMillis
                     playing = false

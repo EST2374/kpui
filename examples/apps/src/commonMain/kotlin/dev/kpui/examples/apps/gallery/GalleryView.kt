@@ -1613,15 +1613,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     /** Closes the editor; one with changes asks first, and one that saves is waited for. */
     private fun leaveEditor(editor: PhotoEditor) {
-        if (editor.saving) return
+        // A video takes long to save: back stops it, and the changes are still there.
+        if (editor.saving) return editor.stopSaving()
+        val what = if (editor.item.video) "video" else "photo"
         if (editor.edit.isNone) model.closeEditor()
-        else asking = discardChanges("The photo stays as it was. \"${if (editor.canReplace) "Save" else "Save copy"}\" keeps what you changed.") { model.closeEditor() }
+        else asking = discardChanges("The $what stays as it was. \"${if (editor.canReplace) "Save" else "Save copy"}\" keeps what you changed.") { model.closeEditor() }
     }
 
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
         col(); sizeFull(); bg(Black)
-        onBack { leaveEditor(editor) }
+        onBack { if (editor.mixing) editor.mixing = false else if (editor.removing) editor.stopRemoving() else leaveEditor(editor) }
         confirmDialog(asking, onClose = { asking = null })
         val edit = editor.edit
         div {
@@ -1647,7 +1649,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 div {
                     id("edit-reset")
                     h(44.px); px(12.px); center(); cursorPointer()
-                    if (edit == PhotoEdit()) opacity(0.35f) else onClick { editor.reset() }
+                    if (edit == PhotoEdit() && editor.marked.isEmpty()) opacity(0.35f) else onClick { editor.reset() }
                     text("Reset") { size(15.px); color(White) }
                 }
             }
@@ -1656,7 +1658,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 h(44.px); px(14.px); center(); flexNone()
                 // Off is neutral on the editor's dark ground, as the components' disabled
                 // primary buttons are, not a faded accent whose text no longer reads.
-                val enabled = !edit.isNone && !editor.saving
+                val enabled = !edit.isNone && !editor.saving && !editor.removing
                 drop(if (enabled) theme.palette.accent else White.withAlpha(0.12f), radius = 22f)
                 if (enabled) cursorPointer()
                 onClick { if (enabled) { if (editor.canReplace) savingHow = true else editor.save() } }
@@ -1688,7 +1690,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 flex1(); center(); overflowHidden()
                 onSizeChange { editStage = it }
                 when {
-                    editor.failed -> text("This picture cannot be read.") { color(Dim) }
+                    editor.failed -> text("This ${if (editor.item.video) "video" else "picture"} cannot be read.") { color(Dim) }
                     editor.previewWidth == 0 -> text("Opening…") { color(Dim) }
                     else -> {
                         val scale = minOf(areaW / editor.previewWidth, areaH / editor.previewHeight)
@@ -1699,12 +1701,22 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                             size(w.px, h.px); flexNone()
                             if (editor.tool == EditTool.Filters || editor.tool == EditTool.Adjust) {
                                 // Held, the picture shows how it was.
-                                onMouseDown { editor.compare(true) }
+                                if (editor.mixing) {
+                                    // A tap is for the colour under the finger.
+                                    cursorPointer()
+                                    onClick { click -> editor.pickColour((click.position.x - click.bounds.x) / w, (click.position.y - click.bounds.y) / h) }
+                                    onLongPress { editor.compare(true) }
+                                } else {
+                                    onMouseDown { editor.compare(true) }
+                                }
                                 onMouseUp { editor.compare(false) }
                                 onPressCancel { editor.compare(false) }
                             }
                             val picture = editor.preview
                             if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
+                            // The playing video over the picture it stands at; the player has the edit, too.
+                            val video = editor.film?.video?.takeIf { editor.tool == EditTool.Trim && !it.failed }
+                            video?.player?.let { player -> platformView(player.key) { id("edit-video"); absolute(); left(0.px); top(0.px); size(w.px, h.px) } }
                             if (!editor.comparing) marks(editor, w, h)
                             if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
                             if (editor.comparing) div {
@@ -1715,27 +1727,31 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                                 }
                             }
                         }
-                        if (editor.tool == EditTool.Draw) drawLayer(editor, w, h)
+                        if (editor.tool == EditTool.Draw || editor.tool == EditTool.Remove) drawLayer(editor, w, h)
                         if (editor.tool == EditTool.Text) labelLayer(editor, w, h)
                     }
                 }
             }
             div {
                 col(); if (sideways) w(SIDE_PANEL.px) else h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
+                if (editor.saving && editor.item.video) {
+                    savingPanel(editor)
+                    return@div
+                }
                 when (editor.tool) {
+                    EditTool.Trim -> editor.film?.let { trimPanel(editor, it) }
                     EditTool.Crop -> cropPanel(editor)
                     EditTool.Filters -> filterPanel(editor)
-                    EditTool.Adjust -> adjustPanel(editor)
+                    EditTool.Adjust -> if (editor.mixing) coloursPanel(editor) else adjustPanel(editor)
+                    EditTool.Remove -> removePanel(editor)
                     EditTool.Draw -> drawPanel(editor)
                     EditTool.Text -> textPanel(editor)
                 }
                 div {
-                    row(); justifyCenter(); gap(4.px)
-                    tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
-                    tab("edit-tab-filters", GalleryIcons.Filters, "Filters", editor.tool == EditTool.Filters) { editor.show(EditTool.Filters) }
-                    tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
-                    tab("edit-tab-draw", GalleryIcons.Draw, "Draw", editor.tool == EditTool.Draw) { editor.show(EditTool.Draw) }
-                    if (editor.canWrite) tab("edit-tab-text", GalleryIcons.Text, "Text", editor.tool == EditTool.Text) { editor.show(EditTool.Text) }
+                    row(); justifyCenter(); gap(3.px)
+                    for (tool in editor.tools) {
+                        tab("edit-tab-${tool.name.lowercase()}", GalleryIcons.of(tool), tool.name, editor.tool == tool) { editor.show(tool) }
+                    }
                 }
             }
         }
@@ -1745,7 +1761,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val tint = if (selected) theme.palette.accent else White
         div {
             id(key)
-            col(); center(); gap(3.px); size(66.px, 48.px); cursorPointer(); rounded(14.px)
+            col(); center(); gap(3.px); flex1(); minW(0.px); maxW(66.px); h(48.px); cursorPointer(); rounded(14.px)
             if (selected) bg(Chip)
             role(Role.Tab); label(label)
             onClick { onTap() }
@@ -1794,6 +1810,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val at = editor.inPreview(stroke.points[i], stroke.points[i + 1])
             path.lineTo(at.x * w, at.y * h)
         }
+        // A circle around a thing takes in all of it.
+        if (editor.isMark(stroke) && stroke.isClosed) path(path, fill = color)
         path(path, stroke = color, strokeWidth = thick)
     }
 
@@ -1802,7 +1820,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id("draw-layer")
             absolute(); inset(0.px); cursorPointer()
-            role(Role.Image); label("The photo, to draw on")
+            role(Role.Image); label(if (editor.tool == EditTool.Remove) "The photo, to mark what should go" else "The photo, to draw on")
             fun x(at: Float, stage: Float) = (at - (stage - w) / 2f) / w
             fun y(at: Float, stage: Float) = (at - (stage - h) / 2f) / h
             onDrag { drag ->
@@ -1903,6 +1921,44 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
+    private fun Div.removePanel(editor: PhotoEditor) {
+        val marked = editor.marked.isNotEmpty()
+        text(
+            when {
+                editor.removing -> "Filling the gap from the rest of the photo"
+                editor.removeFailed -> "There is too little around it to fill the gap with."
+                else -> "Paint over what should go, or circle it"
+            },
+        ) { size(14.px); color(White); textCenter() }
+        if (editor.removing) div {
+            row(); itemsCenter(); h(32.px); px(8.px)
+            progressBar(editor.removed) { flex1() }
+        } else {
+            slider(editor.reach, 0f..1f, step = 0.01f, style = { id("edit-reach"); label("Thickness") }) { editor.reach = it }
+        }
+        div {
+            row(); justifyCenter(); gap(8.px); pb(4.px)
+            if (editor.removing) {
+                pill("remove-stop", "Cancel", White.withAlpha(0.12f), White) { editor.stopRemoving() }
+            } else {
+                if (marked) pill("remove-clear", "Clear", White.withAlpha(0.12f), White) { editor.unmark() }
+                if (marked) pill("remove-go", "Remove", theme.palette.accent, theme.palette.onAccent) { editor.remove() }
+                else pill("remove-go", "Remove", White.withAlpha(0.12f), White.withAlpha(0.5f), onTap = null)
+            }
+        }
+    }
+
+    private fun Div.pill(key: String, name: String, ground: Color, ink: Color, onTap: (() -> Unit)?) {
+        div {
+            id(key)
+            h(44.px); px(22.px); center()
+            drop(ground, radius = 22f)
+            role(Role.Button); label(name)
+            if (onTap != null) { cursorPointer(); onClick { onTap() } }
+            text(name) { size(15.px); weight(FontWeight.Medium); color(ink) }
+        }
+    }
+
     private fun Div.drawPanel(editor: PhotoEditor) {
         div {
             row(); justifyCenter(); gap(2.px)
@@ -1990,6 +2046,112 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
+    // How wide the strip of a video's pictures is, and which of its ends a finger pulls, with how
+    // far beside it the finger went down.
+    private var stripWidth by state(0f)
+    private var pulled: ClipEnd? = null
+    private var pulledBy = 0f
+
+    // Which part of a video is kept, how fast it plays, and whether with its sound.
+    private fun Div.trimPanel(editor: PhotoEditor, film: Film) {
+        val video = film.video
+        val clip = editor.edit.clip
+        val length = film.length
+        strip(film)
+        div {
+            row(); itemsCenter(); gap(8.px); h(44.px)
+            roundButton("clip-play", if (video.playing) AppIcons.Pause else AppIcons.Play, if (video.playing) "Pause" else "Play") { video.toggle() }
+            text("${tenths(film.from)} – ${tenths(film.to)}") { size(14.px); color(Dim); tabularNums(); flex1(); textCenter() }
+            text(tenths(clip.plays(length))) { size(15.px); weight(FontWeight.Medium); color(White); tabularNums(); flex1(); textCenter() }
+            roundButton("clip-sound", if (clip.silent) GalleryIcons.Muted else AppIcons.Volume, if (clip.silent) "Sound on" else "Sound off") { film.toggleSound() }
+        }
+        div {
+            row(); justifyCenter(); gap(4.px)
+            for (speed in SPEEDS) {
+                val selected = clip.speed == speed
+                val name = "${if (speed == speed.toInt().toFloat()) speed.toInt() else speed}×"
+                div {
+                    id("speed-$name")
+                    h(32.px); px(10.px); center(); cursorPointer(); rounded(16.px)
+                    role(Role.Button); label("Speed $name"); selected(selected)
+                    if (selected) bg(Chip)
+                    onClick { film.speed(speed) }
+                    text(name) { size(13.px); color(if (selected) theme.palette.accent else White) }
+                }
+            }
+        }
+    }
+
+    // The video's pictures in a row, what goes darkened, a grip at both ends of what is kept. The
+    // finger pulls the grip next to it, or moves the video to where it is.
+    private fun Div.strip(film: Film) = div {
+        id("clip-strip")
+        // The grips stand beside the pictures, so that they hide none of what is kept.
+        h(STRIP.px); flexNone(); cursorPointer()
+        role(Role.Image); label("The video from its start to its end")
+        onSizeChange { stripWidth = it.width - 2 * GRIP }
+        val length = film.length.toFloat()
+        fun at(x: Float, width: Float): Long = (x / width * length).toLong()
+        onDrag { drag ->
+            val width = drag.bounds.width - 2 * GRIP
+            val x = drag.position.x - drag.bounds.x - GRIP
+            if (drag.phase == GesturePhase.Start) {
+                val down = drag.start.x - drag.bounds.x - GRIP
+                val left = film.from / length * width
+                val right = film.to / length * width
+                pulled = when {
+                    // Close together, both are under the finger: the side it went down on says which.
+                    abs(down - left) > REACH && abs(down - right) > REACH -> null
+                    abs(down - left) <= abs(down - right) && down < right -> ClipEnd.From
+                    else -> ClipEnd.To
+                }
+                pulledBy = if (pulled == ClipEnd.From) left - down else right - down
+            }
+            val last = drag.phase == GesturePhase.End
+            when (val end = pulled) {
+                null -> film.seek(at(x, width), last)
+                else -> film.trim(end, at(x + pulledBy, width), last)
+            }
+        }
+        onClick { click -> film.seek(at(click.position.x - click.bounds.x - GRIP, click.bounds.width - 2 * GRIP), last = true) }
+        div {
+            absolute(); left(GRIP.px); right(GRIP.px); top(0.px); bottom(0.px); row(); overflowHidden(); bg(Chip)
+            for (picture in film.strip) div {
+                flex1(); minW(0.px); h(STRIP.px)
+                if (picture != null) img(picture) { sizeFull(); fit(ObjectFit.Cover) }
+            }
+        }
+        if (stripWidth > 0f) {
+            val left = GRIP + film.from / length * stripWidth
+            val right = GRIP + film.to / length * stripWidth
+            val shade = Black.withAlpha(0.65f)
+            div { absolute(); left(GRIP.px); top(0.px); size((left - GRIP).px, STRIP.px); bg(shade) }
+            div { absolute(); left(right.px); top(0.px); size((GRIP + stripWidth - right).px, STRIP.px); bg(shade) }
+            for (y in floatArrayOf(0f, STRIP - 2f)) div { absolute(); left(left.px); top(y.px); size((right - left).px, 2.px); bg(White) }
+            grip("clip-from", left - GRIP)
+            grip("clip-to", right)
+            val now = (GRIP + film.video.position / length * stripWidth).coerceIn(left, right)
+            div { id("clip-now"); absolute(); left((now - 1f).px); top((-4).px); size(2.px, (STRIP + 8f).px); rounded(1.px); bg(White) }
+        }
+    }
+
+    private fun Div.grip(key: String, x: Float) = div {
+        id(key)
+        absolute(); left(x.px); top(0.px); size(GRIP.px, STRIP.px); center(); rounded(5.px); bg(White)
+        div { size(2.px, 16.px); rounded(1.px); bg(Black.withAlpha(0.5f)) }
+    }
+
+    // A video is as long being saved as it plays, or nearly: how far it is, and the way out.
+    private fun Div.savingPanel(editor: PhotoEditor) = div {
+        flex1(); col(); center(); gap(14.px)
+        // With the screen off, the phone would put the app and its work to sleep.
+        keepScreenOn()
+        text("Saving the video  ${(editor.saved * 100).toInt()} %") { size(15.px); color(White); tabularNums() }
+        div { row(); w(260.px); progressBar(editor.saved) { flex1() } }
+        text("Keep the app open until it is done.") { size(13.px); color(Dim) }
+        pill("save-stop", "Cancel", White.withAlpha(0.12f), White) { editor.stopSaving() }
+    }
+
     private fun Div.cropPanel(editor: PhotoEditor) {
         div {
             row(); itemsCenter(); gap(12.px)
@@ -2047,12 +2209,76 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id("adjustments")
             row(); gap(2.px); mx((-16).px); px(12.px); overflowXScroll()
-            choice("adjust-auto", GalleryIcons.Auto, "Auto", editor.balanced, changed = false) { editor.balance() }
-            for (adjustment in Adjustment.entries) {
+            if (!editor.item.video) {
+                choice("adjust-auto", GalleryIcons.Auto, "Auto", editor.balanced, changed = false) { editor.balance() }
+                choice("adjust-colours", GalleryIcons.Colours, "Colours", selected = false, changed = editor.edit.colours.isNotEmpty()) { editor.mixing = true }
+            }
+            for (adjustment in if (editor.item.video) VIDEO_ADJUSTMENTS else Adjustment.entries) {
                 choice("adjust-${adjustment.name}", GalleryIcons.of(adjustment), adjustment.label, chosen == adjustment, editor.edit.value(adjustment) != 0f) {
                     editor.adjustment = adjustment
                 }
             }
+        }
+    }
+
+    // One colour of the photo at a time: which, and what becomes of it.
+    private fun Div.coloursPanel(editor: PhotoEditor) {
+        val chosen = editor.colour
+        val shift = editor.edit.shift(chosen)
+        div {
+            row(); itemsCenter(); justifyBetween(); h(36.px); mx((-6).px)
+            div {
+                id("colours-back")
+                size(32.px, 36.px); center(); cursorPointer()
+                role(Role.Button); label("Back to the sliders for all of the photo")
+                onClick { editor.mixing = false }
+                icon(GalleryIcons.Back) { size(20.px); stroke(2f); color(White) }
+            }
+            for (colour in PhotoColour.entries) {
+                val changed = colour in editor.edit.colours
+                div {
+                    id("colour-${colour.name}")
+                    size(30.px, 36.px); center(); cursorPointer()
+                    role(Role.Button); label(if (changed) "${colour.label}, changed" else colour.label); selected(colour == chosen)
+                    onClick { editor.colour = colour }
+                    div {
+                        size(30.px); center(); roundedFull()
+                        if (colour == chosen) border(2.px, White)
+                        div { size(20.px); roundedFull(); bg(Color(colour.ink)) }
+                    }
+                    if (changed) div { absolute(); right(0.px); top(2.px); size(9.px); roundedFull(); bg(theme.palette.accent) }
+                }
+            }
+            val only = editor.edit.keepsOnly(chosen)
+            div {
+                id("colour-only")
+                h(32.px); px(10.px); center(); cursorPointer(); rounded(16.px); bg(if (only) White else Chip)
+                role(Role.Button); label("Keep only ${chosen.label.lowercase()}, the rest grey"); selected(only)
+                onClick { editor.keepOnly(!only) }
+                text("Only this") { size(12.px); color(if (only) Black else White); singleLine() }
+            }
+        }
+        div {
+            col(); gap(2.px)
+            colourSlider("hue", "Hue", shift.hue) { editor.shift(editor.edit.shift(chosen).copy(hue = it)) }
+            colourSlider("saturation", "Saturation", shift.saturation) { editor.shift(editor.edit.shift(chosen).copy(saturation = it)) }
+            colourSlider("brightness", "Brightness", shift.brightness) { editor.shift(editor.edit.shift(chosen).copy(brightness = it)) }
+        }
+    }
+
+    // Its name, which puts it back to 0, the slider, and where it is.
+    private fun Div.colourSlider(key: String, name: String, value: Float, onChange: (Float) -> Unit) {
+        val shown = (value * 100).roundToInt()
+        div {
+            row(); itemsCenter(); gap(10.px); h(32.px)
+            div {
+                id("colour-$key-name")
+                w(70.px); h(32.px); row(); itemsCenter(); flexNone()
+                if (value != 0f) { cursorPointer(); role(Role.Button); label("$name back to 0"); onClick { onChange(0f) } }
+                text(name) { size(13.px); color(White); singleLine() }
+            }
+            div { flex1(); minW(0.px); slider(value, -1f..1f, step = 0.01f, style = { id("colour-$key"); label(name) }) { onChange(it) } }
+            text(if (shown > 0) "+$shown" else "$shown") { w(34.px); flexNone(); textEnd(); size(13.px); color(if (shown == 0) Dim else White) }
         }
     }
 
@@ -2120,6 +2346,17 @@ private val STICKERS = listOf(
 
 /** How high a new sticker is, as a fraction of the photo's longest side. */
 private const val STICKER_SIZE = 0.18f
+
+/** The strip of a video's pictures, the grips at its ends, and how far beside one a finger still takes it. */
+private const val STRIP = 46f
+private const val GRIP = 14f
+private const val REACH = 30f
+
+/** A time to the tenth of a second, as cutting needs it: "0:03.2". */
+private fun tenths(millis: Long): String {
+    val tenths = (millis + 50) / 100
+    return "${tenths / 600}:${(tenths / 10 % 60).toString().padStart(2, '0')}.${tenths % 10}"
+}
 
 /** "+2.5°" or "−4°". */
 private fun tiltText(degrees: Float): String {
@@ -2242,6 +2479,7 @@ private object GalleryIcons {
     const val Brightness = Adjust
     const val Filters = "M12 3.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM16 9.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"
     const val Auto = "M5 19 15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"
+    const val Colours = "M12 3.5c-5 0-9 3.8-9 8.5s4 8.5 9 8.5c1.4 0 2-.9 2-1.8 0-1.4-1.2-1.5-1.2-2.8 0-1 .9-1.7 2-1.7H17c2.3 0 4-1.7 4-4 0-3.9-4-6.7-9-6.7zM7.5 11v.01M11 7.5v.01M15.5 8.5v.01"
     const val None = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.3 6.3l11.4 11.4"
     const val Exposure = "M4 4h16v16H4zM4 20 20 4M7 8.5h4M9 6.5v4M13.5 16h4"
     const val Contrast = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 3v18a9 9 0 0 0 0-18z"
@@ -2255,6 +2493,8 @@ private object GalleryIcons {
     const val Vignette = "M3 5h18v14H3zM12 8c3.3 0 6 1.8 6 4s-2.7 4-6 4-6-1.8-6-4 2.7-4 6-4z"
     const val Grain = "M6 6v.01M12 5v.01M18 7v.01M8 11v.01M14 10v.01M19 13v.01M5 15v.01M11 15v.01M16 17v.01M8 19v.01M13 19.5v.01"
 
+    const val Remove = "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9l6 6M15 9l-6 6"
+    const val Trim = "M6 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 7.8 20 17M8 16.2 20 7"
     const val Draw = "M4 20c2-6 6-1 8-5s-3-4-1-7M14 6l4 4M12.5 11.5 18 4l3 3-7.5 5.5z"
     const val Text = "M5 7V5h14v2M12 5v14M9 19h6"
     const val Pen = "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"
@@ -2263,6 +2503,16 @@ private object GalleryIcons {
     const val Eraser = "M9 20h11M13.5 5 20 11.5 12 19.5H8L4.5 16zM9 9.5l6.5 6.5"
     const val Field = "M4 6h16v12H4zM9 10V9h6v1M12 9v6"
     const val Pull = "M8 8l8 8M8 13V8h5M16 11v5h-5"
+
+    fun of(tool: EditTool): String = when (tool) {
+        EditTool.Trim -> Trim
+        EditTool.Crop -> Crop
+        EditTool.Filters -> Filters
+        EditTool.Adjust -> Adjust
+        EditTool.Remove -> Remove
+        EditTool.Draw -> Draw
+        EditTool.Text -> Text
+    }
 
     fun of(brush: Brush): String = when (brush) {
         Brush.Pen -> Pen

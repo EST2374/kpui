@@ -260,7 +260,9 @@ class GalleryModel(
         private set
 
     // A video shown gets a player of its own; the same video again (now a favourite, say) keeps it.
+    // In the editor it has none: the library says "changed" as soon as a copy begins to be written.
     private fun followVideo(item: MediaItem?) {
+        if (editor?.film != null) return
         val current = video
         val same = current != null && item != null && current.item.id == item.id && (item.id >= 0 || current.item.uri == item.uri)
         if (same && item!!.video) return
@@ -278,6 +280,7 @@ class GalleryModel(
      * (back on Android 12+ only stops a task's first activity). [startVideo] brings it back.
      */
     fun stopVideo() {
+        editor?.film?.video?.pause()
         val v = video ?: return
         heldAt = if (v.ended) 0 else v.position
         v.release()
@@ -287,7 +290,7 @@ class GalleryModel(
     /** The app is in front again: the video in front, paused where it was. */
     fun startVideo() {
         val item = viewing ?: return
-        if (!item.video || video != null) return
+        if (!item.video || video != null || editor != null) return
         video = VideoModel(item, source, startAt = maxOf(0, heldAt), autoplay = false)
         heldAt = -1
     }
@@ -838,8 +841,9 @@ class GalleryModel(
         shown.getOrNull(i + by)?.let { viewing = it }
     }
 
-    /** Whether the photo shown can be edited: a picture, on a source that can save copies. */
-    val canEdit: Boolean get() = source.canEdit && viewing?.let { !it.video && !it.outside } == true && !trashOpen
+    /** Whether the photo or video shown can be edited: on a source that can save copies of it. */
+    val canEdit: Boolean
+        get() = viewing?.let { (if (it.video) source.canEditVideos else source.canEdit) && !it.outside } == true && !trashOpen
 
     // ---------------------------------------------------------------------------------------
     // G5: share, favourites, trash.
@@ -1245,6 +1249,8 @@ class GalleryModel(
     fun edit() {
         val item = viewing ?: return
         if (!canEdit || editor != null) return
+        // A phone has few decoders: the editor's player takes the viewer's place.
+        if (item.video) stopVideo()
         editor = PhotoEditor(item, source, work, onSaved = ::saved)
     }
 
@@ -1252,6 +1258,7 @@ class GalleryModel(
     fun closeEditor() {
         editor?.release()
         editor = null
+        startVideo()
     }
 
     // A copy was saved, or the photo itself: leave the editor and show it once the media have it.

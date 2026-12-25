@@ -56,6 +56,9 @@ private const val RED = 0.2126f
 private const val GREEN = 0.7152f
 private const val BLUE = 0.0722f
 
+/** How bright a pixel of these looks, on their own scale. */
+internal fun lightOf(r: Float, g: Float, b: Float): Float = RED * r + GREEN * g + BLUE * b
+
 /** How much brighter the brightness slider makes a pixel at its end. */
 internal const val BRIGHTNESS = 0.32f
 
@@ -103,8 +106,8 @@ internal fun part(matrix: FloatArray, share: Float): FloatArray =
     FloatArray(20) { NO_COLOUR_CHANGE[it] + (matrix[it] - NO_COLOUR_CHANGE[it]) * share }
 
 /**
- * The colours and the light of an edit, on pixels: what each pixel becomes by itself (the
- * curves of the light, then the colour matrix), then what looks at its neighbours or at where
+ * The colours and the light of an edit, on pixels: what each pixel becomes by itself (single
+ * colours, the curves of the light, then the colour matrix), then what looks at its neighbours or at where
  * it is (definition, sharpness, vignette, grain).
  *
  * What depends on a size takes it from the picture's: a copy of 12 million pixels gets the same
@@ -116,6 +119,7 @@ internal class LightPass(private val edit: PhotoEdit) {
     private val matrix = edit.colourMatrix()
     private val hasMatrix = !matrix.contentEquals(NO_COLOUR_CHANGE)
     private val hasCurve = of(Adjustment.Exposure) != 0f || of(Adjustment.Highlights) != 0f || of(Adjustment.Shadows) != 0f
+    private val hasMix = edit.colours.isNotEmpty()
     private val looksAround = of(Adjustment.Sharpness) != 0f || of(Adjustment.Definition) != 0f
     private val looksWhere = of(Adjustment.Vignette) != 0f || of(Adjustment.Grain) != 0f
 
@@ -123,7 +127,7 @@ internal class LightPass(private val edit: PhotoEdit) {
     fun run(source: Pixels, reused: Boolean, crop: CropBox = CropBox()): Pixels {
         if (!edit.hasColour) return source
         val out = if (reused) source else Pixels(source.width, source.height, IntArray(source.argb.size))
-        if (hasMatrix || hasCurve) eachAlone(source.argb, out.argb) else if (!reused) source.argb.copyInto(out.argb)
+        if (hasMatrix || hasCurve || hasMix) eachAlone(source.argb, out.argb) else if (!reused) source.argb.copyInto(out.argb)
         if (looksAround || looksWhere) amongOthers(out, crop)
         return out
     }
@@ -152,8 +156,11 @@ internal class LightPass(private val edit: PhotoEdit) {
         val offset1 = m[9] * 255f
         val offset2 = m[14] * 255f
         val gain = if (hasCurve) curve() else null
+        // First of all, by the colours the photo has: so a blue sky can be made dark for a
+        // filter without colours.
+        val mix = if (hasMix) ColourMix(edit.colours) else null
         for (i in from.indices) {
-            val c = from[i]
+            val c = if (mix != null) mix.of(from[i]) else from[i]
             var r = (c shr 16 and 0xFF).toFloat()
             var g = (c shr 8 and 0xFF).toFloat()
             var b = (c and 0xFF).toFloat()

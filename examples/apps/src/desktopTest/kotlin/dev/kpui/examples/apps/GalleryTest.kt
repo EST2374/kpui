@@ -9,11 +9,13 @@ import dev.kpui.examples.apps.gallery.GalleryTab
 import dev.kpui.examples.apps.gallery.albumCount
 import dev.kpui.examples.apps.gallery.albumsOf
 import dev.kpui.examples.apps.gallery.Aspect
+import dev.kpui.examples.apps.gallery.ColourShift
 import dev.kpui.examples.apps.gallery.Corner
 import dev.kpui.examples.apps.gallery.CropBox
 import dev.kpui.examples.apps.gallery.EditTool
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MAX_TILT
+import dev.kpui.examples.apps.gallery.PhotoColour
 import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.PhotoFilter
 import dev.kpui.examples.apps.gallery.Pixels
@@ -973,8 +975,10 @@ class GalleryTest {
     }
 
     @Test
-    fun aVideoIsShownButNotEdited() {
-        val (window, model) = open(editable())
+    fun aVideoIsOnlyShownWhereItsLibraryCannotSaveOne() {
+        val (window, model) = open(object : MediaSource by editable() {
+            override val canEditVideos get() = false
+        })
         model.open(model.media.first { it.video })
         window.advance(0)
         assertFalse(model.canEdit)
@@ -1530,6 +1534,136 @@ class GalleryTest {
         window.click("adjust-auto")
         window.advance(0)
         assertTrue(editor.edit.light.isEmpty())
+    }
+
+    // Pixels of these colours in a row.
+    private fun row(vararg colours: Long) = Pixels(colours.size, 1, IntArray(colours.size) { colours[it].toInt() })
+
+    private fun Int.parts() = listOf(this shr 16 and 0xFF, this shr 8 and 0xFF, this and 0xFF)
+
+    @Test
+    fun oneColourChangesAndTheOthersStay() {
+        // A blue sky, a leaf, skin, a grey wall with a camera's noise in it, white.
+        val photo = row(0xFF5A8FD0, 0xFF4F8A45, 0xFFD9A07A, 0xFF82807F, 0xFFFFFFFF)
+        val sky = PhotoEdit().with(PhotoColour.Blue, ColourShift(saturation = 1f, brightness = -0.6f)).apply(photo)
+        assertEquals(photo.argb.drop(1), sky.argb.drop(1), "only the sky")
+        val (r, g, b) = sky[0, 0].parts()
+        val (r0, g0, b0) = photo[0, 0].parts()
+        assertTrue(b - r > b0 - r0, "stronger: $r $g $b")
+        assertTrue(r + g + b < r0 + g0 + b0 - 60, "and darker: $r $g $b")
+
+        val grey = PhotoColour.entries.fold(PhotoEdit()) { edit, colour -> edit.with(colour, ColourShift(saturation = -1f)) }.apply(photo)
+        for (pixel in grey.argb) assertTrue(pixel.parts().let { it.max() - it.min() <= 3 }, "all of them away is grey: ${pixel.parts()}")
+        val all = PhotoColour.entries.fold(PhotoEdit()) { edit, colour -> edit.with(colour, ColourShift(1f, 1f, 1f)) }.apply(photo)
+        for (part in 0..2) assertTrue(abs(all[3, 0].parts()[part] - photo[3, 0].parts()[part]) <= 3, "grey has no colour to change")
+        assertEquals(photo[4, 0], all[4, 0])
+    }
+
+    @Test
+    fun aHueTurnsAsBrightAsItWas() {
+        val leaf = row(0xFF6FA040)
+        val before = PhotoColour.of(leaf[0, 0])
+        assertEquals(PhotoColour.Green, before)
+        fun light(c: Int) = c.parts().let { (r, g, b) -> 0.2126f * r + 0.7152f * g + 0.0722f * b }
+        for (hue in listOf(-1f, -0.5f, 0.5f, 1f)) {
+            val out = PhotoEdit().with(PhotoColour.Yellow, ColourShift(hue)).with(PhotoColour.Green, ColourShift(hue)).apply(leaf)[0, 0]
+            assertEquals(light(leaf[0, 0]), light(out), 2f, "$hue")
+        }
+        val autumn = PhotoEdit().with(PhotoColour.Yellow, ColourShift(-1f)).with(PhotoColour.Green, ColourShift(-1f)).apply(leaf)[0, 0]
+        val (r, g, _) = autumn.parts()
+        assertTrue(r > g, "a green leaf becomes an autumn one: ${autumn.parts()}")
+    }
+
+    /** All the way around the wheel no two neighbours come apart: a sunset must not get an edge. */
+    @Test
+    fun aSunsetGetsNoEdges() {
+        val wheel = Pixels(1536, 1, IntArray(1536) { i ->
+            val on = i % 256 * 100 / 256
+            val (r, g, b) = when (i / 256) {
+                0 -> Triple(100, on, 0)
+                1 -> Triple(100 - on, 100, 0)
+                2 -> Triple(0, 100, on)
+                3 -> Triple(0, 100 - on, 100)
+                4 -> Triple(on, 0, 100)
+                else -> Triple(100, 0, 100 - on)
+            }
+            0xFF000000.toInt() or ((r + 80) shl 16) or ((g + 80) shl 8) or (b + 80)
+        })
+        var edit = PhotoEdit()
+        for ((i, colour) in PhotoColour.entries.withIndex()) {
+            val to = if (i % 2 == 0) 1f else -1f
+            edit = edit.with(colour, ColourShift(to, to, -to))
+        }
+        val out = edit.apply(wheel)
+        for (i in 0 until 1536) {
+            val a = out[i, 0].parts()
+            val b = out[(i + 1) % 1536, 0].parts()
+            // One step of the sunset is a handful here, where every slider is at an end and its
+            // neighbours' at the other.
+            for (part in 0..2) assertTrue(abs(a[part] - b[part]) <= 24, "$a and $b at $i")
+        }
+    }
+
+    @Test
+    fun theColoursPanelChangesOneAtATime() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        window.click("adjust-colours")
+        window.advance(0)
+        assertTrue(window.shows("Saturation"))
+        window.click("colour-Blue")
+        window.advance(0)
+        for (value in listOf(0.2f, 0.4f)) editor.shift(editor.edit.shift(PhotoColour.Blue).copy(saturation = value))
+        editor.shift(editor.edit.shift(PhotoColour.Blue).copy(brightness = -0.3f))
+        window.advance(0)
+        assertTrue(window.shows("+40") && window.shows("-30"))
+        assertEquals(setOf(PhotoColour.Blue), editor.edit.colours.keys)
+        editor.undo()
+        assertEquals(ColourShift(saturation = 0.4f), editor.edit.shift(PhotoColour.Blue), "a slider's drag is one step")
+        window.advance(0)
+        window.click("colour-saturation-name")
+        window.advance(0)
+        assertTrue(editor.edit.isNone, "a tap on the name brings it back")
+
+        window.click("colour-only")
+        window.advance(0)
+        assertTrue(editor.edit.keepsOnly(PhotoColour.Blue))
+        assertEquals(7, editor.edit.colours.size)
+        window.click("colour-only")
+        window.advance(0)
+        assertTrue(editor.edit.isNone)
+
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertFalse(editor.mixing, "back goes to the sliders")
+        assertNotNull(model.editor, "and not out of the editor")
+    }
+
+    @Test
+    fun aTapOnThePhotoChoosesItsColour() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        window.click("adjust-colours")
+        window.advance(0)
+        // The sample is red above and blue below, beside a white strip.
+        fun tap(x: Float, y: Float): PhotoColour {
+            val at = window.boundsOf("edit-picture")
+            window.window.mouseDown(at.x + at.width * x, at.y + at.height * y)
+            window.window.mouseUp(at.x + at.width * x, at.y + at.height * y)
+            window.advance(0)
+            return editor.colour
+        }
+        assertEquals(PhotoColour.Blue, tap(0.5f, 0.9f))
+        assertEquals(PhotoColour.Red, tap(0.2f, 0.2f))
+        assertEquals(PhotoColour.Red, tap(0.03f, 0.9f), "white is no colour")
+        editor.turn()
+        editor.flip()
+        window.advance(0)
+        assertEquals(PhotoColour.Blue, tap(0.9f, 0.5f), "where it is seen")
     }
 
     private fun openEditor(): Triple<HeadlessWindow, GalleryModel, SampleMedia> {

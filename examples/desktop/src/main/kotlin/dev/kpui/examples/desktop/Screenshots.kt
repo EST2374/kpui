@@ -2574,6 +2574,52 @@ private fun appShots(shot: Shot) {
         editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
         editor.filterStrength(0.7f)
     }
+    photo("photos-edit-colours") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Adjust)
+        editor.mixing = true
+        editor.pickColour(0.5f, 0.8f)
+        editor.shift(dev.kpui.examples.apps.gallery.ColourShift(hue = -0.7f, saturation = -0.4f, brightness = 0.3f))
+    }
+    photo("photos-edit-remove") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Remove)
+        // Painted over at the left, circled at the right.
+        editor.drawFrom(0.2f, 0.7f)
+        for (i in 1..20) editor.drawTo(0.2f + i * 0.01f, 0.7f + (i % 2) * 0.03f)
+        editor.endDrawing()
+        editor.reach = 0f
+        editor.drawFrom(0.85f, 0.3f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.13f * kotlin.math.cos(i * 0.157f), 0.3f + 0.17f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+    }
+    // A video cut at both ends and made faster, and how far its copy is.
+    fun videoEditor(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        window.renderFrame()
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        val film = editor.film!!
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.From, film.length / 5, last = true)
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.To, film.length * 3 / 4, last = true)
+        film.speed(1.5f)
+        film.seek(film.length / 2, last = true)
+        return editor
+    }
+    photo("photos-edit-video") { model, window -> videoEditor(model, window) }
+    photo("photos-edit-video-filter") { model, window ->
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        window.advance(0)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Film)
+    }
     photo("photos-edit-draw") { model, window ->
         window.click("viewer-edit")
         window.advance(0)

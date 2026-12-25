@@ -76,9 +76,9 @@ data class CropBox(val left: Float = 0f, val top: Float = 0f, val right: Float =
 const val MAX_TILT = 30f
 
 /**
- * Every edit of a photo, applied in this order: turned [quarterTurns] quarters clockwise, then
+ * Every edit of a photo, applied in this order: what was [removed] from it filled in, turned [quarterTurns] quarters clockwise, then
  * [mirrored] left to right, then straightened by [tilt] degrees clockwise, then cropped to [crop]
- * (in the turned picture), then its [light] and colours changed, and last its [filter] laid over
+ * (in the turned picture), then its single [colours] and its [light] changed, and last its [filter] laid over
  * it, as strong as [filterStrength] says (0 to 1). Over that come the [strokes] and then the
  * [labels], whose colours no filter changes. Straightening keeps the picture's size and enlarges it
  * until no empty corner is left. Nothing changes the original; [apply] makes new pixels.
@@ -95,13 +95,19 @@ data class PhotoEdit(
     val tilt: Float = 0f,
     val strokes: List<Stroke> = emptyList(),
     val labels: List<Label> = emptyList(),
+    /** The colours that are changed by themselves. */
+    val colours: Map<PhotoColour, ColourShift> = emptyMap(),
+    /** What was taken out, each found in the photo without the ones before it. */
+    val removed: List<Removal> = emptyList(),
+    /** Of a video, which part is kept, how fast it plays, and whether it has its sound. */
+    val clip: Clip = Clip(),
 ) {
     /** Whether saving it would give the original picture again. */
     val isNone: Boolean
-        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks
+        get() = quarterTurns % 4 == 0 && !mirrored && tilt == 0f && crop.isWhole && !hasColour && !hasMarks && removed.isEmpty() && clip.isNone
 
     /** Whether the light or the colours change. */
-    val hasColour: Boolean get() = light.isNotEmpty() || (filter != null && filterStrength > 0f)
+    val hasColour: Boolean get() = light.isNotEmpty() || colours.isNotEmpty() || (filter != null && filterStrength > 0f)
 
     /** Whether something is drawn or written on it. */
     val hasMarks: Boolean get() = strokes.isNotEmpty() || labels.any { it.text.isNotBlank() }
@@ -116,8 +122,28 @@ data class PhotoEdit(
         return copy(light = if (v == 0f) light - adjustment else light + (adjustment to v))
     }
 
+    /** What is done to [colour] by itself. */
+    fun shift(colour: PhotoColour): ColourShift = colours[colour] ?: ColourShift()
+
+    /** This edit with [shift] done to [colour]. */
+    fun with(colour: PhotoColour, shift: ColourShift): PhotoEdit =
+        copy(colours = if (shift.isNone) colours - colour else colours + (colour to shift))
+
+    /** Whether [colour] is the only one left, the others being grey. */
+    fun keepsOnly(colour: PhotoColour): Boolean =
+        PhotoColour.entries.all { (shift(it).saturation == -1f) == (it != colour) }
+
+    /** This edit with [colour] the only one left, or with the others as they were in the photo. */
+    fun keepingOnly(colour: PhotoColour, on: Boolean): PhotoEdit = PhotoColour.entries.fold(this) { edit, other ->
+        when {
+            other != colour -> edit.with(other, edit.shift(other).copy(saturation = if (on) -1f else 0f))
+            edit.shift(other).saturation == -1f -> edit.with(other, edit.shift(other).copy(saturation = 0f))
+            else -> edit
+        }
+    }
+
     /** Only its turn, its lean and its crop: the picture as it was, in the shape it has now. */
-    fun shapeOnly(): PhotoEdit = withoutMarks().copy(light = emptyMap(), filter = null, filterStrength = 1f)
+    fun shapeOnly(): PhotoEdit = withoutMarks().copy(removed = emptyList(), light = emptyMap(), colours = emptyMap(), filter = null, filterStrength = 1f)
 
     /** This edit without what is drawn and written on it. */
     fun withoutMarks(): PhotoEdit = if (strokes.isEmpty() && labels.isEmpty()) this else copy(strokes = emptyList(), labels = emptyList())
@@ -142,6 +168,21 @@ data class PhotoEdit(
     /** Straightened by [degrees] clockwise, up to [MAX_TILT] to either side. */
     fun tilted(degrees: Float): PhotoEdit = copy(tilt = degrees.coerceIn(-MAX_TILT, MAX_TILT))
 
+    /** [stroke] on the turned picture where it is on the photo as it lies in its file. */
+    internal fun onFile(stroke: Stroke): Stroke {
+        var out = if (mirrored) stroke.mirrored() else stroke
+        repeat((4 - quarterTurns % 4) % 4) { out = out.turnedClockwise() }
+        return out
+    }
+
+    /** [source] without what was [removed]; written into it when it may be. */
+    internal fun cleared(source: Pixels, mayChangeSource: Boolean = false): Pixels {
+        if (removed.isEmpty()) return source
+        val out = if (mayChangeSource) source else Pixels(source.width, source.height, source.argb.copyOf())
+        for (removal in removed) removal.applyTo(out)
+        return out
+    }
+
     /** The size of a [w] × [h] picture once turned (before cropping). */
     fun turnedSize(w: Int, h: Int): Pair<Int, Int> = if (quarterTurns % 2 == 1) h to w else w to h
 
@@ -157,7 +198,7 @@ data class PhotoEdit(
         mayChangeSource: Boolean = false,
         written: Map<LabelLook, Pixels> = emptyMap(),
     ): Pixels {
-        var out = turn(source, quarterTurns)
+        var out = turn(cleared(source, mayChangeSource), quarterTurns)
         if (mirrored) out = mirror(out)
         val kept = if (cropped) crop else CropBox()
         if (tilt != 0f) out = straighten(out, tilt, kept) else if (!kept.isWhole) out = cut(out, kept)
@@ -186,7 +227,7 @@ data class PhotoEdit(
      * then saturation around the pixel's luminance, brightness as an offset, contrast around the
      * middle grey, and the filter over all of it.
      */
-    internal fun colourMatrix(): FloatArray {
+    fun colourMatrix(): FloatArray {
         var m = NO_COLOUR_CHANGE
         val warmth = value(Adjustment.Warmth)
         val tint = value(Adjustment.Tint)
