@@ -273,8 +273,9 @@ class SignatureHelp(val signatures: List<SignatureInfo>, val active: Int) {
                     val name = parameter["label"]
                     val offsets = name.asList()
                     if (offsets != null && offsets.size == 2) {
-                        val start = offsets[0].asInt() ?: 0
-                        (start until (offsets[1].asInt() ?: start)).also { from = it.last + 1 }
+                        // Within the label, whatever the server counted: the range is cut out of it.
+                        val start = (offsets[0].asInt() ?: 0).coerceIn(0, label.length)
+                        (start until (offsets[1].asInt() ?: start).coerceIn(start, label.length)).also { from = it.last + 1 }
                     } else {
                         val text = name.asString() ?: ""
                         val at = if (text.isEmpty()) -1 else label.indexOf(text, from)
@@ -405,5 +406,9 @@ fun Rope.offsetOf(position: LspPosition): Int {
     return start + position.character.coerceIn(0, lineEnd(position.line) - start)
 }
 
-/** The offsets of [range] in this text. */
-fun Rope.offsetsOf(range: LspRange): IntRange = offsetOf(range.start) until offsetOf(range.end)
+/** The offsets of [range] in this text; one whose end is before its start is read the other way round, as the editors servers are written for do. */
+fun Rope.offsetsOf(range: LspRange): IntRange {
+    val start = offsetOf(range.start)
+    val end = offsetOf(range.end)
+    return minOf(start, end) until maxOf(start, end)
+}
