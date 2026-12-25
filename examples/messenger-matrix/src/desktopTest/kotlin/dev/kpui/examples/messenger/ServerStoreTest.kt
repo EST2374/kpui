@@ -67,6 +67,7 @@ class ServerStoreTest {
         suspend fun signIn(user: String): MatrixChats = start().also {
             it.signIn(ChatServer("probe.test", address, password = true, browser = false), user, TEST_PASSWORD)
             it.until("the chats") { state -> state.chatsKnown }
+            it.keyed()
         }
     }
 
@@ -74,18 +75,6 @@ class ServerStoreTest {
     fun close() {
         open.forEach { it.close() }
         folder.deleteRecursively()
-    }
-
-    private suspend fun MatrixChats.until(what: String, condition: (ChatState) -> Boolean): ChatState =
-        withTimeoutOrNull(20_000) { state.first(condition) } ?: error("${state.value.me.address} never saw $what: ${state.value}")
-
-    private suspend fun MatrixChats.chat(id: String, what: String, condition: (Chat) -> Boolean): Chat =
-        until(what) { state -> state.chats.firstOrNull { it.id == id }?.let(condition) == true }.chats.first { it.id == id }
-
-    private suspend fun MatrixChats.meet(other: MatrixChats): String {
-        val id = chatWith(other.state.value.me)
-        other.accept(other.until("the invite") { state -> state.invites.any { it.id == id } }.invites.first { it.id == id })
-        return id
     }
 
     private val Chat.words get() = messages.map { it.text }
@@ -125,7 +114,7 @@ class ServerStoreTest {
         val waiting = anna.chat(id, "both still waiting") { it.last?.text == "Second" }.messages.takeLast(2)
         assertEquals(listOf("First, without a network" to MessageState.Sending, "Second" to MessageState.Sending), waiting.map { it.text to it.state })
         phone.offline = false
-        assertEquals(listOf("Message 70", "First, without a network", "Second"), ben.chat(id, "both") { it.last?.text == "Second" }.words.takeLast(3))
+        assertEquals(listOf("Message 70", "First, without a network", "Second"), ben.chat(id, "both") { it.messages.size == 72 && it.last?.text == "Second" }.words.takeLast(3))
         anna.chat(id, "that they were sent") { chat -> chat.messages.takeLast(2).all { it.state == MessageState.Sent } }
         anna.until("the server") { !it.offline }
         // Nothing came twice.
@@ -154,9 +143,11 @@ class ServerStoreTest {
     }
 
     @Test
-    fun aSecondWindowWaitsAndALostStoreComesFromTheServerAgain() = runBlocking {
+    fun aSecondWindowWaitsAndALostStoreNeedsANewSignIn() = runBlocking {
         val phone = Phone("anna")
-        val anna = phone.signIn(account(address, "anna"))
+        val name = account(address, "anna")
+        val anna = phone.signIn(name)
+        val key = anna.until("a new key") { it.keyToKeep }.recoveryKey
         val ben = Phone("ben").signIn(account(address, "ben"))
         val id = anna.meet(ben)
         ben.send(id, NewMessage("Hello"))
@@ -171,9 +162,15 @@ class ServerStoreTest {
         }
         again.chat(id, "it") { it.last?.text == "Hello" }
         assertNull(again.state.value.waitsFor)
+        // Keys get into the backup a second after they came.
+        delay(3_000)
         again.close()
         withTimeout(10_000) { while (phone.files.listFiles().orEmpty().any { it.name != "chats.lock" && !it.delete() }) delay(20) }
-        val third = phone.start()
+        // The keys were in it, and others would go on writing for them. So it is a new device from here on.
+        phone.start().until("why it is signed out") { "damaged" in it.signedOutBecause.orEmpty() }
+        val third = phone.signIn(name)
+        assertEquals(true, third.until("that it is locked") { it.locked != null }.locked?.byKey)
+        third.unlock(key.joinToString(" "))
         third.chat(id, "it") { it.last?.text == "Hello" }
         third.send(id, NewMessage("And hello again"))
         ben.chat(id, "the answer") { it.last?.text == "And hello again" }

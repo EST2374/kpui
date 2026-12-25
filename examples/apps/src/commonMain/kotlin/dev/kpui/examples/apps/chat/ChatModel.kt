@@ -544,11 +544,23 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         say("${person.firstName} gets your invitation")
     }
 
-    /** The user compared the emoji with [person] and they were the same. */
-    fun confirm(person: Person) = ask {
-        backend.confirm(person)
-        say("${person.firstName} is checked")
+    /** The comparing of emoji that is under way, whoever began it. */
+    val comparing: Comparing? get() = held.comparing
+
+    /** Asks [person] to compare emoji, or with `null` the user's other devices. */
+    fun compare(person: Person?) = ask { backend.compare(person) }
+
+    /** Says yes to whoever asks to compare. */
+    fun acceptComparing() = ask { backend.acceptComparing() }
+
+    /** What the user says about the emoji on both screens. */
+    fun emojiMatch(same: Boolean) = ask {
+        val with = comparing?.with
+        if (!same) backend.emojiDiffer()
+        else if (backend.emojiMatch()) say(if (with == null) "Your devices know each other now" else "${with.firstName} is checked")
     }
+
+    fun stopComparing() = ask { backend.stopComparing() }
 
     fun setMuted(chatId: String, muted: Boolean) = ask { backend.setMuted(chatId, muted) }
 
@@ -615,9 +627,46 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
     /** Why the welcome shows although the user did not sign out. */
     val signedOutBecause: String? get() = held.signedOutBecause
 
-    /** Whether the new account's recovery key is shown and not yet put away. */
-    var keepingKey by state(false)
+    /** Whether a new recovery key is shown and not yet put away. */
+    val keepingKey: Boolean get() = held.keyToKeep && recoveryKey.isNotEmpty()
+
+    /** Whether, and by what, this device could be let in to the user's messages. */
+    val locked: Locked? get() = held.locked
+
+    // The user is asked right after signing in; once they put it off, a line above the chats does.
+    private var asksToUnlock by state(false)
+
+    /** Whether the page that opens the messages on a new device shows. */
+    val unlocking: Boolean get() = asksToUnlock && locked != null
+
+    fun showUnlocking() {
+        entryProblem = null
+        asksToUnlock = true
+    }
+
+    fun unlockLater() {
+        cancelEntry()
+        asksToUnlock = false
+    }
+
+    /** Opens the user's messages here with the key they wrote down. */
+    fun unlock(recoveryKey: String) = enter { backend.unlock(recoveryKey) }
+
+    /** Whether the server wants the password of the account before it takes a new key. */
+    var newKeyNeedsPassword by state(false)
         private set
+
+    /** Begins anew with a new key; see [ChatBackend.newKey]. */
+    fun newKey(password: String?) = enter {
+        try {
+            backend.newKey(password)
+            newKeyNeedsPassword = false
+        } catch (problem: NeedsPassword) {
+            newKeyNeedsPassword = true
+            // The first time the field that appears says it.
+            if (password != null) throw problem
+        }
+    }
 
     /** Whether a sign-in, or the search for a server, is under way. */
     var entering by state(false)
@@ -663,12 +712,14 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
         entering = false
         entryProblem = null
         entryServer = null
+        newKeyNeedsPassword = false
     }
 
     private fun enter(step: suspend () -> Unit) {
         if (entering) return
         entering = true
         entryProblem = null
+        val wasSignedIn = signedIn
         entry = commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
             var problem: ChatProblem? = null
             try {
@@ -684,14 +735,12 @@ class ChatModel(val backend: ChatBackend = FakeChatBackend()) : Entity() {
             if (signedIn) {
                 entryServer = null
                 // The first thing after signing in: later nobody looks for it.
-                keepingKey = recoveryKey.isNotEmpty()
+                if (!wasSignedIn) asksToUnlock = true
             }
         }
     }
 
-    fun keyIsSafe() {
-        keepingKey = false
-    }
+    fun keyIsSafe() = ask { backend.keyKept() }
 
     fun signOut() = ask {
         backend.signOut()

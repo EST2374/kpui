@@ -778,6 +778,101 @@ class ChatTest {
     }
 
     @Test
+    fun emojiThatDifferCheckNobodyAndWarn() {
+        val window = openChat("3")
+        model.compare(model.selected!!.people.single())
+        window.renderPng()
+        assertTrue(window.shows("Rocket"))
+        window.click("compare-no")
+        window.renderPng()
+        assertTrue(window.shows("somebody may be in between"))
+        window.click("compare-later")
+        window.renderPng()
+        assertNull(model.comparing)
+        assertFalse(model.selected!!.people.single().address in model.checked)
+    }
+
+    @Test
+    fun whoeverAsksToCompareIsShownWhereverTheUserIs() {
+        val server = FakeChatBackend()
+        val asked = ChatModel(server)
+        val window = open { ChatView(asked) }
+        val jonas = server.state.value.people.first { it.firstName == "Jonas" }
+        server.askToCompare(jonas)
+        window.renderPng()
+        assertTrue(window.shows("Jonas wants to make sure"))
+        window.click("compare-start")
+        window.renderPng()
+        window.click("compare-yes")
+        window.renderPng()
+        assertTrue(window.shows("Jonas is checked"))
+        assertTrue(jonas.address in asked.checked)
+    }
+
+    @Test
+    fun aNewDeviceIsLetInWithTheRecoveryKey() {
+        val server = FakeChatBackend(signedIn = false, locked = true)
+        val fresh = ChatModel(server)
+        val window = open { ChatView(fresh) }
+        window.click("sign-in")
+        window.renderPng()
+        assertFalse(fresh.keepingKey, "there is a key already, and it is not here")
+        window.click("unlock-key")
+        window.window.textInput("EsTb 7cQd")
+        window.renderPng()
+        window.click("unlock-go")
+        window.renderPng()
+        assertTrue(window.shows("This is not your recovery key"))
+        // Written down in one piece it is the same key.
+        window.click("unlock-key")
+        window.window.textInput(server.state.value.recoveryKey.drop(2).joinToString(""))
+        window.renderPng()
+        window.click("unlock-go")
+        window.renderPng()
+        assertNull(fresh.locked)
+        assertTrue(window.shows("Chats"))
+    }
+
+    @Test
+    fun unlockingCanWaitAndAnotherDeviceDoesItToo() {
+        val fresh = ChatModel(FakeChatBackend(signedIn = false, locked = true))
+        val window = open { ChatView(fresh) }
+        window.click("sign-in")
+        window.renderPng()
+        fresh.unlockLater()
+        window.renderPng()
+        assertTrue(window.shows("Your messages can't be read"))
+        window.click("unlock")
+        window.renderPng()
+        window.click("unlock-device")
+        window.renderPng()
+        window.click("compare-yes")
+        window.renderPng()
+        assertNull(fresh.locked)
+        assertFalse(window.shows("Your messages can't be read"))
+    }
+
+    @Test
+    fun whoeverLostTheKeyAndEveryDeviceMakesANewKey() {
+        val fresh = ChatModel(FakeChatBackend(signedIn = false, locked = true))
+        val window = open { ChatView(fresh) }
+        window.click("sign-in")
+        window.renderPng()
+        window.click("unlock-lost")
+        window.renderPng()
+        assertTrue(window.shows("Make a new key?"))
+        window.click("new-key-go")
+        window.renderPng()
+        // The server wants the password before it takes another key.
+        window.click("new-key-password")
+        window.window.textInput("secret")
+        window.renderPng()
+        window.click("new-key-go")
+        window.renderPng()
+        assertTrue(fresh.keepingKey, "the new key has to be kept like the first one")
+    }
+
+    @Test
     fun leavingAGroupAsksFirst() {
         val window = openChat("2")
         model.open(ChatPage.Info)

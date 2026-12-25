@@ -114,8 +114,8 @@ fun main(args: Array<String>) {
 internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instance: ToolboxInstance? = null): DesktopWindow {
     return when (app) {
         "chat" -> run {
-            // The made-up chats, or with `--matrix` the user's own on a server. An app for people
-            // to write in it is only with encryption (MESSENGER-ROADMAP C4); until then nothing offers it.
+            // The made-up chats, or with `--matrix` the user's own on a server. Nothing on the screen offers
+            // those yet: too much of an app for people to write in is still missing (MESSENGER-ROADMAP).
             val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel()
             else dev.kpui.examples.apps.chat.ChatModel(
                 dev.kpui.examples.messenger.MatrixChats(

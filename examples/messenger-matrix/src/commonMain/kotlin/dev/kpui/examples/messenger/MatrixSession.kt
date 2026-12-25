@@ -21,9 +21,12 @@ internal data class MatrixSession(
     val storeKey: String = newStoreKey(),
     /** Whether the [ChatStore] has the chats of this session; before that a start begins anew. */
     val kept: Boolean = false,
+    /** What opens the user's messages on their other devices, where this one knows it. */
+    val recoveryKey: RecoveryKey? = null,
 ) {
     fun write(): String = Json.write(
-        mapOf("address" to address, "server" to server, "user" to userId, "device" to deviceId, "token" to token, "name" to name, "store" to storeKey, "kept" to kept.toString()),
+        mapOf("address" to address, "server" to server, "user" to userId, "device" to deviceId, "token" to token, "name" to name, "store" to storeKey, "kept" to kept.toString()) +
+            recoveryKey?.let { mapOf("recovery" to it.key, "recoveryStep" to it.step.name) }.orEmpty(),
     )
 
     // A token has no place in a log.
@@ -44,6 +47,7 @@ internal data class MatrixSession(
                 // Without a key it is from before the chats were kept: they come from the server once more.
                 part("store") ?: newStoreKey(),
                 kept = part("kept") == "true",
+                recoveryKey = RecoveryKey.Step.entries.firstOrNull { it.name == part("recoveryStep") }?.let { step -> part("recovery")?.let { RecoveryKey(it, step) } },
             )
         }
     }

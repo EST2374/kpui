@@ -41,8 +41,9 @@ class ChatView(
     override fun render(): Element = surface(themes) {
         // Asking the system for the session takes a moment at the start, too short for a sign.
         if (!model.ready) return@surface
-        if (!model.signedIn || model.keepingKey) {
+        if (!model.signedIn || model.keepingKey || model.unlocking) {
             col(); child(start)
+            compareDialog(model)
             return@surface
         }
         // A wide window always has a conversation open beside the list.
@@ -75,6 +76,8 @@ class ChatView(
         } else if (!compact) {
             div { flex1() }
         }
+        // Whoever asks to compare does so whatever is open.
+        compareDialog(model)
         model.said?.let { said ->
             snackbar(said, style = {
                 val bar = SystemAppearance.safeArea.bottom
@@ -149,6 +152,7 @@ class ChatView(
                     text("Your server can't be reached. What you write is sent once it can.") { size(13.px); color(theme.palette.textMuted); textCenter() }
                 }
             }
+            if (model.locked != null && forwarding == null && model.search.isBlank()) locked()
             // Somebody who wants to write stands first, and only where the user looks for chats.
             if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
             val chats = model.visibleChats
@@ -162,6 +166,15 @@ class ChatView(
             }
             for (chat in chats) chatRow(chat, chat.id == selected)
         }
+    }
+
+    /** This device can't open the messages, and the user has put off letting it. */
+    private fun ParentElement.locked() = div {
+        id("locked")
+        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(AppIcons.Lock) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text("Your messages can't be read on this device yet") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
+        button("Unlock", ButtonVariant.Primary) { id("unlock"); h(44.px); px(14.px); flexNone(); onClick { model.showUnlocking() } }
     }
 
     private fun ParentElement.invite(invite: Invite) = div {

@@ -105,8 +105,36 @@ interface ChatBackend {
     /** Asks [person], one of [ChatState.contacts], to come here too. */
     suspend fun invite(person: Person)
 
-    /** The user compared the emoji with [person], and they were the same. */
-    suspend fun confirm(person: Person)
+    /** The user has [ChatState.recoveryKey] somewhere safe: [ChatState.keyToKeep] is over. */
+    suspend fun keyKept()
+
+    /** Opens on this device what was written before it was signed in on, with the [recoveryKey] as it is written down. */
+    suspend fun unlock(recoveryKey: String)
+
+    /**
+     * Makes a new recovery key for somebody who has neither the old one nor a device that can
+     * help. What only the old key opens is lost. Throws [NeedsPassword] where the server wants the
+     * [password] of the account for it.
+     */
+    suspend fun newKey(password: String? = null)
+
+    /**
+     * Asks [person] to compare emoji, or with `null` the user's own other devices, which lets
+     * this one in. How far that is stands in [ChatState.comparing].
+     */
+    suspend fun compare(person: Person?)
+
+    /** Says yes to somebody who asks, at [Comparing.Step.Asked]. */
+    suspend fun acceptComparing()
+
+    /** The user sees the same emoji on both screens. Returns whether the other side said so too, once it did. */
+    suspend fun emojiMatch(): Boolean
+
+    /** The emoji are not the same, which ends it for both with a warning. */
+    suspend fun emojiDiffer()
+
+    /** Ends the comparing, or puts away what it ended with. */
+    suspend fun stopComparing()
 
     /** Changes the name others see. */
     suspend fun rename(name: String)
@@ -140,6 +168,12 @@ data class ChatState(
     val devices: List<ChatDevice> = emptyList(),
     /** The key that opens the old messages on a new device, in groups; empty while there is none. */
     val recoveryKey: List<String> = emptyList(),
+    /** Whether [recoveryKey] is new, and the user has not said yet that they kept it. */
+    val keyToKeep: Boolean = false,
+    /** Set while this device may not open the user's messages, with what would let it in. */
+    val locked: Locked? = null,
+    /** The comparing of emoji that is under way, asked for here or by somebody else. */
+    val comparing: Comparing? = null,
     /** What the user's server is called. */
     val server: String = "",
     /** The link that lets somebody new in, once; empty where the user has none to give. */
@@ -173,6 +207,48 @@ data class ChatServer(
 /** Another device the user is signed in on, and when that was last used, in words. */
 data class ChatDevice(val id: String, val name: String, val lastUsed: String)
 
+/**
+ * This device is new to an account that has messages already, and can't open them.
+ */
+data class Locked(
+    /** Whether the user's recovery key lets it in. */
+    val byKey: Boolean,
+    /** Whether another device of the user's can let it in, by comparing emoji. */
+    val byDevice: Boolean,
+)
+
+/**
+ * Two people who see the same emoji are talking to each other and to nobody in between. The same
+ * goes for two devices of one user.
+ */
+data class Comparing(
+    /** With whom, or `null` for another device of the user's. */
+    val with: Person?,
+    val step: Step,
+) {
+    sealed interface Step {
+        /** The other side asks, and waits for a yes. */
+        data object Asked : Step
+
+        /** The other side has not said yes yet. */
+        data object Waiting : Step
+
+        /** Both have said yes, and the emoji are being made. */
+        data object Making : Step
+
+        /** Both screens show these. */
+        data class Compare(val emoji: List<Emoji>) : Step
+
+        /** The user has seen the same ones, and the other side has not said so yet. */
+        data object Checking : Step
+
+        /** It came to nothing; [why] says so in plain words. */
+        data class Failed(val why: String) : Step
+    }
+
+    data class Emoji(val sign: String, val word: String)
+}
+
 /** What a message is made of before it is sent. */
 class NewMessage(
     val text: String,
@@ -186,6 +262,9 @@ class NewMessage(
 
 /** Something the server or the network did not let happen. [message] tells the user, in plain words. */
 open class ChatProblem(override val message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** The server wants the password of the account once more. */
+class NeedsPassword(message: String = "Your server asks for your password.") : ChatProblem(message)
 
 /** [ChatBackend.signIn] was called on a device without a kpui account. */
 class NoAccount : ChatProblem("Sign in to your kpui account first.")

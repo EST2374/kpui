@@ -190,7 +190,7 @@ class MatrixChatsTest {
         assertTrue(state.signedIn)
         assertEquals("@anna:example.org", state.me.address)
         assertEquals(listOf("Phone"), state.devices.map { it.name }, "this one is not another one")
-        val login = asked.last { it.line.startsWith("POST") }.body
+        val login = asked.last { it.line.startsWith("POST") && "/login" in it.line }.body
         assertTrue("kpui on Laptop" in login, "its other devices can tell it apart")
         assertFalse(vault.saved.values.any { "right" in it })
         assertTrue(vault.saved.values.single().contains(TOKEN))

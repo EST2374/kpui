@@ -127,6 +127,12 @@ internal class MatrixServer(private val engine: HttpClientEngine) {
         api.device.getDevices().getOrThrow().filter { it.deviceId != session.deviceId }
     }
 
+    /** Whether the server knows keys of this device already, which no other store than the one they were made in can go on with. */
+    suspend fun hasKeys(session: MatrixSession): Boolean = open(session) { api ->
+        val user = UserId(session.userId)
+        api.key.getKeys(mapOf(user to setOf(session.deviceId))).getOrThrow().deviceKeys?.get(user)?.get(session.deviceId)?.signed?.keys?.keys.orEmpty().isNotEmpty()
+    }
+
     suspend fun leave(session: MatrixSession) = open(session) { it.authentication.logout().getOrThrow() }
 
     // Not on the UI's thread: making a client reads what all of Matrix's events look like, which
