@@ -96,7 +96,7 @@ internal fun Div.eventPage(view: CalendarView) {
             col(); pt(12.px)
             group {
                 val ring = model.openedRing
-                chooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, { CalendarWords.lead(it, event.allDay, model.is24Hour) }) { model.ringOpened(it) }
+                leadChooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, event.allDay) { model.ringOpened(it) }
                 text(if (event.repeats) "The clock app rings each time, until you stop it." else "The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
@@ -173,12 +173,9 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
         if (editor.dated) group { repeatRows(view, editor) }
 
         if (editor.dated) group {
-            chooser(view, "notify", "Notification", editor.leads, draft.notify.firstOrNull(), { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.notifyBefore(it) }
-            if (draft.notify.size > 1) text(
-                "And " + draft.notify.drop(1).joinToString(", ") { CalendarWords.lead(it, draft.allDay, model.is24Hour).replaceFirstChar(Char::lowercase) },
-            ) { size(13.px); color(palette.textMuted); pb(8.px) }
+            notificationRows(view, editor)
             if (model.platform.canRing) {
-                chooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.ring = it }
+                leadChooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, draft.allDay) { editor.ring = it }
                 if (editor.ring != null) text("The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
@@ -337,7 +334,7 @@ private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
     repeat.count?.let { count -> stepper("edit-times", "Times", count.toString(), count) { editor.repeatTimes(it) } }
 }
 
-private fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
+internal fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
     row(); itemsCenter(); minH(48.px)
     text(words) { flex1(); size(16.px) }
     iconButton("$key-less", CalendarIcons.Minus, "Less") { onChange(count - 1) }

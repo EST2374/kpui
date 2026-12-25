@@ -43,7 +43,7 @@ class CalendarRings(private val settings: SettingsStore) {
     /** The alarms the clock must ring from the minute [now] on: the next [AHEAD] times of every event that rings. */
     suspend fun plan(source: CalendarSource, now: Long): List<LinkedAlarm> = read().flatMap { (id, before) ->
         // An event that comes daily and rings a week before has rung for the next seven already.
-        source.next(id, WallTime.day(now), AHEAD + 8).mapNotNull { event ->
+        source.next(id, WallTime.day(now), AHEAD + 2 + (before / 1440).coerceAtLeast(0)).mapNotNull { event ->
             val at = event.start - before
             if (at <= now) return@mapNotNull null
             LinkedAlarm(link(id, event.start), WallTime.day(at), WallTime.ofDay(at) / 60, WallTime.ofDay(at) % 60, event.title)

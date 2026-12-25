@@ -99,9 +99,12 @@ class CalendarView(
     private var goMonth by state(CalendarDate.ofEpochDay(model.day))
     private var goPart by state(DatePart.Days)
 
-    // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
+    // The list that is open: the editor's "repeat", "month", "end", "notify" and "notify-1", "ring", "calendar", the
     // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
+
+    /** The time before an event that is being set in its dialog, or `null`. */
+    internal var customLead: CustomLead? by state(null)
 
     /** The month under a finger that pulls it larger or smaller. */
     internal val monthDrag = MonthDrag()
@@ -110,6 +113,7 @@ class CalendarView(
         col(); bg(theme.palette.window)
         confirmDialog(asking, onClose = { asking = null })
         scopeDialog(askingScope) { askingScope = null }
+        customLeadDialog(customLead) { customLead = null }
         namingDialog(this@CalendarView)
         subscribeDialog(model)
         navHost(model.nav, back = ::systemBack) { screen ->

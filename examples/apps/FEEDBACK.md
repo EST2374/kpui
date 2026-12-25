@@ -2121,3 +2121,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     to the side, and a press that is taken goes to nobody around it, whichever way it moves. Workaround: the same
     handler on every page of the pager as well. *Would help:* the pager built on
     `onDrag(DragAxis.Horizontal)`, so that it leaves the other way to what is around it.
+257. **A box that is wider than its content keeps the height of the narrower one (calendar).** A `dialog` is
+    at least 280 wide. With a row in it whose text is `flex1()`, everything in it asked for less, and in
+    that width the text had no room at all: the row was measured as high as "Before" with a letter on
+    each line, and that height stayed when the box became 280 wide. The dialog had a hand's width of nothing under its
+    buttons. Workaround: a width of its own for the dialog. *Would help:* a column without a width
+    that measures its children again once `minW` or its widest child has given it one, as CSS does.

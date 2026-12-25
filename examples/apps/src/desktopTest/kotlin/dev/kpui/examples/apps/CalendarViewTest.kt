@@ -9,6 +9,8 @@ import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarScreen
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.CustomLead
+import dev.kpui.examples.apps.calendar.LeadUnit
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
@@ -75,8 +77,11 @@ class CalendarViewTest {
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
+    private var shown: CalendarView? = null
+    private fun view() = shown!!
+
     private fun window(width: Int = 390, height: Int = 800): HeadlessWindow =
-        HeadlessWindow(width, height, clock = VirtualClock()) { CalendarView(model) }.also {
+        HeadlessWindow(width, height, clock = VirtualClock()) { CalendarView(model).also { shown = it } }.also {
             host = it
             it.advance(0)
             model.resume()
@@ -108,11 +113,11 @@ class CalendarViewTest {
     }
 
     /** Turns the wheel [id] by [rows] with a finger that rests before it lets go. */
-    private fun HeadlessWindow.turn(id: String, rows: Int) {
+    private fun HeadlessWindow.turn(id: String, rows: Int, row: Float = 72f) {
         val at = boundsOf(id).center
         window.touchDown(0, at.x, at.y, 0)
-        for (i in 1..abs(rows)) window.touchMove(0, at.x, at.y - i * 72f * rows.sign, 100L * i)
-        window.touchUp(0, at.x, at.y - rows * 72f, 100L * abs(rows) + 1_000)
+        for (i in 1..abs(rows)) window.touchMove(0, at.x, at.y - i * row * rows.sign, 100L * i)
+        window.touchUp(0, at.x, at.y - rows * row, 100L * abs(rows) + 1_000)
         advance(1_000)
     }
 
@@ -129,6 +134,102 @@ class CalendarViewTest {
         for (hour in listOf(9, 10, 12)) editor.endAt(hour * 60)
         assertEquals(10 * 60L, editor.draft.start - today * WallTime.DAY)
         assertEquals(12 * 60L, editor.draft.end - today * WallTime.DAY)
+    }
+
+    @Test
+    fun anEventRemindsMoreThanOnceAndAtTimesOfItsOwn() {
+        val window = window()
+        window.click("new-event")
+        window.slide()
+        val editor = model.editor!!
+        fun choose(row: String, words: String) {
+            window.tap(row)
+            // The open list is what is drawn last.
+            window.click(window.find { it.text == words }.last())
+            window.advance(300)
+        }
+        window.type("Flight")
+        assertEquals(listOf(15), editor.draft.notify)
+        // One more is an hour before, and the next a day; a list leaves out what the others have.
+        window.tap("notify-add")
+        window.tap("notify-add")
+        assertEquals(listOf(15, 60, 1440), editor.draft.notify)
+        assertFalse(60 in editor.leads(0))
+        choose("edit-notify-1", "Off")
+        assertEquals(listOf(15, 1440), editor.draft.notify)
+
+        // Three hours are not in the list.
+        choose("edit-notify", "Custom…")
+        window.turn("lead-unit", 1, 52f)
+        assertTrue(window.shows("hours"))
+        window.turn("lead-count", -5, 52f)
+        assertEquals(10 * 60, view().customLead?.minutes)
+        assertEquals(listOf(15, 1440), editor.draft.notify, "nothing before it is set")
+        window.tap("lead-set")
+        assertEquals(listOf(600, 1440), editor.draft.notify)
+        assertTrue(window.shows("10 hours before"))
+
+        // A whole day before stays one when the event takes whole days, and comes in the morning.
+        window.tap("edit-allday")
+        assertEquals(listOf(-540, 900), editor.draft.notify)
+        choose("edit-notify-1", "Custom…")
+        assertTrue(window.boundsOf("lead-set").bottom > window.find { it.key == "box" }.last().bounds.bottom - 30f, "no empty room under the buttons")
+        repeat(2) { window.tap("lead-days-more") }
+        window.turn("hour", 3)
+        window.tap("lead-set")
+        assertEquals(listOf(-540, 3 * 1440 - 12 * 60), editor.draft.notify)
+        assertTrue(window.shows("3 days before at 12:00"))
+        // Left with back, the dialog changes nothing, and the event stays.
+        choose("edit-notify", "Custom…")
+        window.window.back()
+        window.advance(300)
+        assertEquals(null, view().customLead)
+        assertEquals(CalendarScreen.Edit, model.nav.top)
+        window.tap("edit-allday")
+        assertEquals(listOf(15, 3 * 1440), editor.draft.notify)
+
+        // The alarm takes a time of its own too.
+        choose("edit-ring", "Custom…")
+        assertTrue(window.shows("minutes"))
+        window.tap("lead-set")
+        assertEquals(30, editor.ring)
+        window.tap("edit-save")
+        window.slide()
+        val event = model.on(model.day).single { it.title == "Flight" }
+        model.open(event)
+        window.slide()
+        assertTrue(window.shows("15 minutes before"))
+        assertTrue(window.shows("3 days before"))
+    }
+
+    @Test
+    fun noMoreNotificationsThanACalendarKeeps() {
+        model.newEvent()
+        val editor = model.editor!!
+        while (true) editor.notifyBefore(editor.nextLead ?: break, editor.draft.notify.size)
+        assertEquals(5, editor.draft.notify.distinct().size)
+        editor.setAllDay(true)
+        while (true) editor.notifyBefore(editor.nextLead ?: break, editor.draft.notify.size)
+        assertEquals(5, editor.draft.notify.distinct().size)
+        editor.notifyBefore(null)
+        repeat(4) { editor.notifyBefore(null) }
+        assertEquals(emptyList(), editor.draft.notify)
+        assertEquals(null, editor.nextLead, "the first one is chosen in its list")
+    }
+
+    @Test
+    fun aTimeOfOnesOwnBeginsWithWhatWasSet() {
+        fun of(set: Int?, allDay: Boolean = false) = CustomLead("Notification", allDay, set) {}
+        assertEquals(LeadUnit.Hours to 2, of(120).let { it.unit to it.count })
+        assertEquals(LeadUnit.Weeks to 1, of(10080).let { it.unit to it.count })
+        assertEquals(LeadUnit.Minutes to 90, of(90).let { it.unit to it.count })
+        assertEquals(LeadUnit.Minutes to 30, of(0).let { it.unit to it.count })
+        // Another program's 100 minutes, which nothing here says.
+        assertEquals(LeadUnit.Hours to 1, of(100).let { it.unit to it.count })
+        for (set in listOf(-540, 360, 0, 28 * 1440)) assertEquals(set, of(set, allDay = true).minutes)
+        val lead = of(40)
+        lead.countIn(LeadUnit.Weeks)
+        assertEquals(4 * 10080, lead.minutes, "calendars remind four weeks ahead at most")
     }
 
     @Test

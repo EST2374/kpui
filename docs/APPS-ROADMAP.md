@@ -3164,6 +3164,10 @@ that "remind me on that day to do this" rings.
   day with more than fits says how many are missing. A phone on its side has dots.
 - [x] **To any day**: the month's name in the header opens the months of the year and the years on the
   month's page, a month's days on the week's and the day's; the date pickers in the editor lead there too.
+- [x] **Several notifications**: up to five for an event, a line each in the editor, and "Custom…" for a
+  time no list has, for notifications and for the alarm (`CustomLead`): a number of minutes, hours, days or
+  weeks, up to four weeks before; for a whole day the days before and the time on that day. An event that becomes a
+  whole day keeps them, the day before stays the day before.
 - [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
   "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
   field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of

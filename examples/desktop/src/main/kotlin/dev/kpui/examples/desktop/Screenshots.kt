@@ -1277,6 +1277,23 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // More than one notification, and one at a time that no list has.
+    calendar("calendar-notifications", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180); notifyBefore(1440, 1) }
+    }
+    calendar("calendar-notification-custom-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180) }
+    }
+    calendar("calendar-notification-custom-days", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setAllDay(true); notifyBefore(900) }
+    }
     // The way to another month under the month's name, and to a day in the week.
     calendar("calendar-go-to-month", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = { it.click("go-to"); it.advance(400) })
     calendar("calendar-go-to-day-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week, hand = { it.click("go-to"); it.advance(400) })

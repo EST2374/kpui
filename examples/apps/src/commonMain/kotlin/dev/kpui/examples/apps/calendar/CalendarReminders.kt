@@ -50,5 +50,5 @@ object CalendarReminders {
     /** How far a [round] looks ahead, in minutes. */
     const val LOOKS_AHEAD = 7 * WallTime.DAY
 
-    private const val AHEAD_DAYS = 28L
+    private const val AHEAD_DAYS = CustomLead.MOST_DAYS + 1L
 }
