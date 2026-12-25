@@ -242,12 +242,13 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 /* ---- Apps: a hand of phones ---- */
 .fan { display: flex; justify-content: center; perspective: 1500px; padding: 20px 0 10px; }
 .fan figure { flex: 0 0 23%; margin: 0 -1.9%; transition: transform 0.55s cubic-bezier(0.2, 0.9, 0.2, 1); transform: translateY(calc(var(--n) * var(--n) * 17px)) rotate(calc(var(--n) * 5deg)); z-index: calc(5 - max(var(--n), -1 * var(--n))); }
-.fan figure:hover, .fan figure:focus-within { transform: translateY(-20px) scale(1.05); z-index: 9; }
+/* In front under the pointer, and for whoever goes through them with Tab; a click alone does not keep one there. */
+.fan figure:is(:hover, :has(a:focus-visible)) { transform: translateY(-20px) scale(1.05); z-index: 9; }
 .fan a { display: block; border-radius: 34px 8px 34px 34px; }
 .fan img { width: 100%; border-radius: 34px 8px 34px 34px; border: 1.5px solid rgb(138 164 255 / 0.35); box-shadow: 0 30px 80px -20px #000; transition: box-shadow 0.4s, border-color 0.4s; }
-.fan figure:hover img, .fan figure:focus-within img { border-color: var(--lamp); box-shadow: 0 0 60px -4px rgb(255 154 107 / 0.6); }
+.fan figure:is(:hover, :has(a:focus-visible)) img { border-color: var(--lamp); box-shadow: 0 0 60px -4px rgb(255 154 107 / 0.6); }
 .fan figcaption { margin-top: 16px; text-align: center; font-size: 0.93rem; color: var(--muted); opacity: 0; transition: opacity 0.3s; }
-.fan figure:hover figcaption, .fan figure:focus-within figcaption { opacity: 1; }
+.fan figure:is(:hover, :has(a:focus-visible)) figcaption { opacity: 1; }
 .fan figcaption strong { display: block; color: #fff; font: 650 1.1rem "Funnel Display", sans-serif; }
 .open { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 44px auto 0; padding: 0; max-width: 900px; list-style: none; }
 .open a { display: flex; align-items: center; min-height: 42px; padding: 0 18px; border: 1px solid var(--line); border-radius: 15px 3px 15px 15px; background: rgb(12 17 38 / 0.7); color: var(--text); text-decoration: none; font-weight: 500; font-size: 0.97rem; transition: border-color 0.2s, box-shadow 0.2s; }
@@ -333,7 +334,7 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
   .where, .more { grid-template-columns: 1fr 1fr; }
   /* A row to push with the thumb, one phone after the other. */
   .fan { justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; gap: 18px; margin-inline: -20px; padding-inline: 20px; }
-  .fan figure, .fan figure:hover, .fan figure:focus-within { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
+  .fan figure, .fan figure:is(:hover, :has(a:focus-visible)) { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
   .fan figcaption { opacity: 1; }
 }
 @media (max-width: 600px) {
