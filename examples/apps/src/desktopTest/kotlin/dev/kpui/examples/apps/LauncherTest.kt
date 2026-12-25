@@ -31,6 +31,7 @@ import dev.kpui.examples.apps.launcher.PostedNotification
 import dev.kpui.examples.apps.launcher.PinRequest
 import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.countBadges
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -2204,8 +2205,8 @@ class LauncherTest {
         assertTrue(model.drawerOpen, "the drawer stays under the lifted app")
         assertTrue(model.dragInDrawer)
         assertTrue(window.shows("Home screen"))
-        val at = moveTo("drawer-cell-0-sample.browser")
-        assertNull(model.drawerEntries().first(), "the apps make room at the first cell")
+        val at = moveBeside("drawer-cell-0-sample.browser")
+        assertEquals(HomeCell.Landing, model.drawerEntries().first(), "the apps make room at the first cell")
         liftFinger(at)
         assertEquals(listOf("sample.terminal", "sample.browser", "sample.calculator"), model.visibleApps.take(3).map { it.id })
         assertTrue(model.drawerOpen)
@@ -2227,7 +2228,10 @@ class LauncherTest {
         openArrangedDrawer(MemoryStore())
         lift("sample.terminal")
         val first = window.boundsOf("drawer-cell-0-sample.browser")
-        window.mouseMove(first.x + first.width / 2, first.y + first.height / 2)
+        // Beside the icon, where the apps make room after a rest.
+        window.mouseMove(first.x + 6f, first.y + first.height / 2)
+        host.renderFrame()
+        host.advance(300)
         host.renderFrame()
         host.renderFrame()
         host.advance(16)
@@ -2238,8 +2242,141 @@ class LauncherTest {
         host.renderPng()
         val late = window.boundsOf("sample.browser")
         assertTrue(late.x > cell.x && late.right < cell.right, "and arrives there")
-        window.mouseUp(first.x + first.width / 2, first.y + first.height / 2)
+        window.mouseUp(first.x + 6f, first.y + first.height / 2)
         host.renderPng()
+    }
+
+    /** What the drawer shows from its first cell on: apps by id, folders with their apps. */
+    private fun drawer(count: Int, of: LauncherModel = model) = of.drawerEntries().take(count).map { cell ->
+        when (cell) {
+            is HomeCell.App -> cell.app.id.removePrefix("sample.")
+            is HomeCell.Folder -> cell.apps.map { it.id.removePrefix("sample.") }
+            else -> null
+        }
+    }
+
+    /** Draws the window, into `build/launcher-drawer/` to look at. */
+    private fun picture(name: String) =
+        File("build/launcher-drawer").apply { mkdirs() }.resolve("$name.png").writeBytes(host.renderPng())
+
+    /** Drops [id] onto the icon of [onto] in the drawer. */
+    private fun dropOntoInDrawer(id: String, onto: String) {
+        lift(id)
+        liftFinger(moveTo(keyOfDrawerCell(onto)))
+    }
+
+    private fun keyOfDrawerCell(id: String): String =
+        "drawer-cell-${model.drawerEntries().indexOfFirst { it is HomeCell.App && it.app.id == id || it is HomeCell.Folder && it.folder.id == id }}-$id"
+
+    @Test
+    fun appsOnOneAnotherInTheDrawerBecomeAFolderThere() {
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        val home = model.pages
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3))
+        lift("sample.terminal")
+        val onto = moveTo("drawer-cell-1-sample.calculator")
+        assertEquals(DropSlot.DrawerFolder("sample.calculator"), model.drag?.over)
+        val entries = model.drawerEntries()
+        assertTrue(HomeCell.Landing in entries, "the place it came from stays while it is over an icon")
+        picture("drawer-onto")
+        liftFinger(onto)
+        assertEquals(listOf("browser", listOf("calculator", "terminal"), "calendar"), drawer(3))
+        assertTrue(model.drawerOpen)
+        assertEquals(home, model.pages, "the home screen is as it was")
+        assertTrue(model.folders.isEmpty())
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+
+        dropOntoInDrawer("sample.browser", folder)
+        assertEquals(listOf(listOf("calculator", "terminal", "browser"), "calendar"), drawer(2))
+        picture("drawer-folder")
+
+        window.click(folder)
+        host.advance(300)
+        picture("drawer-folder-open")
+        assertEquals(folder, model.openFolder)
+        model.renameFolder(folder, "Tools & more")
+        host.renderPng()
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(drawer(9), drawer(9, again), "saved")
+        assertEquals("Tools & more", again.folder(folder)?.name)
+        again.search("calc")
+        assertEquals("sample.calculator", again.visibleApps.first().id, "the search looks into it")
+        again.search("")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Alphabetical) }
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3, again), "by name there are no folders")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
+        assertEquals(drawer(9), drawer(9, again), "and they are kept")
+
+        window.back()
+        host.renderPng()
+        assertNull(model.openFolder)
+        assertTrue(model.drawerOpen, "back closes the folder, not the drawer")
+    }
+
+    @Test
+    fun anAppLeavesTheDrawersFolderAndTheLastOneIsAnAppAgain() {
+        openArrangedDrawer(MemoryStore())
+        val all = model.drawerEntries().size
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        assertEquals(all - 1, model.drawerEntries().size)
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+
+        // Lifted out and let go over nothing it goes back.
+        window.click(folder)
+        host.advance(300)
+        host.renderPng()
+        val at = lift("sample.terminal")
+        assertNull(model.openFolder, "the folder closes under it")
+        assertTrue(model.dragInDrawer)
+        fingerMove(at.x, 4f)
+        model.cancelDrag()
+        liftFinger(at)
+        assertEquals(listOf("browser", listOf("calculator", "terminal")), drawer(2))
+
+        window.click(folder)
+        host.advance(300)
+        host.renderPng()
+        lift("sample.terminal")
+        liftFinger(moveBeside("drawer-cell-0-sample.browser"))
+        assertEquals(listOf("terminal", "browser", "calculator", "calendar"), drawer(4))
+        assertEquals(all, model.drawerEntries().size)
+        assertNull(model.folder(folder))
+    }
+
+    @Test
+    fun aFolderOfTheDrawerMovesThereAndCanBeTakenApart() {
+        openArrangedDrawer(MemoryStore())
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+        lift(folder)
+        assertFalse(window.shows("Home screen"), "it is the drawer's")
+        assertTrue(window.shows("Remove folder"))
+        val at = moveTo("drawer-cell-0-sample.browser")
+        assertEquals(DropSlot.Drawer(0), model.drag?.over, "a folder goes into no other")
+        picture("drawer-folder-moved")
+        liftFinger(at)
+        assertEquals(listOf(listOf("calculator", "terminal"), "browser", "calendar"), drawer(3))
+        lift(folder)
+        liftFinger(moveTo("drop-ungroup"))
+        assertEquals(listOf("calculator", "terminal", "browser", "calendar"), drawer(4))
+    }
+
+    @Test
+    fun anUninstalledAppLeavesTheDrawersFolder() {
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        val fewer = object : AppCatalog by catalog {
+            var gone = false
+            override fun apps() = catalog.apps().filter { !gone || it.id != "sample.terminal" }
+        }
+        val other = LauncherModel(fewer, LauncherClock { "" to "" }, store = store)
+        assertEquals(listOf("browser", listOf("calculator", "terminal")), drawer(2, other))
+        fewer.gone = true
+        other.refresh()
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3, other))
     }
 
     @Test

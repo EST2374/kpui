@@ -387,8 +387,9 @@ private fun launcherShots(shot: Shot) {
         window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
         val first = window.window.boundsOf("drawer-cell-0-sample.browser")
-        window.window.touchMove(0, first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f, window.timeNanos / 1_000_000)
+        window.window.touchMove(0, first.x + 6f, first.y + first.height / 2, window.timeNanos / 1_000_000)
         window.renderPng()
+        window.advance(350)
     }
     launcher("launcher-folder-onto") { window, _ ->
         liftMaps(window)
@@ -410,6 +411,16 @@ private fun launcherShots(shot: Shot) {
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail folder:1\n" +
         "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    // Folders in the drawer, in the user's order.
+    val drawerFolders = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "set drawer-order custom\ndrawer sample.mail drawer-folder:1 sample.maps drawer-folder:2\n" +
+        "drawer-folder drawer-folder:1 n:Day%20to%20day sample.calendar sample.weather sample.clock\n" +
+        "drawer-folder drawer-folder:2 n:Tools sample.calculator sample.terminal sample.files sample.recorder sample.translate\n"
+    launcher("launcher-drawer-folders", layout = drawerFolders) { window, model ->
+        model.badges = mapOf("sample.calendar" to 2, "sample.weather" to 1)
+        model.openDrawer()
+        window.advance(600)
+    }
     launcher("launcher-folder-many", layout = withManyApps) { window, model ->
         model.openFolder("folder:1")
         window.renderPng()

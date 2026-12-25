@@ -139,6 +139,9 @@ private const val RESULT_ROW = 44f
 /** What a press on the launcher has turned into, once the finger moved. */
 private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, Ignored }
 
+/** An app's or a folder's [icon] as a place to drop an app onto, in the [cell] whose apps make room beside it. */
+private class Onto(val icon: DropSlot, val cell: DropSlot)
+
 /**
  * A press in progress, kept in the view and not in state: nothing is drawn from it. The press
  * starts on an app ([app], [source]), on a widget ([widget], its id) or on a free place, in the
@@ -303,7 +306,7 @@ class LauncherView(
     // The page's cell a dragged app is over, the icon in it if the app is over that, and the
     // wait before the apps there make room.
     private var hoveredSlot: DropSlot? = null
-    private var hoveredIcon: DropSlot.Folder? = null
+    private var hoveredIcon: DropSlot? = null
     private var reorderJob: Job? = null
     // Where the open folder's apps are scrolled to, for the mark beside them.
     private val folderScroll = ScrollHandle()
@@ -426,7 +429,7 @@ class LauncherView(
         drawerShade(drawerShown)
         home()
         drawer(drawerShown)
-        model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
+        model.openFolder?.let { id -> model.folder(id)?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
@@ -955,7 +958,7 @@ class LauncherView(
         id(key)
         col(); itemsCenter(); justifyCenter(); minW(0.px)
         // An app or a folder on a page is a place to drop onto, by its icon, too.
-        val onto = (slot as? DropSlot.Page)?.let { DropSlot.Folder(it.page, it.index) }
+        val onto = (slot as? DropSlot.Page)?.let { Onto(DropSlot.Folder(it.page, it.index), it) }
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
         val side = if (slot is DropSlot.Page) pageIconSide(split) else dockIconSide()
@@ -1084,19 +1087,18 @@ class LauncherView(
     }
 
     /** A dragged app is over the icon of the app or folder that [onto] names, or left it. */
-    private fun hoverIcon(onto: DropSlot.Folder, inside: Boolean) {
+    private fun hoverIcon(onto: Onto, inside: Boolean) {
         if (model.drag == null) return
-        val cell = DropSlot.Page(onto.page, onto.index)
         if (inside) {
-            hoveredIcon = onto
+            hoveredIcon = onto.icon
             reorderJob?.cancel()
             reorderJob = null
-            model.dragOver(onto)
-        } else if (hoveredIcon == onto) {
+            model.dragOver(onto.icon)
+        } else if (hoveredIcon == onto.icon) {
             hoveredIcon = null
-            model.dragOut(onto)
+            model.dragOut(onto.icon)
             // Still in the icon's cell: the apps there make room after a rest, as on entering it.
-            if (hoveredSlot == cell) hoverCell(cell, occupied = true, inside = true)
+            if (hoveredSlot == onto.cell) hoverCell(onto.cell, occupied = true, inside = true)
         }
     }
 
@@ -1395,7 +1397,7 @@ class LauncherView(
         val side = 64f
         absolute(); left((drag.at.x - side / 2).px); top((drag.at.y - side / 2).px)
         opacity(0.95f); iconCorners(side.px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
-        val folder = model.folders[drag.app.id]
+        val folder = model.folder(drag.app.id)
         if (folder != null) folderGlyph(model.appsOf(folder), side.px) else appGlyph(drag.app, side.px)
     }
 
@@ -1482,6 +1484,10 @@ class LauncherView(
         absolute(); left(0.px); right(0.px)
         if (bottom) bottom(0.px) else top(0.px)
         row(); gap(12.px); px(16.px); py(8.px)
+        if (model.isFolder(drag.app.id)) {
+            dropZone("drop-ungroup", "Remove folder", CloseIcon, DropSlot.Remove, drag.over, Color.White)
+            return@div
+        }
         div {
             id("drop-home")
             flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
@@ -1643,12 +1649,13 @@ class LauncherView(
                 flex1(); row(); itemsCenter()
                 for (c in 0 until columns) {
                     val index = page * perPage + r * columns + c
-                    val app = apps.getOrNull(index)
+                    val cell = apps.getOrNull(index)
                     when {
-                        arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size, columns, perPage)
+                        arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), cell, columns, perPage)
                             .w(Fraction(1f / columns))
                         // The whole cell takes the press, not only the icon and its label.
-                        app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                        cell is HomeCell.App -> appIcon(cell.app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                        cell is HomeCell.Folder -> folderIcon(cell, DragSource.Drawer, null, iconSide(true)).w(Fraction(1f / columns)).px(4.px)
                         else -> div { w(Fraction(1f / columns)) }
                     }
                 }
@@ -1664,20 +1671,26 @@ class LauncherView(
     }
 
     /**
-     * A cell of the drawer while an app is moved about it: the place [slot], showing [app], the
-     * gap where the moved one would land ([filled] without an app), or nothing past the last app.
+     * A cell of the drawer while an app is moved about it: the place [slot], showing [content],
+     * which may be the gap where the moved one would land, or nothing past the last app.
      */
-    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, app: LauncherApp?, filled: Boolean, columns: Int, perPage: Int) = div {
-        id("drawer-cell-${slot.index}-${app?.id ?: if (filled) "gap" else "end"}")
-        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch(); relative()
-        onHover { inside -> hoverCell(slot, occupied = false, inside = inside) }
-        when {
-            // The apps the moved one pushes aside glide to their new cells.
-            app != null -> shifting(drawerShownAt, app.id, slot.index / perPage, slot.index % perPage, columns) {
-                appIcon(app, DragSource.Drawer, label = true).px(4.px)
-            }
-            filled -> landingGap(DragSource.Drawer, label = true)
+    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, content: HomeCell?, columns: Int, perPage: Int) = div {
+        val itemId = when (content) {
+            is HomeCell.App -> content.app.id
+            is HomeCell.Folder -> content.folder.id
+            else -> null
         }
+        id("drawer-cell-${slot.index}-${itemId ?: if (content != null) "gap" else "end"}")
+        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch(); relative()
+        // An app may go into a folder here, as on a page; a folder only between the others.
+        val onto = itemId?.takeIf { model.drag?.let { model.isFolder(it.app.id) } == false }?.let { Onto(DropSlot.DrawerFolder(it), slot) }
+        onHover { inside -> hoverCell(slot, occupied = onto != null, inside = inside) }
+        // The apps the moved one pushes aside glide to their new cells.
+        if (itemId != null) shifting(drawerShownAt, itemId, slot.index / perPage, slot.index % perPage, columns) {
+            if (content is HomeCell.App) appIcon(content.app, DragSource.Drawer, label = true, onto = onto).px(4.px)
+            if (content is HomeCell.Folder) folderIcon(content, DragSource.Drawer, onto, iconSide(true)).px(4.px)
+        }
+        if (content == HomeCell.Landing) landingGap(DragSource.Drawer, label = true)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1822,7 +1835,7 @@ class LauncherView(
     // One app
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null, side: Px = iconSide(label)) = div {
+    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: Onto? = null, side: Px = iconSide(label)) = div {
         id(app.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -1889,9 +1902,9 @@ class LauncherView(
      * Makes the icon box it is called in a place to drop an app onto ([onto]), with a halo behind
      * the icon while the dragged app would land there.
      */
-    private fun Div.dropOntoIcon(onto: DropSlot.Folder, side: Px) {
+    private fun Div.dropOntoIcon(onto: Onto, side: Px) {
         onHover { inside -> hoverIcon(onto, inside) }
-        if (model.drag?.over == onto) {
+        if (model.drag?.over == onto.icon) {
             div {
                 id("onto")
                 absolute(); left((-8).px); top((-8).px); size((side.value + 16f).px)
@@ -1901,11 +1914,12 @@ class LauncherView(
     }
 
     /**
-     * A folder on a page: up to four of its apps small, in a frosted square, and its name. A tap
-     * opens it, a long press lifts it as an app would be.
+     * A folder on a page or in the drawer: up to four of its apps small, in a frosted square, and
+     * its name. A tap opens it, a long press lifts it as an app would be.
      */
-    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?, side: Px) = div {
+    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: Onto?, side: Px) = div {
         val folder = cell.folder
+        val inDrawer = source == DragSource.Drawer
         id(folder.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -1913,7 +1927,8 @@ class LauncherView(
             event.propagate()
             pressedApp = model.asApp(folder) to source
         }
-        onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
+        // The drawer gliding out takes no taps.
+        onClick { if (!takeSwallowedClick() && (!inDrawer || model.drawerOpen)) model.openFolder(folder.id) }
         onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; model.openFolder(folder.id) }
         val name = folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }
         val count = model.badge(folder)
@@ -1926,8 +1941,8 @@ class LauncherView(
             folderGlyph(cell.apps, side)
             if (count > 0) countBadge(count)
         }
-        if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
-        if (model.editing) {
+        if (inDrawer || model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
+        if (model.editing && !inDrawer) {
             removeBadge("remove", name) { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
     }
@@ -1949,7 +1964,7 @@ class LauncherView(
     }
 
     /**
-     * An open folder, over the home screen: its name, which can be edited, and its apps. A tap
+     * An open folder, over the home screen or the drawer: its name, which can be edited, and its apps. A tap
      * beside it or back closes it; a long press lifts an app out of it.
      */
     private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
@@ -1966,6 +1981,7 @@ class LauncherView(
         control()
         onClick { if (!takeSwallowedClick()) model.closeFolder() }
         val apps = model.appsOf(folder)
+        val source = if (model.isInDrawer(folder)) DragSource.Drawer else DragSource.Folder
         div {
             id("folder-panel")
             // On a phone on its side, or above the keyboard, it is as high as there is room.
@@ -1997,7 +2013,7 @@ class LauncherView(
                         // Of one height whatever the font gives the names, so that four rows
                         // are exactly what fits and a folder of sixteen has nothing to scroll.
                         row(); flexNone(); h(rowHeight.px)
-                        for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                        for (app in row) appIcon(app, source, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
                     }
                 }
                 // Painted after the apps, so it reads where this frame has scrolled them to.
