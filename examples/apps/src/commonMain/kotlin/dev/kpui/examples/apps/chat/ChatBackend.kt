@@ -150,6 +150,8 @@ data class ChatState(
     val chatsKnown: Boolean = true,
     /** Whether the server can't be reached at the moment. It is tried again until it can. */
     val offline: Boolean = false,
+    /** What the user has to do before the chats can be here, in words, such as closing another window with them. */
+    val waitsFor: String? = null,
     /** Whether pictures, voice messages and polls can be sent, besides words. */
     val sendsMore: Boolean = true,
     /** Why the server ended the session, in words for the user, until they sign in again. */

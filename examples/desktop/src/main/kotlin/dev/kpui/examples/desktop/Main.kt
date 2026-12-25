@@ -118,9 +118,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             // to write in it is only with encryption (MESSENGER-ROADMAP C4); until then nothing offers it.
             val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel()
             else dev.kpui.examples.apps.chat.ChatModel(
-                dev.kpui.examples.messenger.MatrixChats(SystemDates, backend(), dev.kpui.examples.messenger.LoopbackBrowser {
-                    java.awt.Desktop.getDesktop().browse(java.net.URI(it))
-                }),
+                dev.kpui.examples.messenger.MatrixChats(
+                    SystemDates, backend(), dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
+                    store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
+                ),
             )
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }

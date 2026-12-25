@@ -8,6 +8,7 @@ import android.os.Bundle
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.messenger.AndroidChatStore
 import dev.kpui.examples.messenger.AppLinkBrowser
 import dev.kpui.examples.messenger.MatrixChats
 import java.io.IOException
@@ -30,7 +31,7 @@ class ServerChatActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        chats = MatrixChats(AndroidDates(this), phoneBackend(this), browser)
+        chats = MatrixChats(AndroidDates(this), phoneBackend(this), browser, store = AndroidChatStore(this))
         model = ChatModel(chats)
         setKpuiContent { ChatView(model) }
     }

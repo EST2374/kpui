@@ -26,7 +26,7 @@ in the example.
 - [ ] C2 Signing in to a homeserver · Depends on: C1
 - [x] C3 Rooms and the timeline · Depends on: C2
 - [ ] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
-- [ ] C5 Local store and offline use · Depends on: C3
+- [x] C5 Local store and offline use · Depends on: C3
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [ ] C7 Pictures and files · Depends on: C3, K5
 - [ ] C8 Notifications without Google · Depends on: C3, K6
@@ -213,12 +213,9 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 - `serverTest` lets two and three made-up people write to each other on a real server
   (`ServerChatsTest`), `ChatLogTest` and `ChatTest` need none.
 - Left:
-  - Simplified Sliding Sync: Trixnity 5.13 does not have it. A start reads the end of every room,
-    which many rooms make slow.
+  - Simplified Sliding Sync: Trixnity 5.13 does not have it. The first sign-in on a device reads the
+    end of every room, which many rooms make slow; later starts ask only for what is new (C5).
   - The pictures people chose for themselves; everybody has their initials (C9).
-- Found for C4 and C5: the client's store is in memory, so every start makes new encryption keys for
-  the same device. That is harmless while nothing is encrypted, and must end before C4: the store
-  (C5) has to come first or with it.
 - Check: two accounts on C11's server, one on the desktop and one on the phone, write to each
   other. The ticks, typing and unread counts match on both sides.
 
@@ -237,12 +234,29 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 
 ### C5 · Local store and offline use
 
-- The rooms, the recent timeline and the encryption keys are kept on the device, encrypted with
-  a key from K7: Room on Android, SQLite or H2 on the JVM, whatever Trixnity's repositories
-  offer.
-- The app opens on what is stored and syncs behind it. Messages written offline are queued and
-  sent later, in order, shown as "sending" until then.
-- Check: airplane mode, write two messages, back online, both arrive in order.
+Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desktop and
+`AndroidChatStore` on the phone. `NoChatStore` keeps everything in memory, as before.
+
+- The rooms, the timeline as far as it was read, the messages that wait and the encryption keys are
+  kept on the device in one SQLite file, through Trixnity's repositories for Room. A device keeps
+  its keys between two starts now, which C4 needs.
+- The file is encrypted as a whole: with SQLCipher on Android, with SQLite3 Multiple Ciphers
+  (ChaCha20) on the desktop. Its key is random, made at the sign-in and kept with the session in the
+  vault (K7). Without the key the file is worth nothing, so on the phone it stays out of backups.
+- The app opens on what is stored and syncs behind it, and says nothing of a server while the chats
+  are on their way from the file. Messages written offline are queued and sent later, in order,
+  shown as "sending" until then, also when the app ended in between. What was read is told to the
+  server once it can be reached.
+- One file belongs to one program: a second window waits and says so, until the first is closed.
+- A file that is gone or can't be read costs no sign-in: it is thrown away, and the server gives the
+  chats again. Signing out deletes it.
+- Left:
+  - The file only grows. Trixnity has nothing that drops old messages, and pictures come with C7.
+  - Signing out does not say that messages are still waiting to be sent; they are gone then.
+- Found for C4: a store that is begun again has new encryption keys, but the session is still that of
+  the old device. With encryption it has to sign in again instead, as a new device.
+- Check: airplane mode, write two messages, back online, both arrive in order (`ServerStoreTest`,
+  and by hand on an Android 11 emulator).
 
 ### C6 · Replies, reactions, edits and deletion
 

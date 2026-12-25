@@ -107,7 +107,7 @@ class MatrixChatsTest {
     private suspend fun Backend.signedIn() = also { assertTrue(it.signIn(KPUI, "anna", "a long password"), it.signInError) }
 
     private fun chats(engine: MockEngine, kpui: Backend = kpui(), vault: TokenVault = MemoryVault(), browser: SignInBrowser? = null) =
-        MatrixChats(FakeChatBackend().dates, kpui, browser, vault, engine)
+        MatrixChats(FakeChatBackend().dates, kpui, browser, vault, engine = engine)
 
     private fun session(token: String = TOKEN) =
         MatrixSession("https://chat.example", "example.org", "@anna:example.org", "D1", token, "Anna")
@@ -318,7 +318,8 @@ class MatrixChatsTest {
 
     @Test
     fun aSessionThatCanNotBeReadIsNone() {
-        assertEquals(session(), MatrixSession.read(session().write()))
+        val session = session()
+        assertEquals(session, MatrixSession.read(session.write()))
         assertNull(MatrixSession.read("no JSON"))
         assertNull(MatrixSession.read("""{"address":"https://chat.example"}"""))
         assertFalse(TOKEN in session().toString())
