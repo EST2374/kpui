@@ -1440,6 +1440,8 @@ public final class dev/kpui/Mesh$Companion {
 	public static synthetic fun extrude-CBkLLDk$default (Ldev/kpui/Mesh$Companion;Ldev/kpui/Path;FIFILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun lathe-e8HseIU (Ljava/util/List;IIZ)Ldev/kpui/Mesh;
 	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun picture-fMo4Jxs (Ldev/kpui/Image;FFII)Ldev/kpui/Mesh;
+	public static synthetic fun picture-fMo4Jxs$default (Ldev/kpui/Mesh$Companion;Ldev/kpui/Image;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
 	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun roundedBox-CEF0BCc (FFFFII)Ldev/kpui/Mesh;

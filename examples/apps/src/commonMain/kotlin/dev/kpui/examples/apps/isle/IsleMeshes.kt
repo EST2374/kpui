@@ -321,17 +321,22 @@ internal object IsleMeshes {
     const val TILE_DEPTH = 0.18f
     private const val CELLS = 24
 
+    // Just before the plate's front, where its icon lies.
+    private const val FRONT = TILE_DEPTH / 2f + 0.012f
+
     /**
-     * [app] as a thing: a drop, kpui's shape, with the app's icon on its front as a mosaic of its
-     * colours, or its sign standing out in white. The parts go on layers one above the other:
-     * they lie too close to sort by distance.
+     * [app] as a thing: a drop, kpui's shape, with the app's icon on its front, or its sign
+     * standing out in white. The parts go on layers one above the other: they lie too close to
+     * sort by distance.
      */
     fun tile(app: LauncherApp, pixels: AppPixels): TileModel {
         val icon = pixels.of(app, CELLS)
         val base = if (icon != null) plateOf(icon) ?: tintOf(app) else tintOf(app)
         val plate = Mesh.extrude(drop(), TILE_DEPTH, base, tolerance = 0.006f)
-        return if (icon != null) TileModel(listOf(plate, mosaic(icon)), flat = true)
-        else TileModel(listOf(plate) + sign(glyphOf(app), base), flat = false)
+        if (icon == null) return TileModel(listOf(plate) + sign(glyphOf(app), base), flat = false)
+        val image = app.icon
+        val front = if (image != null && pixels.pictures) Mesh.picture(image, ICON, ICON, segments = 3) else mosaic(icon)
+        return TileModel(listOf(plate, Mesh().add(front, Transform3D().translate(0f, 0f, FRONT))), flat = true)
     }
 
     /** What a tile is made of, the plate first; [flat] when all the rest is seen from the front only. */
@@ -366,11 +371,10 @@ internal object IsleMeshes {
 
     /**
      * One flat square per pixel, those of one colour side by side and below each other joined
-     * into one: a ring full of icons is most of the triangles the island has.
+     * into one: a ring full of them would be most of the triangles the island has.
      */
     private fun mosaic(icon: IntArray): Mesh {
         val mesh = Mesh()
-        val z = TILE_DEPTH / 2f + 0.012f
         val cell = ICON / CELLS
         val done = BooleanArray(CELLS * CELLS)
         for (row in 0 until CELLS) for (column in 0 until CELLS) {
@@ -388,10 +392,10 @@ internal object IsleMeshes {
             val top = ICON / 2f - row * cell
             val bottom = ICON / 2f - below * cell
             val color = Color(argb).withAlpha(1f)
-            val a = mesh.vertex(left, bottom, z, 0f, 0f, 1f, color)
-            val b = mesh.vertex(right, bottom, z, 0f, 0f, 1f, color)
-            val c = mesh.vertex(right, top, z, 0f, 0f, 1f, color)
-            val d = mesh.vertex(left, top, z, 0f, 0f, 1f, color)
+            val a = mesh.vertex(left, bottom, 0f, 0f, 0f, 1f, color)
+            val b = mesh.vertex(right, bottom, 0f, 0f, 0f, 1f, color)
+            val c = mesh.vertex(right, top, 0f, 0f, 0f, 1f, color)
+            val d = mesh.vertex(left, top, 0f, 0f, 0f, 1f, color)
             mesh.triangle(a, b, c).triangle(a, c, d)
         }
         return mesh

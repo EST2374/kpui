@@ -51,6 +51,26 @@ class Scene3DTest {
     }
 
     @Test
+    fun anImageOnARectangleStandsUprightAndFacesTheViewer() {
+        val image = Image(3, 2, "a photo")
+        val photo = Mesh.picture(image, 3f, 2f, segments = 2, color = rgb(0x102030))
+        assertEquals(8, photo.triangleCount)
+        for (v in 0 until photo.vertexCount) {
+            val p = photo.position(v)
+            assertEquals(p.x / 3f + 0.5f, photo.places[v * 2], 1e-6f)
+            assertEquals(0.5f - p.y / 2f, photo.places[v * 2 + 1], 1e-6f, "an image's rows count from its top")
+        }
+        val drawn = triangles(lighting = Lighting(color = rgb(0x000000), ambient = Color.White)) { mesh(photo) }.single()
+        assertEquals(8, drawn.count)
+        assertTrue(drawn.pictures!!.pictures.take(8).all { it!!.image === image })
+        assertTrue(drawn.pictures!!.light.take(24).all { it == -1 }, "its colour is for who draws no pictures only")
+        assertTrue(drawn.colors.take(24).all { it == rgb(0x102030).argb })
+        assertEquals(0, triangles { mesh(photo, Transform3D().rotateY(180f)) }.sumOf { it.count }, "nothing from behind")
+        // Two with the same image on one mesh stay pictures only if they share it as a mesh.
+        assertTrue(Mesh().add(photo).add(photo, Transform3D().translate(0f, 3f, 0f)).painted)
+    }
+
+    @Test
     fun aPictureGoesWithItsTrianglesAndTakesTheLight() {
         val sheet = Mesh()
         // Facing the camera, one corner behind it: the cut takes its place in the picture too.

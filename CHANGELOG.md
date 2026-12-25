@@ -9,6 +9,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core` on Android: a 3D scene in which something without a picture is drawn after
   something with one, such as a glTF model of which only some parts have a texture, no longer
   ends the app.
+- `kpui-core`: `Mesh.picture(image, width, height)`, an image on a flat rectangle in a 3D scene: a
+  sign, an icon, a photo in its frame. It takes the scene's light and shows what is behind it
+  where it is clear. Before Android 10 it shows one colour instead.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

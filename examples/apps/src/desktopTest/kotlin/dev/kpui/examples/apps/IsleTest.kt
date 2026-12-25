@@ -10,8 +10,11 @@ import dev.kpui.examples.apps.isle.IsleSeason
 import dev.kpui.examples.apps.isle.IsleView
 import dev.kpui.examples.apps.isle.IsleWeather
 import dev.kpui.examples.apps.isle.SampleKinds
+import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -45,12 +48,12 @@ class IsleTest {
         assertEquals(emptyList(), stale.map { it.message })
     }
 
-    private fun open(width: Int = 390, height: Int = 800, pixels: AppPixels = AppPixels { _, _ -> null }): Pair<IsleModel, HeadlessWindow> {
+    private fun open(width: Int = 390, height: Int = 800, pixels: AppPixels = AppPixels { _, _ -> null }, from: AppCatalog = catalog): Pair<IsleModel, HeadlessWindow> {
         host?.dispose()
         val clock = LauncherClock { IsleModel.clockText(now) to "Monday, 21 December" }
         val made = VirtualClock()
         Kpui.uiDispatcher = made
-        val model = IsleModel(catalog, clock, { now }, CalendarDate(2026, 12, 21), kept, pixels, SampleKinds)
+        val model = IsleModel(from, clock, { now }, CalendarDate(2026, 12, 21), kept, pixels, SampleKinds)
         val window = HeadlessWindow(width, height, 2f, clock = made) { IsleView(model) }
         host = window
         window.run(1500)
@@ -417,19 +420,50 @@ class IsleTest {
         assertTrue(window.shows("Camera"))
     }
 
+    // Icons as a phone's: a white sign on a colour, round, with a transparent rim.
+    private val painted = AppPixels { app, side ->
+        IntArray(side * side) { i ->
+            val x = i % side - side / 2f + 0.5f
+            val y = i / side - side / 2f + 0.5f
+            val r = kotlin.math.sqrt(x * x + y * y) / side
+            val ring = r > 0.18f && r < 0.28f
+            if (r > 0.5f) 0 else if (ring) -1 else hsla(app.hue, 0.7f, 0.35f + 0.3f * (i / side) / side).argb
+        }
+    }
+
+    // The sample apps with those icons as pictures too.
+    private val phone = object : AppCatalog by catalog {
+        private val apps = catalog.apps().map { app ->
+            val side = 168
+            val image = BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB)
+            image.setRGB(0, 0, side, side, painted.of(app, side)!!, 0, side)
+            app.copy(icon = decodeImage(ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "png", it) }.toByteArray()))
+        }
+
+        override fun apps() = apps
+    }
+
+    /** How many triangles there are on the ring's page, and how many different pictures lie on them. */
+    private fun ringOf(pixels: AppPixels): Pair<Int, Int> {
+        val (model, window) = open(pixels = pixels, from = phone)
+        model.show(IslePage.Apps)
+        window.run(1500)
+        val drawn = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+        return drawn.sumOf { it.count } to drawn.flatMap { op -> op.pictures?.pictures?.take(op.count).orEmpty() }.filterNotNull().distinct().size
+    }
+
+    @Test
+    fun iconsLieOnTheTilesAsTheyAreWhereTheyCanBeDrawn() {
+        val (sharp, pictures) = ringOf(painted)
+        val (squares, none) = ringOf(object : AppPixels by painted { override val pictures get() = false })
+        assertTrue(pictures >= 3, "$pictures pictures")
+        assertEquals(0, none, "before Android 10 they are mosaics")
+        assertTrue(sharp < squares - 200, "$sharp and $squares triangles")
+    }
+
     @Test
     fun picturesOfTheIsland() {
-        // Icons as a phone's: a white sign on a colour, round, with a transparent rim.
-        val painted = AppPixels { app, side ->
-            IntArray(side * side) { i ->
-                val x = i % side - side / 2f + 0.5f
-                val y = i / side - side / 2f + 0.5f
-                val r = kotlin.math.sqrt(x * x + y * y) / side
-                val ring = r > 0.18f && r < 0.28f
-                if (r > 0.5f) 0 else if (ring) -1 else hsla(app.hue, 0.7f, 0.35f + 0.3f * (i / side) / side).argb
-            }
-        }
-        var (model, window) = open(pixels = painted)
+        var (model, window) = open(pixels = painted, from = phone)
         model.minute = 19 * 60 + 5; model.season = IsleSeason.Autumn
         window.picture("island-dusk")
         model.minute = 23 * 60; model.season = IsleSeason.Winter; model.weather = IsleWeather.Snow

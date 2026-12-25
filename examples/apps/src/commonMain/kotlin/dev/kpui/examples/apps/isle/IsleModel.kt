@@ -49,6 +49,12 @@ enum class IsleLandmark { Lighthouse, Campfire, Windmill }
 fun interface AppPixels {
     /** [app]'s icon as [side] × [side] ARGB values, row by row from the top; `null` without one. */
     fun of(app: LauncherApp, side: Int): IntArray?
+
+    /**
+     * Whether an app's icon can lie on its tile as it is. Before Android 10 nothing draws a
+     * picture on triangles; the tile is a mosaic of these colours there.
+     */
+    val pictures: Boolean get() = true
 }
 
 /** What kind of app one is, for the constellation it belongs to. */
