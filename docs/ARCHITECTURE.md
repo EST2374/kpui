@@ -137,6 +137,14 @@ ends its coroutines; the key makes a new one when it comes back. Releasing the o
 the views it made. A child whose state has to outlast being hidden is kept in a field of the
 parent and embedded with `child(view)`, as before.
 
+A window is known to every entity it shows and to `Kpui`'s list of windows, both of which
+outlive it, so an open window is never collected. Hosts close theirs with `Window.dispose()`.
+Android closes none: it takes a `View` out of its window and may put it back later. So
+`KpuiView` calls `Window.detach()` there, which gives up those claims but keeps the views, their
+state and element state, and `attach()` when it comes back, after which everything renders
+again, since nobody told the window what changed. When its activity is destroyed the window is
+disposed, and `setKpuiContent` releases the view it had made for the activity.
+
 ### The stale-read check
 
 A view that reads something other than `state` in `render` shows out-of-date elements without

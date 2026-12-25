@@ -415,6 +415,29 @@ internal class ViewCache(
         return true
     }
 
+    /**
+     * Takes back this cache's claim on its entities until [takeHold], see `Window.detach`. Unlike
+     * after [release], the views are still shown to their owners: they come back as they were.
+     */
+    fun letGo() {
+        if (view.cache === this) view.cache = null
+        view.releasedBy(window)
+        val known = dependencies ?: return
+        for (i in known.indices) {
+            val entity = known[i]
+            if (entity.trackedBy === this) entity.trackedBy = null
+            entity.releasedBy(window)
+        }
+    }
+
+    /** Claims the entities again that [letGo] gave up. */
+    fun takeHold() {
+        if (view.cache == null) view.cache = this
+        view.retainedBy(window)
+        val known = dependencies ?: return
+        for (i in known.indices) known[i].retainedBy(window)
+    }
+
     /** Ends this cache's claim on its entities; they stop asking [window] for frames. */
     fun release() {
         wakeNanos = 0L

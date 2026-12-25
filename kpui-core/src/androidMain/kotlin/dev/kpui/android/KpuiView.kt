@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
@@ -63,6 +64,16 @@ import dev.kpui.View as KpuiRootView
  * process share the safe area (the launcher and the apps it starts, say), and each has a view.
  */
 private var safeAreaOwner: WeakReference<KpuiView>? = null
+
+/** The activity a view with this [context] is in; `null` in a service's window. */
+private fun activityOf(context: Context): Activity? {
+    var at: Context? = context
+    while (at is ContextWrapper) {
+        if (at is Activity) return at
+        at = at.baseContext
+    }
+    return null
+}
 
 /**
  * Shows a kpui [dev.kpui.View] inside the Android view system. Use it like any other view, in a
@@ -214,6 +225,9 @@ class KpuiView @JvmOverloads constructor(
         outInsets.touchableRegion.set(left, top, right, bottom)
     }
 
+    /** The view [setKpuiContent] had made for its activity: it ends with the activity. */
+    internal var ownContent: KpuiRootView? = null
+
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
@@ -237,6 +251,8 @@ class KpuiView @JvmOverloads constructor(
             created.restoreState(saved)
         }
         accessibility.attach(created)
+        // An activity can end before it ever shows its view, and nothing would tell the window.
+        if (!isAttachedToWindow) created.detach()
         invalidate()
     }
 
@@ -330,6 +346,7 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        window?.attach()
         // A view hears of no configuration while it is in no window.
         updateDensity()
         updateMotion()
@@ -344,6 +361,22 @@ class KpuiView @JvmOverloads constructor(
         window?.touchCancel()
         updateBackCallback()
         if (safeAreaOwner?.get() === this) safeAreaOwner = null
+        // Models, settings and the list of open windows would otherwise keep every activity that
+        // was ever closed, with all its pictures. A view can come back into a window, but not
+        // that of an activity that is gone.
+        val activity = activityOf(context)
+        if (activity?.isDestroyed != true) {
+            window?.detach()
+            return
+        }
+        window?.dispose()
+        // What the content still does, such as a loop that counts the minutes, would keep it too.
+        // When the activity is only made anew, the next one may be about to show the same view.
+        val content = ownContent ?: return
+        if (!activity.isChangingConfigurations && !content.shown) {
+            ownContent = null
+            content.release()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1143,11 +1176,18 @@ private const val CONTENT_VIEW_ID = 0x0b9c0001
 /**
  * Makes a kpui view the content of this activity and returns the hosting [KpuiView]. The view
  * gets an id, so that it saves its state with the activity ([KpuiView.keepState]).
+ *
+ * The view [root] makes is [released][dev.kpui.Entity.release] once the activity is destroyed and
+ * nothing else shows it: its coroutines and subscriptions end. It stays as it is when the
+ * activity is destroyed only to be made anew, for a rotation or another language. Models of
+ * your own live on until you release them.
  */
 fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
     val view = KpuiView(this)
     view.id = CONTENT_VIEW_ID
-    view.setContent(root())
+    val content = root()
+    view.setContent(content)
+    view.ownContent = content
     setContentView(view)
     drawBehindSystemBars()
     return view

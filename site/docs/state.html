@@ -123,6 +123,9 @@ child renders again only when its data differs.</p>
 <p>A keyed child lives while a window shows it. When a render leaves its key out, it is
 released: its coroutines end and its subscriptions are cancelled. A child that has to survive
 being hidden is kept in a field of the parent and embedded with <code>child(view)</code>.</p>
+<p>On Android the view that <code>setKpuiContent { }</code> shows is released with its activity,
+unless the activity is only made anew, for a rotation. A model the activity holds is released
+by you, in <code>onDestroy</code>.</p>
 <div class="note"><strong>Views are classes.</strong> Do not declare a child as
 <code>object : View()</code> inside a block such as <code>div { }</code>. The block's element is
 still an implicit receiver in the object's <code>render</code>, so its <code>div { }</code> and
