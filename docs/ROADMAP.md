@@ -3012,8 +3012,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
     `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
-    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
-    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+    Checked on an EF Core exercise with grading tests: the generated code compiles
+    with warnings as errors and the tests pass. Picture `ide-generate`.
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

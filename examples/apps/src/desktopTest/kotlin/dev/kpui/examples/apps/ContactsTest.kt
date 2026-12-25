@@ -86,8 +86,8 @@ class ContactsTest {
         assertFalse(jonas.matches("0151"))
         assertFalse(anna.matches("5"))
         // National form in another country, without knowing its code.
-        val austrian = Contact(3, "Lena Gruber", listOf(PhoneNumber("+43 650 4201076")))
-        assertTrue(austrian.matches("0650 420"))
+        val austrian = Contact(3, "Lena Gruber", listOf(PhoneNumber("+43 650 1234567")))
+        assertTrue(austrian.matches("0650 123"))
         assertTrue(austrian.matches("0043650"))
         assertFalse(austrian.matches("0660"))
     }
@@ -668,10 +668,10 @@ class ContactsTest {
     fun aNumberFromTheCallLogStartsANewContact() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)
-        model.edit(null, "+43 660 1072131")
+        model.edit(null, "+43 660 1234567")
         window.advance(0)
         val editor = model.editor!!
-        assertEquals(listOf("+43 660 1072131"), editor.numbers.map { it.number })
+        assertEquals(listOf("+43 660 1234567"), editor.numbers.map { it.number })
         assertTrue(editor.canSave, "a number is enough")
         window.click("editor-name")
         window.window.textInput("Lena")
@@ -698,9 +698,9 @@ class ContactsTest {
     @Test
     fun callsMatchAContactInAnotherCountrysForm() {
         // An Austrian phone: the log has "0650 …", the contact "+43 650 …".
-        assertTrue(PhoneNumbers.sameAnywhere("0650 4201076", "+43 650 4201076"))
+        assertTrue(PhoneNumbers.sameAnywhere("0650 1234567", "+43 650 1234567"))
         assertTrue(PhoneNumbers.sameAnywhere("+49 151 23456789", "0151 23456789"))
-        assertFalse(PhoneNumbers.sameAnywhere("0650 4201076", "+43 660 4201076"))
+        assertFalse(PhoneNumbers.sameAnywhere("0650 1234567", "+43 660 1234567"))
         assertFalse(PhoneNumbers.sameAnywhere("112", "+49112"))
     }
 }

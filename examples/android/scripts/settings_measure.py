@@ -18,7 +18,7 @@ The report lands in `examples/android/build/settings-measure/<time>/report.md`, 
 into the roadmap's SE0 section.
 
     python3 examples/android/scripts/settings_measure.py --serial emulator-5562
-    python3 examples/android/scripts/settings_measure.py --serial R3CX80FJNNJ --write
+    python3 examples/android/scripts/settings_measure.py --serial <serial> --write
 
 A phone must be named with `--serial` whenever more than one is attached, so that a run meant for
 an emulator never touches someone's phone. Python standard library only; needs `adb` on the path.
