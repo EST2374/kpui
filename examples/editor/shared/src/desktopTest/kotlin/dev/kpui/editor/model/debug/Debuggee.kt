@@ -57,6 +57,71 @@ object Debuggee {
         println(listOf(nothing, text, letter, half, point, tea, numbers, many, byName, boxed).size) // values
     }
 
+    private class Cup(val content: String) {
+        var isFull = true
+        var sips = 0
+        private val secret = 7
+
+        val label get() = "a cup of $content"
+
+        fun drink(count: Int): Int {
+            sips += count
+            return sips
+        }
+
+        fun drink(kind: Kind) = kind.name.lowercase()
+
+        fun pour(into: String = "a cup", times: Int = 2) = "$content into $into, $times"
+
+        fun spill(): Nothing = error("all over the table")
+
+        inner class Spoon {
+            fun stir(times: Int): String {
+                val turns = times * 2
+                return "$content $turns" // in spoon
+            }
+        }
+    }
+
+    // Nothing in the program needs it, so it is loaded only when it is asked for.
+    @Suppress("unused")
+    private enum class Color { Red }
+
+    private const val MOST = 9
+    private var washed = 0
+
+    private fun Cup.shout(end: String): String {
+        val loud = content.uppercase()
+        return loud + end // in extension
+    }
+
+    private fun cupboard() {
+        val cup = Cup("Tea")
+        val cups = arrayListOf(cup, Cup("Milk"))
+        val sizes = intArrayOf(1, 2, 3)
+        val prices = hashMapOf("Tea" to 2.5)
+        var counted = 0
+        var ratio = 1.5
+        var text: String? = null
+        cups.forEach { counted += it.content.length }
+        println("$cups $sizes $prices $counted $ratio $text".length) // cups
+        println("text is $text, counted is $counted, ratio is $ratio, washed is $washed, sizes are ${sizes.toList()}, prices are $prices") // cups after
+        println(cup.label + cup.Spoon().stir(2))
+        println(cup.shout("!"))
+    }
+
+    private fun fails(why: String): Int = throw IllegalStateException("no $why") // thrown
+
+    private fun careful() {
+        try {
+            fails("tea")
+        } catch (expected: IllegalStateException) {
+            println("caught ${expected.message}") // caught
+        }
+        // Java's own affair: it looks for a class and has an exception for not finding it.
+        println(runCatching { "x".toInt() }.isFailure)
+    }
+
     private fun slow() {
         val lazybones = Slow()
         val after = Point(1, 2)
@@ -83,7 +148,10 @@ object Debuggee {
         other.start()
         other.join()
         slow()
-        while (args.isNotEmpty()) {
+        cupboard()
+        careful()
+        if ("fail" in args) fails("way out")
+        while ("forever" in args) {
             Thread.sleep(20) // forever
         }
         println("done")

@@ -9,6 +9,9 @@ import dev.kpui.editor.model.debug.DebugState
 import dev.kpui.editor.model.debug.DebugStep
 import dev.kpui.editor.model.debug.DebugThread
 import dev.kpui.editor.model.debug.DebugValue
+import dev.kpui.editor.model.debug.Expression
+import dev.kpui.editor.model.debug.ExpressionProblem
+import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.debug.JvmDebugger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -45,6 +48,13 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     var bound: Map<DebugFile, Set<Int>>? by state(null)
         private set
 
+    /** Whether the program stops at exceptions that something catches, too; at one that nothing catches it always does. */
+    var stopsAtExceptions: Boolean by state(false)
+        private set
+
+    // The exception it stopped at, or why a condition could not be checked.
+    private var note: String? by state(null)
+
     private var threads: List<DebugThread> by state(emptyList())
     private var thread: DebugThread? by state(null)
     private var threadsOpen by state(false)
@@ -60,6 +70,15 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     }
 
     private var nodes: List<Node> = emptyList()
+
+    /** What was asked in the field over the variables: its value, or the [problem] with it. One that [isKept] is asked again at each stop. */
+    private class Asked(val text: String, val isKept: Boolean, val node: Node?, val problem: String?)
+
+    private var asked: List<Asked> by state(emptyList())
+    private var question by state("")
+    private var lastQuestion = ""
+    private var isAsking by state(false)
+    private val field = FocusHandle()
 
     // What was unfolded stays so from step to step.
     private val open = HashSet<String>()
@@ -90,10 +109,10 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
 
     /**
      * Waits until the program called [name], which was just started and [isAlive], listens for a
-     * debugger, and debugs it with [lines] to stop at. A build that starts one JVM after the other
+     * debugger, and debugs it with [lines] to stop at, each with its condition or an empty one. A build that starts one JVM after the other
      * is followed from each to the next.
      */
-    fun attach(name: String, isAlive: () -> Boolean, lines: suspend () -> Map<DebugFile, Set<Int>>) {
+    fun attach(name: String, isAlive: () -> Boolean, lines: suspend () -> Map<DebugFile, Map<Int, String>>) {
         leave()
         this.name = name
         state = DebugState.Connecting
@@ -111,7 +130,8 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                     debugger = now
                     now.onChange = { changed(now) }
                     try {
-                        now.run(lines())
+                        now.stopAtExceptions(stopsAtExceptions)
+                        now.run(linesFor(now, lines()))
                     } catch (cancelled: CancellationException) {
                         now.leave()
                         throw cancelled
@@ -143,17 +163,29 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     }
 
     /** Stops at [lines] of each file from now on, and at no others. */
-    fun stopAt(lines: Map<DebugFile, Set<Int>>) {
+    fun stopAt(lines: Map<DebugFile, Map<Int, String>>) {
         val now = debugger ?: return
-        launch { now.stopAt(lines) }
+        launch { now.stopAt(linesFor(now, lines)) }
+    }
+
+    private fun linesFor(now: JvmDebugger, lines: Map<DebugFile, Map<Int, String>>): Map<DebugFile, Set<Int>> {
+        now.conditions = lines.mapValues { (_, conditions) -> conditions.filterValues { it.isNotEmpty() } }
+        return lines.mapValues { it.value.keys }
+    }
+
+    /** Has the program stop where an exception is thrown in its code though something catches it, as a test's runner does, or no more. */
+    fun toggleExceptions() {
+        stopsAtExceptions = !stopsAtExceptions
+        val all = stopsAtExceptions
+        go { it.stopAtExceptions(all) }
     }
 
     /** Lets the program go on. */
     fun resume() = go { it.resume() }
 
     /** Lets the program go on once it knows that it stops at [lines] of each file from now on. */
-    fun resume(lines: Map<DebugFile, Set<Int>>) = go {
-        it.stopAt(lines)
+    fun resume(lines: Map<DebugFile, Map<Int, String>>) = go {
+        it.stopAt(linesFor(it, lines))
         it.resume()
     }
 
@@ -183,8 +215,12 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         threads = emptyList()
         thread = null
         threadsOpen = false
+        note = null
         remember()
         nodes = emptyList()
+        // What is kept waits for the next stop, without a value that would be an old one.
+        asked = asked.filter { it.isKept }.map { Asked(it.text, true, null, null) }
+        isAsking = false
         variables = emptyList()
         wasHeld = false
         onGone()
@@ -200,6 +236,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
             }
         }
         add(nodes)
+        add(asked.mapNotNull { it.node })
         before = now
         beforeIn = shown.inClass + "." + shown.function
     }
@@ -231,6 +268,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         state = DebugState.Paused
         threads = now.threads
         thread = now.thread
+        note = now.note
         frames = calls
         if (!wasHeld) onHeld()
         wasHeld = true
@@ -253,7 +291,72 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
             variables = values
             onShow(call, values)
             for (node in nodes) unfoldAgain(now, node)
+            var again = asked.filter { it.isKept }
+            asked = again
+            for (each in again) {
+                val result = ask(now, call, each.text, true)
+                if (frame !== call) return@launch
+                again = asked.map { if (it.isKept && it.text == each.text) result else it }
+                asked = again
+            }
         }
+    }
+
+    private suspend fun ask(now: JvmDebugger, call: DebugFrame, text: String, isKept: Boolean): Asked = try {
+        val node = Node(ASKED + text, 0, now.evaluate(text, call))
+        unfoldAgain(now, node)
+        Asked(text, isKept, node, null)
+    } catch (problem: ExpressionProblem) {
+        Asked(text, isKept, null, problem.message)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Asked(text, isKept, null, "The program did not answer")
+    }
+
+    /** Works out [text] where the program is held; its value shows over the variables. An assignment changes the program. */
+    fun evaluate(text: String) {
+        val now = debugger ?: return
+        val call = frame ?: return
+        val wanted = text.trim()
+        if (wanted.isEmpty() || isAsking) return
+        lastQuestion = wanted
+        isAsking = true
+        launch {
+            try {
+                val result = ask(now, call, wanted, asked.any { it.isKept && it.text == wanted })
+                if (frame !== call) return@launch
+                asked = if (asked.any { it.text == wanted }) asked.map { if (it.text == wanted) result else it } else listOf(result) + asked
+                if (result.problem != null) return@launch
+                if (question.trim() == wanted) question = ""
+                // It may have changed what shows.
+                val values = now.variables(call)
+                if (frame !== call || values.isEmpty()) return@launch
+                nodes = values.map { Node(it.name, 0, it) }
+                variables = values
+                onShow(call, values)
+                for (node in nodes) unfoldAgain(now, node)
+            } finally {
+                isAsking = false
+            }
+        }
+    }
+
+    /** Puts [text] into the field that asks for an expression, and the caret there. */
+    fun evaluateNext(text: String) {
+        if (text.isNotBlank()) question = text.trim()
+        field.focus()
+    }
+
+    // Kept: asked again at each stop. What changes something would do so again and again.
+    private fun keep(what: Asked) {
+        asked = asked.map { if (it === what) Asked(it.text, !it.isKept, it.node, it.problem) else it }
+    }
+
+    private fun canKeep(text: String): Boolean = try {
+        Expressions.parse(text) !is Expression.Assign
+    } catch (problem: ExpressionProblem) {
+        false
     }
 
     private suspend fun unfoldAgain(now: JvmDebugger, node: Node) {
@@ -282,9 +385,16 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         insideRead++
     }
 
-    /** What the variable or the field of `this` called [name] is where the program is held, or `null`. */
-    suspend fun valueOf(name: String): String? {
+    /** What the variable or the field of `this` called [path] is where the program is held, or `a.b` of one; `null` where it has none. */
+    suspend fun valueOf(path: String): String? {
         val now = debugger ?: return null
+        val name = path.substringBefore('.').substringBefore('?')
+        if (name != path) {
+            val call = frame?.takeIf { isHeld } ?: return null
+            // What begins with something else is a package or a class.
+            if (name != "this" && valueOf(name) == null) return null
+            return ask(now, call, path, false).node?.value?.text
+        }
         val shown = nodes
         shown.firstOrNull { it.value.name == name }?.let { return it.value.text }
         val self = shown.firstOrNull { it.value.name == "this" && it.value.hasInside } ?: return null
@@ -314,6 +424,8 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 command(this, "Step into", StepInto, INTO_ICON, held) { step(DebugStep.Into) }
                 command(this, "Step out", StepOut, OUT_ICON, held) { step(DebugStep.Out) }
                 div { w(1.px); h(14.px); mx(6.px); shrink0(); bg(palette.border) }
+                command(this, if (stopsAtExceptions) "Stop only at exceptions that nothing catches" else "Stop at every exception", null, EXCEPTION_ICON, true, stopsAtExceptions) { toggleExceptions() }
+                div { w(1.px); h(14.px); mx(6.px); shrink0(); bg(palette.border) }
                 threadChoice(this)
                 if (thread == null) text(
                     when (now) {
@@ -322,6 +434,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                         else -> "$name runs"
                     },
                 ) { textColor(palette.textMuted); maxLines(1); ellipsis(); minW(0.px) }
+                note?.let { said -> div { id("debugNote"); minW(0.px); ml(6.px); tooltip(said); text(said) { textColor(palette.danger); maxLines(1); ellipsis() } } }
             }
             if (calls.isEmpty()) return@div
             splitPane(framesWidth, { framesWidth = it }, minSize = 160f, maxSize = 700f, first = {
@@ -384,10 +497,29 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 if (unfolded) node.inside?.let { add(it) }
             }
         }
+        val questions = HashMap<String, Asked>()
+        for (each in asked) {
+            val path = ASKED + each.text
+            questions[path] = each
+            if (each.node != null) add(listOf(each.node)) else rows += TreeRow(path, "", 0)
+        }
         add(nodes)
         val compare = frame?.let { it.inClass + "." + it.function } == beforeIn
         box.apply {
             col(); flex1(); minW(0.px); minH(0.px)
+            div {
+                row(); itemsCenter(); gap(8.px); h(30.px); px(10.px); shrink0(); borderB(1.px); borderColor(palette.border)
+                textInput(question, { question = it }) {
+                    id("debugQuestion"); trackFocus(field); flex1(); minW(0.px); fontFamily("monospace"); label("Expression")
+                    placeholder("Evaluate, or change with =")
+                    onSubmit { evaluate(question) }
+                    onKeyDown { event ->
+                        // What was asked last, to change something about it.
+                        if (event.key == Keys.Up && question.isEmpty() && lastQuestion.isNotEmpty()) question = lastQuestion else event.propagate()
+                    }
+                }
+                if (isAsking) text("…") { textColor(palette.textMuted); shrink0() }
+            }
             tree(
                 rows, selected,
                 onSelect = { selected = it.key },
@@ -395,8 +527,10 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 rowHeight = 22.px,
                 style = { id("debugVariables"); flex1(); label("Variables") },
             ) { row ->
-                val value = byPath.getValue(row.key as String).value
                 fontFamily("monospace")
+                val question = questions[row.key]
+                if (question != null) return@tree askedRow(this, question, compare, colors)
+                val value = byPath.getValue(row.key as String).value
                 if (value.name == "…") {
                     text(value.text) { textColor(palette.textMuted) }
                     return@tree
@@ -404,9 +538,36 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 text(value.name) { color(colors.property); maxLines(1); shrink0() }
                 text("=") { textColor(palette.textMuted); shrink0() }
                 val other = compare && before[row.key as String]?.let { it != value.text } == true
-                text(value.text) { maxLines(1); if (other) { color(colors.changedName); medium() } }
+                text(value.text) { maxLines(1); ellipsis(); if (other) { color(colors.changedName); medium() } }
                 if (value.type.isNotEmpty() && !value.text.startsWith(value.type)) text(value.type) { textColor(palette.textMuted); maxLines(1); shrink0(); textSize(11.px) }
             }
+        }
+    }
+
+    private fun askedRow(row: Div, question: Asked, compare: Boolean, colors: CodeColors) {
+        val palette = theme.palette
+        val value = question.node?.value
+        row.apply {
+            // A short one stays whole beside a long value.
+            text(question.text) { medium(); maxLines(1); ellipsis(); if (question.text.length <= WHOLE_QUESTION) shrink0(); if (value == null && question.problem == null) textColor(palette.textMuted) }
+            if (value != null) {
+                text("=") { textColor(palette.textMuted); shrink0() }
+                val other = compare && before[question.node.path]?.let { it != value.text } == true
+                text(value.text) { maxLines(1); ellipsis(); if (other) color(colors.changedName) }
+            }
+            question.problem?.let { said -> div { minW(0.px); tooltip(said); text(said) { textColor(palette.danger); maxLines(1); ellipsis() } } }
+            spacer()
+            if (question.isKept || canKeep(question.text)) small(this, if (question.isKept) "Ask no more at each stop" else "Ask again at each stop", KEEP_ICON, question.isKept) { keep(question) }
+            small(this, "Remove ${question.text}", Icons.Close, false) { asked = asked - question }
+        }
+    }
+
+    private fun small(row: Div, name: String, path: String, isOn: Boolean, press: () -> Unit) {
+        val palette = theme.palette
+        row.iconButton(path, name, selected = isOn) {
+            id(name); size(20.px); p(3.px); if (!isOn) textColor(palette.textMuted); keepFocus(); focusable(false)
+            tooltip(name)
+            onClick { press() }
         }
     }
 
@@ -432,9 +593,9 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         }
     }
 
-    private fun command(box: Div, name: String, action: Action, path: String, isEnabled: Boolean, press: () -> Unit) {
+    private fun command(box: Div, name: String, action: Action?, path: String, isEnabled: Boolean, isOn: Boolean = false, press: () -> Unit) {
         val palette = theme.palette
-        val keys = keysOf(action)
+        val keys = action?.let { keysOf(it) }.orEmpty()
         box.div {
             id(name)
             w(26.px); h(24.px); center(); shrink0(); rounded(4.px)
@@ -443,12 +604,13 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                 opacity(0.35f)
             } else {
                 cursorPointer(); keepFocus()
+                if (isOn) bg(palette.surfacePressed)
                 hover { bg(palette.surfaceHover) }
                 active { bg(palette.surfacePressed) }
                 tooltip(if (keys.isEmpty()) name else "$name ($keys)")
                 onClick { press() }
             }
-            icon(path) { size(16.px); stroke(1.75f); color(if (path == STOP && isEnabled) palette.danger else palette.textMuted) }
+            icon(path) { size(16.px); stroke(1.75f); color(if (path == STOP && isEnabled) palette.danger else if (isOn) palette.accent else palette.textMuted) }
         }
     }
 
@@ -460,6 +622,16 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
 
         // Longer than most steps take, and too short to look at old variables.
         const val STEP_MILLIS = 250L
+
+        // So many characters of a question are always there.
+        const val WHOLE_QUESTION = 24
+
+        // Before the path of what was asked, so that a variable of that name stays another row.
+        const val ASKED = "=\n"
+
+        // A lightning, and a pin.
+        const val EXCEPTION_ICON = "M13 3L5 14h6l-1 7l8-11h-6z"
+        const val KEEP_ICON = "M12 16v5M8 4h8M9 4v6l-3 4v2h12v-2l-3-4V4"
 
         const val RESUME_ICON = "M5 5v14M9 5v14l11-7z"
         const val PAUSE_ICON = "M9 6v12M15 6v12"

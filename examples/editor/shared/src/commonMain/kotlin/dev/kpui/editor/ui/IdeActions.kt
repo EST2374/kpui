@@ -222,6 +222,11 @@ object ShowHeldLine : Action {
     override val label: String get() = "Show where the program is"
 }
 
+/** Asks what an expression is where the program is held, or changes a variable (IntelliJ's Alt+F8). */
+object EvaluateExpression : Action {
+    override val label: String get() = "Evaluate expression…"
+}
+
 /** Takes the breakpoints out of every file of the project. */
 object ClearBreakpoints : Action {
     override val label: String get() = "Remove all breakpoints"
@@ -366,6 +371,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.RollbackLines -> "Rollback lines"
             EditCommand.ToggleBookmark -> "Toggle bookmark"
             EditCommand.ToggleBreakpoint -> "Toggle breakpoint"
+            EditCommand.EditBreakpoint -> "Breakpoint with a condition…"
         }
 }
 
@@ -427,6 +433,7 @@ object IdeKeys {
             bind("f7", StepInto)
             bind("shift-f8", StepOut)
             bind("alt-f9", RunToCursor)
+            bind("alt-f8", EvaluateExpression)
             bind("alt-f10", ShowHeldLine)
             bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)
@@ -481,6 +488,7 @@ object IdeKeys {
             bind("alt-f3", EditAction(EditCommand.NextChange))
             bind("f11", EditAction(EditCommand.ToggleBookmark))
             bind("primary-f8", EditAction(EditCommand.ToggleBreakpoint))
+            bind("primary-shift-f8", EditAction(EditCommand.EditBreakpoint))
             bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
             bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
             bind("primary-shift-c", CopyPath)

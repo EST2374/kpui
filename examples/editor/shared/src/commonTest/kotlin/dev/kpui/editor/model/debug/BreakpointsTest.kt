@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.debug
 
+import dev.kpui.editor.model.Bookmark
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Rope
@@ -88,6 +89,34 @@ class BreakpointsTest {
         assertEquals(listOf(3), document.breakpoints)
         document.toggleBreakpoint(99)
         assertEquals(listOf(3), document.breakpoints)
+    }
+
+    @Test
+    fun aConditionGoesAlongWithItsBreakpoint() {
+        val document = Document(Rope.of("a\nb\nc\n"))
+        document.setBreakpoint(1, " i > 2\t&& text == \"a  b\" ")
+        document.toggleBreakpoint(2)
+        assertEquals(mapOf(1 to "i > 2 && text == \"a  b\""), document.breakpointConditions)
+        document.select(0, 0)
+        document.type("new\n")
+        assertEquals(listOf(2, 3), document.breakpoints)
+        assertEquals(setOf(2), document.breakpointConditions.keys)
+        document.undo()
+        assertEquals(setOf(1), document.breakpointConditions.keys)
+
+        // Found again in a text that has a line more meanwhile.
+        val later = Document(Rope.of("a\nmore\nb\nc\n"))
+        later.setBreakpoints(listOf(Breakpoint(Bookmark(1, "b"), "i > 2"), Breakpoint(Bookmark(2, "c"))))
+        assertEquals(listOf(2, 3), later.breakpoints)
+        assertEquals(mapOf(2 to "i > 2"), later.breakpointConditions)
+        later.setBreakpoint(2, "  ")
+        assertEquals(listOf(2, 3), later.breakpoints)
+        assertEquals(emptyMap(), later.breakpointConditions)
+        // With the breakpoint its condition is gone: set again it stops every time.
+        later.setBreakpoint(3, "c")
+        later.toggleBreakpoint(3)
+        later.toggleBreakpoint(3)
+        assertEquals(emptyMap(), later.breakpointConditions)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.debug.Breakpoint
+
 /**
  * What the IDE keeps across a restart: the project's [root], its open [files] in order, the one
  * in [front], where each file's caret was, what was run, the latest first, and by file, open
@@ -13,7 +15,7 @@ data class IdeSession(
     val carets: Map<String, Caret> = emptyMap(),
     val runs: List<RunTarget> = emptyList(),
     val bookmarks: Map<String, List<Bookmark>> = emptyMap(),
-    val breakpoints: Map<String, List<Bookmark>> = emptyMap(),
+    val breakpoints: Map<String, List<Breakpoint>> = emptyMap(),
 ) {
     /** A caret's line and column, both from 0, the column in UTF-16 units as in an LSP position. */
     data class Caret(val line: Int, val column: Int)
@@ -35,8 +37,12 @@ data class IdeSession(
             // A file may be called so, and is then run without being kept.
             if (parts.none { '\t' in it || '\n' in it }) append("run\t").append(parts.joinToString("\t")).append('\n')
         }
-        for ((kind, all) in listOf("mark" to bookmarks, "stop" to breakpoints)) for ((path, marks) in all) {
-            for (mark in marks) append(kind).append('\t').append(path).append('\t').append(mark.line).append('\t').append(mark.text).append('\n')
+        fun mark(kind: String, path: String, mark: Bookmark) = append(kind).append('\t').append(path).append('\t').append(mark.line).append('\t').append(mark.text)
+        for ((path, marks) in bookmarks) for (mark in marks) mark("mark", path, mark).append('\n')
+        for ((path, stops) in breakpoints) for (stop in stops) {
+            mark("stop", path, stop.mark)
+            if (stop.condition.isNotEmpty()) append('\t').append(stop.condition)
+            append('\n')
         }
     }
 
@@ -59,7 +65,7 @@ data class IdeSession(
             val carets = HashMap<String, Caret>()
             val runs = ArrayList<RunTarget>()
             val bookmarks = LinkedHashMap<String, ArrayList<Bookmark>>()
-            val breakpoints = LinkedHashMap<String, ArrayList<Bookmark>>()
+            val breakpoints = LinkedHashMap<String, ArrayList<Breakpoint>>()
             for (line in text.lineSequence()) {
                 val parts = line.split('\t')
                 when (parts[0]) {
@@ -71,9 +77,10 @@ data class IdeSession(
                         runs += RunTarget(parts[1], parts[4], parts[2], parts[3], tests, parts[5])
                     }
                     "mark", "stop" -> {
-                        val all = if (parts[0] == "mark") bookmarks else breakpoints
-                        val at = parts.getOrNull(2)?.toIntOrNull()
-                        if (at != null && at >= 0) all.getOrPut(parts[1]) { ArrayList() } += Bookmark(at, parts.getOrNull(3).orEmpty())
+                        val at = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it >= 0 } ?: continue
+                        val mark = Bookmark(at, parts.getOrNull(3).orEmpty())
+                        if (parts[0] == "mark") bookmarks.getOrPut(parts[1]) { ArrayList() } += mark
+                        else breakpoints.getOrPut(parts[1]) { ArrayList() } += Breakpoint(mark, parts.getOrNull(4).orEmpty())
                     }
                     "file" -> {
                         val path = parts.getOrNull(1) ?: continue

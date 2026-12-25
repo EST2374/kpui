@@ -16,6 +16,7 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.bookmarkAt
+import dev.kpui.editor.model.debug.Breakpoint
 import dev.kpui.editor.model.lineEdits
 import dev.kpui.editor.model.linesOf
 import dev.kpui.editor.model.lsp.LanguageService
@@ -214,7 +215,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var historyOnOpen: String? = null
     private var bookmarksOnOpen: List<Bookmark>? = null
     private var bookmarkOnOpen: Bookmark? = null
-    private var breakpointsOnOpen: List<Bookmark>? = null
+    private var breakpointsOnOpen: List<Breakpoint>? = null
 
     private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null) {
         val inFile = isFocused
@@ -342,16 +343,16 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /** The lines a debugged program stops at, as [bookmarks] are the marked ones. */
-    fun breakpoints(): List<Bookmark> =
-        breakpointsOnOpen ?: code.document.let { doc -> doc.breakpoints.map { bookmarkAt(doc.rope, it) } }
+    fun breakpoints(): List<Breakpoint> =
+        breakpointsOnOpen ?: code.document.let { doc -> doc.breakpoints.map { Breakpoint(bookmarkAt(doc.rope, it), doc.breakpointConditions[it].orEmpty()) } }
 
-    /** Has a debugged program stop at the lines of [marks] and at no others, once the file is shown. */
-    fun restoreBreakpoints(marks: List<Bookmark>) {
+    /** Has a debugged program stop at the lines of [all] and at no others, once the file is shown. */
+    fun restoreBreakpoints(all: List<Breakpoint>) {
         if (loading || breakpointsOnOpen != null) {
-            breakpointsOnOpen = marks
+            breakpointsOnOpen = all
             return
         }
-        code.document.setBreakpoints(marks)
+        code.document.setBreakpoints(all)
         code.refresh()
     }
 

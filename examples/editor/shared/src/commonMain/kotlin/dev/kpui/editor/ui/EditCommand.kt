@@ -94,4 +94,7 @@ enum class EditCommand(
 
     /** Ctrl+F8: a program that is debugged stops at the caret's line, or no more. */
     ToggleBreakpoint(readsOnly = true),
+
+    /** Ctrl+Shift+F8: asks when a program that is debugged stops at the caret's line. */
+    EditBreakpoint(readsOnly = true),
 }

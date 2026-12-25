@@ -3268,9 +3268,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Shift+F8 step over, into and out, F9 goes on, Alt+F9 runs to the caret, Alt+F10 goes back
     to the line. `JvmDebugger` speaks the JVM's wire protocol (JDWP) itself, in common code
     over a plain socket (`SocketLinks`, `PosixLinks` in the native program), and finds the
-    lines of Kotlin's inline functions by their source map (`SourceMap`). Not done: conditions,
-    evaluating and changing values, stopping at exceptions, a program that already runs, an app on a phone,
-    and other languages, which have debug adapters of their own. Pictures `debug-*`.
+    lines of Kotlin's inline functions by their source map (`SourceMap`).
+    A right click on the dot, a long press or Ctrl+Shift+F8 asks for a condition, `items.size > 10`;
+    Alt+F8 goes to the field over the variables that works out an expression where the program is
+    held, or changes something with `=`; what is pinned there is asked again at each stop. It
+    understands what Kotlin and Java have in common, with `?.`, `?:`, `is` and `in`, calls the
+    program's functions, Kotlin's extensions among them (`Expressions`, `Evaluator`), and knows no
+    lambdas. The program always stops at an exception that nothing catches, and with the
+    lightning in the tool window at each that comes through its own code. Not done: a program
+    that already runs, an app on a phone, classes that are only known by an import before they are
+    loaded, and other languages, which have debug adapters of their own. Pictures `debug-*`.
   - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
     ticks take the place of the tree, over the message and the button; new files are not ticked
     by themselves. The file that is selected shows what changed in it, over the editors: gone

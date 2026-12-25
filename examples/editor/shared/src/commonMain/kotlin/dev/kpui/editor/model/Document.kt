@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.debug.Breakpoint
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.TimeSource
@@ -1408,16 +1409,32 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     var breakpoints: List<Int> = emptyList()
         private set
 
+    /** What has to be true for a program to stop, by line, for those [breakpoints] that ask for something. */
+    var breakpointConditions: Map<Int, String> = emptyMap()
+        private set
+
     /** Has a program stop at [line], or no more. */
     fun toggleBreakpoint(line: Int) {
         if (line !in 0 until rope.lineCount) return
         breakpoints = if (line in breakpoints) breakpoints - line else (breakpoints + line).sorted()
+        breakpointConditions = breakpointConditions - line
         version++
     }
 
-    /** Has a program stop at the lines that [marks] mean in this text and at no others, as [setBookmarks] marks them. */
-    fun setBreakpoints(marks: List<Bookmark>) {
-        breakpoints = linesOf(marks, rope)
+    /** Has a program stop at [line] where [condition] is true, or whenever it comes there if that is blank. */
+    fun setBreakpoint(line: Int, condition: String) {
+        if (line !in 0 until rope.lineCount) return
+        if (line !in breakpoints) breakpoints = (breakpoints + line).sorted()
+        // The session keeps it in a line of its own, parted by tabs.
+        val said = condition.replace(Regex("[\\t\\n\\r]+"), " ").trim()
+        breakpointConditions = if (said.isEmpty()) breakpointConditions - line else breakpointConditions + (line to said)
+        version++
+    }
+
+    /** Has a program stop at the lines that [all] mean in this text and at no others, as [setBookmarks] marks them. */
+    fun setBreakpoints(all: List<Breakpoint>) {
+        breakpoints = linesOf(all.map { it.mark }, rope)
+        breakpointConditions = all.filter { it.condition.isNotEmpty() }.associate { linesOf(listOf(it.mark), rope).single() to it.condition }
         version++
     }
 
@@ -1425,6 +1442,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     private fun moveMarks(before: Rope, edits: List<Edit>?) {
         moveFolds(before, edits)
         if (bookmarks.isNotEmpty()) bookmarks = moveLines(bookmarks, before, rope, edits)
+        if (breakpointConditions.isNotEmpty()) {
+            val moved = HashMap<Int, String>()
+            for ((line, condition) in breakpointConditions) moveLines(listOf(line), before, rope, edits).firstOrNull()?.let { moved[it] = condition }
+            breakpointConditions = moved
+        }
         if (breakpoints.isNotEmpty()) breakpoints = moveLines(breakpoints, before, rope, edits)
     }
 

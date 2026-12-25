@@ -22,6 +22,7 @@ import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.LineChange
+import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
 import dev.kpui.editor.model.JavaCode
@@ -456,8 +457,11 @@ class CodeView : View() {
     /** See [Held]; `null` while no program is held here. */
     var held: Held? by state(null)
 
-    /** What the variable called so is in the program that is held, for the card under the pointer. */
-    var valueOf: suspend (name: String) -> String? = { null }
+    /** What a variable, or `a.b` of one, is in the program that is held, for the card under the pointer. */
+    var valueOf: suspend (path: String) -> String? = { null }
+
+    /** Asks when a program stops at a line; `null` where nobody can. */
+    var onEditBreakpoint: ((line: Int) -> Unit)? = null
 
     /** Sets a breakpoint at [line], or at the next that has code, or takes the one there away. */
     fun toggleBreakpoint(line: Int) {
@@ -467,6 +471,13 @@ class CodeView : View() {
         doc.toggleBreakpoint(at)
         refresh()
         onBreakpoints?.invoke()
+    }
+
+    /** Asks through [onEditBreakpoint] when a program stops at [line], or at the next that has code. */
+    fun editBreakpoint(line: Int) {
+        val ask = onEditBreakpoint?.takeIf { takesBreakpoints } ?: return
+        val doc = document
+        ask(if (line in doc.breakpoints) line else Breakpoints.lineFor(doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at"))
     }
 
     /** What the file is called: the language of what [onRun] starts comes from it. */
@@ -847,6 +858,7 @@ class CodeView : View() {
             EditCommand.RollbackLines -> rollbackLines()
             EditCommand.ToggleBookmark -> doc.toggleBookmark(doc.rope.lineOf(doc.primary.head))
             EditCommand.ToggleBreakpoint -> return toggleBreakpoint(doc.rope.lineOf(doc.primary.head))
+            EditCommand.EditBreakpoint -> return editBreakpoint(doc.rope.lineOf(doc.primary.head))
         }
         refresh(reveal = true)
     }
@@ -1133,7 +1145,7 @@ class CodeView : View() {
                     if (worst == Severity.Error.ordinal) semibold()
                 }
                 // Where the arrow is, there is room for the dot left of it.
-                if (place != null && stop >= 0) gutter.add(breakpointDot(bound == null || stop in bound, colors).also {
+                if (place != null && stop >= 0) gutter.add(breakpointDot(bound == null || stop in bound, stop in doc.breakpointConditions, colors).also {
                     it.absolute(); it.left(authorsWidth.px); it.top(0.px); it.bottom(0.px); it.w((RIBBON_WIDTH + 6f).px)
                 })
                 // What a fold hides is marked at its row, as a change is.
@@ -1601,7 +1613,7 @@ class CodeView : View() {
         // Without a server, what the project's own outline knows of the name.
         val own = if (language == null) ownDocumentation(offset, asked = range == null) else null
         if (range != null && hoverRange != range) return
-        val value = nameAt(offset)?.takeUnless { isMember(offset) }?.let { name -> valueOf(name)?.let { "$name = $it" } }
+        val value = pathAt(offset)?.let { path -> valueOf(path)?.let { "$path = $it" } }
         if (problems.isEmpty() && said == null && own == null && value == null) return
         hoverCard = HoverCard(at, problems, said?.text ?: own, value)
     }
@@ -1614,11 +1626,22 @@ class CodeView : View() {
         return name.takeIf { it[0].isLetter() || it[0] == '_' }?.takeIf { it.all(::isNamePart) }
     }
 
-    // Whether the name at [offset] belongs to what stands before it: `b` in `a.b` is no variable.
-    private fun isMember(offset: Int): Boolean {
+    // The name at [offset] with those that it belongs to, `a.b` on the `b`; null where that is no plain
+    // name: what `b` in `a().b` is only another call could tell, and the pointer calls nothing.
+    private fun pathAt(offset: Int): String? {
+        nameAt(offset) ?: return null
         val rope = document.rope
-        val start = document.wordAt(offset).first
-        return start > 0 && rope[start - 1] == '.' && (start < 5 || rope.substring(start - 5, start - 1) != "this")
+        val (first, end) = document.wordAt(offset)
+        if (end < rope.length && rope[end] == '(') return null
+        var start = first
+        while (start > 0 && rope[start - 1] == '.') {
+            var before = start - 1
+            if (before > 0 && rope[before - 1] == '?') before--
+            start = before
+            while (start > 0 && isNamePart(rope[start - 1])) start--
+            if (start == before) return null
+        }
+        return rope.substring(start, end).takeIf { Expressions.isPath(it) }
     }
 
     // What the declaration of the name at [offset] says about itself and where it is; [asked]
@@ -4029,8 +4052,12 @@ class CodeView : View() {
             // The press goes on to the list, so that a drag along the numbers still selects lines.
             onMouseDown { it.propagate() }
             onClick { toggleBreakpoint(if (stop >= 0) stop else line) }
+            if (onEditBreakpoint != null) {
+                onContextMenu { editBreakpoint(if (stop >= 0) stop else line) }
+                onLongPress { editBreakpoint(if (stop >= 0) stop else line) }
+            }
             if (stop >= 0) {
-                add(breakpointDot(bound == null || stop in bound, colors).also { it.absolute(); it.inset(0.px) })
+                add(breakpointDot(bound == null || stop in bound, stop in document.breakpointConditions, colors).also { it.absolute(); it.inset(0.px) })
             } else {
                 hover { bg(colors.currentLine) }
                 text("${line + 1}") {
@@ -4041,14 +4068,17 @@ class CodeView : View() {
         }
     }
 
-    // Hollow while the program has not loaded the code of the line, or has none for it.
-    private fun breakpointDot(isBound: Boolean, colors: CodeColors): Canvas {
+    // Hollow while the program has not loaded the code of the line, or has none for it; two lines in it stand for a condition.
+    private fun breakpointDot(isBound: Boolean, isConditional: Boolean, colors: CodeColors): Canvas {
         val ground = theme.palette.window
         return Canvas {
             val r = min(5.5f, min(width, height) / 2f)
             val x = width - r - (if (width > 2f * r + NUMBER_GAP) NUMBER_GAP else 0f)
             circle(x, height / 2f, r, colors.breakpoint)
             if (!isBound) circle(x, height / 2f, r - 1.75f, ground)
+            if (isConditional) for (y in listOf(-1.6f, 1.6f)) {
+                path(Path().moveTo(x - 2.5f, height / 2f + y).lineTo(x + 2.5f, height / 2f + y), stroke = if (isBound) ground else colors.breakpoint, strokeWidth = 1.4f)
+            }
         }
     }
 

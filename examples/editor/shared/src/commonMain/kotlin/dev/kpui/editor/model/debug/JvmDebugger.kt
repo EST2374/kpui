@@ -34,6 +34,13 @@ class JvmDebugger(link: ByteLink) {
     var thread: DebugThread? = null
         private set
 
+    /** What there is to say about the stop: the exception that was thrown there, or why a condition could not be checked. */
+    var note: String? = null
+        private set
+
+    /** For lines (from 0) of a file with a breakpoint what has to be true there for the program to stop. */
+    var conditions: Map<DebugFile, Map<Int, String>> = emptyMap()
+
     /** The lines (from 0) of each file at which the program really stops: their code has been loaded. */
     val bound: Map<DebugFile, Set<Int>>
         get() = watched.values.associate { file -> file.file to file.lines.filterValues { it.isNotEmpty() }.keys.toSet() }
@@ -54,12 +61,20 @@ class JvmDebugger(link: ByteLink) {
     private val placing = Mutex()
 
     // What a request to stop belongs to.
-    private val stops = HashMap<Int, JdwpLocation>()
+    private class Stop(val file: DebugFile, val line: Int)
+
+    private val stops = HashMap<Int, Stop>()
+    private var exceptions = 0
+    private var allExceptions = false
+
+    // One exception is thrown again by each `finally` on its way; once is enough.
+    private var lastThrown = 0L
 
     private class JvmMethod(val id: Long, val name: String, val signature: String, val modifiers: Int) {
         // The code's index and the line of each run, in the order of the code.
         var indexes = LongArray(0)
         var lines = IntArray(0)
+        var slots: List<JvmSlot>? = null
 
         fun lineAt(index: Long): Int {
             var found = -1
@@ -71,6 +86,9 @@ class JvmDebugger(link: ByteLink) {
             return found
         }
     }
+
+    // Where a method keeps a variable, and for which part of its code.
+    private class JvmSlot(val from: Long, val length: Int, val name: String, val signature: String, val slot: Int)
 
     private class JvmClass(val id: Long, val tag: Int, val signature: String) {
         var source: String? = null
@@ -97,12 +115,21 @@ class JvmDebugger(link: ByteLink) {
     private val classes = HashMap<Long, JvmClass>()
 
     // Of the held program. Whatever asks about it holds [looking]; [pauses] tells an answer that comes too late.
-    private class Held(val thread: Long, val byEvent: Boolean)
+    private class Held(val thread: Long, val byEvent: Boolean, val condition: String? = null, val thrown: JdwpValue? = null, val caughtAt: JdwpLocation? = null)
 
     private var held: Held? = null
     private val nextHeld = ArrayDeque<Held>()
     private var pauses = 0
     private val looking = Mutex()
+
+    // The button was pressed while a condition was checked.
+    private var wantsPause = false
+
+    // Classes that an expression named and the program does not have.
+    private val missing = HashSet<String>()
+
+    // What an expression made in the program: kept from its garbage collector until the program goes on.
+    private val kept = ArrayList<Long>()
 
     // The step that is on its way: where it began, to tell whether it has got anywhere.
     private class Stepping(val how: DebugStep, val thread: Long, val fromCopy: Boolean, var request: Int)
@@ -126,6 +153,7 @@ class JvmDebugger(link: ByteLink) {
             repeat(18) { can.boolean() }
             hasNameFilter = can.boolean()
             stopAt(lines)
+            askForExceptions()
             state = DebugState.Running
             onChange()
             for (events in jvm.events) handle(events)
@@ -213,9 +241,29 @@ class JvmDebugger(link: ByteLink) {
             if (at.line - 1 !in lines) continue
             val location = JdwpLocation(loaded.tag, loaded.id, method.id, method.indexes[i])
             val request = jvm.command(15, 1) { byte(BREAKPOINT); byte(ALL); int(1); byte(7).location(location) }.int()
-            stops[request] = location
+            stops[request] = Stop(watched.file, at.line - 1)
             watched.lines.getOrPut(at.line - 1) { ArrayList() } += request
         }
+    }
+
+    /**
+     * Where to stop for exceptions: always where one ends its thread; with [all] at every one that
+     * comes through the program's own code, also when something catches it, as a test's runner does.
+     */
+    suspend fun stopAtExceptions(all: Boolean) {
+        if (allExceptions == all) return
+        allExceptions = all
+        if (exceptions == 0) return
+        try {
+            clear(EXCEPTION, exceptions)
+            askForExceptions()
+        } catch (ended: JdwpClosed) {
+            // The next program hears of it as it starts.
+        }
+    }
+
+    private suspend fun askForExceptions() {
+        exceptions = jvm.command(15, 1) { byte(EXCEPTION); byte(ALL); int(1); byte(8).typeId(0).boolean(allExceptions).boolean(true) }.int()
     }
 
     private suspend fun clear(kind: Int, request: Int) {
@@ -231,6 +279,9 @@ class JvmDebugger(link: ByteLink) {
         val reader = events.reader
         var thread = 0L
         var stop: JdwpLocation? = null
+        var condition: String? = null
+        var thrown: JdwpValue? = null
+        var caughtAt: JdwpLocation? = null
         var stepped: JdwpLocation? = null
         var loaded = false
         repeat(reader.int()) {
@@ -242,12 +293,25 @@ class JvmDebugger(link: ByteLink) {
                     thread = reader.objectId()
                     val at = reader.location()
                     // One that was taken away while the program ran into it.
-                    if (request in stops) stop = at
+                    stops[request]?.let {
+                        stop = at
+                        condition = conditions[it.file]?.get(it.line)?.ifBlank { null }
+                    }
                 }
                 SINGLE_STEP -> {
                     thread = reader.objectId()
                     val at = reader.location()
                     if (request == stepping?.request) stepped = at
+                }
+                EXCEPTION -> {
+                    thread = reader.objectId()
+                    reader.location()
+                    val its = reader.value()
+                    val at = reader.location()
+                    if (request == exceptions && its.bits != lastThrown) {
+                        thrown = its
+                        caughtAt = at.takeIf { it.type != 0L }
+                    }
                 }
                 CLASS_PREPARE -> {
                     thread = reader.objectId()
@@ -269,14 +333,18 @@ class JvmDebugger(link: ByteLink) {
         }
         if (loaded) onChange()
         val here = held
+        val at = stop
+        val step = stepped
         when {
-            stop == null && stepped == null -> letGo(events.policy, thread)
+            at == null && step == null && thrown == null -> letGo(events.policy, thread)
             // It came by here for the debugger, which called one of its methods.
             here != null && invoking > 0 && thread == here.thread -> letGo(events.policy, thread)
             // Several threads can run into a line before all are held: one after the other.
-            here != null -> nextHeld += Held(thread, true)
-            stop != null && isSameStop(stop, thread) && stepped == null -> letGo(events.policy, thread)
-            stop == null && !hasArrived(stepped!!, thread) -> letGo(events.policy, thread)
+            here != null -> nextHeld += Held(thread, true, condition.takeIf { step == null }, thrown, caughtAt)
+            thrown != null -> hold(Held(thread, true, null, thrown, caughtAt))
+            at != null && isSameStop(at, thread) && step == null -> letGo(events.policy, thread)
+            step != null && !hasArrived(step, thread) -> if (at == null) letGo(events.policy, thread) else hold(Held(thread, true, condition))
+            step == null && condition != null -> hold(Held(thread, true, condition))
             else -> {
                 endStep()
                 hold(Held(thread, true))
@@ -310,6 +378,7 @@ class JvmDebugger(link: ByteLink) {
         }
     }
 
+    // With a condition or an exception that was caught it is looked at first whether it is worth a stop.
     private suspend fun hold(now: Held) {
         held = now
         pauses++
@@ -318,9 +387,28 @@ class JvmDebugger(link: ByteLink) {
         // Looking around takes many questions; the program's events do not wait for them.
         scope?.launch {
             try {
+                var said: String? = null
+                if (now.condition != null) {
+                    val isMet = try {
+                        lookAt { Evaluator(Here(now.thread, 0)).isTrue(Expressions.parse(now.condition)) } ?: true
+                    } catch (failure: ExpressionProblem) {
+                        said = "“${now.condition}” cannot be checked: ${failure.message}"
+                        true
+                    }
+                    if (held !== now) return@launch
+                    if (!isMet && !wantsPause) return@launch goOn(now)
+                }
                 val calls = framesOf(now.thread)
+                if (now.thrown != null) {
+                    if (!wantsPause && !isOwnAffair(now, calls)) return@launch goOn(now)
+                    lastThrown = now.thrown.bits
+                    said = lookAt { describe(now.thrown) }
+                }
+                endStep()
                 val names = threadsNow(now.thread)
                 if (pause != pauses || held !== now) return@launch
+                wantsPause = false
+                note = said
                 frames = calls
                 threads = names
                 thread = names.firstOrNull()
@@ -329,9 +417,28 @@ class JvmDebugger(link: ByteLink) {
             } catch (ended: JdwpClosed) {
                 // [run] tells of it.
             } catch (failure: JdwpException) {
-                if (pause == pauses && held === now) resume()
+                if (pause == pauses && held === now) {
+                    endStep()
+                    goOn(now)
+                }
             }
         }
+    }
+
+    // Whether an exception comes through the program's own code before something catches it. Java and its
+    // libraries throw and catch many among themselves.
+    private suspend fun isOwnAffair(now: Held, calls: List<DebugFrame>): Boolean {
+        val until = now.caughtAt ?: return true
+        val own = calls.firstOrNull { it.isOwn }?.index ?: return false
+        val all = rawFrames(now.thread, 0, calls.size)
+        val catcher = all.indexOfFirst { (_, at) -> at.type == until.type && at.method == until.method }
+        return catcher < 0 || own <= catcher
+    }
+
+    private suspend fun describe(thrown: JdwpValue): String {
+        val on = classOfObject(thrown.bits)
+        val message = call(thrown, on, "getMessage", "()Ljava/lang/String;")?.takeIf { it.bits != 0L }?.let { textOf(it.bits) }
+        return if (message.isNullOrBlank()) readableClass(on.name) else "${readableClass(on.name)}: ${shortened(message.trim())}"
     }
 
     private suspend fun threadsNow(first: Long): List<DebugThread> {
@@ -354,14 +461,14 @@ class JvmDebugger(link: ByteLink) {
 
     /** Lets the program go on until the next line to stop at. */
     suspend fun resume() {
-        val now = held ?: return
+        val now = held?.takeIf { state == DebugState.Paused } ?: return
         endStep()
         goOn(now)
     }
 
     /** Goes on until the next line, by [how]. */
     suspend fun step(how: DebugStep) {
-        val now = held ?: return
+        val now = held?.takeIf { state == DebugState.Paused } ?: return
         if (!now.byEvent) return resume()
         val at = try {
             locationOf(now.thread)
@@ -378,34 +485,32 @@ class JvmDebugger(link: ByteLink) {
 
     private suspend fun goOn(now: Held) {
         if (held !== now) return
+        // It is held once for each thread that ran into a line.
         val waiting = nextHeld.removeFirstOrNull()
         pauses++
-        if (waiting != null) {
-            // It is held once for each thread that ran into a line.
-            letGo(ALL, now.thread)
-            held = waiting
-            val calls = try {
-                framesOf(waiting.thread)
-            } catch (gone: JdwpException) {
-                emptyList()
-            }
-            frames = calls
-            thread = threads.firstOrNull { it.id == waiting.thread } ?: thread
-            onChange()
-            return
-        }
-        held = null
+        held = waiting
+        note = null
         frames = emptyList()
         threads = emptyList()
         thread = null
-        state = DebugState.Running
-        onChange()
+        if (state != DebugState.Running) {
+            state = DebugState.Running
+            onChange()
+        }
+        val made = kept.toList()
+        kept.clear()
+        for (id in made) orNull { jvm.command(9, 8) { objectId(id) } }
         letGo(ALL, now.thread)
+        if (waiting != null) hold(waiting)
     }
 
     /** Holds the program where it is, and looks at a thread that runs its own code. */
     suspend fun pause() {
-        if (held != null || state != DebugState.Running) return
+        if (state != DebugState.Running) return
+        if (held != null) {
+            wantsPause = true
+            return
+        }
         jvm.command(1, 8)
         endStep()
         val all = threadsNow(0)
@@ -581,37 +686,55 @@ class JvmDebugger(link: ByteLink) {
         val (id, at) = rawFrames(thread, frame.index, 1).firstOrNull() ?: return@lookAt emptyList()
         val method = methodAt(at) ?: return@lookAt emptyList()
         val self = orNull { jvm.command(16, 3) { objectId(thread); frameId(id) }.value() }
-        val table = orNull { jvm.command(6, 2) { typeId(at.type); methodId(at.method) } }
-        val slots = ArrayList<Triple<String, String, Int>>()
-        if (table != null) {
-            table.int()
-            repeat(table.int()) {
-                val from = table.long()
-                val name = table.string()
-                val signature = table.string()
-                val length = table.int()
-                val slot = table.int()
-                if (at.index >= from && at.index < from + length) slots += Triple(name, signature, slot)
-            }
-        }
-        val copied = classOf(at.type).map?.isCopied(method.lineAt(at.index)) == true
-        val shown = slots.filter { it.first != "this" && isShown(it.first, copied) }.sortedBy { it.third }
+        val shown = slotsAt(at, method)
         // All before the first text: asking an object for it runs the thread, which ends the frame's id.
         val values = if (shown.isEmpty()) emptyList() else orNull {
             val answer = jvm.command(16, 1) {
                 objectId(thread); frameId(id); int(shown.size)
-                for ((_, signature, slot) in shown) int(slot).byte(signature[0].code)
+                for (each in shown) int(each.slot).byte(each.signature[0].code)
             }
             List(answer.int()) { answer.value() }
         }.orEmpty()
         val out = ArrayList<DebugValue>()
+        held?.thrown?.let { out += show("exception", it) }
         if (self != null && self.bits != 0L) out += show("this", self)
         for ((i, value) in values.withIndex()) {
             if (pause != pauses) break
-            out += show(readableName(shown[i].first), value)
+            out += show(readableName(shown[i].name), value)
         }
-        out.distinctBy { it.name }
+        // Of two that are called the same the inner one is meant.
+        out.associateBy { it.name }.values.toList()
     } ?: emptyList()
+
+    // The variables that a method has at [at], those of the program only, the inner ones last.
+    private suspend fun slotsAt(at: JdwpLocation, method: JvmMethod): List<JvmSlot> {
+        val all = method.slots ?: orNull { jvm.command(6, 2) { typeId(at.type); methodId(at.method) } }?.let { table ->
+            table.int()
+            List(table.int()) {
+                val from = table.long()
+                val name = table.string()
+                val signature = table.string()
+                JvmSlot(from, table.int(), name, signature, table.int())
+            }
+        }.orEmpty().also { method.slots = it }
+        val copied = classOf(at.type).map?.isCopied(method.lineAt(at.index)) == true
+        return all.filter { at.index >= it.from && at.index < it.from + it.length && it.name != "this" && isShown(it.name, copied) }.sortedBy { it.slot }
+    }
+
+    /**
+     * What [text] is where [frame] is: a variable, a calculation, or what a function of the program
+     * says; `name = value` changes a variable. Throws an [ExpressionProblem] that says why it has no value.
+     */
+    suspend fun evaluate(text: String, frame: DebugFrame): DebugValue {
+        val expression = Expressions.parse(text)
+        return lookAt {
+            val thread = thread?.id ?: return@lookAt null
+            // The variables are read once more afterwards, and an object that hung before may be asked again.
+            tooSlow = false
+            val value = Evaluator(Here(thread, frame.index)).evaluate(expression)
+            show(text.trim(), value)
+        } ?: throw ExpressionProblem("The program gave no answer")
+    }
 
     /** What is in [value]: the fields of an object, the elements of a list. */
     suspend fun inside(value: DebugValue): List<DebugValue> = lookAt { pause ->
@@ -703,7 +826,7 @@ class JvmDebugger(link: ByteLink) {
         while (here != null) {
             if (here.signature == signature) return true
             val now = here
-            val its = now.interfaces ?: jvm.command(2, 10) { typeId(now.id) }.let { answer -> List(answer.int()) { answer.typeId() } }.also { now.interfaces = it }
+            val its = now.interfaces ?: orNull { jvm.command(2, 10) { typeId(now.id) } }?.let { answer -> List(answer.int()) { answer.typeId() } }.orEmpty().also { now.interfaces = it }
             for (each in its) if (isA(classOf(each), signature)) return true
             here = superOf(now)
         }
@@ -730,6 +853,7 @@ class JvmDebugger(link: ByteLink) {
             val on = classOfObject(bits)
             val type = readableClass(on.name)
             if (on.signature.startsWith("[")) return showArray(name, value, on)
+            if (on.signature.startsWith(CAPTURED)) return show(name, unwrapped(value))
             BOXED[on.signature]?.let { field ->
                 val its = fieldsOf(on).firstOrNull { it.name == field } ?: return@let
                 return show(name, jvm.command(9, 2) { objectId(bits); int(1); fieldId(its.id) }.let { it.int(); it.value() })
@@ -770,6 +894,18 @@ class JvmDebugger(link: ByteLink) {
         return false
     }
 
+    // A variable that a lambda changes is in an object of Kotlin's, which nobody wants to see.
+    private suspend fun unwrapped(value: JdwpValue): JdwpValue {
+        if (!value.isObject || value.bits == 0L) return value
+        val on = classOfObject(value.bits)
+        if (!on.signature.startsWith(CAPTURED)) return value
+        val field = fieldsOf(on).firstOrNull { it.name == "element" } ?: return value
+        return fieldOf(value, field)
+    }
+
+    private suspend fun fieldOf(value: JdwpValue, field: JvmField): JdwpValue =
+        jvm.command(9, 2) { objectId(value.bits); int(1); fieldId(field.id) }.let { it.int(); it.value() }
+
     private suspend fun textOf(string: Long): String = jvm.command(10, 1) { objectId(string) }.string()
 
     // Who says what the object is, when not every object's own method.
@@ -794,17 +930,27 @@ class JvmDebugger(link: ByteLink) {
     // -----------------------------------------------------------------------------------------
 
     private var invoking = 0
+    private var invocations = 0
     private var tooSlow = false
 
     // Has the held thread call a method of [value] that takes nothing; `null` when it cannot, or throws, or takes too long.
     private suspend fun call(value: JdwpValue, on: JvmClass, name: String, signature: String, declared: JvmClass? = null): JdwpValue? {
+        val (owner, method) = (declared ?: on).let { start -> find(start, name, signature) } ?: return null
+        val made = invoke { thread -> jvm.start(9, 6) { objectId(value.bits); objectId(thread); typeId(owner.id); methodId(method.id); int(0); int(SINGLE_THREADED) } }
+        return made?.value?.takeIf { made.thrown.bits == 0L }
+    }
+
+    // What a method gave back, or threw.
+    private class Invoked(val value: JdwpValue, val thrown: JdwpValue)
+
+    private suspend fun invoke(patience: Long = PATIENCE, start: suspend (thread: Long) -> Deferred<JdwpReader>): Invoked? {
         val now = held ?: return null
         // Only a thread that stopped at an event can be asked, and one that hangs already not once more.
         if (!now.byEvent || tooSlow) return null
-        val (owner, method) = (declared ?: on).let { start -> find(start, name, signature) } ?: return null
         invoking++
+        invocations++
         val answer = try {
-            jvm.start(9, 6) { objectId(value.bits); objectId(now.thread); typeId(owner.id); methodId(method.id); int(0); int(SINGLE_THREADED) }
+            start(now.thread)
         } catch (failure: Exception) {
             invoking--
             throw failure
@@ -812,7 +958,7 @@ class JvmDebugger(link: ByteLink) {
         var isDone = false
         answer.invokeOnCompletion { isDone = true }
         val came = try {
-            withTimeoutOrNull(PATIENCE) { answer.await() }
+            withTimeoutOrNull(patience) { answer.await() }
         } catch (failure: JdwpException) {
             invoking--
             return null
@@ -826,9 +972,7 @@ class JvmDebugger(link: ByteLink) {
             return null
         }
         invoking--
-        val result = came.value()
-        val thrown = came.value()
-        return if (thrown.bits != 0L) null else result
+        return Invoked(came.value(), came.value())
     }
 
     // The method goes on in the program. Its thread is held again at the end, by itself, also when
@@ -858,9 +1002,521 @@ class JvmDebugger(link: ByteLink) {
         return null
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Expressions
+    // -----------------------------------------------------------------------------------------
+
+    // The call number [frame] of [thread], for an [Evaluator].
+    private inner class Here(private val thread: Long, private val frame: Int) : HeldProgram {
+        private var known: Pair<Long, JdwpLocation>? = null
+        private var knownSince = -1
+
+        // Asked for again once a method ran in the thread, which made the frame's id another.
+        private suspend fun frame(): Pair<Long, JdwpLocation> {
+            known?.takeIf { knownSince == invocations }?.let { return it }
+            val now = rawFrames(thread, frame, 1).firstOrNull() ?: throw ExpressionProblem("The program has gone on")
+            known = now
+            knownSince = invocations
+            return now
+        }
+
+        private suspend fun currentClass(): JvmClass = classOf(frame().second.type)
+
+        private suspend fun slots(): List<JvmSlot> = frame().second.let { at -> methodAt(at)?.let { slotsAt(at, it) }.orEmpty() }
+
+        private suspend fun read(slot: JvmSlot): JdwpValue {
+            val id = frame().first
+            return jvm.command(16, 1) { objectId(thread); frameId(id); int(1); int(slot.slot).byte(slot.signature[0].code) }.let { it.int(); it.value() }
+        }
+
+        override suspend fun self(): JdwpValue? {
+            // In an extension it is what stands before the dot.
+            slots().lastOrNull { readableName(it.name).let { name -> name.startsWith("this@") && name != "this@outer" } }?.let { return read(it) }
+            return owner()
+        }
+
+        private suspend fun owner(): JdwpValue? {
+            val id = frame().first
+            return orNull { jvm.command(16, 3) { objectId(thread); frameId(id) }.value() }?.takeIf { it.bits != 0L }
+        }
+
+        // `this`, and those around it whose members are seen without a name before them.
+        private suspend fun selves(): List<JdwpValue> {
+            val out = ArrayList<JdwpValue>()
+            self()?.let { out += it }
+            var its = owner()
+            while (its != null && out.size < MOST_OUTER) {
+                if (out.none { it.bits == its.bits }) out += its
+                val value: JdwpValue = its
+                val on = classOfObject(value.bits)
+                its = fieldsOf(on).firstOrNull { it.name.startsWith("this\$") }?.let { fieldOf(value, it) }?.takeIf { it.bits != 0L }
+            }
+            return out
+        }
+
+        private suspend fun slotCalled(name: String): JvmSlot? = slots().lastOrNull { readableName(it.name) == name }
+
+        override suspend fun named(name: String): JdwpValue? {
+            slotCalled(name)?.let { return unwrapped(read(it)) }
+            for (self in selves()) member(self, name)?.let { return it }
+            for (type in classesAround()) memberOfType(type.id, name)?.let { return it }
+            if (name == "exception") held?.thrown?.let { return it }
+            return null
+        }
+
+        // The class of the code, those around it, and Kotlin's files of the same package.
+        private suspend fun classesAround(): List<JvmClass> {
+            val here = currentClass()
+            val out = arrayListOf(here)
+            var name = here.signature.removeSuffix(";")
+            while ('$' in name.substringAfterLast('/')) {
+                name = name.substringBeforeLast('$')
+                classWith("$name;")?.let { out += it }
+            }
+            for (each in loadedClasses(DebugFile("", here.inPackage))) if (each.signature.endsWith("Kt;") && out.none { it.id == each.id }) out += each
+            return out
+        }
+
+        private suspend fun classWith(signature: String): JvmClass? {
+            classes.values.firstOrNull { it.signature == signature }?.let { return it }
+            val answer = jvm.command(1, 2) { string(signature) }
+            if (answer.int() == 0) return null
+            val tag = answer.byte()
+            val id = answer.typeId()
+            return classes.getOrPut(id) { JvmClass(id, tag, signature) }
+        }
+
+        override suspend fun typeCalled(name: String): Long? {
+            val inside = name.replace('.', '$')
+            var around = currentClass().signature.removeSuffix(";")
+            while (true) {
+                classWith("$around$$inside;")?.let { return it.id }
+                if ('$' !in around.substringAfterLast('/')) break
+                around = around.substringBeforeLast('$')
+            }
+            val places = listOf(around.substringBeforeLast('/', "").removePrefix("L"), "java/lang", "java/util", "kotlin")
+            JAVA_NAMES[name]?.let { java -> classWith("Ljava/$java;")?.let { return it.id } }
+            for (place in places) classWith(if (place.isEmpty()) "L$inside;" else "L$place/$inside;")?.let { return it.id }
+            // It is imported from somewhere: one of the program's own is meant before a library's.
+            val answer = jvm.command(1, 3)
+            val found = ArrayList<JvmClass>()
+            repeat(answer.int()) {
+                val tag = answer.byte()
+                val id = answer.typeId()
+                val signature = answer.string()
+                answer.int()
+                if (signature.endsWith("/$inside;") || signature.endsWith("$$inside;")) found += classes[id] ?: JvmClass(id, tag, signature)
+            }
+            found.minByOrNull { (if (it.isLibrary) 1000 else 0) + it.signature.length }?.let { return it.also { classes[it.id] = it }.id }
+            around = currentClass().signature.removeSurrounding("L", ";")
+            while (true) {
+                load("$around$$inside")?.let { return it.id }
+                if ('$' !in around.substringAfterLast('/')) break
+                around = around.substringBeforeLast('$')
+            }
+            for (place in places) load(if (place.isEmpty()) inside else "$place/$inside")?.let { return it.id }
+            return null
+        }
+
+        // Has the program load a class that its code has not needed yet, `a/b/C`.
+        private suspend fun load(path: String): JvmClass? {
+            if (path in missing) return null
+            val loader = currentClass().id.let { here -> jvm.command(2, 2) { typeId(here) } }.objectId()
+            val classes = classWith("Ljava/lang/Class;") ?: return null
+            val name = string(path.replace('/', '.'))
+            val forName = methodOf(classes, "forName", listOf(name, Evaluator.truth(true), JdwpValue('l'.code, loader)), true) ?: return null
+            val made = invokedWith(null, forName) ?: return null
+            if (made.thrown.bits != 0L || made.value.bits == 0L) {
+                missing += path
+                return null
+            }
+            val type = jvm.command(17, 1) { objectId(made.value.bits) }
+            val tag = type.byte()
+            val id = type.typeId()
+            return this@JvmDebugger.classes.getOrPut(id) { JvmClass(id, tag, "L$path;") }
+        }
+
+        private suspend fun parentsOf(on: JvmClass): List<JvmClass> {
+            val out = ArrayList<JvmClass>()
+            suspend fun add(each: JvmClass) {
+                if (out.any { it.id == each.id }) return
+                out += each
+                superOf(each)?.let { add(it) }
+                isA(each, "")
+                for (above in each.interfaces.orEmpty()) add(classOf(above))
+            }
+            add(on)
+            return out
+        }
+
+        private suspend fun fieldCalled(on: JvmClass, isStatic: Boolean, matches: (JvmField) -> Boolean): Pair<JvmClass, JvmField>? {
+            for (each in parentsOf(on)) fieldsOf(each).firstOrNull { (it.modifiers and STATIC != 0) == isStatic && matches(it) }?.let { return each to it }
+            return null
+        }
+
+        override suspend fun member(of: JdwpValue, name: String): JdwpValue? {
+            if (!of.isObject) return boxed(of).let { box -> if (box.isObject) member(box, name) else null }
+            val on = classOfObject(of.bits)
+            if (on.signature.startsWith("[")) {
+                val length = jvm.command(13, 1) { objectId(of.bits) }.int()
+                return when (name) {
+                    "size", "length" -> Evaluator.int(length)
+                    "lastIndex" -> Evaluator.int(length - 1)
+                    else -> null
+                }
+            }
+            // In a class of a library a field is its own affair: a map's `values` is null until somebody asks for them.
+            if (!on.isLibrary) fieldCalled(on, false) { it.name == name }?.let { return unwrapped(fieldOf(of, it.second)) }
+            val given = name.replaceFirstChar { it.uppercaseChar() }
+            for (getter in listOf("get$given", "is$given", BARE[name] ?: name)) {
+                // Without its brackets a function is not called, but where Kotlin or a record has a property of that name.
+                if (getter == name && name !in BARE && !IS.containsMatchIn(name) && superOf(on)?.signature != "Ljava/lang/Record;") continue
+                methodOf(on, getter, emptyList(), false)?.let { if (held?.byEvent == true) return invoked(of, it) }
+            }
+            fieldCalled(on, false) { readableName(it.name) == name }?.let { return unwrapped(fieldOf(of, it.second)) }
+            return extension("get$given", listOf(of))
+        }
+
+        override suspend fun memberOfType(type: Long, name: String): JdwpValue? {
+            val on = classOf(type)
+            fieldCalled(on, true) { it.name == name }?.let { return staticField(it) }
+            val given = name.replaceFirstChar { it.uppercaseChar() }
+            methodOf(on, "get$given", emptyList(), true)?.let { return invoked(null, it) }
+            return objectOf(on)?.let { member(it, name) }
+        }
+
+        private suspend fun staticField(field: Pair<JvmClass, JvmField>): JdwpValue =
+            jvm.command(2, 6) { typeId(field.first.id); int(1); fieldId(field.second.id) }.let { it.int(); it.value() }
+
+        // Kotlin's `object` and `companion object`.
+        private suspend fun objectOf(on: JvmClass): JdwpValue? =
+            fieldsOf(on).firstOrNull { it.modifiers and STATIC != 0 && (it.name == "INSTANCE" || it.name == "Companion") }?.let { staticField(on to it) }?.takeIf { it.bits != 0L }
+
+        override suspend fun call(of: JdwpValue?, name: String, arguments: List<JdwpValue>): JdwpValue {
+            if (of == null) {
+                for (self in selves()) methodOf(classOfObject(self.bits), name, arguments, false)?.let { return invoked(self, it) }
+                for (type in classesAround()) {
+                    methodOf(type, name, arguments, true)?.let { return invoked(null, it) }
+                    objectOf(type)?.let { single -> methodOf(classOfObject(single.bits), name, arguments, false)?.let { return invoked(single, it) } }
+                }
+                typeCalled(name)?.let { type -> methodOf(classOf(type), "<init>", arguments, false)?.let { return invoked(null, it) } }
+                extension(name, arguments)?.let { return it }
+                for (self in selves()) withDefaults(classOfObject(self.bits), name, self, arguments)?.let { return invoked(null, it) }
+                for (type in classesAround()) withDefaults(type, name, null, arguments)?.let { return invoked(null, it) }
+                throw ExpressionProblem("${name}() with ${counted(arguments)} is not known here")
+            }
+            if (!of.isObject) converted(of, name)?.let { return it }
+            val self = boxed(of)
+            val on = classOfObject(self.bits)
+            methodOf(on, name, arguments, false)?.let { return invoked(self, it) }
+            for (type in classesAround()) methodOf(type, name, listOf(of) + arguments, true)?.let { return invoked(null, it) }
+            extension(name, listOf(of) + arguments)?.let { return it }
+            for (type in listOf(on) + classesAround() + facades()) withDefaults(type, name, self, arguments)?.let { return invoked(null, it) }
+            // `list.size()` for who comes from Java, `text.length()` the other way round is there already.
+            if (arguments.isEmpty()) member(of, name)?.let { return it }
+            throw ExpressionProblem("${readableClass(on.name)} has no $name() with ${counted(arguments)}")
+        }
+
+        private fun counted(arguments: List<JdwpValue>) = when (arguments.size) {
+            0 -> "no arguments"
+            1 -> "such an argument"
+            else -> "${arguments.size} such arguments"
+        }
+
+        private fun converted(of: JdwpValue, name: String): JdwpValue? {
+            val tag = of.tag.toChar()
+            if (tag == 'Z') return null
+            val number = when (tag) {
+                'D' -> Double.fromBits(of.bits)
+                'F' -> Float.fromBits(of.bits.toInt()).toDouble()
+                else -> null
+            }
+            return when (name) {
+                "toInt" -> Evaluator.int(number?.toInt() ?: of.bits.toInt())
+                "toLong" -> Evaluator.long(number?.toLong() ?: of.bits)
+                "toDouble" -> Evaluator.double(number ?: of.bits.toDouble())
+                "toFloat" -> Evaluator.float(number?.toFloat() ?: of.bits.toFloat())
+                "toChar" -> JdwpValue('C'.code, (number?.toLong() ?: of.bits) and 0xFFFF)
+                else -> null
+            }
+        }
+
+        override suspend fun callOfType(type: Long, name: String, arguments: List<JdwpValue>): JdwpValue {
+            val on = classOf(type)
+            methodOf(on, name, arguments, true)?.let { return invoked(null, it) }
+            objectOf(on)?.let { return call(it, name, arguments) }
+            throw ExpressionProblem("${readableClass(on.name)} has no $name() with ${counted(arguments)}")
+        }
+
+        // One of the functions that Kotlin's library adds to Java's classes.
+        private suspend fun extension(name: String, arguments: List<JdwpValue>): JdwpValue? {
+            for (each in facades()) methodOf(each, name, arguments, true)?.let { return invoked(null, it) }
+            return null
+        }
+
+        private suspend fun facades(): List<JvmClass> = FACADES.mapNotNull { classWith("L$it;") ?: load(it) }
+
+        private inner class Chosen(val owner: JvmClass, val method: JvmMethod, val arguments: List<JdwpValue>, val cost: Int)
+
+        // The method that a compiler would take for these arguments, with them as it wants them.
+        private suspend fun methodOf(on: JvmClass, name: String, arguments: List<JdwpValue>, isStatic: Boolean): Chosen? =
+            exactly(on, name, arguments, isStatic) ?: withMany(on, name, arguments, isStatic)
+
+        // A method whose last parameter takes any number of arguments: `listOf(1, 2)`, `String.format("%s", x)`.
+        private suspend fun withMany(on: JvmClass, name: String, arguments: List<JdwpValue>, isStatic: Boolean): Chosen? {
+            for (owner in if (name == "<init>") listOf(on) else parentsOf(on)) for (method in owner.methods) {
+                if (method.name != name || method.modifiers and VARARGS == 0 || method.modifiers and ABSTRACT != 0 || (method.modifiers and STATIC != 0) != isStatic) continue
+                val wanted = parameters(method.signature)
+                if (arguments.size < wanted.size - 1) continue
+                val all = arguments.mapIndexed { i, each -> fit(each, wanted.getOrNull(i)?.takeIf { i < wanted.size - 1 } ?: wanted.last().substring(1))?.first ?: return@mapIndexed null }
+                if (all.any { it == null }) continue
+                val type = classWith(wanted.last()) ?: continue
+                val many = all.drop(wanted.size - 1).map { checkNotNull(it) }
+                val array = jvm.command(4, 1) { typeId(type.id); int(many.size) }.value()
+                keep(array)
+                if (many.isNotEmpty()) jvm.command(13, 3) { objectId(array.bits); int(0); int(many.size); for (each in many) untagged(each) }
+                return Chosen(owner, method, all.take(wanted.size - 1).map { checkNotNull(it) } + array, 0)
+            }
+            return null
+        }
+
+        // A function of Kotlin's that is called without all of its arguments: the compiler makes a second one
+        // for that, which takes a bit for each that is missing. [of] is its object, or what it extends.
+        private suspend fun withDefaults(on: JvmClass, name: String, of: JdwpValue?, arguments: List<JdwpValue>): Chosen? {
+            val given = listOfNotNull(of) + arguments
+            for (owner in parentsOf(on)) {
+                readMethods(owner)
+                for (method in owner.methods) {
+                    if (method.name != "$name\$default") continue
+                    val wanted = parameters(method.signature)
+                    val own = if (of == null) 0 else 1
+                    val rest = wanted.size - own - 1
+                    val count = rest - (rest + BITS) / (BITS + 1)
+                    if (arguments.size >= count) continue
+                    val fitting = given.mapIndexed { i, each -> fit(each, wanted[i])?.first }
+                    if (fitting.any { it == null }) continue
+                    val missing = (given.size until own + count).map { i -> wanted[i][0].let { if (it == 'L' || it == '[') Expressions.NULL else JdwpValue(it.code, 0) } }
+                    val masks = List(rest - count) { word ->
+                        var bits = 0
+                        for (i in arguments.size until count) if (i / BITS == word) bits = bits or (1 shl i % BITS)
+                        Evaluator.int(bits)
+                    }
+                    return Chosen(owner, method, fitting.map { checkNotNull(it) } + missing + masks + Expressions.NULL, 0)
+                }
+            }
+            return null
+        }
+
+        private suspend fun exactly(on: JvmClass, name: String, arguments: List<JdwpValue>, isStatic: Boolean): Chosen? {
+            var best: Chosen? = null
+            for (owner in if (name == "<init>") listOf(on) else parentsOf(on)) {
+                readMethods(owner)
+                for (method in owner.methods) {
+                    // `internal` functions have their module's name at the end.
+                    if (method.name != name && !(method.name.startsWith("$name$") && !method.name.endsWith("\$default") && "lambda" !in method.name)) continue
+                    if (method.modifiers and ABSTRACT != 0 || (method.modifiers and STATIC != 0) != isStatic) continue
+                    val wanted = parameters(method.signature)
+                    if (wanted.size != arguments.size) continue
+                    var cost = if (method.modifiers and BRIDGE != 0) 1 else 0
+                    val fitting = ArrayList<JdwpValue>()
+                    for ((i, want) in wanted.withIndex()) {
+                        val (value, price) = fit(arguments[i], want) ?: break
+                        fitting += value
+                        cost += price
+                    }
+                    if (fitting.size == wanted.size && cost < (best?.cost ?: Int.MAX_VALUE)) best = Chosen(owner, method, fitting, cost)
+                }
+                if (best != null && best.cost == 0) return best
+            }
+            return best
+        }
+
+        private fun parameters(signature: String): List<String> {
+            val out = ArrayList<String>()
+            var at = 1
+            while (signature[at] != ')') {
+                val start = at
+                while (signature[at] == '[') at++
+                at = if (signature[at] == 'L') signature.indexOf(';', at) + 1 else at + 1
+                out += signature.substring(start, at)
+            }
+            return out
+        }
+
+        // [value] as something of the type [signature], and how far that is from what it was; null when it is none.
+        private suspend fun fit(value: JdwpValue, signature: String): Pair<JdwpValue, Int>? {
+            val tag = value.tag.toChar()
+            val wanted = signature[0]
+            if (!value.isObject) {
+                if (tag == wanted) return value to 0
+                if (wanted == 'L') {
+                    val box = "Ljava/lang/${BOXES[tag] ?: return null};"
+                    val cost = when (signature) {
+                        box -> 3
+                        "Ljava/lang/Number;" -> if (tag == 'C' || tag == 'Z') return null else 4
+                        "Ljava/lang/Comparable;", "Ljava/io/Serializable;" -> 5
+                        "Ljava/lang/Object;" -> 6
+                        else -> return null
+                    }
+                    return boxed(value) to cost
+                }
+                if (tag in "ZFDC") return if (tag == 'F' && wanted == 'D') Evaluator.double(Float.fromBits(value.bits.toInt()).toDouble()) to 1 else null
+                return when (wanted) {
+                    'J' -> Evaluator.long(value.bits) to 1
+                    'I' -> if (tag == 'J') null else Evaluator.int(value.bits.toInt()) to 1
+                    'D' -> Evaluator.double(value.bits.toDouble()) to 2
+                    'F' -> Evaluator.float(value.bits.toFloat()) to 2
+                    'S' -> if (tag == 'I' && value.bits in Short.MIN_VALUE..Short.MAX_VALUE) JdwpValue('S'.code, value.bits) to 3 else null
+                    'B' -> if (tag == 'I' && value.bits in Byte.MIN_VALUE..Byte.MAX_VALUE) JdwpValue('B'.code, value.bits) to 3 else null
+                    else -> null
+                }
+            }
+            if (wanted != 'L' && wanted != '[') return unboxed(value).takeIf { !it.isObject }?.let { fit(it, signature) }?.let { it.first to it.second + 1 }
+            if (value.bits == 0L) return value to 1
+            if (signature == "Ljava/lang/Object;") return value to 2
+            val on = classOfObject(value.bits)
+            if (signature == "[Ljava/lang/Object;" && on.signature.length > 2 && on.signature[0] == '[') return value to 1
+            return if (isA(on, signature)) value to (if (on.signature == signature) 0 else 1) else null
+        }
+
+        private suspend fun invokedWith(of: JdwpValue?, chosen: Chosen): Invoked? {
+            val owner = chosen.owner
+            val isNew = chosen.method.name == "<init>"
+            return invoke(LONG_PATIENCE) { thread ->
+                val write: JdwpWriter.() -> Unit = {
+                    if (of != null) objectId(of.bits)
+                    if (of == null) typeId(owner.id)
+                    objectId(thread)
+                    if (of != null) typeId(owner.id)
+                    methodId(chosen.method.id)
+                    int(chosen.arguments.size)
+                    for (each in chosen.arguments) value(each)
+                    int(SINGLE_THREADED)
+                }
+                if (of != null) jvm.start(9, 6, write) else if (isNew) jvm.start(3, 4, write) else jvm.start(if (owner.tag == INTERFACE) 5 else 3, if (owner.tag == INTERFACE) 1 else 3, write)
+            }
+        }
+
+        private suspend fun invoked(of: JdwpValue?, chosen: Chosen): JdwpValue {
+            val said = if (chosen.method.name == "<init>") readableClass(chosen.owner.name) else chosen.method.name.removeSuffix("\$default")
+            val made = invokedWith(of, chosen) ?: throw ExpressionProblem(
+                if (tooSlow) "$said() takes too long" else "Functions can be called only where the program stopped at a line",
+            )
+            if (made.thrown.bits != 0L) throw ExpressionProblem("$said() throws ${describe(made.thrown)}")
+            keep(made.value)
+            return made.value
+        }
+
+        private suspend fun keep(value: JdwpValue) {
+            if (!value.isObject || value.bits == 0L) return
+            orNull { jvm.command(9, 7) { objectId(value.bits) } }
+            kept += value.bits
+        }
+
+        private suspend fun boxed(value: JdwpValue): JdwpValue {
+            val name = BOXES[value.tag.toChar()] ?: return value
+            val on = classWith("Ljava/lang/$name;") ?: return value
+            return methodOf(on, "valueOf", listOf(value), true)?.let { invoked(null, it) } ?: value
+        }
+
+        override suspend fun unboxed(value: JdwpValue): JdwpValue {
+            if (!value.isObject || value.bits == 0L) return value
+            val on = classOfObject(value.bits)
+            val field = BOXED[on.signature] ?: return value
+            return fieldsOf(on).firstOrNull { it.name == field }?.let { fieldOf(value, it) } ?: value
+        }
+
+        override suspend fun isA(value: JdwpValue, type: Long): Boolean {
+            val signature = classOf(type).signature
+            return if (value.isObject) isA(classOfObject(value.bits), signature) || signature == "Ljava/lang/Object;"
+            else signature == "Ljava/lang/${BOXES[value.tag.toChar()]};" || signature == "Ljava/lang/Object;"
+        }
+
+        // The length of [of] when it is an array and has an element at [index].
+        private suspend fun isElement(of: JdwpValue, index: Int): Boolean {
+            if (!of.isObject || !classOfObject(of.bits).signature.startsWith("[")) return false
+            val length = jvm.command(13, 1) { objectId(of.bits) }.int()
+            if (index !in 0 until length) throw ExpressionProblem("There is no element $index, the size is $length")
+            return true
+        }
+
+        override suspend fun element(of: JdwpValue, index: Int): JdwpValue? = if (isElement(of, index)) arrayValues(of.bits, index, 1).firstOrNull() else null
+
+        override suspend fun textIn(value: JdwpValue): String? = if (value.tag.toChar() == 's' && value.bits != 0L) textOf(value.bits) else null
+
+        override suspend fun string(text: String): JdwpValue = JdwpValue('s'.code, jvm.command(1, 11) { string(text) }.objectId()).also { keep(it) }
+
+        override suspend fun said(value: JdwpValue): String {
+            if (value.isObject && value.bits == 0L) return "null"
+            textIn(value)?.let { return it }
+            val plain = unboxed(value)
+            if (!plain.isObject) return if (plain.tag.toChar() == 'C') plain.bits.toInt().toChar().toString() else show("", plain).text
+            val on = classOfObject(plain.bits)
+            return methodOf(on, "toString", emptyList(), false)?.let { textIn(invoked(plain, it)) } ?: readableClass(on.name)
+        }
+
+        override suspend fun typeOf(value: JdwpValue): String =
+            if (value.isObject) readableClass(classOfObject(value.bits).name) else readableSignature(value.tag.toChar().toString())
+
+        private suspend fun fitting(value: JdwpValue, signature: String): JdwpValue =
+            fit(value, signature)?.first ?: throw ExpressionProblem("${said(value)} is no ${readableSignature(signature)}")
+
+        override suspend fun setNamed(name: String, value: JdwpValue) {
+            val slot = slotCalled(name)
+            if (slot != null) {
+                val before = read(slot)
+                if (slot.signature.startsWith(CAPTURED)) return setMember(before, "element", value)
+                val now = fitting(value, slot.signature)
+                val id = frame().first
+                jvm.command(16, 2) { objectId(thread); frameId(id); int(1); int(slot.slot).value(now) }
+                return
+            }
+            for (self in selves()) if (member(self, name) != null) return setMember(self, name, value)
+            for (type in classesAround()) if (memberOfType(type.id, name) != null) return setMemberOfType(type.id, name, value)
+            throw ExpressionProblem("$name is not known here")
+        }
+
+        override suspend fun setMember(of: JdwpValue, name: String, value: JdwpValue) {
+            val on = classOfObject(of.bits)
+            val field = fieldCalled(on, false) { it.name == name } ?: fieldCalled(on, false) { readableName(it.name) == name && !it.name.endsWith("\$delegate") }
+            if (field != null) {
+                if (field.second.signature.startsWith(CAPTURED)) return setMember(fieldOf(of, field.second), "element", value)
+                val now = fitting(value, field.second.signature)
+                jvm.command(9, 3) { objectId(of.bits); int(1); fieldId(field.second.id); untagged(now) }
+                return
+            }
+            val setter = methodOf(on, "set" + name.replaceFirstChar { it.uppercaseChar() }, listOf(value), false)
+                ?: throw ExpressionProblem("$name of ${readableClass(on.name)} cannot be changed to ${said(value)}")
+            invoked(of, setter)
+        }
+
+        override suspend fun setMemberOfType(type: Long, name: String, value: JdwpValue) {
+            val on = classOf(type)
+            val field = fieldCalled(on, true) { it.name == name }
+            if (field == null) {
+                val single = objectOf(on) ?: throw ExpressionProblem("${readableClass(on.name)} has no $name that can be changed")
+                return setMember(single, name, value)
+            }
+            val now = fitting(value, field.second.signature)
+            jvm.command(3, 2) { typeId(field.first.id); int(1); fieldId(field.second.id); untagged(now) }
+        }
+
+        override suspend fun setElement(of: JdwpValue, index: Int, value: JdwpValue) {
+            val now = fitting(value, classOfObject(of.bits).signature.substring(1))
+            jvm.command(13, 3) { objectId(of.bits); int(index); int(1); untagged(now) }
+        }
+    }
+
     internal companion object {
+        const val INTERFACE = 2
+        const val MOST_OUTER = 8
+        const val VARARGS = 0x80
+
+        // So many arguments share a number that says which of them are missing.
+        const val BITS = 32
         const val SINGLE_STEP = 1
         const val BREAKPOINT = 2
+        const val EXCEPTION = 4
         const val THREAD_START = 6
         const val THREAD_DEATH = 7
         const val CLASS_PREPARE = 8
@@ -879,6 +1535,7 @@ class JvmDebugger(link: ByteLink) {
 
         const val COLLECTION = "Ljava/util/Collection;"
         const val MAP = "Ljava/util/Map;"
+        const val CAPTURED = "Lkotlin/jvm/internal/Ref$"
 
         const val MOST_FRAMES = 200
         const val PAGE = 100
@@ -887,6 +1544,27 @@ class JvmDebugger(link: ByteLink) {
 
         // How long an object may take to say what it is.
         const val PATIENCE = 1_000L
+
+        // How long a function may take that somebody called on purpose.
+        const val LONG_PATIENCE = 10_000L
+
+        // The classes with Kotlin's own functions, which `text.isBlank()` and `list.first()` are.
+        private val FACADES = listOf(
+            "collections/CollectionsKt", "text/StringsKt", "collections/MapsKt", "collections/SetsKt", "collections/ArraysKt",
+            "ranges/RangesKt", "comparisons/ComparisonsKt", "sequences/SequencesKt", "math/MathKt",
+        ).map { "kotlin/$it" }
+
+        // What Kotlin calls classes of Java's.
+        private val JAVA_NAMES = mapOf(
+            "Any" to "lang/Object", "Int" to "lang/Integer", "Char" to "lang/Character", "MutableList" to "util/List", "MutableMap" to "util/Map",
+            "MutableSet" to "util/Set", "MutableCollection" to "util/Collection",
+        )
+
+        // Properties in Kotlin that are functions in Java's own classes.
+        private val BARE = mapOf("size" to "size", "length" to "length", "name" to "name", "ordinal" to "ordinal", "values" to "values", "keys" to "keySet", "entries" to "entrySet")
+        private val IS = Regex("^is[A-Z]")
+
+        private val BOXES = mapOf('Z' to "Boolean", 'B' to "Byte", 'C' to "Character", 'S' to "Short", 'I' to "Integer", 'J' to "Long", 'F' to "Float", 'D' to "Double")
 
         private val LIBRARIES = listOf("Ljava/", "Ljavax/", "Ljdk/", "Lsun/", "Lcom/sun/", "Lkotlin/", "Lkotlinx/", "Lscala/", "Lorg/junit/", "Lorg/gradle/", "Lworker/org/gradle/")
 

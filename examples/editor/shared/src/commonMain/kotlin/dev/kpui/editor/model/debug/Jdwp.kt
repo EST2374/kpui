@@ -49,6 +49,19 @@ internal class JdwpWriter(private val sizes: IdSizes) {
         return this
     }
 
+    /** A [value] whose tag the JVM knows from the field or the array it goes to. */
+    fun untagged(value: JdwpValue): JdwpWriter = when (value.tag.toChar()) {
+        'V' -> this
+        'Z', 'B' -> number(value.bits, 1)
+        'C', 'S' -> number(value.bits, 2)
+        'I', 'F' -> number(value.bits, 4)
+        'J', 'D' -> number(value.bits, 8)
+        else -> objectId(value.bits)
+    }
+
+    /** A [value] with its tag in front. */
+    fun value(value: JdwpValue): JdwpWriter = byte(value.tag).untagged(value)
+
     fun location(at: JdwpLocation) = byte(at.tag).typeId(at.type).methodId(at.method).long(at.index)
 
     private fun number(value: Long, width: Int): JdwpWriter {

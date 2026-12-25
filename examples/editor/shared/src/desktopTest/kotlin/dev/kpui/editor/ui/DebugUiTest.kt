@@ -78,7 +78,7 @@ class DebugUiTest {
         ide.mainMenu = true
         ide.shells = shells
         ide.links = SocketLinks
-        val window = HeadlessWindow(1200, 860, clock = VirtualClock()) { Themed(theme, ide) }
+        val window = HeadlessWindow(1200, 900, clock = VirtualClock()) { Themed(theme, ide) }
         host = window
         ide.open(path)
         window.until { ide.activeEditor?.loading == false }
@@ -219,7 +219,7 @@ class DebugUiTest {
         assertTrue("-agentlib:jdwp" in shells.started[1].command)
         // What was run is kept as it was, so that Run does not wait for a debugger.
         assertEquals(target, ide.session().runs.single())
-        assertEquals(listOf(line("first")), ide.session().breakpoints[path]!!.map { it.line })
+        assertEquals(listOf(line("first")), ide.session().breakpoints[path]!!.map { it.mark.line })
     }
 
     @Test
@@ -247,6 +247,121 @@ class DebugUiTest {
         assertEquals(emptyList(), ide.activeEditor!!.code.document.breakpoints)
     }
 
+    private fun rightClick(window: HeadlessWindow, id: String) {
+        val at = window.boundsOf(id).let { Point(it.x + it.width / 2f, it.y + it.height / 2f) }
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.pass()
+    }
+
+    @Test
+    fun aRightClickOnTheDotAsksWhenToStop() {
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        val line = line("in loop")
+        ide.caretTo(line)
+        window.pass()
+        rightClick(window, "stop-$line")
+        assertTrue(window.shows("Breakpoint at line ${line + 1}"))
+        window.window.textInput("i ==")
+        window.pass()
+        window.key(Keys.Enter)
+        // What cannot be read is not taken.
+        assertTrue(window.shows("Something is missing at the end"))
+        assertEquals(emptyList(), code.document.breakpoints)
+        window.window.textInput(" 2")
+        window.pass()
+        window.key(Keys.Enter)
+        window.advance(400)
+        assertFalse(window.shows("Breakpoint at line ${line + 1}"))
+        assertEquals(mapOf(line to "i == 2"), code.document.breakpointConditions)
+        assertEquals("i == 2", ide.session().breakpoints[path]!!.single().condition)
+
+        ide.debug(target)
+        window.until { ide.isHeldAt("in loop") }
+        assertEquals("total = 1   i = 2", code.held!!.values[line])
+        assertFalse(window.shows("cannot be checked"))
+
+        // From the keys, for the line of the caret; Remove takes it away.
+        window.key("f8", "ctrl", "shift")
+        window.click("breakpointRemove")
+        window.pass()
+        assertEquals(emptyList(), code.document.breakpoints)
+    }
+
+    @Test
+    fun evaluatesAndChangesInTheWindow() {
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        code.toggleBreakpoint(line("in loop"))
+        ide.debug(target)
+        window.until { ide.isHeldAt("in loop") }
+        val tool = ide.debug!!
+        val row = code.document.rope.lineStart(line("in loop")) + "            total += ".length
+        code.document.select(row - 9, row - 4)
+        window.key("f8", "alt")
+        // What is selected is there already.
+        window.window.textInput(" * 10 + i")
+        window.pass()
+        window.key(Keys.Enter)
+        window.until { window.shows("total * 10 + i") }
+        window.click("Ask again at each stop")
+        window.pass()
+
+        window.window.textInput("total = 40")
+        window.pass()
+        window.key(Keys.Enter)
+        window.until { tool.variables.any { it.name == "total" && it.text == "40" } }
+        assertEquals("total = 40   i = 0", code.held!!.values[line("in loop")])
+
+        window.window.textInput("total / 0")
+        window.pass()
+        window.key(Keys.Enter)
+        window.until { window.shows("Division by zero") }
+
+        // The one that is kept is asked again, the others are gone.
+        window.key("f9")
+        window.until { code.held?.values?.get(line("in loop")) == "total = 40   i = 1" && window.shows("401") }
+        assertFalse(window.shows("Division by zero"))
+    }
+
+    @Test
+    fun stopsAtExceptionsFromTheButton() {
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        code.toggleBreakpoint(line("cups after"))
+        ide.debug(target)
+        window.until { ide.isHeldAt("cups after") }
+        val tool = ide.debug!!
+        window.click("Stop at every exception")
+        window.pass()
+        assertTrue(tool.stopsAtExceptions)
+        window.key("f9")
+        window.until { ide.isHeldAt("thrown") }
+        assertTrue(window.shows("IllegalStateException: no tea"))
+        assertEquals("exception", tool.variables.first().name)
+    }
+
+    @Test
+    fun theCardKnowsWhatBelongsToAVariable() {
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        code.toggleBreakpoint(line("cups"))
+        ide.debug(target)
+        window.until { ide.isHeldAt("cups") }
+        fun documentation(of: String, on: String) {
+            val at = source.indexOf(of) + of.indexOf(on)
+            code.document.select(at, at)
+            code.showHoverAtCaret()
+        }
+        documentation("cup.label + cup", "label")
+        window.until { window.shows("cup.label = \"a cup of Tea\"") }
+        // A function is not called for it.
+        documentation("cup.Spoon()", "Spoon")
+        repeat(20) { window.pass() }
+        assertFalse(window.shows("cup.Spoon = "))
+    }
+
     @Test
     fun picturesOfTheDebugger() {
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
@@ -257,10 +372,31 @@ class DebugUiTest {
             ide.debug(target)
             window.until { ide.isHeldAt("values") }
             assertEquals(DebugState.Paused, ide.debug!!.state)
-            window.clickText("tea")
+            window.clickText("point")
             window.key(Keys.Right)
-            window.until { window.shows("minutes") }
+            window.until { window.shows("x") }
             save(window, "debug-$name")
+            for (question in listOf("point.z", "many.size + point.y")) {
+                ide.debug!!.evaluate(question)
+                window.until { window.shows(question) }
+                repeat(10) { window.pass() }
+            }
+            // The upper one, which was asked last.
+            window.click(window.find { it.key == "Ask again at each stop" }.first())
+            code.document.setBreakpoint(line("values") - 1, "half > 0.25")
+            code.refresh()
+            window.pass()
+            save(window, "debug-evaluate-$name")
+            code.editBreakpoint(line("values") - 1)
+            save(window, "debug-condition-$name")
+            window.click("breakpointCancel")
+            window.click("Stop at every exception")
+            window.advance(400)
+            window.key("f9")
+            window.until { ide.isHeldAt("slow") }
+            window.key("f9")
+            window.until { ide.isHeldAt("thrown") }
+            save(window, "debug-exception-$name")
             ide.debug!!.leave()
             window.dispose()
             shells.started.forEach { it.process.destroyForcibly().waitFor() }

@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.Bookmark
+import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FileBookmark
 import dev.kpui.editor.model.CSharpCode
@@ -29,6 +30,9 @@ import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
+import dev.kpui.editor.model.debug.Breakpoint
+import dev.kpui.editor.model.debug.ExpressionProblem
+import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.parseLineColumn
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
@@ -351,7 +355,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private val closedBookmarks = HashMap<String, List<Bookmark>>()
 
     // As [closedBookmarks], where a debugged program stops.
-    private val closedBreakpoints = HashMap<String, List<Bookmark>>()
+    private val closedBreakpoints = HashMap<String, List<Breakpoint>>()
     private val status = StatusBar()
     private var indexStale = true
 
@@ -972,6 +976,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.takesBreakpoints = debugs
         editor.code.onDebug = if (debugs) { place -> debug(path, place) } else null
         editor.code.onBreakpoints = { breakpointsChanged() }
+        editor.code.onEditBreakpoint = if (debugs) { line -> askForCondition(path, line) } else null
         editor.code.valueOf = { name -> if (heldIn == path) debug?.valueOf(name) else null }
         showBound(path, editor)
         showHeld(path, editor)
@@ -1426,9 +1431,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         history.moved(from, to)
         recent.moved(from, to)
         pathsOf.clear()
-        for (closed in listOf(closedBookmarks, closedBreakpoints)) for (path in closed.keys.toList()) {
-            PathText.moved(path, from, to)?.let { now -> closed.remove(path)?.let { closed[now] = it } }
+        fun <T> follow(closed: HashMap<String, T>) {
+            for (path in closed.keys.toList()) PathText.moved(path, from, to)?.let { now -> closed.remove(path)?.let { closed[now] = it } }
         }
+        follow(closedBookmarks)
+        follow(closedBreakpoints)
         selected = selected?.let { PathText.moved(it, from, to) ?: it }
         tabsChanged++
         filesChanged { tree.moved(from, to) }
@@ -2053,6 +2060,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             namePrompt(this)
             deleteDialog(this)
             if (shells != null) runDialog(this)
+            if (links != null) breakpointDialog(this)
             settingsDialog(this)
             serverDialog(this)
         }
@@ -2635,8 +2643,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     action(StepOut, mnemonic = 'u')
                     action(RunToCursor, mnemonic = 't')
                     action(ShowHeldLine, mnemonic = 'w')
+                    action(EvaluateExpression, mnemonic = 'x')
                     separator()
                     action(EditAction(EditCommand.ToggleBreakpoint), mnemonic = 'k')
+                    action(EditAction(EditCommand.EditBreakpoint), mnemonic = 'h')
                     action(ClearBreakpoints, mnemonic = 'm')
                 }
                 if (started.size > 1) {
@@ -3128,7 +3138,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var stopOnce: Pair<String, Int>? = null
 
     /** The lines at which a debugged program stops, by file; those of files without an editor as they were last seen. */
-    fun breakpoints(): Map<String, List<Bookmark>> =
+    fun breakpoints(): Map<String, List<Breakpoint>> =
         (closedBreakpoints + editors.mapValues { (_, editor) -> editor.breakpoints() }).filterValues { it.isNotEmpty() }
 
     /** Starts [target] as [run] does, to be debugged: it stops at the breakpoints. */
@@ -3192,6 +3202,70 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         launch { tool.resume(linesToStopAt()) }
     }
 
+    // The breakpoint that the dialog asks about, and what is written there.
+    private var asked: Pair<String, Int>? by state(null)
+    private var askedCondition by state("")
+
+    private fun askForCondition(path: String, line: Int) {
+        askedCondition = editors[path]?.code?.document?.breakpointConditions?.get(line).orEmpty()
+        asked = path to line
+    }
+
+    private fun conditionProblem(): String? = askedCondition.ifBlank { null }?.let {
+        try {
+            Expressions.parse(it)
+            null
+        } catch (problem: ExpressionProblem) {
+            problem.message
+        }
+    }
+
+    // The caret goes back to where it was, which the dialog's end does by itself.
+    private fun setAsked(change: (Document, Int) -> Unit) {
+        val (path, line) = asked ?: return
+        asked = null
+        val code = editors[path]?.code ?: return
+        change(code.document, line)
+        code.refresh()
+        breakpointsChanged()
+    }
+
+    private fun setCondition() {
+        if (conditionProblem() == null) setAsked { document, line -> document.setBreakpoint(line, askedCondition) }
+    }
+
+    private fun breakpointDialog(box: Div) {
+        val at = asked
+        box.dialog(at != null, onClose = { asked = null }, title = "Breakpoint at line ${(at?.second ?: 0) + 1}") {
+            if (at == null) return@dialog
+            val palette = theme.palette
+            val problem = conditionProblem()
+            val isSet = editors[at.first]?.code?.document?.breakpoints?.contains(at.second) == true
+            id("breakpointDialog"); w(520.px); maxW(90.percent)
+            textField(askedCondition, "Stops every time", style = {
+                id("breakpointCondition"); includeComposition(); autoFocus(); wFull(); fontFamily("monospace"); label("Condition"); onSubmit { setCondition() }
+            }) { askedCondition = it }
+            text(problem ?: "Stops only where this is true, for example: items.size > 10 && name == \"Tea\"") {
+                textColor(if (problem == null) palette.textMuted else palette.danger); textSize(12.px)
+            }
+            div {
+                row(); gap(8.px); justifyEnd(); wrap()
+                if (isSet) button("Remove", ButtonVariant.Ghost) { id("breakpointRemove"); onClick { setAsked { document, line -> document.toggleBreakpoint(line) } } }
+                button("Cancel") { id("breakpointCancel"); onClick { asked = null } }
+                button("Done", ButtonVariant.Primary) { id("breakpointDone"); enabled(problem == null); onClick { setCondition() } }
+            }
+        }
+    }
+
+    /** Asks in the debugger's window what an expression is, first of all what is selected in the code. */
+    fun evaluateExpression() {
+        val tool = debug?.takeIf { it.isHeld } ?: return
+        val document = activeEditor?.code?.document
+        val selected = document?.primary?.takeIf { !it.isEmpty }?.let { document.rope.substring(it.start, it.end) }.orEmpty()
+        bottomTool = BottomTool.Debug
+        tool.evaluateNext(selected.takeIf { '\n' !in it }.orEmpty())
+    }
+
     /** Takes the breakpoints out of all files. */
     fun clearBreakpoints() {
         closedBreakpoints.clear()
@@ -3215,6 +3289,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<StepInto> { tool.step(DebugStep.Into) }
             onAction<StepOut> { tool.step(DebugStep.Out) }
             onAction<RunToCursor> { runToCursor() }
+            onAction<EvaluateExpression> { evaluateExpression() }
             onAction<ShowHeldLine> { showHeldLine() }
         }
     }
@@ -3225,16 +3300,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     // Where the program is to stop, as it names files: by their name and package.
-    private suspend fun linesToStopAt(): Map<DebugFile, Set<Int>> {
-        val out = HashMap<DebugFile, Set<Int>>()
-        suspend fun add(path: String, lines: (Rope) -> Collection<Int>) {
+    private suspend fun linesToStopAt(): Map<DebugFile, Map<Int, String>> {
+        val out = HashMap<DebugFile, Map<Int, String>>()
+        suspend fun add(path: String, lines: (Rope) -> Map<Int, String>) {
             val rope = textOf(path) ?: return
             val file = Breakpoints.fileOf(PathText.name(path), rope)
             pathsOf[file] = path
             out[file] = out[file].orEmpty() + lines(rope)
         }
-        for ((path, marks) in breakpoints()) add(path) { linesOf(marks, it) }
-        stopOnce?.let { (path, line) -> add(path) { listOf(line) } }
+        for ((path, all) in breakpoints()) add(path) { rope -> all.associate { linesOf(listOf(it.mark), rope).single() to it.condition } }
+        // Where one runs to it stops whatever a breakpoint there asks for.
+        stopOnce?.let { (path, line) -> add(path) { mapOf(line to "") } }
         return out
     }
 
