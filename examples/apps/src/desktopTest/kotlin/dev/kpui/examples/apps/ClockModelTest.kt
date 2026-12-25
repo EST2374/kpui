@@ -277,6 +277,30 @@ class ClockModelTest {
     }
 
     @Test
+    fun aSavedTimerLengthThatIsNoneIsNoLength() {
+        // What a restored backup or another version left under the key: each of these ended the clock when its
+        // timer page was drawn.
+        for (saved in listOf(",2", "0l", "2:", "-1", "1e9", "١٢٣", "1234567", " ", "😀")) {
+            settings["timer-digits"] = saved
+            val model = model()
+            assertEquals("", model.timerDigits, "\"$saved\"")
+            assertEquals(0L, model.timerLength)
+        }
+        settings["timer-digits"] = "130"
+        assertEquals(90_000L, model().timerLength)
+    }
+
+    @Test
+    fun digitsThatAreNoneCountAsNought() {
+        assertEquals(90_000L, digitsToMillis("130"))
+        assertEquals(0L, digitsToMillis(""))
+        assertEquals(2_000L, digitsToMillis(",2"))
+        assertEquals(20_000L, digitsToMillis("2:"))
+        assertEquals(digitsToMillis("234567"), digitsToMillis("1234567"), "of more than six the last count")
+        assertEquals(0L, digitsToMillis("x".repeat(5000)))
+    }
+
+    @Test
     fun showingAPageClosesWhatWasOpen() {
         // On the S24 the launcher's tap on the time found the editor left open from before.
         val model = model()
