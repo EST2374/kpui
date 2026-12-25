@@ -1094,6 +1094,32 @@ class WorkbenchTest {
     }
 
     @Test
+    fun bookmarksOfAClosedFileGoWithItsNameAndWithTheFile() {
+        val bench = bench(disk())
+        val window = openTree(bench, src)
+        val ide = bench.ide!!
+        for (name in listOf("Util.kt", "App.kt")) {
+            ide.open("$src/$name")
+            settle(window)
+            ide.activeEditor!!.code.edit(EditCommand.ToggleBookmark)
+        }
+        ide.close(ide.files.paths.indexOf("$src/Util.kt"))
+        assertEquals(listOf("$src/App.kt", "$src/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select(src)
+        ide.openRenameFile()
+        settle(window)
+        window.type("source")
+        window.key(Keys.Enter)
+        assertEquals(listOf("$kpui/source/App.kt", "$kpui/source/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select("$kpui/source")
+        ide.openDeleteFile()
+        settle(window)
+        ide.confirmDelete()
+        settle(window)
+        assertEquals(emptyList(), ide.bookmarks())
+    }
+
+    @Test
     fun deleteAsksAndClosesTheTabWithoutWritingTheFileAgain() {
         val fs = disk()
         val bench = bench(fs)

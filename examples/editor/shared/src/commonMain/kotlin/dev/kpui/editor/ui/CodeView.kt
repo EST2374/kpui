@@ -23,6 +23,7 @@ import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.LineChange
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
+import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.KotlinCode
 import dev.kpui.editor.model.KotlinTokenizer
 import dev.kpui.editor.model.CsMember
@@ -122,6 +123,8 @@ class CodeColors(
     val addedName: Color = rgb(0x22764A),
     /** The name of a new file that Git does not know. */
     val untrackedName: Color = rgb(0xA4502A),
+    /** The ribbon beside a marked line. */
+    val bookmark: Color = rgb(0x3B5A99),
 ) {
     /** The colour of the name of a file that differs from the last commit by [change]. */
     fun of(change: GitChange): Color = when (change) {
@@ -176,6 +179,7 @@ class CodeColors(
             fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
             added = rgb(0x4E8F64), changed = rgb(0x4B7DB5), removed = rgb(0x7D838C),
             changedName = rgb(0x7CB0E8), addedName = rgb(0x6CC894), untrackedName = rgb(0xE0946E),
+            bookmark = rgb(0xA3B4E8),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -532,7 +536,9 @@ class CodeView : View() {
      * of a base class, the entities of a DbContext. The IDE reads them; without it only this
      * file's are known.
      */
-    var projectClasses: suspend () -> List<CsClass> = { CSharpCode.classes(document.rope) }
+    var projectClasses: suspend () -> List<CsClass> = {
+        if (importLanguage == ImportLanguage.Java) JavaCode.classes(document.rope) else CSharpCode.classes(document.rope)
+    }
 
     /** The path of the file shown (its name where it has none), which says its language for imports and where a header is from it. */
     var filePath: String = ""
@@ -546,27 +552,41 @@ class CodeView : View() {
 
     /**
      * Whether a name typed that only one import brings gets it at once, as IntelliJ's "Add
-     * unambiguous imports on the fly" does: classes in Kotlin and C#, C#'s extension methods,
+     * unambiguous imports on the fly" does: classes in Kotlin, Java and C#, C#'s extension methods,
      * and the headers of C and C++.
      */
     var autoImport: Boolean = true
 
-    // A list to pick from over the code: Generate's menu (one row, [checks] null) or the
-    // members to generate with (a box each). [done] gets the row, or the rows ticked.
+    // What Generate asks: its menu over the code (one row, [checks] null), or in a dialog the
+    // members of [owner] to generate with (a box each). [done] gets the row, or the rows ticked,
+    // and [preview] the code that these make.
     private class Picker(
         val at: Spot,
         val title: String,
         val rows: List<String>,
         val checks: List<Boolean>?,
         val selected: Int,
+        val owner: String = "",
+        val preview: ((List<Int>) -> String?)? = null,
         val done: (List<Int>) -> Unit,
     ) {
-        fun select(index: Int) = Picker(at, title, rows, checks, index, done)
-        fun toggle(index: Int) = Picker(at, title, rows, checks?.mapIndexed { i, c -> if (i == index) !c else c }, selected, done)
-        fun all(on: Boolean) = Picker(at, title, rows, checks?.map { on }, selected, done)
+        val ticked: List<Int> get() = checks?.let { c -> c.indices.filter { c[it] } } ?: listOf(selected)
+
+        // Made once for what is ticked: it reads the whole file again.
+        val code: String? by lazy { preview?.invoke(ticked) }
+
+        fun select(index: Int) = with(selected = index)
+        fun toggle(index: Int) = with(checks = checks?.mapIndexed { i, c -> if (i == index) !c else c })
+        fun all(on: Boolean) = with(checks = checks?.map { on })
+        private fun with(checks: List<Boolean>? = this.checks, selected: Int = this.selected) =
+            Picker(at, title, rows, checks, selected, owner, preview, done)
     }
 
     private var picker: Picker? by state(null)
+
+    // Where the menu of the right mouse button is open, and where that button was pressed last.
+    private var menuAt: Point? by state(null)
+    private var rightPress: Point? = null
 
     // A live template being filled in: its stops left to visit, where the caret ends, and the
     // length of the text when the caret came to the current stop, so that what is typed in it
@@ -755,6 +775,7 @@ class CodeView : View() {
             EditCommand.NextChange -> goToChange(forward = true)
             EditCommand.PreviousChange -> goToChange(forward = false)
             EditCommand.RollbackLines -> rollbackLines()
+            EditCommand.ToggleBookmark -> doc.toggleBookmark(doc.rope.lineOf(doc.primary.head))
         }
         refresh(reveal = true)
     }
@@ -960,6 +981,7 @@ class CodeView : View() {
         val semantic = semanticTokens
         val overlaid = Tokens()
         val changed = lineChanges()
+        val bookmarks = doc.bookmarks
         val open = conflicts()
         val here = conflictAtCaret()
         val runs = onRun
@@ -999,13 +1021,28 @@ class CodeView : View() {
                 )
                 // The caret's line stays in its side's colour: whose it is matters more there.
                 val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
-                if (fight != null) bg(conflictColor(fight, line, fight === here, colors))
-                else if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
-                if (authorsWidth > 0f) authorOf(this, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
+                val behind = when {
+                    fight != null -> conflictColor(fight, line, fight === here, colors)
+                    hasFocus && marks.carets.isNotEmpty() -> colors.currentLine
+                    else -> null
+                }
+                if (behind != null) {
+                    // A short row ends at the list's width, which is too soon once it is scrolled.
+                    val colour = Pinned()
+                    colour.absolute(); colour.inset(0.px); colour.bg(behind)
+                    add(colour)
+                }
+                // The gutter lies over the code that scrolls under it, so it comes after it and is opaque.
+                val gutter = Pinned()
+                gutter.id("gutter")
+                gutter.absolute(); gutter.left(0.px); gutter.top(0.px); gutter.bottom(0.px); gutter.w(gutterWidth.px)
+                gutter.row(); gutter.itemsCenter()
+                gutter.bg(if (behind == null) theme.palette.window else theme.palette.window.mix(behind.withAlpha(1f), behind.alpha / 255f))
+                if (authorsWidth > 0f) authorOf(gutter, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 val place = if (runs == null) null else runPlaceAt(line, lines)
-                if (place != null) runMarker(this, place, numbers, colors) else text("${line + 1}") {
+                if (place != null) runMarker(gutter, place, numbers, colors) else gutter.text("${line + 1}") {
                     w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
@@ -1016,14 +1053,19 @@ class CodeView : View() {
                     )
                     if (worst == Severity.Error.ordinal) semibold()
                 }
+                // What a fold hides is marked at its row, as a change is.
+                if (bookmarks.isNotEmpty()) {
+                    val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
+                    if (bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
+                }
                 // The arrow that folds the block opening on the line, or opens the row's folds.
                 val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
-                val marker = foldMarker(this, line, foldable, segments != null, colors)
+                val marker = foldMarker(gutter, line, foldable, segments != null, colors)
                 if (changed.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
                     changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
                 }
-                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
+                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px); ml(gutterWidth.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
                 if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
                 if (segments == null) {
@@ -1043,6 +1085,7 @@ class CodeView : View() {
                         }
                     }
                 }
+                add(gutter)
             }
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
@@ -1051,9 +1094,12 @@ class CodeView : View() {
             popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
             }.at(proposals?.at)
-            popover(picking != null, onClose = { picker = null }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
-                if (picking != null) pickerBox(this, picking)
-            }.at(picking?.at)
+            val menu = picking?.takeIf { it.checks == null }
+            popover(menu != null, onClose = { picker = null }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
+                if (menu != null) pickerBox(this, menu)
+            }.at(menu?.at)
+            membersDialog(this, picking?.takeIf { it.checks != null }, colors)
+            codeMenu(this)
             popover(parameters != null, onClose = { closeParameterInfo() }, placement = Placement.AboveStart, takesFocus = false, gap = 2f) {
                 if (parameters != null) parameterBox(this, parameters, colors)
             }.at(parameters?.at)
@@ -1070,6 +1116,16 @@ class CodeView : View() {
         }
         return box
     }
+
+    // What stays where it is while the code scrolls sideways, as in IntelliJ: the numbers, arrows and strips
+    // beside a line, and the colour behind it. It is painted by as much further right as the list is
+    // scrolled, which is read here because scrolling paints the rows again without building them.
+    private inner class Pinned : Div() {
+        override fun paint(origin: Point, cx: Window) = super.paint(Point(origin.x + cx.snap(scroll.scrollX), origin.y), cx)
+    }
+
+    // Whether the pointer is on the gutter, which the code scrolls under.
+    private fun inGutter(event: MouseEvent): Boolean = event.position.x - event.bounds.x < gutterWidth
 
     // The handles of a finger's selection, or of its caret, and the toolbar over them. They
     // hang from the caret as it is painted, so they follow the text when it scrolls.
@@ -1623,7 +1679,7 @@ class CodeView : View() {
     private fun importProposals(prefix: String, start: Int, have: Set<String>): List<CompletionItem> {
         val lang = importLanguage ?: return emptyList()
         if (prefix.isEmpty() || start > 0 && document.rope[start - 1] == '.') return emptyList()
-        // Classes in Kotlin and C#, from their capital on, so that `co` still lists the file's
+        // Classes in Kotlin, Java and C#, from their capital on, so that `co` still lists the file's
         // names alone; in C and C++ functions too, from three letters on.
         val c = lang == ImportLanguage.C || lang == ImportLanguage.Cpp
         if (if (c) prefix.length < 3 else !prefix[0].isUpperCase()) return emptyList()
@@ -1696,7 +1752,7 @@ class CodeView : View() {
 
     /**
      * Imports, as one step for undo, the names typed lately that only one import brings, but
-     * not the one the caret is still on: classes in Kotlin and C#, C#'s extension methods,
+     * not the one the caret is still on: classes in Kotlin, Java and C#, C#'s extension methods,
      * and the headers of C and C++. Returns what it imported.
      */
     fun addUnambiguousImports(known: ProjectImports = knownImports ?: ProjectImports.None, anyName: Boolean = false): List<String> {
@@ -1722,7 +1778,7 @@ class CodeView : View() {
     // Which names are imported without asking: not Kotlin's functions, which a member of the
     // same name may mean (a view's `launch`).
     private fun autoImports(language: ImportLanguage, name: String): Boolean = when (language) {
-        ImportLanguage.Kotlin -> name.first().isUpperCase()
+        ImportLanguage.Kotlin, ImportLanguage.Java -> name.first().isUpperCase()
         ImportLanguage.CSharp -> name.first().isUpperCase() || name.startsWith(".") || name.startsWith("[")
         ImportLanguage.C, ImportLanguage.Cpp -> true
     }
@@ -2124,15 +2180,20 @@ class CodeView : View() {
     fun confirmPicker() {
         val p = picker ?: return
         picker = null
-        p.done(if (p.checks == null) listOf(p.selected) else p.checks.indices.filter { p.checks[it] })
+        p.done(p.ticked)
     }
+
+    /** The code that Generate's dialog would make of what is ticked now, as it shows it; `null` while it is closed. */
+    val generatePreview: String? get() = picker?.code
 
     /**
      * Opens Generate's menu for the class at the caret, as Alt+Insert does in IntelliJ, Rider
-     * and CLion. C#: a constructor from fields and properties, the protected one EF Core
-     * needs, Equals and GetHashCode, ToString, and in a DbContext its DbSet properties.
-     * Kotlin: a secondary constructor, equals and hashCode, toString. C++: a constructor,
-     * getters and setters, the equality operators and `operator<<`. Elsewhere a note says so.
+     * and CLion; a dialog then asks which fields and properties it is made from. C#: a
+     * constructor, the protected one EF Core needs, properties for fields, Equals and
+     * GetHashCode, ToString, and in a DbContext its DbSet properties. Kotlin: a secondary
+     * constructor, equals and hashCode, toString. Java: the same, getters and setters. C++: a
+     * constructor, getters and setters, the equality operators and `operator<<`. Elsewhere a
+     * note says so.
      */
     fun showGenerate() {
         if (readOnly) return
@@ -2140,8 +2201,8 @@ class CodeView : View() {
         hideHover()
         closeCompletion()
         val language = importLanguage
-        if (language == null || language == ImportLanguage.C) {
-            note("Generate knows classes of C#, Kotlin and C++", caret)
+        if (language == null || !generates()) {
+            note("Generate knows classes of Java, C#, Kotlin and C++", caret)
             return
         }
         val cls = classAt(document.rope, caret)
@@ -2153,15 +2214,20 @@ class CodeView : View() {
         val items = ArrayList<Pair<String, () -> Unit>>()
         val all = cls.members.map { !it.isStatic }
         fun offer(title: String, ticked: List<Boolean> = all, make: (CsClass, Rope, Int, List<CsMember>) -> Generated) {
-            items += title to { chooseMembers(title, cls, ticked) { names -> generate { c, rope, at -> make(c, rope, at, membersNamed(c, names)) } } }
+            items += title to { chooseMembers(title, cls, ticked, make = make) }
         }
         when (language) {
             // A static class has no objects: nothing to construct, compare or print.
             ImportLanguage.CSharp -> if (!cls.isStatic) {
-                items += "Constructor" to { chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { names -> generateConstructor(names) } }
+                items += "Constructor" to { chooseConstructor(cls) }
                 // EF Core makes classes, and a struct cannot have a protected constructor.
                 if (cls.constructors.none { it.isEmpty() } && !cls.isStruct) {
                     items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, unit, at) } }
+                }
+                val bare = cls.members.filter { Generate.propertyName(it, cls) != null }
+                if (bare.isNotEmpty()) {
+                    items += "Properties" to { chooseMembers("Properties", cls, bare.map { true }, bare) { c, rope, at, m -> Generate.properties(rope, c, m, false, unit, at) } }
+                    items += "Read-only properties" to { chooseMembers("Read-only properties", cls, bare.map { true }, bare) { c, rope, at, m -> Generate.properties(rope, c, m, true, unit, at) } }
                 }
                 offer("Equals and GetHashCode") { c, rope, at, m -> Generate.equality(rope, c, m, unit, at) }
                 offer("ToString") { c, rope, at, m -> Generate.toStringOf(rope, c, m, unit, at) }
@@ -2177,6 +2243,27 @@ class CodeView : View() {
                     // An enum's equals and hashCode are final, and an object is equal to itself alone.
                     if (!cls.isEnum && !cls.isObject) offer("equals() and hashCode()") { c, rope, at, m -> Generate.kotlinEquality(rope, c, m, unit, at) }
                     offer("toString()") { c, rope, at, m -> Generate.kotlinToString(rope, c, m, unit, at) }
+                }
+            }
+            ImportLanguage.Java -> {
+                // An enum without a `;` after its entries has no place for a member.
+                val open = !cls.isEnum || cls.lastFieldEnd >= 0
+                val own = cls.members.filter { !it.isStatic }
+                if (open && !cls.isData) {
+                    items += "Constructor" to { chooseConstructor(cls) }
+                    val get = cls.members.filter { Generate.javaGetterName(it) !in cls.methods }
+                    val set = cls.members.filter { it.mutable && Generate.javaSetterName(it) !in cls.methods }
+                    fun accessors(title: String, of: List<CsMember>, getters: Boolean, setters: Boolean) {
+                        if (of.isEmpty()) return
+                        items += title to { chooseMembers(title, cls, of.map { !it.isStatic }, of) { c, rope, at, m -> Generate.javaAccessors(rope, c, m, getters, setters, unit, at) } }
+                    }
+                    accessors("Getter", get, getters = true, setters = false)
+                    accessors("Setter", set, getters = false, setters = true)
+                    accessors("Getter and Setter", cls.members.filter { it in get || it in set }.takeIf { set.isNotEmpty() && get.isNotEmpty() }.orEmpty(), getters = true, setters = true)
+                }
+                if (!cls.isEnum && "equals" !in cls.methods) items += "equals() and hashCode()" to { chooseJavaEquality(cls, own) }
+                if (open && "toString" !in cls.methods) {
+                    items += "toString()" to { chooseMembers("toString()", cls, own.map { true }, own) { c, rope, at, m -> Generate.javaToString(rope, c, m, unit, at) } }
                 }
             }
             else -> {
@@ -2199,49 +2286,73 @@ class CodeView : View() {
     private fun classAt(rope: Rope, offset: Int): CsClass? = when (importLanguage) {
         ImportLanguage.CSharp -> CSharpCode.classAt(rope, offset)
         ImportLanguage.Kotlin -> KotlinCode.classAt(rope, offset)
+        ImportLanguage.Java -> JavaCode.classAt(rope, offset)
         ImportLanguage.Cpp -> CppCode.classAt(rope, offset)
         else -> null
     }
 
-    // Opens the list of [cls]'s members, [ticked] as given, for [title]; [then] gets the names ticked.
-    private fun chooseMembers(title: String, cls: CsClass, ticked: List<Boolean>, then: (List<String>) -> Unit) {
-        if (cls.members.isEmpty()) {
-            then(emptyList())
+    // Asks which of [members] of [cls], [ticked] as given, [title] is made from, and makes it.
+    private fun chooseMembers(
+        title: String, cls: CsClass, ticked: List<Boolean>, members: List<CsMember> = cls.members,
+        make: (CsClass, Rope, Int, List<CsMember>) -> Generated,
+    ) {
+        if (members.isEmpty()) {
+            generate { c, rope, at -> make(c, rope, at, emptyList()) }
             return
         }
-        val rows = cls.members.map { if (it.type.isEmpty()) it.name else "${it.name}: ${it.type}" }
-        picker = Picker(spotAt(document.primary.head), title, rows, ticked, 0) { picked -> then(picked.map { cls.members[it].name }) }
+        // By name: the class is read again when it is made.
+        fun chosen(picked: List<Int>): (CsClass, Rope, Int) -> Generated =
+            { c, rope, at -> make(c, rope, at, picked.mapNotNull { i -> c.members.firstOrNull { it.name == members[i].name } }) }
+        val rows = members.map { if (it.type.isEmpty()) it.name else "${it.name}: ${it.type}" }
+        picker = Picker(spotAt(document.primary.head), title, rows, ticked, 0, cls.name, { made(chosen(it))?.text }) { generate(chosen(it)) }
     }
 
-    private fun membersNamed(cls: CsClass, names: List<String>) = names.mapNotNull { name -> cls.members.firstOrNull { it.name == name } }
-
-    // A constructor from the members named [names], handing on the base class's parameters:
-    // those of its longest constructor, wherever in the project it is.
-    private fun generateConstructor(names: List<String>) {
-        val baseName = CSharpCode.classAt(document.rope, document.primary.head)?.baseClass
+    // A constructor of C# and Java also hands on the base class's parameters: those of its
+    // longest constructor, wherever in the project it is.
+    private fun chooseConstructor(cls: CsClass) {
         launch {
-            val base = if (baseName == null) emptyList() else try {
-                projectClasses().firstOrNull { it.name == baseName }?.constructors?.maxByOrNull { it.size } ?: emptyList()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                emptyList()
+            val base = if (cls.baseClass == null) emptyList() else {
+                classesOfProject().firstOrNull { it.name == cls.baseClass }?.constructors?.maxByOrNull { it.size } ?: emptyList()
             }
-            generate { c, rope, at -> Generate.constructor(rope, c, membersNamed(c, names), base, document.indentUnit, at) }
+            if (importLanguage == ImportLanguage.Java) {
+                // A `final` field with a value has it for good.
+                val settable = cls.members.filter { !it.isStatic && (it.mutable || !it.hasInitializer) }
+                chooseMembers("Constructor", cls, settable.map { !it.hasInitializer }, settable) { c, rope, at, m ->
+                    Generate.javaConstructor(rope, c, m, base, document.indentUnit, at)
+                }
+                return@launch
+            }
+            chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { c, rope, at, m -> Generate.constructor(rope, c, m, base, document.indentUnit, at) }
         }
+    }
+
+    // equals and hashCode of Java, which ask the superclass as well where one of the project
+    // above [cls] has an equals: what that compares belongs to the object too.
+    private fun chooseJavaEquality(cls: CsClass, members: List<CsMember>) {
+        launch {
+            val classes = if (cls.baseClass == null) emptyList() else classesOfProject()
+            val above = generateSequence(classes.firstOrNull { it.name == cls.baseClass }) { c -> classes.firstOrNull { it.name == c.baseClass } }.take(8)
+            val callSuper = above.any { "equals" in it.methods }
+            chooseMembers("equals() and hashCode()", cls, members.map { true }, members) { c, rope, at, m ->
+                Generate.javaEquality(rope, c, m, callSuper, document.indentUnit, at)
+            }
+        }
+    }
+
+    // [projectClasses], or none where they cannot be read.
+    private suspend fun classesOfProject(): List<CsClass> = try {
+        projectClasses()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        emptyList()
     }
 
     // The DbSet properties of a DbContext: every class of the project but those it has a set
     // of already, the ones with an `Id` ticked.
     private fun chooseEntities(cls: CsClass) {
         launch {
-            val classes = try {
-                projectClasses()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                emptyList()
-            }
+            val classes = classesOfProject()
             val existing = cls.members.map { it.type }.toSet()
             // What a DbSet can be of: a class of its own, not static, not generic, not a struct.
             val entities = classes.filter {
@@ -2252,6 +2363,8 @@ class CodeView : View() {
                 note("No classes for a DbSet", document.primary.head)
                 return@launch
             }
+            fun sets(picked: List<Int>): (CsClass, Rope, Int) -> Generated =
+                { c, rope, at -> Generate.dbSets(rope, c, picked.map { entities[it].name }, document.indentUnit, at) }
             picker = Picker(
                 spotAt(document.primary.head), "DbSet properties", entities.map { it.name },
                 // Ticked: the classes with a key of their own, or one from a base class that
@@ -2260,27 +2373,31 @@ class CodeView : View() {
                     e.members.any { it.name == "Id" } ||
                         entities.none { it.name == e.baseClass } && generateSequence(e) { c -> classes.firstOrNull { it.name == c.baseClass && it !== c } }
                             .take(8).any { c -> c.members.any { it.name == "Id" } }
-                }, 0,
-            ) { picked -> generate { c, rope, at -> Generate.dbSets(rope, c, picked.map { entities[it].name }, document.indentUnit, at) } }
+                }, 0, cls.name, { made(sets(it))?.text },
+            ) { generate(sets(it)) }
         }
     }
 
-    // Makes what [make] generates for the class at the caret, as the text is now, as one step.
+    // What [make] generates for the class at the caret, as the text is now.
+    private fun made(make: (CsClass, Rope, Int) -> Generated): Generated? {
+        val caret = document.primary.head
+        return make(classAt(document.rope, caret) ?: return null, document.rope, caret)
+    }
+
+    // Puts what [make] generates into the text, as one step.
     private fun generate(make: (CsClass, Rope, Int) -> Generated) {
         val doc = document
-        val caret = doc.primary.head
-        val cls = classAt(doc.rope, caret) ?: return
-        val made = make(cls, doc.rope, caret)
+        val made = made(make) ?: return
         doc.replaceRanges(listOf(made.start until made.end), listOf(made.text))
         doc.setCaret(made.start + made.caret)
         refresh(reveal = true)
-        // What the code uses gets its imports: HashCode in C#, std::ostream in C++.
+        // What the code uses gets its imports: HashCode in C#, Objects in Java, std::ostream in C++.
         typedFrom = doc.rope.lineOf(made.start)
         typedTo = doc.rope.lineOf(minOf(doc.rope.length, made.start + made.text.length))
         if (autoImport) launch { addUnambiguousImports(importsOfProject(), anyName = true) }
     }
 
-    // The list over the code: the menu's rows, or the members with a box each.
+    // Generate's menu over the code.
     private fun pickerBox(box: Div, p: Picker) {
         val palette = theme.palette
         box.apply {
@@ -2293,39 +2410,172 @@ class CodeView : View() {
             for ((i, row) in p.rows.withIndex()) {
                 div {
                     id("pick-$i")
-                    row(); itemsCenter(); gap(8.px); h(24.px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
+                    row(); itemsCenter(); gap(8.px); h((if (windowSizeClass() == SizeClass.Compact) 40f else 24f).px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
                     role(Role.MenuItem); label(row)
                     if (i == p.selected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
-                    val checks = p.checks
-                    if (checks != null) {
-                        div {
-                            w(12.px); h(12.px); rounded(3.px); border(1.px); shrink0()
-                            if (checks[i]) {
-                                bg(palette.accent); borderColor(palette.accent)
-                            } else {
-                                borderColor(palette.textMuted)
-                            }
-                        }
-                    }
-                    text(row) { textColor(palette.text); maxLines(1); shrink0(); if (checks != null) fontFamily(MONOSPACE) }
+                    text(row) { textColor(palette.text); maxLines(1); shrink0() }
                     onClick { pickRow(i) }
-                }
-            }
-            if (p.checks != null) {
-                div {
-                    row(); gap(8.px); px(6.px); pt(6.px); pb(2.px); itemsCenter()
-                    text("Space ticks, Enter makes it") { textColor(palette.textMuted); textSize(11.px) }
-                    spacer()
-                    div {
-                        id("pick-ok"); px(10.px); py(3.px); rounded(4.px); bg(palette.accent); cursorPointer(); keepFocus()
-                        role(Role.Button); label("OK")
-                        text("OK") { textColor(palette.onAccent) }
-                        onClick { confirmPicker() }
-                    }
                 }
             }
         }
     }
+
+    // The dialog that asks for the members to generate with, a box each, over the code they make.
+    private fun membersDialog(box: Div, p: Picker?, colors: CodeColors) {
+        box.dialog(p != null, onClose = { picker = null }, title = p?.title, style = {
+            val size = windowSize()
+            id("generateMembers")
+            w(min(DIALOG_WIDTH, size.width - 32f).px); maxW(DIALOG_WIDTH.px); maxH((size.height - 32f).px)
+            fontFamily("sans-serif"); textSize(theme.metrics.fontSize)
+        }) {
+            val checks = p?.checks ?: return@dialog
+            val palette = theme.palette
+            val phone = windowSizeClass() == SizeClass.Compact
+            // Enter makes it wherever the focus is among the rows; on a button it presses that.
+            div {
+                id("generateRows")
+                col(); minH(72.px); maxH(DIALOG_ROWS_HEIGHT.px); shrink(1f); overflowYScroll(); p(4.px)
+                border(1.px); borderColor(palette.border); rounded(6.px)
+                role(Role.List); label("Fields and properties of ${p.owner}")
+                onKeyDown { event ->
+                    val m = event.modifiers
+                    when {
+                        event.key == Keys.Up -> event.window.focusPrevious()
+                        event.key == Keys.Down -> event.window.focusNext()
+                        event.key == "a" && m.primary && !m.shift && !m.alt -> picker = picker?.let { now -> now.all(now.checks.orEmpty().any { !it }) }
+                        event.key == Keys.Enter -> confirmPicker()
+                        else -> event.propagate()
+                    }
+                }
+                text(p.owner) { px(6.px); py(4.px); textSize(12.px); medium(); textColor(palette.textMuted) }
+                for ((i, row) in p.rows.withIndex()) {
+                    div {
+                        id("pick-$i")
+                        row(); itemsCenter(); gap(8.px); h((if (phone) 44f else 26f).px); shrink0(); px(6.px); rounded(4.px); cursorPointer()
+                        role(Role.Checkbox); label(row); checked(checks[i])
+                        if (i == p.selected) autoFocus() else focusable()
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.selection) }
+                        div {
+                            row(); center(); size(16.px); shrink0(); rounded(4.px); border(1.px)
+                            borderColor(if (checks[i]) palette.accent else palette.borderStrong)
+                            if (checks[i]) {
+                                bg(palette.accent)
+                                icon(Icons.Check) { size(12.px); stroke(3f); color(palette.onAccent) }
+                            }
+                        }
+                        text(row) { fontFamily(MONOSPACE); textSize(13.px); maxLines(1); ellipsis(); minW(0.px) }
+                        onClick { pickRow(i) }
+                    }
+                }
+            }
+            val made = p.code?.trim('\n', '\r')
+            if (made != null) div {
+                id("generatePreview")
+                col(); minH(0.px); maxH(DIALOG_PREVIEW_HEIGHT.px); shrink(1f); overflowYScroll(); overflowXScroll(); p(8.px)
+                bg(palette.window); rounded(6.px); fontFamily(MONOSPACE); textSize(12.px); textColor(colors.text)
+                label("The code it makes")
+                val rope = Rope.of(made.replace("\r\n", "\n").trimIndent())
+                val lines = Highlighter(rope, tokenizer)
+                val tokens = Tokens()
+                val pieces = StringBuilder()
+                for (line in 0 until rope.lineCount) div {
+                    row(); shrink0(); h(18.px)
+                    addPieces(this, lines.tokens(line, tokens), tokens, colors, tabSize, pieces)
+                }
+            }
+            div {
+                row(); itemsCenter(); gap(8.px); wrap()
+                val every = checks.all { it }
+                button(if (every) "Select none" else "Select all", ButtonVariant.Ghost) { id("pick-all"); onClick { picker = picker?.all(!every) } }
+                spacer()
+                button("Cancel") { id("pick-cancel"); onClick { picker = null } }
+                button("OK", ButtonVariant.Primary) { id("pick-ok"); onClick { confirmPicker() } }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The menu of the right mouse button
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the menu that the right mouse button opens in the code is open. */
+    val codeMenuOpen: Boolean get() = menuAt != null
+
+    // As in IntelliJ the caret goes to the press, unless that is in the selection, which the menu then means.
+    private fun openCodeMenu(event: MouseEvent) {
+        remember(event)
+        endTouchToolbar()
+        hideHover()
+        closeCompletion()
+        picker = null
+        if (document.isComposing) event.window.endComposition()
+        // The right button moves no focus, and the menu gives it back to the code.
+        focus.focus()
+        if (event.position == rightPress) {
+            val offset = offsetAt(event)
+            if (document.selections.none { !it.isEmpty && offset in it.start..it.end }) document.setCaret(offset)
+            menuAt = event.position
+        } else {
+            // Shift+F10, where the program has no other use for it: at the caret.
+            menuAt = caretRect(document.primary.head, event.bounds)?.let { Point(it.x, it.y + it.height) } ?: event.position
+        }
+        rightPress = null
+        refresh()
+    }
+
+    private fun codeMenu(box: Div) {
+        val at = menuAt
+        box.contextMenu(at, onClose = { menuAt = null }, style = {
+            id("codeMenu"); minW(260.px); fontFamily("sans-serif"); textSize(theme.metrics.fontSize)
+        }) {
+            if (at == null) return@contextMenu
+            val selected = document.selections.any { !it.isEmpty }
+            val named = language != null || declared != null
+            fun MenuScope.command(action: Action, label: String = action.label, enabled: Boolean = true, mnemonic: Char? = null, run: () -> Unit) =
+                item(label, keysOf(action).ifEmpty { null }, enabled, mnemonic = mnemonic, onSelect = run)
+            fun MenuScope.edits(command: EditCommand, label: String = EditAction(command).label, mnemonic: Char? = null) =
+                command(EditAction(command), label, mnemonic = mnemonic) { edit(command) }
+            if (!readOnly) {
+                edits(EditCommand.ShowActions, mnemonic = 'a')
+                separator()
+                item("Cut", CUT_KEYS, selected, mnemonic = 't') {
+                    lastWindow?.clipboardText = document.cut()
+                    refresh(reveal = true)
+                }
+            }
+            item("Copy", COPY_KEYS, selected, mnemonic = 'c') { lastWindow?.clipboardText = document.copy() }
+            if (!readOnly) item("Paste", PASTE_KEYS, !lastWindow?.clipboardText.isNullOrEmpty(), mnemonic = 'p') {
+                lastWindow?.clipboardText?.let { document.paste(it) }
+                scheduleAutoImport()
+                refresh(reveal = true)
+            }
+            if (named) {
+                separator()
+                item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
+                command(FindUsages, mnemonic = 'u') { findUsages() }
+                if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
+            }
+            if (!readOnly) {
+                separator()
+                if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
+                edits(EditCommand.Reformat, mnemonic = 'f')
+                if (tokenizer.lineComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
+            }
+            separator()
+            val marked = document.rope.lineOf(document.primary.head) in document.bookmarks
+            edits(EditCommand.ToggleBookmark, if (marked) "Remove bookmark" else "Add bookmark", mnemonic = 'b')
+            val run = onRun
+            val place = if (run == null) null else runPlaceAtCaret()
+            if (run != null && place != null) {
+                separator()
+                command(RunAtCaret, "Run ${place.name}") { run(place) }
+            }
+        }
+    }
+
+    // Whether Generate knows the file's language.
+    private fun generates(): Boolean = importLanguage.let { it != null && it != ImportLanguage.C }
 
     /**
      * Writes out the live template whose abbreviation is the word before the caret, as Tab
@@ -2708,24 +2958,24 @@ class CodeView : View() {
     // The fold whose placeholder is under the pointer, or null.
     private fun placeholderUnder(event: MouseEvent): Fold? {
         val doc = document
-        if (doc.folds.isEmpty()) return null
+        if (doc.folds.isEmpty() || inGutter(event)) return null
         val row = ((event.position.y - event.bounds.y + scroll.scrollY) / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
         val layout = event.window.text.layout(doc.rowText(row), codeStyle())
-        if (x < 0f || x > layout.width) return null
+        if (x > layout.width) return null
         val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
         return doc.foldAtRowColumn(row, column)
     }
 
     // The offset of the character under the pointer, or null where there is none (past a line's end).
     private fun offsetUnderPointer(event: MouseEvent): Int? {
+        if (inGutter(event)) return null
         val doc = document
         val y = event.position.y - event.bounds.y + scroll.scrollY
         val row = (y / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
-        if (x < 0f) return null
         val layout = event.window.text.layout(doc.rowText(row), codeStyle())
         if (x > layout.width) return null
         // The character the pointer is on, not the gap nearest to it.
@@ -2751,7 +3001,7 @@ class CodeView : View() {
     private fun rectOf(spot: Spot, bounds: Rect): Rect? {
         val y = bounds.y + spot.row * lineHeight - scroll.scrollY
         if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
-        val x = (bounds.x + spot.x - scroll.scrollX).coerceIn(bounds.x, bounds.x + bounds.width)
+        val x = (bounds.x + spot.x - scroll.scrollX).coerceIn(bounds.x + min(gutterWidth, bounds.width), bounds.x + bounds.width)
         return Rect(x, y, 0f, lineHeight)
     }
 
@@ -2759,7 +3009,7 @@ class CodeView : View() {
 
     // The popups that are open, by where they hang.
     private fun openSpots(): List<Spot> =
-        listOfNotNull(hoverCard?.at, completion?.at, renaming?.at, actions?.at, picker?.at, parameterInfo?.at, changeCard?.at)
+        listOfNotNull(hoverCard?.at, completion?.at, renaming?.at, actions?.at, picker?.takeIf { it.checks == null }?.at, parameterInfo?.at, changeCard?.at)
 
     // The list's own handlers: it takes focus, keys, typed text, the input method and the mouse.
     private fun codeArea(list: Div) {
@@ -2792,6 +3042,7 @@ class CodeView : View() {
                 Rect(gutterWidth + primaryCaretX - scroll.scrollX, row * lineHeight - scroll.scrollY, 2f, lineHeight)
             }
             onMouseDown { event -> onPress(event) }
+            onContextMenu { event -> openCodeMenu(event) }
             onMouseMove { event ->
                 if (event.isDragging && event.pointer == PointerKind.Touch && wordStart >= 0) {
                     extendByWords(event)
@@ -2829,6 +3080,7 @@ class CodeView : View() {
             return
         }
         if (event.button != MouseButton.Left) {
+            if (event.button == MouseButton.Right) rightPress = event.position
             event.propagate()
             return
         }
@@ -3121,7 +3373,8 @@ class CodeView : View() {
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
         hideHover()
-        // Generate's menu and list take every key while open; typing does not reach the code.
+        // Generate's menu takes every key while open; typing does not reach the code. The keys of
+        // its dialog come here only until that has the focus.
         val picking = picker
         if (picking != null) {
             val n = picking.rows.size
@@ -3464,6 +3717,9 @@ class CodeView : View() {
         val y = event.position.y - event.bounds.y + scroll.scrollY
         val row = (y / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
+        // A press on a line's number means its start, not the text that is scrolled under the number.
+        // A drag that came from the code goes on under it, and the code scrolls back for it.
+        if (!dragging && wordStart < 0 && inGutter(event)) return doc.offsetAtRowColumn(row, 0)
         val column = event.window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, x), 0f)
         return doc.offsetAtRowColumn(row, column)
     }
@@ -3604,6 +3860,16 @@ class CodeView : View() {
             arrow.absolute(); arrow.inset(0.px)
             add(arrow)
         }
+    }
+
+    // The ribbon left of a marked line's number, where the run arrows leave room.
+    private fun bookmarkRibbon(row: Div, x: Float, colors: CodeColors) {
+        val ribbon = Canvas {
+            path(Path().moveTo(0f, 0f).lineTo(width, 0f).lineTo(width, height).lineTo(width / 2f, height - 3f).lineTo(0f, height).close(), fill = colors.bookmark)
+        }
+        ribbon.absolute(); ribbon.left((x + 2f).px); ribbon.top(((lineHeight - RIBBON_HEIGHT) / 2f).px)
+        ribbon.w(RIBBON_WIDTH.px); ribbon.h(RIBBON_HEIGHT.px)
+        row.add(ribbon)
     }
 
     // The gutter's column of arrows: down where a block can fold, right where a row has folds.
@@ -3786,12 +4052,26 @@ class CodeView : View() {
 
     private companion object {
         const val MONOSPACE = "monospace"
+
+        // Generate's dialog, and how much its two lists grow before they scroll.
+        const val DIALOG_WIDTH = 560f
+        const val DIALOG_ROWS_HEIGHT = 260f
+        const val DIALOG_PREVIEW_HEIGHT = 180f
+
+        // Keys that the code handles itself, without an action the keymap could name.
+        val CUT_KEYS = KeySequence.parse("primary-x").label()
+        val COPY_KEYS = KeySequence.parse("primary-c").label()
+        val PASTE_KEYS = KeySequence.parse("primary-v").label()
+        val DECLARATION_KEYS = KeySequence.parse("primary-b").label()
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
         // Between a line's number and the column of fold arrows, and that column's width.
         const val NUMBER_GAP = 4f
         const val FOLD_WIDTH = 14f
+
+        const val RIBBON_WIDTH = 7f
+        const val RIBBON_HEIGHT = 11f
 
         // The authors of the lines are smaller than the text, and long names cut off.
         const val AUTHOR_SIZE = 0.85f

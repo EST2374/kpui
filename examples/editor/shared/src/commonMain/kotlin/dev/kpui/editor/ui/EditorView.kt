@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.Bookmark
 import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.FileMark
@@ -10,7 +11,9 @@ import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.bookmarkAt
 import dev.kpui.editor.model.lineEdits
+import dev.kpui.editor.model.linesOf
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
@@ -183,6 +186,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
     private var historyOnOpen: String? = null
+    private var bookmarksOnOpen: List<Bookmark>? = null
+    private var bookmarkOnOpen: Bookmark? = null
 
     private fun show(name: String, rope: Rope, from: String?) {
         code.tokenizer = Tokenizer.forFile(name)
@@ -199,8 +204,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         connect(from)
         historyOnOpen?.let { code.document.restoreHistory(it) }
         historyOnOpen = null
+        bookmarksOnOpen?.let { code.document.setBookmarks(it) }
+        bookmarksOnOpen = null
         revealOnOpen?.let { reveal(it) }
         revealOnOpen = null
+        bookmarkOnOpen?.let { revealBookmark(it) }
+        bookmarkOnOpen = null
         if (offsetOnOpen >= 0) revealOffset(offsetOnOpen, lengthOnOpen)
         offsetOnOpen = -1
     }
@@ -281,6 +290,30 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             return
         }
         code.document.restoreHistory(encoded)
+    }
+
+    /** The marked lines as they are now; those of [restoreBookmarks] while the file is not read, or cannot be. */
+    fun bookmarks(): List<Bookmark> =
+        bookmarksOnOpen ?: code.document.let { doc -> doc.bookmarks.map { bookmarkAt(doc.rope, it) } }
+
+    /** Marks the lines of [marks] and no others, once the file is shown, see [Document.setBookmarks]. */
+    fun restoreBookmarks(marks: List<Bookmark>) {
+        if (loading || bookmarksOnOpen != null) {
+            bookmarksOnOpen = marks
+            return
+        }
+        code.document.setBookmarks(marks)
+        code.refresh()
+    }
+
+    /** Puts the caret on the line [mark] means and scrolls to it, once the file is shown: only then is it known where the line is now. */
+    fun revealBookmark(mark: Bookmark) {
+        if (loading) {
+            bookmarkOnOpen = mark
+            return
+        }
+        val rope = code.document.rope
+        revealOffset(rope.lineStart(linesOf(listOf(mark), rope).single()))
     }
 
     /** Reads the file at [path] through the [ProjectFs] this view was made with, and shows it. */
@@ -406,7 +439,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         unschedule()
         val document = code.document
         val at = LspPosition(document.rope.lineOf(document.primary.head), 0)
+        val marks = bookmarks()
         open(path)
+        restoreBookmarks(marks)
         reveal(LspRange(at, at))
     }
 

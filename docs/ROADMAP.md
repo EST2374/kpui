@@ -2935,6 +2935,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     if it had held for a while, else when the editor is in front again, another file opens or
     someone types, and less often while that fails. The host says when a server stopped
     (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
+  - [x] A network that goes away says nothing, and TCP waits a quarter of an hour for it: reading
+    and saving hung after the phone had left the wireless network. A request that hears nothing
+    asks whether anyone is there and connects again after 30 seconds, and the first one after a
+    pause does so within 3 (`Patience`). The host ends what the same client still had of a
+    language server, since a project's index is for one at a time.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the
@@ -3022,6 +3027,27 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
     Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
     with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] The right mouse button in the code opens a menu, as in IntelliJ: context actions, cut,
+    copy, paste, declaration, usages, rename, Generate, reformat, comment and run. What
+    Generate makes is now asked in a dialog that ticks the members and shows the code they
+    make; C# fields can get properties, with or without a setter. Pictures `ide-code-menu`,
+    `ide-generate-dialog`.
+  - [x] Java without a language server: colours (`JavaTokenizer`), the structure and Go to
+    Class, imports by themselves (the JDK, JUnit, JPA and the project's own classes), live
+    templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
+    `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
+    with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
+  - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
+    for problems, completion, usages and renaming, also in a folder without a build file
+    (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
+  - [x] Bookmarks: F11, or the menu of the code, marks the caret's line with a ribbon in the
+    gutter; Shift+F11 lists the marked lines of all files, open or not, by what they say.
+    A mark goes along with its line, also when the line is moved or another program changes
+    the file, and outlives a restart (`Bookmarks`, `IdeSession`). Pictures
+    `ide-bookmarks`, `ide-bookmarks-gutter`.
+  - [x] The gutter stays at the left edge while long lines scroll sideways, and what is pressed
+    there means the line, not the code under it (`GutterTest`; pictures `gutter-light`,
+    `gutter-dark`).
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),

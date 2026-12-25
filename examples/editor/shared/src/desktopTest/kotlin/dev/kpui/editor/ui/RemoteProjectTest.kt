@@ -12,6 +12,7 @@ import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.remote.EditorServer
+import dev.kpui.editor.model.remote.Patience
 import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
@@ -25,10 +26,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -250,6 +255,56 @@ class RemoteProjectTest {
             Thread.setDefaultUncaughtExceptionHandler(before)
         }
         assertEquals(emptyList(), errors.toList())
+    }
+
+    @Test
+    fun aSocketThatFallsSilentIsReplaced() {
+        val port = serve()
+        // Between the two: it passes everything on until told to stop, and then just holds the connections.
+        val silent = AtomicBoolean()
+        val between = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val sockets = CopyOnWriteArrayList<Socket>()
+        fun pass(from: Socket, to: Socket, isOld: () -> Boolean) = thread(isDaemon = true) {
+            runCatching {
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = from.getInputStream().read(buffer)
+                    if (count < 0) break
+                    if (!isOld()) to.getOutputStream().write(buffer, 0, count)
+                }
+            }
+        }
+        thread(isDaemon = true) {
+            runCatching {
+                while (true) {
+                    val near = between.accept()
+                    val far = Socket("127.0.0.1", port)
+                    sockets += listOf(near, far)
+                    val isFirst = sockets.size == 2
+                    pass(near, far) { isFirst && silent.get() }
+                    pass(far, near) { isFirst && silent.get() }
+                }
+            }
+        }
+        try {
+            val project = connect(between.localPort)
+            project.patience = Patience(quietMillis = 150)
+            silent.set(true)
+            val path = File(folder, "README.md").path
+            val written = scope.async { project.fs.write(path, "# After the network came back\n") }
+            val end = System.currentTimeMillis() + 10_000
+            while (!written.isCompleted && System.currentTimeMillis() < end) {
+                clock.advance(16)
+                Thread.sleep(5)
+            }
+            assertTrue(written.isCompleted, "it still waits")
+            assertEquals("# After the network came back\n", File(path).readText())
+            assertEquals(4, sockets.size, "a second connection")
+            project.close()
+        } finally {
+            between.close()
+            for (socket in sockets) socket.close()
+        }
     }
 
     @Test

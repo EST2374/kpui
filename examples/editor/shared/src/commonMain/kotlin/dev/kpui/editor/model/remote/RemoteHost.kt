@@ -12,9 +12,12 @@ import dev.kpui.editor.model.lsp.get
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -47,6 +50,14 @@ class RemoteHost(
 
     // One place for each client whose proof is still to come.
     private val strangers = Semaphore(RemoteProtocol.STRANGERS)
+
+    // The connection a client has to a server here, by the client's name for itself and the server's.
+    private class Served(val transport: LspTransport) {
+        val ended = CompletableDeferred<Unit>()
+    }
+
+    private val serving = Mutex()
+    private val served = HashMap<String, Served>()
 
     /** Talks to the client at the other end of [transport] until the connection ends, then closes it. */
     suspend fun serve(transport: LspTransport) {
@@ -84,10 +95,24 @@ class RemoteHost(
                 log("A client opened the files")
                 files(transport)
             } else {
-                val connection = server.connect(root) ?: return refuse(transport, "${server.name} is not installed here")
-                transport.send(Json.write(welcome))
-                log("A client started ${server.name}")
-                relay(transport, connection)
+                val mine = Served(transport)
+                val key = answer["client"].asString()?.let { "$it ${server.name}" }
+                val before = if (key == null) null else serving.withLock { served.put(key, mine) }
+                try {
+                    // A project's index is for one server at a time.
+                    if (before != null) {
+                        before.transport.close()
+                        withTimeoutOrNull(GOODBYE_MILLIS) { before.ended.await() }
+                    }
+                    val connection = server.connect(root) ?: return refuse(transport, "${server.name} is not installed here")
+                    transport.send(Json.write(welcome))
+                    log("A client started ${server.name}")
+                    relay(transport, connection)
+                } finally {
+                    mine.ended.complete(Unit)
+                    // Also when this one was cancelled.
+                    if (key != null) withContext(NonCancellable) { serving.withLock { if (served[key] === mine) served.remove(key) } }
+                }
             }
         } finally {
             transport.close()
@@ -240,5 +265,8 @@ class RemoteHost(
 
     private companion object {
         const val INVALID = -32602
+
+        // How long a server whose client came anew may take to go.
+        const val GOODBYE_MILLIS = 3000L
     }
 }

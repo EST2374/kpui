@@ -40,11 +40,11 @@ class ProjectImports(val symbols: List<ImportSymbol>, val implicitNamespaces: Se
         return out
     }
 
-    /** Whether every name of the Kotlin package [name] is known here: one of the project's, or a listed one of the libraries. */
+    /** Whether every name of the Kotlin or Java package [name] is known here: one of the project's, or a listed one of the libraries. */
     fun knowsPackage(name: String): Boolean = name in packages || StandardImports.knowsPackage(name)
 
     private val packages: Set<String> =
-        symbols.mapNotNullTo(HashSet()) { if (it.language == ImportLanguage.Kotlin) it.target.substringBeforeLast('.', "") else null }
+        symbols.mapNotNullTo(HashSet()) { if (it.language == ImportLanguage.Kotlin || it.language == ImportLanguage.Java) it.target.substringBeforeLast('.', "") else null }
 
     companion object {
         /** Nothing of a project: the standard library alone. */
@@ -63,11 +63,12 @@ class ProjectImports(val symbols: List<ImportSymbol>, val implicitNamespaces: Se
 
 /** Reads the names a file offers to other files, for [ProjectImports]. */
 object ImportSymbols {
-    /** The names the file at [path] declares for others: Kotlin's top-level ones, C#'s types, a header's types, functions and macros. */
+    /** The names the file at [path] declares for others: Kotlin's top-level ones, Java's public types, C#'s types, a header's types, functions and macros. */
     fun scan(path: String, rope: Rope): List<ImportSymbol> {
         val language = ImportLanguage.of(path.substringAfterLast('/'), rope.toString()) ?: return emptyList()
         return when (language) {
             ImportLanguage.Kotlin -> kotlin(rope)
+            ImportLanguage.Java -> java(rope)
             ImportLanguage.CSharp -> csharp(rope)
             ImportLanguage.C, ImportLanguage.Cpp -> if (isHeader(path)) header(path, rope, language) else emptyList()
         }
@@ -107,6 +108,18 @@ object ImportSymbols {
             val m = KOTLIN_DECLARATION.find(line) ?: return@forTopLevelLines
             if ("private" in m.groupValues[1].split(Regex("\\s+")) || m.groupValues[3].isNotEmpty()) return@forTopLevelLines
             out += ImportSymbol(m.groupValues[4], "$pkg.${m.groupValues[4]}", ImportLanguage.Kotlin)
+        }
+        return out
+    }
+
+    // Java: the types at the top of the file. One without `public` is seen in its own package
+    // alone, but there it says that the name needs no import; the same goes for a file without a package.
+    private fun java(rope: Rope): List<ImportSymbol> {
+        val pkg = Imports.ownerOf(rope, ImportLanguage.Java)
+        val code = Imports.blank(rope, JavaTokenizer) { it == TokenKind.Comment || it == TokenKind.String || it == TokenKind.Template }
+        val out = ArrayList<ImportSymbol>()
+        forTopLevelLines(code) { line ->
+            JAVA_TYPE.find(line)?.let { out += ImportSymbol(it.groupValues[1], if (pkg == null) it.groupValues[1] else "$pkg.${it.groupValues[1]}", ImportLanguage.Java) }
         }
         return out
     }
@@ -158,6 +171,7 @@ object ImportSymbols {
     private val KOTLIN_DECLARATION = Regex(
         """^\s*((?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|expect|actual|const|suspend|operator|infix|tailrec|external)\s+)*)(fun\s+interface|class|interface|object|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?((?:[\w.]+(?:<[^>]*>)?\??)\.)?([A-Za-z_]\w*)""",
     )
+    private val JAVA_TYPE = Regex("""(?:^|\s|@)(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)""")
     private val CSHARP_TYPE = Regex("""\b(record\s+struct|record\s+class|class|interface|struct|record|enum|delegate\s+[\w<>\[\],.?]+)\s+([A-Za-z_]\w*)""")
     private val GLOBAL_USING = Regex("""\bglobal\s+using\s+(?!static\b)([\w.]+)\s*;""")
     private val IMPLICIT_ON = Regex("""<ImplicitUsings>\s*(enable|true)\s*</ImplicitUsings>""", RegexOption.IGNORE_CASE)

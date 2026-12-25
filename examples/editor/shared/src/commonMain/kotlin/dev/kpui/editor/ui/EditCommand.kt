@@ -85,4 +85,7 @@ enum class EditCommand(
 
     /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
     ParameterInfo(readsOnly = true),
+
+    /** F11: marks the caret's line, or takes its mark away. */
+    ToggleBookmark(readsOnly = true),
 }
