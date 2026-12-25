@@ -199,7 +199,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         val info = appWidgetId(id)?.let { manager.getAppWidgetInfo(it) } ?: return null
         val reconfigurable = Build.VERSION.SDK_INT >= 28 &&
             info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
-        return WidgetInfo(info.loadLabel(activity.packageManager), configurable = info.configure != null && reconfigurable)
+        // An app that names no least size for resizing means the one it asks for at first.
+        fun least(resized: Int, asked: Int) = (if (resized > 0) minOf(resized, asked) else asked) / density
+        return WidgetInfo(
+            info.loadLabel(activity.packageManager),
+            configurable = info.configure != null && reconfigurable,
+            resizesWide = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0,
+            resizesHigh = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0,
+            leastWidth = least(info.minResizeWidth, info.minWidth),
+            leastHeight = least(info.minResizeHeight, info.minHeight),
+        )
     }
 
     override fun preview(provider: WidgetProvider): Image? {

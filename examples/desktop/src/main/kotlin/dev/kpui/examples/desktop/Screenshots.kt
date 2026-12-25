@@ -342,6 +342,22 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
         window.advance(600)
     }
+    // The same widget pulled by its handle a row further down, over an app, which makes room.
+    launcher("launcher-widget-resize", layout = narrow.replace(" sample.camera sample.music", " - sample.music").replace(" sample.terminal", " -")) { window, model ->
+        model.startEditing()
+        window.advance(600)
+        window.renderPng()
+        val handle = window.window.boundsOf("resize-bottom-sample-SmallWeather-1")
+        val row = window.window.boundsOf("widget-sample-SmallWeather-1").height / 2
+        val x = handle.x + handle.width / 2
+        val y = handle.y + handle.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        window.window.mouseMove(x, y + row)
+        window.renderPng()
+        window.advance(400)
+    }
     launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
         model.startEditing()
         window.advance(600)

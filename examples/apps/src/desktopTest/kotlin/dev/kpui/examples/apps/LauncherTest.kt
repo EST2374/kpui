@@ -22,6 +22,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.LauncherWidgets
 import dev.kpui.examples.apps.launcher.SampleWidgets
+import dev.kpui.examples.apps.launcher.WidgetInfo
 import dev.kpui.examples.apps.launcher.WidgetProvider
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
@@ -2807,6 +2808,116 @@ class LauncherTest {
             WidgetSpot(0, 1, 2),
             LauncherLayout.parse("kpui-launcher 2\ndock a\nwidgets w:0:1:2\n")?.widgets?.get("w"),
         )
+    }
+
+    /** Pulls the [edge] of widget [id] by [cells] cells and lets go; [before] looks at it while the finger is down. */
+    private fun pullEdge(id: String, edge: String, cells: Float, before: () -> Unit = {}) {
+        val spot = model.widgets.getValue(id)
+        val box = window.boundsOf("widget-$id")
+        val width = (box.width + 20f) / spot.cols
+        val height = box.height / spot.rows
+        val at = centerOf("resize-$edge-$id")
+        val sideways = edge == "left" || edge == "right"
+        fingerDown(at.x, at.y)
+        val steps = 8
+        for (i in 1..steps) {
+            val by = cells * i / steps
+            fingerMove(at.x + if (sideways) by * width else 0f, at.y + if (sideways) 0f else by * height)
+            host.renderPng()
+        }
+        before()
+        liftFinger(Point(at.x + if (sideways) cells * width else 0f, at.y + if (sideways) 0f else cells * height))
+    }
+
+    @Test
+    fun aWidgetsHandlesGiveItAnotherSize() {
+        val store = MemoryStore()
+        openWith(store, RecordingWidgets())
+        model.addPage()
+        pickWidget("SmallWeather")
+        val id = "sample-SmallWeather-1"
+        assertTrue(model.editing)
+        host.advance(400)
+        picture("widget-handles")
+        val was = window.boundsOf("widget-$id")
+        pullEdge(id, "right", 1f) {
+            assertEquals(3, model.widgetResize?.to?.cols, "it shows while the finger is down")
+            assertEquals(2, model.widgets.getValue(id).cols)
+            host.advance(300)
+            picture("widget-wider")
+            assertTrue(window.boundsOf("widget-$id").width > was.width * 1.3f)
+        }
+        assertEquals(WidgetSpot(1, 0, 2, 0, 3), model.widgets[id])
+        pullEdge(id, "bottom", 2f)
+        assertEquals(WidgetSpot(1, 0, 4, 0, 3), model.widgets[id])
+        pullEdge(id, "top", 1f)
+        assertEquals(WidgetSpot(1, 1, 3, 0, 3), model.widgets[id])
+        pullEdge(id, "left", 2f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 1), model.widgets[id])
+        pullEdge(id, "left", 3f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 1), model.widgets[id], "never less than a cell")
+        pullEdge(id, "right", 5f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 2), model.widgets[id], "never off the page")
+        assertEquals(model.widgets[id], LauncherLayout.parse(store.load())?.widgets?.get(id), "saved")
+
+        // A pull too short for a cell, and one that is taken away, leave it.
+        pullEdge(id, "bottom", 0.4f)
+        assertEquals(3, model.widgets.getValue(id).rows)
+        pullEdge(id, "bottom", 1f) { window.back() }
+        assertEquals(3, model.widgets.getValue(id).rows)
+        assertTrue(model.editing, "back ended the pull only")
+    }
+
+    @Test
+    fun appsAndWidgetsMakeRoomForAWidgetThatGrows() {
+        val apps = "sample.mail sample.calendar sample.maps sample.notes"
+        val store = MemoryStore(
+            "kpui-launcher 3\ndock sample.phone\nwidgets sample-SmallWeather-1:0:0:2:0:2 sample-SmallWeather-2:0:0:2:2:2\n" +
+                "page - - - - - - - - $apps - - - - - - - -\n",
+        )
+        openWith(store, RecordingWidgets())
+        model.startEditing()
+        host.renderPng()
+        val first = "sample-SmallWeather-1"
+        val second = "sample-SmallWeather-2"
+        // Down over two of the apps, which move on.
+        pullEdge(first, "bottom", 1f) {
+            host.advance(300)
+            picture("widget-over-apps")
+        }
+        assertEquals(WidgetSpot(0, 0, 3, 0, 2), model.widgets[first])
+        val ids = model.pages[0]
+        for (app in apps.split(' ')) assertTrue(app in ids, "$app is still there")
+        assertTrue(ids[8] == null && ids[9] == null, "under the widget is nothing")
+        // To the right over the other widget, which moves below.
+        pullEdge(first, "right", 1f)
+        assertEquals(WidgetSpot(0, 0, 3, 0, 3), model.widgets[first])
+        val moved = model.widgets.getValue(second)
+        assertTrue(moved.row >= 3 && moved.rows == 2 && moved.cols == 2, "$moved")
+        for (app in apps.split(' ')) assertTrue(app in model.pages[0], "$app is still there")
+    }
+
+    @Test
+    fun aWidgetIsNoSmallerThanItsAppCanDrawIt() {
+        val widgets = object : LauncherWidgets by SampleWidgets() {
+            override fun describe(id: String) =
+                if (id.endsWith("-1")) WidgetInfo("Wide", leastWidth = 150f, leastHeight = 40f)
+                else WidgetInfo("Fixed", resizesWide = false, resizesHigh = false)
+        }
+        openWith(MemoryStore(), widgets)
+        model.addPage()
+        pickWidget("Weather")
+        host.advance(400)
+        host.renderPng()
+        pullEdge("sample-Weather-1", "right", -3f)
+        assertEquals(WidgetSpot(1, 0, 2, 0, 3), model.widgets["sample-Weather-1"], "two cells leave it less than 150")
+        pullEdge("sample-Weather-1", "bottom", -1f)
+        assertEquals(1, model.widgets.getValue("sample-Weather-1").rows)
+        pickWidget("Weather")
+        host.advance(400)
+        host.renderPng()
+        assertTrue(model.editing)
+        assertTrue(window.find { it.key == "resize-right-sample-Weather-2" }.isEmpty(), "a widget of one size has no handles")
     }
 
     @Test
