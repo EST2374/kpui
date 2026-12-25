@@ -8,6 +8,9 @@ import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -41,7 +44,7 @@ private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
 
 /**
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
- * note open for writing, and the trash. On a wide window the list shows two columns of cards.
+ * note open for writing, and the trash. On a tablet the list stays beside the note.
  */
 class NotesView(
     val model: NotesModel,
@@ -68,10 +71,18 @@ class NotesView(
         editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
-        navHost(model.nav, back = model::back) { screen ->
+        bg(theme.palette.window)
+        // Slides have the whole window.
+        val beside = sideBySide() && model.nav.top !is NotesScreen.Present
+        if (beside) {
+            row()
+            listHalf { listScreen() }
+        } else {
+            col()
+        }
+        navHost(model.nav, back = model::back, style = { minW(0.px) }) { screen ->
             when (screen) {
-                NotesScreen.List -> listScreen()
+                NotesScreen.List -> if (beside) nothingOpen(NoteIcons.Edit, "Choose a note, or write a new one.") else listScreen()
                 is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
                 NotesScreen.Trash -> trashScreen()
                 is NotesScreen.Present -> child(presentation)
@@ -103,6 +114,7 @@ class NotesView(
             text("Notes") { size(24.px); weight(FontWeight.Medium) }
             div { flex1() }
             child(feedback)
+            if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
             // The menu hangs from its button, so it opens below it.
             iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
@@ -120,7 +132,7 @@ class NotesView(
             }) { model.query = it }
         }
         sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
-        val columns = if (windowSize().width >= 640f) 2 else 1
+        val columns = if (windowSize().width >= 640f && !sideBySide()) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes
         val entries = ArrayList<Entry>()
@@ -156,8 +168,9 @@ class NotesView(
                 }
             }
         }
-        // A new note, at the bottom on the right where the thumb is.
-        div {
+        // A new note, at the bottom on the right where the thumb is. Beside an open note it is at
+        // the top: that one has a plus of its own there, which adds something to it.
+        if (!sideBySide()) div {
             id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
             // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
             // in the dark a faint edge keeps it apart from what scrolls under it.
@@ -177,6 +190,8 @@ class NotesView(
         val palette = theme.palette
         id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
         drop(18f); bg(tinted(theme, model.colorOf(note.name)))
+        // Beside the list, the open note's card says that it is the one.
+        if (sideBySide()) border(2.px, if (model.nav.top == NotesScreen.Open(note.name)) palette.accent else Color.Transparent)
         active { opacity(0.7f) }
         onClick { model.open(note) }
         val (title, body) = NoteText.split(note.text)
@@ -220,8 +235,8 @@ class NotesView(
         val palette = theme.palette
         div {
             row(); itemsCenter(); h(64.px); px(8.px); flexNone(); gap(4.px)
-            iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
-            text("Trash") { flex1(); size(22.px) }
+            if (!sideBySide()) iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
+            text("Trash") { flex1(); size(22.px); if (sideBySide()) pl(12.px) }
             if (model.trash.isNotEmpty()) {
                 div {
                     id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
@@ -306,7 +321,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         confirmDialog(asking) { asking = null }
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
-            iconButton("note-back", AppIcons.Back, "Back") { model.close() }
+            if (!sideBySide()) iconButton("note-back", AppIcons.Back, "Back") { model.close() }
             div { flex1() }
             if (draft.reading) {
                 iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }

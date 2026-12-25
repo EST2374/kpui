@@ -8,9 +8,12 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.awayWhileTyping
-import dev.kpui.examples.apps.heldSideways
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
-import dev.kpui.examples.apps.pageWidth
+import dev.kpui.examples.apps.sideBySide
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -27,12 +30,6 @@ private const val COUNTER_FROM = 20
 
 /** How long a code's chip says "Copied" after a tap. */
 private const val COPIED_MILLIS = 1600L
-
-/** From this width on, the list and a conversation are side by side: a tablet, upright too. */
-private const val SIDE_BY_SIDE = 720f
-
-/** How wide the list beside a conversation gets. */
-private const val LIST_WIDTH = 400f
 
 /** How wide a link's preview is, on a screen with room for it. */
 private const val PREVIEW_WIDTH = 270f
@@ -69,17 +66,25 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private var copiedCode by state<String?>(null)
 
     override fun render(): Element = surface(themes) {
-        val beside = sideBySide()
+        val beside = listBeside()
         bg(theme.palette.window)
         if (beside) {
             row()
-            listBeside()
+            // The conversations, or the archived ones or the spam while they are open.
+            listHalf {
+                when (model.nav.stack.last { it in MessagesScreen.Lists }) {
+                    MessagesScreen.Archived -> archivedScreen()
+                    MessagesScreen.Spam -> spamScreen()
+                    else -> conversationsScreen()
+                }
+            }
         } else {
             col(); pageColumn()
         }
         navHost(model.nav, style = { minW(0.px) }) { screen ->
+            if (beside && screen !is MessagesScreen.Thread) pageColumn(within = besideWidth())
             when (screen) {
-                in MessagesScreen.Lists if beside -> nothingOpen()
+                in MessagesScreen.Lists if beside -> nothingOpen(AppIcons.Chat, "Choose a conversation.")
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
@@ -93,29 +98,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         chosenSheet()
     }
 
-    // A tablet has room for the list and a conversation. Without the messages there is no list
-    // yet, and a phone held sideways is too low for two of everything.
-    private fun sideBySide(): Boolean = model.access.allowed && pageWidth() >= SIDE_BY_SIDE && !heldSideways()
-
-    /** The list on the left of a tablet: the conversations, or the archived ones or the spam while they are open. */
-    private fun Div.listBeside() {
-        div {
-            id("list-beside"); col(); flexNone(); w((pageWidth() * 0.4f).coerceAtMost(LIST_WIDTH).px)
-            borderR(1.px); borderColor(theme.palette.border)
-            when (model.nav.stack.last { it in MessagesScreen.Lists }) {
-                MessagesScreen.Archived -> archivedScreen()
-                MessagesScreen.Spam -> spamScreen()
-                else -> conversationsScreen()
-            }
-        }
-    }
-
-    /** The place of the conversation on a tablet, until one is chosen. */
-    private fun Div.nothingOpen() {
-        id("nothing-open"); center(); gap(12.px); px(32.px)
-        icon(AppIcons.Chat) { size(40.px); stroke(); color(theme.palette.textMuted) }
-        text("Choose a conversation.") { color(theme.palette.textMuted) }
-    }
+    // Without the messages there is no list yet that something could stand beside.
+    private fun listBeside(): Boolean = model.access.allowed && sideBySide()
 
     // -----------------------------------------------------------------------------------------
     // The conversations
@@ -241,7 +225,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         id("conversation-${conversation.id}")
         row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
         // Beside its messages, the open conversation's row says that it is the one.
-        if (sideBySide() && model.open?.id == conversation.id) bg(palette.accent.withAlpha(0.12f))
+        if (listBeside() && model.open?.id == conversation.id) bg(openRow())
         active { bg(palette.surfacePressed) }
         onClick { model.openConversation(conversation) }
         portrait(conversation, 48.px)
@@ -303,7 +287,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
         topBar(
-            conversation.title, onBack = if (sideBySide()) null else ({ model.close() }), subtitle = number,
+            conversation.title, onBack = if (listBeside()) null else ({ model.close() }), subtitle = number,
             leading = { portrait(conversation, 36.px) },
             style = { borderB(1.px); borderColor(palette.border); awayWhileTyping() },
         ) {

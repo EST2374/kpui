@@ -207,12 +207,42 @@ internal fun heldSideways(): Boolean {
 /**
  * Keeps a page of rows or keys in the middle of a tablet, at most [most] wide: across the whole
  * of it a row's switch is far from its words, and a dial pad's keys are as wide as a hand. On a
- * phone nothing changes. For a [surface], or a page inside it.
+ * phone nothing changes. For a [surface], or a page inside it; [within] is how wide the page is
+ * where it has only a part of the window ([besideWidth]).
  */
-internal fun <S : Styled> S.pageColumn(most: Float = 720f): S = apply {
-    val margin = ((pageWidth() - most) / 2f).coerceAtLeast(0f)
+internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageWidth()): S = apply {
+    val margin = ((within - most) / 2f).coerceAtLeast(0f)
     if (margin > 0f) style.padding = style.padding + Edges(0f, margin, 0f, margin)
 }
+
+/**
+ * Whether a list and what is opened from it stand side by side: on a tablet, upright too. A phone
+ * held sideways may be as wide, but is too low for two of everything.
+ */
+internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
+
+/** How wide the list is where it stands beside what is opened from it. */
+internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceAtMost(LIST_WIDTH)
+
+/** How wide what is opened from a list is beside it. */
+internal fun besideWidth(): Float = pageWidth() - listWidth()
+
+/** The left part of a page whose list stands beside what is opened from it ([sideBySide]). */
+internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
+    id("list-half"); col(); relative(); flexNone(); w(listWidth().px)
+    borderR(1.px); borderColor(theme.palette.border)
+    content()
+}
+
+/** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
+internal fun Div.nothingOpen(icon: String, words: String) {
+    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
+    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
+    text(words) { color(theme.palette.textMuted) }
+}
+
+/** The colour behind the row of what is open beside its list. */
+internal fun openRow(): Color = theme.palette.accent.withAlpha(0.12f)
 
 /**
  * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
@@ -225,6 +255,11 @@ internal fun <S : Styled> S.awayWhileTyping(): S = apply {
         h(0.px); overflowHidden()
     }
 }
+
+// From this width on a list has company.
+private const val SIDE_BY_SIDE = 720f
+
+private const val LIST_WIDTH = 400f
 
 // Lower than any phone held upright and higher than any held sideways.
 private const val LOW_PAGE = 480f
