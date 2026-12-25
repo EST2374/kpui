@@ -7,9 +7,11 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
@@ -63,7 +65,7 @@ class ClockView(
     private var cityMenu: String? by state(null)
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         confirmDialog(asking, onClose = { asking = null })
         val ringing = model.ringing
         if (ringing != null) {
@@ -490,6 +492,7 @@ class ClockView(
 
     private fun Div.timerPage() {
         val palette = theme.palette
+        val sideways = heldSideways()
         header("Timer")
         notificationsNotice(rings = model.timerSet)
         if (model.timerSet) {
@@ -497,18 +500,20 @@ class ClockView(
             val length = model.timerLength.coerceAtLeast(remaining).coerceAtLeast(1L)
             val accent = palette.accent
             val track = palette.border
+            // Held sideways the page has no height for the whole ring.
+            val ring = if (sideways) LOW_RING else RING
             div {
-                col(); flex1(); center()
+                col(); flex1(); minH(0.px); center()
                 div {
-                    id("timer-ring"); relative(); w(RING.px); h(RING.px); row(); center()
-                    canvas({ absolute(); left(0.px); top(0.px); w(RING.px); h(RING.px) }) {
-                        val r = RING / 2f - 8f
-                        val c = RING / 2f
+                    id("timer-ring"); relative(); w(ring.px); h(ring.px); flexNone(); row(); center()
+                    canvas({ absolute(); left(0.px); top(0.px); w(ring.px); h(ring.px) }) {
+                        val r = ring / 2f - 8f
+                        val c = ring / 2f
                         path(circle(c, c, r), stroke = track, strokeWidth = 6f)
                         val part = remaining.toFloat() / length
                         if (part > 0f) path(arc(c, c, r, part), stroke = accent, strokeWidth = 6f)
                     }
-                    digits(durationText(remaining), 56f, "timer-left")
+                    digits(durationText(remaining), if (sideways) 28f else 56f, "timer-left")
                 }
                 if (model.timerEndsAt == null) text("Paused") { mt(12.px); size(15.px); color(palette.textMuted) }
             }
@@ -522,6 +527,27 @@ class ClockView(
             }
             return
         }
+        if (!sideways) {
+            timerEntry()
+            timerKeys()
+            timerStart()
+            return
+        }
+        // Held sideways, the keys beside what they type: above each other they have no height left.
+        div {
+            row(); flex1(); minH(0.px); pb(8.px)
+            div {
+                col(); flex1(); minW(0.px); justifyCenter()
+                timerEntry()
+                timerStart()
+            }
+            timerKeys()
+        }
+    }
+
+    /** The hours, minutes and seconds typed so far. */
+    private fun Div.timerEntry() {
+        val palette = theme.palette
         val digits = model.timerDigits.padStart(6, '0')
         div {
             id("timer-entry"); row(); center(); gap(6.px); pt(16.px); pb(16.px); flexNone()
@@ -533,8 +559,12 @@ class ClockView(
                 text(unit) { size(18.px); color(palette.textMuted); mr(8.px) }
             }
         }
+    }
+
+    private fun Div.timerKeys() {
+        val palette = theme.palette
         div {
-            id("timer-keys"); col(); flex1(); px(32.px); gap(8.px); justifyCenter()
+            id("timer-keys"); col(); flex1(); minW(0.px); minH(0.px); px(32.px); gap(8.px); justifyCenter()
             for (row in listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("00", "0", "⌫"))) {
                 div {
                     row(); gap(8.px); flex1(); maxH(72.px)
@@ -551,6 +581,9 @@ class ClockView(
                 }
             }
         }
+    }
+
+    private fun Div.timerStart() {
         div {
             row(); px(24.px); pb(16.px); pt(8.px); flexNone()
             bigButton("timer-start", "Start", primary = true, enabled = model.timerLength > 0L) { model.timerStart() }
@@ -559,6 +592,7 @@ class ClockView(
 
     companion object {
         private const val RING = 280f
+        private const val LOW_RING = 120f
 
         /** A full circle as a path. */
         internal fun circle(cx: Float, cy: Float, r: Float): Path = Path().moveTo(cx, cy - r)
@@ -582,7 +616,7 @@ class ClockView(
  */
 class RingingView(val model: ClockModel, val themes: Themes = clockThemes(ThemeMode.Dark)) : View() {
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        col(); bg(theme.palette.window); pageColumn()
         val ringing = model.ringing
         if (ringing != null) ringingScreen(model, ringing) else div { flex1() }
     }
@@ -591,7 +625,9 @@ class RingingView(val model: ClockModel, val themes: Themes = clockThemes(ThemeM
 private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
     val palette = theme.palette
     div {
-        id("ringing"); col(); flex1(); itemsCenter(); px(24.px); pt(96.px); pb(48.px); gap(12.px)
+        id("ringing"); col(); flex1(); itemsCenter(); px(24.px); gap(12.px)
+        // Held sideways the air above and below went over the page's end, and the buttons with it.
+        if (heldSideways()) { pt(8.px); pb(16.px); gap(4.px) } else { pt(96.px); pb(48.px) }
         when (ringing) {
             is Ringing.AlarmRings -> {
                 icon(ClockIcons.Alarm) { size(40.px); stroke(1.6f); color(palette.accent) }

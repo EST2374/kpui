@@ -184,6 +184,92 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px):
 fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div =
     add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius))
 
+/**
+ * How wide a page is between what the phone has at its sides: held sideways, the system's
+ * buttons are at one and the camera is at the other. What divides the window's width into
+ * columns divides this, or the last column lies under the buttons.
+ */
+internal fun pageWidth(): Float = windowSize().width - SystemAppearance.safeArea.horizontal
+
+/** How tall a page is between the system's bars, and above the keyboard while it is open. */
+internal fun pageHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+
+/**
+ * Whether the page is that of a phone held sideways, wide and low: what stands one above the
+ * other upright, a display over its keys, goes side by side there. A keyboard changes nothing
+ * about how the phone is held.
+ */
+internal fun heldSideways(): Boolean {
+    val height = pageHeight() + SystemAppearance.keyboardHeight
+    return height < LOW_PAGE && pageWidth() > height
+}
+
+/**
+ * Keeps a page of rows or keys in the middle of a tablet, at most [most] wide: across the whole
+ * of it a row's switch is far from its words, and a dial pad's keys are as wide as a hand. On a
+ * phone nothing changes. For a [surface], or a page inside it; [within] is how wide the page is
+ * where it has only a part of the window ([besideWidth]).
+ */
+internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageWidth()): S = apply {
+    val margin = ((within - most) / 2f).coerceAtLeast(0f)
+    if (margin > 0f) style.padding = style.padding + Edges(0f, margin, 0f, margin)
+}
+
+/**
+ * Whether a list and what is opened from it stand side by side: on a tablet, upright too. A phone
+ * held sideways may be as wide, but is too low for two of everything.
+ */
+internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
+
+/** How wide the list is where it stands beside what is opened from it. */
+internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
+
+/** How wide what is opened from a list is beside it. */
+internal fun besideWidth(): Float = pageWidth() - listWidth()
+
+/** The left part of a page whose list stands beside what is opened from it ([sideBySide]). */
+internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
+    id("list-half"); col(); relative(); flexNone(); w(listWidth().px)
+    borderR(1.px); borderColor(theme.palette.border)
+    content()
+}
+
+/** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
+internal fun Div.nothingOpen(icon: String, words: String) {
+    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
+    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
+    text(words) { color(theme.palette.textMuted) }
+}
+
+/** The colour behind the row of what is open beside its list. */
+internal fun openRow(): Color = theme.palette.accent.withAlpha(0.12f)
+
+/**
+ * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
+ * on a phone held sideways: the field that is typed into and what it finds need the room. It is
+ * back as soon as the keyboard closes. Not [hidden]: a form that was opened from the title row is
+ * part of it and stays open.
+ */
+internal fun <S : Styled> S.awayWhileTyping(): S = apply {
+    if (SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE) {
+        h(0.px); overflowHidden()
+    }
+}
+
+// From this width on a list has company.
+private const val SIDE_BY_SIDE = 720f
+
+private const val LIST_WIDTH = 400f
+
+// As wide as a phone, for which the rows are made: a phone number is not cut off.
+private const val NARROW_LIST = 360f
+
+// Lower than any phone held upright and higher than any held sideways.
+private const val LOW_PAGE = 480f
+
+// A title, a field and two rows of what it finds.
+private const val TYPING_PAGE = 240f
+
 /** The first letters of the first two words. */
 internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() && it[0].isLetterOrDigit() }.take(2)

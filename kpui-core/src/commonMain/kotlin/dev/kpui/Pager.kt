@@ -91,6 +91,8 @@ class Pager internal constructor(
     private val onPageChange: ((Int) -> Unit)?,
     private val content: Div.(Int) -> Unit,
 ) : Div() {
+    override val movesSideways: Boolean get() = true
+
     init {
         row()
         style.overflowX = Overflow.Hidden

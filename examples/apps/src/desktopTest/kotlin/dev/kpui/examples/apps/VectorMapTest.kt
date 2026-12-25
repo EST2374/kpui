@@ -26,11 +26,13 @@ import dev.kpui.examples.apps.maps.RouteStop
 import dev.kpui.examples.apps.maps.RouteTiles
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.SavedRoutes
 import dev.kpui.examples.apps.maps.StoredTile
 import dev.kpui.examples.apps.maps.TileId
 import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileShape
 import dev.kpui.examples.apps.maps.TileStore
+import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.VectorFeature
 import dev.kpui.examples.apps.maps.VectorTile
 import dev.kpui.examples.apps.maps.VectorTileWriter
@@ -704,6 +706,20 @@ class VectorMapTest {
         assertTrue(RouteTiles.along(Itinerary(listOf(walk(GeoPoint(0.0, 179.9999), GeoPoint(0.0, 179.9999))), 0L, 1L, 0), 14).any { it.x == 0 })
         assertTrue(RouteTiles.along(Itinerary(listOf(walk(GeoPoint(85.05, 0.0), GeoPoint(85.05, 0.0))), 0L, 1L, 0), 14).all { it.y >= 0 })
     }
+
+    @Test
+    fun aKeptRouteHasTheMapItWasSavedWith() {
+        // 200 kilometres of railway with a point every hundred metres, none quite in line with the
+        // others: the kept way has a few of them, and nearly every tile's edge is somewhere on it.
+        val way = List(2_000) { GeoPoint(micro(48.2 - it * 0.0002 + it % 3 * 0.000005), micro(16.37 - it * 0.0013 + it % 7 * 0.000004)) }
+        val route = Itinerary(listOf(walk(GeoPoint(48.21, 16.371), way.first()), leg(LegMode.HighSpeedRail, *way.toTypedArray())), 0L, 120_000L, 0)
+        val kept = Transitous.itinerary(Transitous.write(route, SavedRoutes.THIN))!!
+        assertTrue(kept.legs[1].path.size < 200, "${kept.legs[1].path.size} points")
+        assertEquals(RouteTiles.along(route, 14), RouteTiles.along(kept, 14))
+    }
+
+    // As exact as the server's ways are.
+    private fun micro(degrees: Double) = Math.round(degrees * 1e6) / 1e6
 
     private fun HeadlessWindow.until(what: String, done: () -> Boolean) {
         repeat(600) {
