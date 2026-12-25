@@ -38,6 +38,7 @@ import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -1332,6 +1333,77 @@ class LauncherTest {
         window.scroll(rows.center.x, rows.center.y, 0f, 800f)
         host.renderPng()
         assertTrue(window.boundsOf(apps.last().id).bottom <= rows.bottom + 1f, "the last app can be reached")
+    }
+
+    @Test
+    fun aClosingFolderGlidesOutAndTakesNoPress() {
+        withFolderOf(21)
+        // Unnamed too: its place says so in a fainter ink.
+        for (name in listOf("Full", "")) {
+            model.renameFolder("folder:full", name)
+            host.renderPng()
+            window.click("folder:full")
+            host.renderPng()
+            val rows = window.boundsOf("folder-apps")
+            window.scroll(rows.center.x, rows.center.y, 0f, 60f)
+            val open = host.renderPng()
+
+            model.closeFolder()
+            // The first frame out is the picture that was open, to the pixel.
+            assertContentEquals(open, host.renderPng(maxFrames = 1), "folder \"$name\"")
+            host.advance(60)
+            val leaving = host.renderPng(maxFrames = 1)
+            assertFalse(open.contentEquals(leaving))
+            // Under the panel there is only the page, for a finger as well.
+            assertTrue(host.find { it.key == "folder-name" || it.key == "sample.mail" }.isEmpty(), "nothing in it takes a press")
+            window.click("sample.terminal")
+            assertEquals(listOf("sample.terminal"), catalog.launched)
+            catalog.launched.clear()
+
+            host.advance(300)
+            val home = host.renderPng()
+            assertFalse(leaving.contentEquals(home), "gone in the end")
+            // Opened again it starts at its top, not where it was left.
+            window.click("folder:full")
+            host.renderPng()
+            val first = model.appsOf(model.folders.getValue("folder:full")).first().id
+            assertTrue(window.boundsOf(first).y >= window.boundsOf("folder-apps").y, "scrolled back up")
+            model.closeFolder()
+            host.advance(300)
+        }
+    }
+
+    @Test
+    fun aFolderClosedInTheEditModeKeepsItsMinusesOnTheWayOut() {
+        withFolderOf(6)
+        model.startEditing()
+        model.openFolder("folder:full")
+        val open = host.renderPng()
+        model.closeFolder()
+        assertContentEquals(open, host.renderPng(maxFrames = 1))
+    }
+
+    @Test
+    fun whatOpensOverTheHomeScreenGlidesOut() {
+        model.startEditing()
+        val rest = host.renderPng()
+        fun glides(what: String, key: String, open: () -> Unit, close: () -> Unit) {
+            open()
+            host.renderPng()
+            assertTrue(window.boundsOf(key).width > 0f, what)
+            close()
+            host.advance(50)
+            val leaving = host.renderPng(maxFrames = 1)
+            assertTrue(host.find { it.key == key }.isEmpty(), "$what takes no press on its way out")
+            assertFalse(rest.contentEquals(leaving), "$what does not vanish at once")
+            assertContentEquals(rest, host.renderPng(), "$what is gone in the end")
+        }
+        val app = model.pages.first().filterNotNull().first()
+        glides("the question", "removal", { model.askRemoval(Removal.App(app, "Mail")) }) { window.back() }
+        assertTrue(model.editing, "back said no to the question and did nothing else")
+        glides("the widgets", "widget-picker", { model.openWidgetPicker() }) { window.back() }
+        glides("the kids mode's apps", "kids-setup", { model.kids.openSetup() }) { window.back() }
+        glides("the PIN pad", "pin-pad", { model.kids.toggle(app); model.kids.choosePin() }) { window.back() }
     }
 
     @Test

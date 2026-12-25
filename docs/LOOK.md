@@ -180,8 +180,9 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
 - The system's wish for less motion is read on Android (an animator duration scale of 0), in
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
-- An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+- An app's own overlays that are not popovers have to bring their own motion, as the launcher's
+  folder does (a finger lifts an app out of it and goes on over the pages, and a press in a
+  popover ends there). A `snackbar` fades in within 150 ms by itself; it has no line in
   `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);

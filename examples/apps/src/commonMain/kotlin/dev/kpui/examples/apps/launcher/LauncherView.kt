@@ -384,7 +384,7 @@ class LauncherView(
         if (model.kids.active) {
             onBack { model.kids.closePad() }
             kidsHome()
-            if (model.kids.pad != PinPad.Closed) pinPad()
+            pinPad()
             return@surface
         }
         // Back closes what is open; on the home screen itself a launcher ignores it.
@@ -434,16 +434,17 @@ class LauncherView(
         drawerShade(drawerShown)
         home()
         drawer(drawerShown)
-        model.openFolder?.let { id -> model.folder(id)?.let { folderSheet(it) } }
+        val folder = model.openFolder?.let { model.folder(it) }
+        (folder ?: model.closingFolder)?.let { folderSheet(it, open = folder != null) }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
         settingsPage()
-        if (model.widgetPickerOpen) widgetPicker()
+        widgetPicker()
         if (model.lockHintShown) lockHint()
-        model.pendingRemoval?.let { removalQuestion(it) }
-        if (model.kids.setupOpen) kidsSetup()
-        if (model.kids.pad != PinPad.Closed) pinPad()
+        removalQuestion()
+        kidsSetup()
+        pinPad()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -504,16 +505,16 @@ class LauncherView(
      * Where a parent picks the kids mode's apps, before choosing its PIN: every app, each a row
      * that a tap turns on or off.
      */
-    private fun ParentElement.kidsSetup() = div {
-        id("kids-setup"); modal()
+    private fun ParentElement.kidsSetup() = popover(
+        // From edge to edge, and back stays with this view, as with the settings.
+        model.kids.setupOpen, onClose = { model.kids.closeSetup() }, Placement.Start, modal = true, dismissible = false,
+    ) {
+        id("kids-setup")
         val safe = SystemAppearance.safeArea
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        w(windowSize().width.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
         bg(LauncherColors.Sheet); textColor(Color.White)
-        animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        control()
-        onClick {}
-        role(Role.Dialog)
+        role(Role.Dialog); label("Kids mode")
         text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }
         text("Choose the apps a child may open. The home screen then shows only these, until your PIN ends it.") {
             size(14.px); color(Color.White.withAlpha(0.7f)); flexNone()
@@ -545,57 +546,45 @@ class LauncherView(
                 dialogButton("kids-next", "Choose PIN", primary = true) { model.kids.choosePin() }
             }
         }
-    }
+    }.id("kids-page").motion(PopoverMotion.fade(200, 150))
 
     /** The PIN pad over everything: dots for the digits typed, a line for what went wrong, the keys. */
-    private fun ParentElement.pinPad() = div {
-        id("pin-pad"); modal()
+    private fun ParentElement.pinPad() = launcherDialog(
+        "pin-pad", model.kids.pad != PinPad.Closed, width = 320f, scrim = 0.6f, onClose = { model.kids.closePad() },
+    ) {
         val kids = model.kids
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
-        col(); itemsCenter(); justifyCenter(); p(24.px)
-        bg(Color.Black.withAlpha(0.6f)); textColor(Color.White)
-        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        control()
-        onClick { kids.closePad() }
+        itemsCenter(); gap(18.px); p(24.px)
+        val title = when (kids.pad) {
+            PinPad.Choose -> "Choose a PIN"
+            PinPad.Confirm -> "Enter the PIN again"
+            else -> "Enter the parents' PIN"
+        }
+        text(title) { size(18.px); weight(FontWeight.Medium) }
         div {
-            col(); itemsCenter(); gap(18.px); p(24.px); w(Fraction(1f)); maxW(320.px)
-            drop(28f); bg(LauncherColors.Sheet)
-            shadow(Color.Black.withAlpha(0.5f), 24.px)
-            control()
-            onClick {}
-            role(Role.Dialog)
-            val title = when (kids.pad) {
-                PinPad.Choose -> "Choose a PIN"
-                PinPad.Confirm -> "Enter the PIN again"
-                else -> "Enter the parents' PIN"
-            }
-            text(title) { size(18.px); weight(FontWeight.Medium) }
-            div {
-                id("pin-dots")
-                row(); gap(14.px)
-                for (i in 0 until KidsMode.PIN_LENGTH) {
-                    div {
-                        size(14.px); roundedFull()
-                        if (i < kids.entry.length) bg(Color.White) else border(2.px, Color.White.withAlpha(0.5f))
-                    }
+            id("pin-dots")
+            row(); gap(14.px)
+            for (i in 0 until KidsMode.PIN_LENGTH) {
+                div {
+                    size(14.px); roundedFull()
+                    if (i < kids.entry.length) bg(Color.White) else border(2.px, Color.White.withAlpha(0.5f))
                 }
             }
-            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
-            div {
-                col(); gap(10.px); w(Fraction(1f))
-                if (kids.waiting) opacity(0.35f)
-                for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
-                    div {
-                        row(); gap(10.px)
-                        for (d in row) pinKey("pin-$d", d.toString()) { kids.digit(d) }
-                    }
-                }
+        }
+        text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
+        div {
+            col(); gap(10.px); w(Fraction(1f))
+            if (kids.waiting) opacity(0.35f)
+            for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
                 div {
                     row(); gap(10.px)
-                    pinKey("pin-cancel", "Cancel", small = true) { kids.closePad() }
-                    pinKey("pin-0", "0") { kids.digit(0) }
-                    pinKey("pin-erase", "Delete", small = true) { kids.erase() }
+                    for (d in row) pinKey("pin-$d", d.toString()) { kids.digit(d) }
                 }
+            }
+            div {
+                row(); gap(10.px)
+                pinKey("pin-cancel", "Cancel", small = true) { kids.closePad() }
+                pinKey("pin-0", "0") { kids.digit(0) }
+                pinKey("pin-erase", "Delete", small = true) { kids.erase() }
             }
         }
     }
@@ -609,52 +598,54 @@ class LauncherView(
     }
 
     /** Asks before a minus takes something off the home screen. */
-    private fun ParentElement.removalQuestion(removal: Removal) = div {
-        id("removal"); modal()
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
-        col(); itemsCenter(); justifyCenter(); p(24.px)
-        bg(Color.Black.withAlpha(0.45f))
-        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        // A tap beside the card says no, as on Android's dialogs.
-        control()
-        onClick { model.cancelRemoval() }
+    private fun ParentElement.removalQuestion() = launcherDialog(
+        "removal", model.pendingRemoval != null, width = 340f, scrim = 0.45f, onClose = { model.cancelRemoval() },
+    ) {
+        val removal = model.pendingRemoval ?: return@launcherDialog
+        gap(18.px); p(22.px)
+        val question = when (removal) {
+            is Removal.App -> "Remove ${removal.label} from the home screen?"
+            is Removal.Widget -> "Remove ${removal.label} from the home screen?"
+            is Removal.Page -> "Remove page ${removal.index + 1}?"
+        }
+        text(question) { size(18.px); weight(FontWeight.Medium) }
+        if (removal is Removal.Page) {
+            val (apps, widgets) = model.pageContents(removal.index)
+            val parts = listOfNotNull(
+                if (apps > 0) "$apps ${if (apps == 1) "app" else "apps"}" else null,
+                if (widgets > 0) "$widgets ${if (widgets == 1) "widget" else "widgets"}" else null,
+            )
+            val note = when {
+                parts.isEmpty() -> "The page is empty."
+                apps > 0 -> "Its ${parts.joinToString(" and ")} leave the home screen. The apps stay installed and in All apps."
+                else -> "Its ${parts.joinToString(" and ")} leave the home screen."
+            }
+            text(note) { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        } else if (removal is Removal.App && model.isPin(removal.id)) {
+            text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        } else if (removal is Removal.App && !model.isFolder(removal.id)) {
+            text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        }
         div {
-            col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
-            drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
-            shadow(Color.Black.withAlpha(0.5f), 24.px)
-            control()
-            onClick {}
-            role(Role.Dialog)
-            val question = when (removal) {
-                is Removal.App -> "Remove ${removal.label} from the home screen?"
-                is Removal.Widget -> "Remove ${removal.label} from the home screen?"
-                is Removal.Page -> "Remove page ${removal.index + 1}?"
-            }
-            text(question) { size(18.px); weight(FontWeight.Medium) }
-            if (removal is Removal.Page) {
-                val (apps, widgets) = model.pageContents(removal.index)
-                val parts = listOfNotNull(
-                    if (apps > 0) "$apps ${if (apps == 1) "app" else "apps"}" else null,
-                    if (widgets > 0) "$widgets ${if (widgets == 1) "widget" else "widgets"}" else null,
-                )
-                val note = when {
-                    parts.isEmpty() -> "The page is empty."
-                    apps > 0 -> "Its ${parts.joinToString(" and ")} leave the home screen. The apps stay installed and in All apps."
-                    else -> "Its ${parts.joinToString(" and ")} leave the home screen."
-                }
-                text(note) { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            } else if (removal is Removal.App && model.isPin(removal.id)) {
-                text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            } else if (removal is Removal.App && !model.isFolder(removal.id)) {
-                text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            }
-            div {
-                row(); gap(8.px); justifyEnd()
-                dialogButton("removal-cancel", "Cancel", primary = false) { model.cancelRemoval() }
-                dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
-            }
+            row(); gap(8.px); justifyEnd()
+            dialogButton("removal-cancel", "Cancel", primary = false) { model.cancelRemoval() }
+            dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
         }
     }
+
+    /**
+     * A question or a pad in the middle of the screen, over all of it, up to [width] wide: the
+     * card [block] fills. A tap beside it and back say no.
+     */
+    private fun ParentElement.launcherDialog(
+        key: String, open: Boolean, width: Float, scrim: Float, onClose: () -> Unit, block: Div.() -> Unit,
+    ) = popover(open, onClose, Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(scrim)) {
+        id(key); role(Role.Dialog)
+        col(); w(minOf(width, windowSize().width - 48f).px)
+        drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
+        shadow(Color.Black.withAlpha(0.5f), 24.px)
+        block()
+    }.id("$key-dialog").motion(theme.motion.dialog)
 
     // -----------------------------------------------------------------------------------------
     // Home screen
@@ -1826,7 +1817,7 @@ class LauncherView(
         id("settings"); col(); w(windowSize().width.px)
         role(Role.Dialog); label("Settings")
         child(settings)
-    }.motion(PopoverMotion.fade(200, 150))
+    }.id("settings-page").motion(PopoverMotion.fade(200, 150))
 
     /**
      * The first start's guide, where the home screen is at rest: whatever the user opened from
@@ -1860,14 +1851,14 @@ class LauncherView(
     }
 
     /** A sheet over the edit mode that lists the widgets there are; a tap adds one to the page shown. */
-    private fun ParentElement.widgetPicker() = div {
-        id("widget-picker")
-        absolute(); left(0.px); right(0.px); bottom(0.px); maxH(Fraction(0.75f))
+    private fun ParentElement.widgetPicker() = popover(
+        model.widgetPickerOpen, onClose = { model.closeWidgetPicker() }, Placement.Bottom, modal = true,
+    ) {
+        id("widget-picker"); role(Role.Dialog); label("Widgets")
+        maxH((windowSize().height * 0.75f).px)
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
         roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
-        animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
-        control()
         val shownApp = model.widgetPickerApp
         div {
             row(); itemsCenter(); gap(8.px); flexNone()
@@ -1927,7 +1918,7 @@ class LauncherView(
                 }
             }
         }
-    }
+    }.id("widget-sheet").motion(theme.motion.sheet)
 
     /**
      * What a widget will look like: its preview at its width and height, or, where its app
@@ -2084,9 +2075,13 @@ class LauncherView(
     /**
      * An open folder, over the home screen or the drawer: its name, which can be edited, and its apps. A tap
      * beside it or back closes it; a long press lifts an app out of it.
+     *
+     * No popover, whose presses would end in it: the finger that lifts an app here goes on over
+     * the pages. So it goes out by itself, not [open] any more: the same picture, in which
+     * nothing takes a press, so that one goes to what is below.
      */
-    private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
-        id("folder-open"); modal()
+    private fun ParentElement.folderSheet(folder: LauncherFolder, open: Boolean) = div {
+        id("folder-open"); if (open) modal()
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
@@ -2095,9 +2090,14 @@ class LauncherView(
         // The safe area's bottom counts the keyboard in.
         pt((12f + SystemAppearance.safeArea.top).px); pb((12f + SystemAppearance.safeArea.bottom).px)
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
-        // A swipe here turns no page and pulls no drawer.
-        control()
-        onClick { model.closeFolder() }
+        val millis = if (open) 180 else LauncherModel.FOLDER_OUT_MILLIS.toInt()
+        val easing = if (open) Easing.EaseOut else Easing.EaseIn
+        animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> if (t <= 0f && !open) hidden() else opacity(t) }
+        if (open) {
+            // A swipe here turns no page and pulls no drawer.
+            control()
+            onClick { model.closeFolder() }
+        }
         val apps = model.appsOf(folder)
         val source = if (model.isInDrawer(folder)) DragSource.Drawer else DragSource.Folder
         div {
@@ -2106,17 +2106,26 @@ class LauncherView(
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
             rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
-            animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
+            animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
-            onClick {}
-            role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
-            onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
-            textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
+            if (open) {
+                onClick {}
+                role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
+                onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
+            }
+            if (open) textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
-            }) { model.renameFolder(folder.id, it) }
+            }) { model.renameFolder(folder.id, it) } else div {
+                h(44.px); flexNone(); px(16.px); rounded(14.px); row(); itemsCenter()
+                bg(Color.White.withAlpha(0.1f))
+                text(folder.name.ifEmpty { LauncherModel.DEFAULT_FOLDER_NAME }) {
+                    size(18.px); weight(FontWeight.Medium); ellipsis()
+                    if (folder.name.isEmpty()) color(Color.White.withAlpha(0.6f))
+                }
+            }
             // A folder holds as many apps as one puts in, and its panel never grows past four
             // rows: the rest is reached by scrolling, and a mark at the side says where one is.
             div {
@@ -2125,14 +2134,20 @@ class LauncherView(
                 val rowHeight = maxOf(FOLDER_ROW_HEIGHT - 16f, iconSide(true).value + 22f)
                 div {
                     id("folder-apps")
-                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px); overflowYScroll()
+                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px)
                     maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_TOP).px)
-                    scrollbars(false); trackScroll(folderScroll)
-                    for (row in apps.chunked(FOLDER_COLUMNS)) div {
+                    if (open) {
+                        overflowYScroll(); scrollbars(false); trackScroll(folderScroll)
+                    } else {
+                        overflowHidden()
+                    }
+                    for ((at, row) in apps.chunked(FOLDER_COLUMNS).withIndex()) div {
+                        // Where it was scrolled to, without what scrolls.
+                        if (at == 0 && !open) mt((-folderScroll.scrollY).px)
                         // Of one height whatever the font gives the names, so that four rows
                         // are exactly what fits and a folder of sixteen has nothing to scroll.
                         row(); flexNone(); h(rowHeight.px)
-                        for (app in row) appIcon(app, source, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                        for (app in row) (if (open) appIcon(app, source, label = true) else restingIcon(app, source)).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
                     }
                 }
                 // Painted after the apps, so it reads where this frame has scrolled them to.
@@ -2152,6 +2167,21 @@ class LauncherView(
         }
     }
 
+    /** An app of a folder that is closing, as [appIcon] draws it; one just lifted out of it is under the finger already. */
+    private fun ParentElement.restingIcon(app: LauncherApp, source: DragSource) = div {
+        col(); itemsCenter(); gap(6.px); minW(0.px); relative()
+        if (model.drag?.app?.id == app.id) opacity(0f)
+        div {
+            relative(); flexNone()
+            if (app.isWork && model.workPaused == true) opacity(0.45f)
+            appGlyph(app, iconSide(true))
+            val count = model.badge(app)
+            if (count > 0) countBadge(count)
+        }
+        text(app.label) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
+        if (model.editing && source != DragSource.Drawer) removeBadge("remove", app.label, null).absolute().top((-6).px).left((-2).px)
+    }
+
     /** How many notifications an app has, at its icon's corner, as Android's launchers show it. */
     private fun ParentElement.countBadge(count: Int) = div {
         id("badge")
@@ -2168,16 +2198,19 @@ class LauncherView(
     }
 
     /** In the edit mode: the button at a corner that takes an app or the clock off the home screen. */
-    private fun ParentElement.removeBadge(key: String, name: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, "Remove $name", remove)
+    private fun ParentElement.removeBadge(key: String, name: String, remove: (() -> Unit)?) = cornerBadge(key, MinusIcon, "Remove $name", remove)
 
     /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
-    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: () -> Unit) = div {
-        id(key); label(name)
-        size(24.px); roundedFull(); cursorPointer()
+    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: (() -> Unit)?) = div {
+        id(key)
+        size(24.px); roundedFull()
         col(); itemsCenter(); justifyCenter()
         bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
-        control()
-        onClick { action() }
+        // Without an action it is only a picture, in what is on its way out.
+        if (action != null) {
+            label(name); cursorPointer(); control()
+            onClick { action() }
+        }
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
     }
 

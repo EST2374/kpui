@@ -906,6 +906,11 @@ class LauncherModel(
     var openFolder by state<String?>(null)
         private set
 
+    /** The folder that closed last, for as long as the view shows it on its way out. */
+    var closingFolder by state<LauncherFolder?>(null)
+        private set
+    private var folderJob: Job? = null
+
     /**
      * The home screen's pages, each the cells of the [grid] in reading order that hold an app's id, or
      * `null` where the cell is free; never no page. A page stays until "Remove page" takes it,
@@ -1676,7 +1681,7 @@ class LauncherModel(
     fun goHome() {
         closeDrawer()
         cancelDrag()
-        openFolder = null
+        letFolderGo()
         closeSettings()
         choices.stopPicking()
         if (editing) stopEditing()
@@ -1911,12 +1916,29 @@ class LauncherModel(
     /** Opens the folder [id] over the home screen or the drawer. */
     fun openFolder(id: String) {
         menu = null
-        if (isFolder(id)) openFolder = id
+        if (!isFolder(id)) return
+        folderJob?.cancel()
+        closingFolder = null
+        openFolder = id
     }
 
     fun closeFolder() {
         menu = null
+        letFolderGo()
+    }
+
+    /** Closes the open folder, which glides out: at once it is in nobody's way. */
+    private fun letFolderGo() {
+        val id = openFolder ?: return
         openFolder = null
+        folderJob?.cancel()
+        // One that is a folder no more, its apps gone, has nothing left to show.
+        closingFolder = folder(id) ?: return
+        folderJob = launch {
+            // The way out begins with the next frame, and once it is over nothing shows.
+            delay(FOLDER_OUT_MILLIS * 2)
+            closingFolder = null
+        }
     }
 
     /** Gives the folder [id] the name [name], as the user types it. */
@@ -1942,7 +1964,7 @@ class LauncherModel(
     private fun changeDrawer(ids: List<String>, folders: Map<String, LauncherFolder>) {
         drawerIds = ids.mapNotNull { id -> folders[id]?.let { if (it.apps.size > 1) id else it.apps.firstOrNull() } ?: id.takeIf { it !in folders } }
         drawerFolders = folders.filter { (id, folder) -> folder.apps.size > 1 && id in ids }
-        if (openFolder?.let { isFolder(it) } == false) openFolder = null
+        if (openFolder?.let { isFolder(it) } == false) letFolderGo()
         save()
     }
 
@@ -2635,7 +2657,7 @@ class LauncherModel(
             query = ""
         }
         // Out of a folder: it closes, and the app leaves it where it lands.
-        openFolder = null
+        letFolderGo()
         val home = pages.indexOfFirst { app.id in it }
         val origin = when {
             // An app out of one of the drawer's folders has no place there yet, and goes back.
@@ -2904,7 +2926,7 @@ class LauncherModel(
         dockIds = dock
         this.folders = tidyFolders
         this.pages = tidyPages
-        if (openFolder?.let { isFolder(it) } == false) openFolder = null
+        if (openFolder?.let { isFolder(it) } == false) letFolderGo()
         page = page.coerceIn(0, tidyPages.lastIndex)
         if (save) save()
         for (id in before) if (id !in after) app(id)?.let { catalog.unpin(it) }
@@ -3070,6 +3092,9 @@ class LauncherModel(
 
         /** How long the hint takes to fade in and out. */
         const val LOCK_HINT_FADE_MILLIS = 180L
+
+        /** How long a closed folder takes to glide out. */
+        const val FOLDER_OUT_MILLIS = 120L
 
         /** The columns of a home page in the usual grid ([HomeGrid.FourByFive]): how wide widgets count a page. */
         const val COLUMNS = 4
