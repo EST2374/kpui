@@ -726,9 +726,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         card {
             for ((group, state) in model.permissions) {
                 val back = group in model.givenBack
+                // Allowed is the rule, and "Give back" says it: only what is not allowed gets the words.
                 val detail = when {
                     back -> "Given back at the next start"
-                    state == PermissionState.Granted -> "Allowed · ${group.detail}"
+                    state == PermissionState.Granted -> group.detail
                     else -> "Not allowed · ${group.detail}"
                 }
                 listRow("permission-${group.name}", group.title, detail, onTap = null) {

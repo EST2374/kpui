@@ -757,14 +757,16 @@ class PhoneSettingsTest {
         window.click("setting-Permissions")
         window.slideDone()
         for (group in PermissionGroup.entries) assertTrue(window.shows(group.title), group.title)
-        assertTrue(window.shows("Allowed · Camera"))
         assertTrue(window.shows("Not allowed · Calls and the call log"))
+        assertTrue(window.shows("Not allowed · Camera's videos"))
+        assertFalse(window.showsStart("Allowed"), "what is allowed says only who uses it")
         assertTrue(askedFor.isEmpty(), "the page only looks")
 
         window.click("allow-Contacts")
         window.settle()
         assertEquals(PermissionGroup.Contacts.permissions, askedFor.single())
-        assertTrue(window.showsStart("Allowed · Phone, Messages"))
+        assertTrue(window.showsStart("Phone, Messages"), "allowed now: the row says only who uses it")
+        assertFalse(window.showsStart("Not allowed · Phone, Messages"))
 
         window.click("allow-Microphone")
         window.settle()
