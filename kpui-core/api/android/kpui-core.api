@@ -1005,6 +1005,7 @@ public final class dev/kpui/Icon : dev/kpui/Element, dev/kpui/Styled {
 public final class dev/kpui/Image {
 	public fun <init> (IILjava/lang/Object;)V
 	public final fun getHeight ()I
+	public final fun getMainColor-pBnECoE ()Ldev/kpui/Color;
 	public final fun getPlatformImage ()Ljava/lang/Object;
 	public final fun getWidth ()I
 }

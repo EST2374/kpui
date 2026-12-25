@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.headColor
+import dev.kpui.examples.apps.headGlow
 
 /** The decline and hang-up red, the same in light and dark. */
 private val hangUpRed = rgb(0xE5383B)
@@ -22,7 +24,11 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
     override fun render(): Element = surface(themes) {
         id("call-screen"); col(); itemsCenter(); bg(callBackground); pt(72.px); pb(112.px); px(24.px)
         val who = model.name ?: model.number.ifEmpty { "Unknown number" }
-        avatar(who, hueOf(who), 96.px)
+        div {
+            relative()
+            headGlow(headColor(null, hueOf(who)), size = 96f, middle = 48f)
+            avatar(who, hueOf(who), 96.px)
+        }
         text(who) { pt(24.px); size(30.px); color(Color.White); textCenter(); ellipsis() }
         if (model.name != null && model.number.isNotEmpty()) {
             text(model.number) { pt(6.px); size(16.px); color(muted) }
