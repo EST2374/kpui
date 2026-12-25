@@ -2782,6 +2782,21 @@ class Window(private val host: WindowHost, private val root: View) {
         return owner != null && owner.registered && owner.fullFrame <= state.lastFrame
     }
 
+    /** The number of the frame being drawn, or of the last one. */
+    internal val frameNumber: Long get() = frame
+
+    /**
+     * Whether what an element with [state] painted in the frame [painted] is still what the
+     * window shows: it was the last frame, or the view around the element was only drawn again
+     * from what it kept since.
+     */
+    internal fun stillShows(state: ElementState, painted: Long): Boolean {
+        if (isDisposed) return false
+        if (painted >= frame - 1) return true
+        val owner = state.owner as ViewCache?
+        return owner != null && owner.registered && owner.fullFrame <= painted
+    }
+
     // Whether a hidden element around [id] that is still in use holds its state. One that went
     // in this same pass is no longer in the map, so what it held goes with it.
     private fun heldInside(id: ElementId): Boolean {

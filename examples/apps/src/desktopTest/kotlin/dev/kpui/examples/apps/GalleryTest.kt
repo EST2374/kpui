@@ -1142,6 +1142,51 @@ class GalleryTest {
     }
 
     @Test
+    fun aZoomedPhotoKeepsItsPictureWhileItsNeighboursAreThereToo() {
+        // Seen on a phone (3 pixels to one, 12 MP photos): the zoomed photo and the two beside it
+        // take more than the 64 MB that pictures may, and each one that came drove out another,
+        // so that the photo flickered between sharp and nothing for as long as it was zoomed.
+        val loads = ArrayList<String>()
+        val pixels = square(4, 3).platformImage
+        val source = SampleMedia(picture = { item, w, h ->
+            // As a phone decodes: whole, half or a quarter of the photo, whichever covers the box.
+            var sample = 1
+            while (item.width / (sample * 2) >= w && item.height / (sample * 2) >= h) sample *= 2
+            if (w > 400) loads += "${item.id} ${item.width / sample}"
+            Image(item.width / sample, item.height / sample, pixels)
+        })
+        lateinit var window: HeadlessWindow
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, source, dates, EmptyCoroutineContext)
+        window = HeadlessWindow(360, 780, scale = 3f, clock = VirtualClock()) { GalleryView(model) }
+        window.answerRequests = { r ->
+            if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback
+        }
+        host = window
+        model.resume()
+        window.advance(0)
+        val item = openLandscape(window, model)
+        window.tap(180f, 390f)
+        window.tap(180f, 390f)
+        window.settle()
+        window.pictures()
+        loads.clear()
+        // A finger moves the photo a little: every frame paints it again.
+        val touched = touchAt
+        window.window.touchDown(0, 180f, 390f, touched)
+        for (k in 1..30) {
+            window.window.touchMove(0, 180f + 2f * k, 390f, touched + 16L * k)
+            val shown = window.renderFrame().ops.filterIsInstance<DrawOp.Picture>().maxBy { it.bounds.width }
+            assertEquals(item.width, shown.image.width, "the sharp picture in frame $k")
+            window.advance(16)
+        }
+        window.window.touchUp(0, 240f, 390f, touched + 500)
+        assertEquals(emptyList<String>(), loads, "nothing is loaded again")
+    }
+
+    @Test
     fun aTapHidesTheBarsAPullUpShowsTheDetailsAndAPullDownCloses() {
         val (window, model) = open(editable())
         val item = model.media.filter { !it.video && it.id % 3 == 0L }[1]

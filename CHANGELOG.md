@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: pictures shown together that take more than `Kpui.images.maxBytes` no longer drive
+  each other out. A zoomed photo flickered between sharp and blurred for as long as it was zoomed.
 - `kpui-core`: `drag.scrollAtEdges()` on the start of an `onDrag` or `onDragAfterLongPress` scrolls the
   list around while something is held near its edge; `DragEvent.scrolledX` and `scrolledY` say how far.
 - `kpui-core`: a character followed by U+FE0F ("❤️", "☀️", "1️⃣") is drawn in colour on the desktop
