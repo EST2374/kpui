@@ -52,6 +52,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
                             onClick { if (!drag.wasDrag) departures.refresh() }
                         }
                     }
+                    if (followed == null) placeStar(model, place, drag)
                     if (!parked) placeClose(model, drag)
                 }
             }

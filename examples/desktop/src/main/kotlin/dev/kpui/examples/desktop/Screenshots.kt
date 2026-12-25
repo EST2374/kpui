@@ -1973,6 +1973,37 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.results?.firstOrNull()?.let(model::choose)
     }
+    // The places saved as home, work and by a name: in the search, and one of them being saved.
+    fun savePlaces(model: dev.kpui.examples.apps.maps.MapsModel) {
+        val town = dev.kpui.examples.apps.maps.SampleTown.places.associateBy { it.name }
+        model.savedPlaces.save(town.getValue("Lighthouse"), dev.kpui.examples.apps.maps.PlaceTag.Other, "Grandma")
+        model.savedPlaces.save(town.getValue("Central Station"), dev.kpui.examples.apps.maps.PlaceTag.Work)
+        model.savedPlaces.save(town.getValue("Harbour"), dev.kpui.examples.apps.maps.PlaceTag.Home)
+        model.choose(town.getValue("Canvas Museum"))
+    }
+    maps("maps-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.openSearch()
+    }
+    maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
+        savePlaces(model)
+        window.advance(400)
+        window.renderFrame()
+        window.click("place-star")
+        window.advance(0)
+        window.click("place-tag-home")
+    }
+    maps("maps-route-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.choose(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" })
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.directionsTo(null)
+    }
     maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
         model.locate()
         window.advance(0)

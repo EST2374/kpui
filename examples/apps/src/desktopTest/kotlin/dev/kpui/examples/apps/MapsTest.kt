@@ -23,8 +23,10 @@ import dev.kpui.examples.apps.maps.Nominatim
 import dev.kpui.examples.apps.maps.PlaceFinder
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.PlaceSuggestions
+import dev.kpui.examples.apps.maps.PlaceTag
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.SavedPlaces
 import dev.kpui.examples.apps.maps.ScaleBar
 import dev.kpui.examples.apps.maps.TileId
 import dev.kpui.examples.apps.maps.TileStore
@@ -983,6 +985,104 @@ class MapsTest {
         // The panel has nothing left to offer and fades away; nothing on it can be pressed.
         assertEquals(emptyList(), window.find { it.key.toString().startsWith("recent-") || it.key == "recents-clear" })
         assertEquals(emptyList(), opened.settings.lines("recents"))
+    }
+
+    private fun HeadlessWindow.key(start: String): String = find { it.key.toString().startsWith(start) }.single().key.toString()
+
+    @Test
+    fun aSavedPlaceIsOfferedFirstAndStaysAfterARestart() {
+        val settings = SettingsStore.inMemory(mapOf("camera" to town))
+        val harbour = SampleTown.places.first { it.name == "Harbour" }
+        val park = SampleTown.places.first { it.name == "Entity Park" }
+        open(settings = settings).apply {
+            model.choose(harbour)
+            window.settle()
+            window.click("place-star")
+            window.settle()
+            assertTrue(window.shows("Save this place"))
+            window.click("place-tag-home")
+            window.settle()
+            window.click("place-save")
+            window.settle()
+            assertEquals("Harbour", model.savedPlaces.tagged(PlaceTag.Home)?.place?.name)
+            assertTrue("Saved as Home, change" in window.window.semantics().dump())
+            model.choose(park)
+            window.settle()
+            window.click("place-star")
+            window.settle()
+            // Without a word more it keeps its own name.
+            window.click("place-save")
+            window.loaded()
+            window.dispose()
+        }
+        val (window, model, server) = open(settings = settings).let { Triple(it.window, it.model, it.server) }
+        assertEquals(listOf("Home", "Entity Park"), model.savedPlaces.list.map { it.title })
+        model.openSearch()
+        window.settle()
+        window.renderFrame()
+        assertTrue(window.shows("Home"))
+        // Chosen before as well, each is there once, and there is no list of last places for them.
+        assertFalse(window.shows("Last places"))
+        window.click(window.key("saved-place-Harbour"))
+        window.loaded()
+        assertEquals("Harbour", model.place?.name)
+        // The name it was given finds it, and so does its own.
+        model.type("hom")
+        window.settle()
+        assertTrue(window.key("saved-place-Harbour").isNotEmpty())
+        model.type("harb")
+        window.advance(PlaceFinder.PAUSE_MILLIS)
+        window.settle()
+        assertEquals(1, server.suggestionsAsked.size)
+        assertEquals(1, window.find { "Harbour@" in it.key.toString() }.size, "found by the server too, it is there once")
+    }
+
+    @Test
+    fun aPointOnTheMapIsSavedByAName() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        model.dropPin(40f, 60f)
+        window.settle()
+        window.click("place-star")
+        window.settle()
+        // It has no name to be saved by, so its field waits for one.
+        window.window.textInput(" ")
+        window.settle()
+        window.click("place-save")
+        window.settle()
+        assertEquals(emptyList(), model.savedPlaces.list)
+        window.click("place-name")
+        window.window.textInput("Cottage")
+        window.settle()
+        window.click("place-save")
+        window.settle()
+        val saved = model.savedPlaces.list.single()
+        assertEquals("Cottage", saved.title)
+        assertEquals("Cottage", model.place?.name)
+        assertEquals(PlaceKind.Pin, SavedPlaces(opened.settings).list.single().place.kind)
+        // Another point beside it is another place.
+        model.dropPin(60f, 60f)
+        assertNull(model.savedPlaces.of(model.place!!))
+        model.choose(saved.place)
+        window.settle()
+        window.click("place-star")
+        window.settle()
+        window.click("place-remove")
+        window.settle()
+        assertEquals(emptyList(), model.savedPlaces.list)
+        assertEquals(emptyList(), opened.settings.lines("savedPlaces"))
+    }
+
+    @Test
+    fun aNewHomeKeepsTheOldOneAmongTheOthers() {
+        val places = SavedPlaces(SettingsStore.inMemory())
+        val (first, second) = SampleTown.places.take(2)
+        places.save(first, PlaceTag.Home)
+        places.save(second, PlaceTag.Home)
+        assertEquals(listOf("Home" to second.name, first.name to first.name), places.list.map { it.title to it.place.name })
+        // Saved again as something else, a place is still there once.
+        places.save(second, PlaceTag.Work)
+        assertEquals(listOf("Work", first.name), places.list.map { it.title })
     }
 
     // Types [text] as a keyboard does, a key every 100 ms.

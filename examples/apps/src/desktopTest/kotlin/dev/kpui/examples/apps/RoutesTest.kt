@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.PlaceFinder
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.Polyline
+import dev.kpui.examples.apps.maps.PlaceTag
 import dev.kpui.examples.apps.maps.RouteEnd
 import dev.kpui.examples.apps.maps.RouteException
 import dev.kpui.examples.apps.maps.RouteRequest
@@ -1264,6 +1265,27 @@ class RoutesTest {
         assertTrue(model.back())
         window.answered()
         assertEquals(3, model.directions.options.size)
+    }
+
+    @Test
+    fun theWayHomeIsOneTapInTheDirections() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        for ((index, place) in SampleTown.places.take(8).withIndex()) model.savedPlaces.save(place, if (index == 0) PlaceTag.Home else PlaceTag.Other)
+        model.directions.start()
+        model.directions.pick(RouteEnd.From, SampleTown.places[1])
+        model.directions.edit(RouteEnd.To)
+        window.settle()
+        // The first few of many, so that the saved routes and the last places stay in reach.
+        assertEquals(5, window.find { it.key.toString().startsWith("suggest-saved-") }.size)
+        window.click("places-all")
+        window.settle()
+        assertEquals(8, window.find { it.key.toString().startsWith("suggest-saved-") }.size)
+        window.clickText("Home")
+        window.answered()
+        assertEquals(SampleTown.places[0].name, model.directions.to?.name)
+        assertEquals(1, opened.server.plansAsked.size)
+        assertEquals(emptyList(), model.recents, "a saved place does not push out the last ones")
     }
 
     @Test

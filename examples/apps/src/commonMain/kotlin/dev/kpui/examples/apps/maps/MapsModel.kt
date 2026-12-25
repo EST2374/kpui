@@ -385,6 +385,9 @@ class MapsModel(
     /** What leaves the stop on the card. */
     val departures = Departures(this, clock, zone)
 
+    /** The places the user saved: home, work and any other. */
+    val savedPlaces = SavedPlaces(settings)
+
     /** The routes saved for where there is no connection. */
     val savedRoutes = SavedRoutes(settings, clock)
 
@@ -981,8 +984,16 @@ class MapsModel(
 
     /** Keeps [chosen], a place found by name, among the last places. */
     internal fun remember(chosen: MapPlace) {
+        // A saved place is offered before these anyway, and would only push another one out.
+        if (savedPlaces.of(chosen) != null) return
         recents = (listOf(chosen) + recents.filter { it.point != chosen.point }).take(MAX_RECENTS)
         settings.setLines(RECENTS, recents.map { it.line() })
+    }
+
+    /** Saves the place of [draft] as it says. The card of a point on the map takes the name it has now. */
+    internal fun savePlace(draft: PlaceDraft) {
+        val saved = savedPlaces.save(draft.place, draft.tag, draft.name)
+        if (place == draft.place) place = saved.place
     }
 
     /** Opens a web page in the system's browser. */
@@ -1485,6 +1496,7 @@ class MapsModel(
         directions.release()
         departures.release()
         savedRoutes.release()
+        savedPlaces.release()
         updates?.close()
         updates = null
         setAlarm(0L)
