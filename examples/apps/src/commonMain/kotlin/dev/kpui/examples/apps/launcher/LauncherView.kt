@@ -1668,18 +1668,17 @@ class LauncherView(
     // -----------------------------------------------------------------------------------------
 
     /**
-     * The settings over the whole home screen ([LauncherSettingsView]). A popover for its motion
+     * The settings over the whole home screen ([LauncherSettingsView]). A [page] for its motion
      * in and out and because nothing of what is under it can be reached meanwhile; back stays
      * with the pages in it and then with this view, so the back gesture can show where it leads.
      */
-    private fun ParentElement.settingsPage() = popover(
-        // The one placement that has the window from edge to edge: a sheet stops below the top.
-        model.settingsOpen, onClose = { model.closeSettings() }, Placement.Start, modal = true, dismissible = false,
+    private fun ParentElement.settingsPage() = page(
+        // The settings lie under the system's bars and keep clear of them on their own.
+        model.settingsOpen, onClose = { model.closeSettings() }, dismissible = false, style = { p(0.px) },
     ) {
-        id("settings"); col(); w(windowSize().width.px)
-        role(Role.Dialog); label("Settings")
+        id("settings"); label("Settings")
         child(settings)
-    }.motion(PopoverMotion.fade(200, 150))
+    }
 
     /**
      * The first start's guide, where the home screen is at rest: whatever the user opened from
@@ -2021,7 +2020,7 @@ class LauncherView(
     /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
     private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: () -> Unit) = div {
         id(key); label(name)
-        size(24.px); roundedFull(); cursorPointer()
+        size(24.px); roundedFull(); cursorPointer(); touchOutset(8.px)
         col(); itemsCenter(); justifyCenter()
         bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
         control()

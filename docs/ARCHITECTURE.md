@@ -582,6 +582,10 @@ the window finds the topmost hitbox under the pointer and walks up that chain; f
 it starts at the focused element. A handler consumes the event unless it calls `propagate()`.
 Clicks need press and release on the same element. While a button is held, move and release
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
+`Div.touchOutset` widens the part of a hitbox that is tested, never its box. A point in no box
+but in several outsets goes to the nearest one; a box that holds the point wins over an outset
+painted above it if it lies beside that element, and loses if it lies behind it (it is an
+ancestor, or holds the middle of the element's box). A window without outsets does not pay for it.
 
 A press of the left button moves focus to the focusable element under it, or takes it away; a
 touch does so only when the finger lifts, so one that becomes a scroll, or a swipe that ends
@@ -799,8 +803,8 @@ to none.
 
 The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
 between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
-Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
-width, clear of the navigation bar).
+Shift+F10 sends), `tooltip`, `dialog` (centred, modal), `sheet` (along the bottom edge, full
+width, clear of the navigation bar) and `page` (over the whole window).
 
 ### Platform views (roadmap K2)
 

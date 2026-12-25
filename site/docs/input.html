@@ -105,6 +105,9 @@ picture that a pinch enlarges.</p>
 dragged out of a file manager and let go over the element. It bubbles like a click, so a
 handler on a window's root takes whatever no pane inside it asks for. While they hover, the
 element that would take them has its <code>filesOver { }</code> style.</p>
+<p>A finger needs more room than an icon has. <code>touchOutset(12.px)</code> lets an element take
+input that far around its box, without moving or drawing anything larger. A gap between two such
+elements goes to the nearer one, and a neighbour's own box stays the neighbour's.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
@@ -264,6 +267,12 @@ or a path, not content: a model whose screens need loading passes its own
 <code>handle.reveal("warnings")</code> shows what was given <code>id("warnings")</code>.
 <code>revealOnShow()</code> on a row opens a long list there. <code>stickToBottom()</code> keeps a chat or a log at its newest
 line as content arrives.</p>
+<p><code>list</code> and <code>uniformList</code> build only the rows in view and take a
+<code>ListHandle</code> instead: <code>scrollToItem(index)</code>, <code>revealItem(index)</code>
+and <code>scrollToEnd()</code> go to rows that are not built yet, and
+<code>firstVisibleIndex</code>, <code>lastVisibleIndex</code> and <code>isAtEnd</code> say where
+it is. A view that reads them renders again as they change: a page number beside the pages, a
+button back to the newest message.</p>
 
 <h2 id="text">Text entry</h2>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard

@@ -44,6 +44,14 @@ class FrameStats internal constructor() {
     var viewsRendered = 0
         internal set
 
+    /**
+     * Which views those were, in the order they rendered: a test names with it what a gesture may
+     * render, `stats.rendered.map { it::class.simpleName }`. The list is the window's own and is
+     * filled again for the next frame.
+     */
+    val rendered: List<View> get() = renderedViews
+    internal val renderedViews = ArrayList<View>()
+
     /** How many [PaintScope.scene3d] were drawn; one in a view that replays what it painted is not. */
     var scenes3d = 0
         internal set
@@ -78,6 +86,7 @@ class FrameStats internal constructor() {
         totalNanos = 0L
         drawOps = 0
         viewsRendered = 0
+        renderedViews.clear()
         scenes3d = 0
         scene3dNanos = 0L
         trianglesCopied = 0

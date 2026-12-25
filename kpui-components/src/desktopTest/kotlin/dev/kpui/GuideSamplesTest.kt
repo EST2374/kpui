@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.io.File
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -229,6 +230,16 @@ class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View(
             placeholder(thumbnail)
             play()
         }
+    }
+}
+
+class PhotoLook(val photo: Image) : View() {
+    private var light by state(0f)
+
+    override fun render() = div {
+        col(); gap(2)
+        img(photo) { colorFilter(ColorMatrix.Sepia.fade(0.6f).then(ColorMatrix.brightness(light))) }
+        slider(light, -0.5f..0.5f) { light = it }
     }
 }
 
@@ -562,6 +573,14 @@ class ButtonsSample : View() {
     }
 }
 
+class CopyButtonSample : View() {
+    override fun render() = surface {
+        row(); itemsCenter(); gap(2); p(4)
+        text("kpui.example/invite")
+        copyButton("https://kpui.example/invite", "Copy link")
+    }
+}
+
 class IconButtonSample : View() {
     private var starred by state(false)
 
@@ -753,6 +772,21 @@ class TextFieldSample : View() {
     }
 }
 
+class ComposerSample : View() {
+    private var draft by state("")
+
+    override fun render() = surface {
+        p(4); w(320.px)
+        div {
+            row(); itemsCenter(); px(2); rounded(24.px)
+            border(1.px, theme.palette.border)
+            focusWithin { borderColor(theme.palette.accent) }
+            textField(draft, placeholder = "Message", style = { bare(); flex1() }) { draft = it }
+            iconButton(Icons.Close, "Clear") { onClick { draft = "" } }
+        }
+    }
+}
+
 class SearchFieldSample : View() {
     private var query by state("")
     private var searched by state("")
@@ -834,6 +868,26 @@ class ConfirmSample : View() {
             }
         }
         confirmDialog(asking, onClose = { asking = null })
+    }
+}
+
+class PageSample : View() {
+    private var settingsOpen by state(false)
+    private var sounds by state(true)
+
+    override fun render() = surface {
+        p(4)
+        button("Settings") {
+            onClick { settingsOpen = true }
+            page(settingsOpen, onClose = { settingsOpen = false }) {
+                topBar("Settings", onBack = { settingsOpen = false })
+                div {
+                    row(); itemsCenter(); justifyBetween(); px(5)
+                    text("Sounds")
+                    switch(sounds, style = { label("Sounds") }) { sounds = it }
+                }
+            }
+        }
     }
 }
 
@@ -972,6 +1026,7 @@ val componentSamples: List<() -> View> = listOf(
     { ContainersSample() },
     { DialogSample() },
     { ConfirmSample() },
+    { PageSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
@@ -1029,6 +1084,20 @@ class GuideSamplesTest {
         window.click(48f, 48f)
         window.advance(100)
         assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
+        window.dispose()
+    }
+
+    @Test
+    fun thePhotoIsBrownedAndTheSliderLightensIt() {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(96, 96)
+        surface.canvas.clear(0xFF808080.toInt())
+        val window = HeadlessWindow(96, 140) { PhotoLook(Image(96, 96, surface.makeImageSnapshot())) }
+        fun colour() = Color(ImageIO.read(ByteArrayInputStream(window.renderPng())).getRGB(48, 48))
+        val look = ColorMatrix.Sepia.fade(0.6f)
+        assertEquals(look.apply(rgb(0x808080)), colour())
+        val slider = window.find { it.key != null && it.bounds.y >= 96f }.first().bounds
+        window.click(slider.x + slider.width - 1f, slider.y + slider.height / 2f)
+        assertTrue(colour().red > look.apply(rgb(0x808080)).red + 60, "${colour()}")
         window.dispose()
     }
 
@@ -1247,6 +1316,28 @@ class GuideSamplesTest {
         window.window.keyDown(Keys.Enter)
         window.renderFrame()
         assertTrue(window.shows("Opened App.kt"))
+        window.dispose()
+    }
+
+    @Test
+    fun theCopyButtonSampleCopiesTheLink() {
+        val window = HeadlessWindow(400, 100) { CopyButtonSample() }
+        window.clickText("Copy link")
+        assertEquals("https://kpui.example/invite", window.clipboardText)
+        assertTrue(window.shows("Copied"))
+        window.screenshot(File("build/samples/copy-button.png"))
+        window.dispose()
+    }
+
+    @Test
+    fun theComposerSampleTakesTextAndClearsIt() {
+        val window = HeadlessWindow(400, 120) { ComposerSample() }
+        window.screenshot(File("build/samples/composer.png"))
+        window.clickText("Message")
+        window.window.textInput("Hello")
+        window.screenshot(File("build/samples/composer-focused.png"))
+        window.click(window.find { it.key == 1 && it.text == null }.last().bounds.let { it.x + it.width / 2f }, 40f)
+        assertTrue(window.shows("Message"))
         window.dispose()
     }
 

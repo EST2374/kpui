@@ -98,11 +98,18 @@ object ImageInstance {
     const val OPACITY = 20
 
     /**
-     * Red, green and blue of the one colour the image's shape is drawn in; red is negative for
-     * an image in its own colours.
+     * Red, green and blue of the one colour the image's shape is drawn in; red is -1 for an
+     * image in its own colours and -2 for one whose colours go through [FILTER].
      */
     const val TINT = 21
-    const val SIZE = 24
+
+    /**
+     * The colour matrix of a filtered image, else zeros: four rows of how much of its red,
+     * green, blue and alpha make the red, green, blue and alpha drawn, then what is added to
+     * each of the four.
+     */
+    const val FILTER = 24
+    const val SIZE = 44
 }
 
 /**

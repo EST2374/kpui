@@ -1,5 +1,6 @@
 package dev.kpui.desktop
 
+import dev.kpui.ColorMatrix
 import dev.kpui.DrawOp
 import dev.kpui.Element
 import dev.kpui.Image
@@ -152,6 +153,22 @@ class ImageLoadingTest {
         deliver("a", picture(100, 100))
         window.advance(0)
         assertEquals(2, window.frame().pictures().size)
+    }
+
+    @Test
+    fun aLoadedPictureIsDrawnThroughItsColourFilter() {
+        val window = HeadlessWindow(400, 400, clock = VirtualClock()) {
+            object : View() {
+                override fun render(): Element = div {
+                    img(Made("a")) { size(100.px); colorFilter(ColorMatrix.Grayscale) }
+                }
+            }
+        }
+        host = window
+        window.frame()
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        assertEquals(listOf<ColorMatrix?>(ColorMatrix.Grayscale), window.frame().pictures().map { it.filter })
     }
 
     @Test

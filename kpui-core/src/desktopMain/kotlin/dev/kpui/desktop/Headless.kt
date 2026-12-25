@@ -7,6 +7,7 @@ import dev.kpui.Found
 import dev.kpui.Kpui
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
+import dev.kpui.Point
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.SemanticsTree
@@ -22,6 +23,8 @@ import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
 import dev.kpui.kpuiTest
+import dev.kpui.onlyText
+import dev.kpui.scrollTo
 import dev.kpui.settleFrames
 import dev.kpui.shows
 import java.io.File
@@ -294,6 +297,31 @@ class HeadlessWindow(
 
     /** Clicks the text that reads [text], [within] an element if given, and what is under it; see [Window.clickText]. */
     fun clickText(text: String, within: Any? = null) = input { current().clickText(text, within) }
+
+    /**
+     * Presses a finger on the element that was given `id(key)` until the window takes it for a
+     * long press, and lifts it: a selection begins, a menu opens.
+     */
+    fun longPress(key: Any) = longPress(current().boundsOf(key).center)
+
+    /** A finger's long press on the text that reads [text], as [clickText] clicks it. */
+    fun longPressText(text: String, within: Any? = null) = longPress(current().onlyText(text, within).center)
+
+    /** A finger's long press at [at], where neither an element nor a text says the place: a word in a text field. */
+    fun longPress(at: Point) {
+        window.touchDown(DRAG_POINTER, at.x, at.y, touchMillis())
+        advance(window.touchSettings.longPressMillis)
+        // The window looks for a long press before it draws.
+        renderFrame()
+        input { window.touchUp(DRAG_POINTER, at.x, at.y, touchMillis()) }
+    }
+
+    /**
+     * Scrolls the containers around the element that was given `id(key)` so that it shows, for a
+     * [click] on a row further down. A row that a virtualised list has not built is not there
+     * yet: ask its [ListHandle] for it.
+     */
+    fun scrollTo(key: Any) = input { current().scrollTo(key) }
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }

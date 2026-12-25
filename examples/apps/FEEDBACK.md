@@ -276,7 +276,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     app in a scrolling column; `click("kids-app-sample.music")` fails with "No visible element"
     because the row is below the fold. The test picks apps near the top instead. *Would help:*
     `HeadlessWindow.click` scrolling the element into view first (I2's `scrollIntoView` is
-    there), or a `scrollTo(id)` for tests.
+    there), or a `scrollTo(id)` for tests. *Done:* `scrollTo(key)`; `click` stays honest about
+    what a user could click.
 21. **What made the kids mode easy:** it took one entity, one file of views and no framework
     change. Returning early from `render` swaps the whole launcher, and none of the home
     screen's gesture handlers reach the tiles. `VirtualClock` let a test wait out the 30
@@ -428,7 +429,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     while the grid is flung, as Samsung's does, but nothing tells the view that the list moved:
     `ListHandle.firstVisibleIndex` can be read in a handler, not watched from `render`. The
     thumb shows only while the finger is on the strip. *Would help:* an `onScroll` on a list
-    or scroll container, or the handle as state that `render` may read.
+    or scroll container, or the handle as state that `render` may read. *Done:* the handle's
+    indices and `isAtEnd` are state; the grid shows where it is at its edge while it scrolls.
 21. **The release after a drag is also a click.** The fast scroller's strip turns a tap into
     a tap on the cell beneath it, and the release that ended a scrub came as a click too (down
     and up on the same element), opening a photo. Workaround: a flag set by the drag. A long
@@ -735,6 +737,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `window.window.find` reads the last frame, while `HeadlessWindow`'s own lookups draw one
     first, so a helper that finds a bubble by its text drew a frame itself. *Would help:*
     `HeadlessWindow.longPress(key)` and `longPressText(text)`, beside `click` and `clickText`.
+    *Done,* both.
 68. **What made S3 easy:** `textArea(minLines = 1)` with a `maxH` is the whole growing
     composer; `keepFocus()` on the send button kept the keyboard and the word being typed;
     `sheet` gave the long-press actions with dragging and the scrim; `onLongPress` beside
@@ -1036,6 +1039,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     transparent shadow in `focus`, since nothing removes the ring). *Would help:* a plain
     variant of `textField`/`textArea` (or a `bare()` call) for fields that sit inside a frame
     of the app's own, with the focus shown on that frame instead (a `focusWithin { }` rule).
+    *Done:* both; the messages' composer is `bare()`.
 118. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
     preview focuses on a tap and changes the mode on a swipe; `onMouseUp` comes before
     `onClick`, and a drag that ends on the element is still its click, so the view keeps where
@@ -1100,7 +1104,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     reading it in `render` shows the number of the last render. The reader became a `pager`,
     whose `onPageChange` says it. *Would help:* `onScroll { first, offset -> }` on `list` (or
     a handle whose values are state a view can read), so that a number, a scroll bar of the
-    app's own or a "new messages" pill can follow a list.
+    app's own or a "new messages" pill can follow a list. *Done:* a view beside the list reads
+    `firstVisibleIndex`, `lastVisibleIndex` or `isAtEnd` of the handle.
 126. **A zoomed picture is asked for at its unzoomed size (W7).** `zoomPan` scales what was
     painted, so the `img` of a page inside it is still asked for at the box's size and is
     soft at a zoom of 3. The reader listens to `onZoomChange`, keeps a detail per page and
@@ -1253,7 +1258,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
-    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
+    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has. *Done*
+    without either: a box without a height just before the bar, `div { relative(); snackbar(...) }`,
+    has its bottom where the bar begins. The notes do that, and `snackbar` says it.
 147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
     lies below the day's scene, out of sight on a phone, so the most severe warning is also a
     line under the temperature. That line would best scroll the page to the card, but an app
@@ -1290,6 +1297,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
     focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
     (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
+    *Done* for the rows: `uniformList(handle = ...)`, which the grid uses for the arrow and page
+    keys. Sideways it still reckons with the widths of its columns.
 152. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
     picture fitted into its stage, and its links are boxes in the page's points. Where the
     paper lies is known only while painting (a canvas's `width` and `height`, as the search's
@@ -1309,7 +1318,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     asked for against the points the view shows it at, and keeps that out of its key. A test
     cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
     screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
-    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`. *Done in
+    part:* `ColorMatrix` with `colorFilter(matrix)` on every `img` and in a `canvas`, offsets in
+    0..1 everywhere, and `windowDensity()`. The map still draws each dark tile once and keeps it.
+    Open: `find` (point 101).
 154. **A container that takes taps hides everything inside it from screen readers (launcher).**
     The home screen has an `onClick` (a tap on a free place ends the edit mode), so kpui read it
     as one button and merged what is inside into its label; the apps, folders and clock inside
@@ -1361,7 +1373,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     coroutine as in `LogsView`. *Would help:* a `window.copy(text, label)` that writes the
     clipboard, says so where the platform does not (desktop, Android 12 and older, a screen
     reader's announcement) and tells the caller for how long, and a copy glyph among the
-    components' icons.
+    components' icons. *Done:* `window.copy(text)` with `justCopied(text)` in `render`, the component
+    `copyButton`, which tells a screen reader too, and `Icons.Copy`. Android's own note comes as
+    before: the word on the button stays beside it, since not every maker's Android shows the note.
 160. **A list cannot sit at its bottom while it is short (S1).** Google's Messages shows a
     conversation of one or two messages right above the composer; `list { stickToBottom() }`
     starts at the end of a long one, but rows that do not fill the list start at its top, and
@@ -1858,7 +1872,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
-    child handed in.
+    child handed in. *Done:* `touchOutset`, where a gap goes to the nearest; small buttons in the
+    launcher, the photos, the messages and the notes have one. The keyboard keeps its cells, which
+    its swipes and its numbers of where fingers land count on.
 222. **The shadow of a small thing costs more than the thing, and moved with it (isle).** Of a
     frame of the island, a quarter went into the soft shadows of eleven plants that sway by a
     degree and another into those of the ring's tiles, with their eighty corners each: shadow
@@ -1944,7 +1960,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
     as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
     (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
-    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.
+    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends. *Done:*
+    `AndroidFiles.received(intent)`, which had the sends, answers for `ACTION_VIEW` too, and the
+    viewer uses it. The PDF reader and the logs read parts of a file, which a `PickedFile`
+    cannot (133).
 235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
     apps of an open folder were missing in the tree: the page around the folder closes it on a
     tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the
@@ -1978,6 +1997,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     finger's speed, and a short flick turns the page. *Done since:* what a finger
     lets go of stood still for one frame, since `animate` started from rest; on a `Spring` (199)
     it does not. *Would help:* the inspector could say which views render in every frame of a gesture.
+    *Done in part:* `FrameStats.rendered` names the views of each frame to a test.
 236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
     stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
     every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
@@ -1986,7 +2006,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     views a step instead of one, found by a test that counted them). *Now:* what moves is in small
     entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
     that a change reaches every reader of the entity, and a way for a test to name the views that
-    rendered (`FrameStats` only counts them; the inspector knows).
+    rendered (`FrameStats` only counts them; the inspector knows). *Done:* the word in the KDoc,
+    and `FrameStats.rendered`.
 237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
     even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
     of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
@@ -2051,7 +2072,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     own: a modal popover but for its place. `Placement.Bottom` stops 8 px below the window's top,
     and `Placement.Start`, the only one from edge to edge, is meant for a drawer, so it needs the
     window's width given and a motion of its own. *Would help:* a `Placement.Fill`, and a `page`
-    beside `sheet` and `drawer` that takes it.
+    beside `sheet` and `drawer` that takes it. *Done,* both; the launcher's settings are one.
 244. **`HeadlessWindow.window.semantics()` is a frame behind (steps).** `shows`, `find` and `click`
     paint what is due before they look; the tree of a screen reader is asked from the `Window`
     itself and is the one of the frame before, so a test found "0" after a hundred steps.

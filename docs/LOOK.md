@@ -124,6 +124,7 @@ What "natural" means here:
   | Tooltip | 100 ms | 75 ms | fades only |
   | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and unfolds from 95 % out of the side it hangs from |
   | Dialog, command palette | 200 ms | 150 ms | fades and grows from 96 % around its middle; the scrim fades with it |
+  | Page over the whole window | 200 ms | 150 ms | fades only |
   | Sheet, drawer | 250 ms | 200 ms | slides from its edge; the scrim fades with the distance |
   | Snackbar | 200 ms | 150 ms | slides up from the bottom edge and fades |
 
@@ -167,7 +168,7 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   like part of the same family.
 - Every popover comes in and goes out (roadmap I3b, done 2026-12-19): `PopoverMotion` in
   `kpui-core` is the motion of one popover (`fade`, `shift`, `grow`, `slide`, `None`), `Theme.motion`
-  in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
+  in `kpui-components` holds the table above for tooltips, menus, dialogs, sheets and pages, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):

@@ -104,6 +104,36 @@ class HeadlessWindowTest {
     }
 
     @Test
+    fun aRowIsScrolledToAndHeldDown() {
+        val log = ArrayList<String>()
+        val window = HeadlessWindow(200, 100) {
+            object : View() {
+                override fun render(): Element = div {
+                    id("list"); h(100.px); overflowYScroll()
+                    for (i in 0 until 20) div {
+                        id("row-$i"); h(30.px)
+                        onClick { log.add("click $i") }
+                        onLongPress { log.add("held $i") }
+                        text("Row $i")
+                    }
+                }
+            }
+        }
+        try {
+            window.longPress("row-1")
+            window.longPressText("Row 0")
+            assertEquals(listOf("held 1", "held 0"), log, "and no click")
+            assertFailsWith<NoSuchElementException> { window.click("row-15") }
+            window.scrollTo("row-15")
+            window.click("row-15")
+            assertEquals("click 15", log.last())
+            assertFailsWith<NoSuchElementException> { window.scrollTo("row-99") }
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aTextThatWrapsIsFoundWhole() {
         var clicks = 0
         val notice = "The app may not read where the photos were taken. Allow it in the settings."

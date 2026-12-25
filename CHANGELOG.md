@@ -66,6 +66,30 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
   done, with the question as a value (`Confirmation`: title, detail, the name of the action and
   what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: `Window.copy(text)` puts a text on the clipboard and `justCopied(text)` tells `render`
+  for a moment that it did; `kpui-components`: `copyButton(text)` says "Copied" with them, and
+  `Icons.Copy`.
+- `kpui-core`: `focusWithin { }` styles an element while it or anything in it has focus;
+  `kpui-components`: `bare()` in a text field's `style` takes the field's own look away, for one
+  that sits in a frame of the app's.
+- `kpui-core` for tests: `FrameStats.rendered` names the views a frame rendered.
+- `kpui-core`: `ColorMatrix` and `img(photo) { colorFilter(ColorMatrix.Sepia) }`, also for loaded and
+  animated pictures and in a `canvas`: a photo's filters and its sliders for light and colour,
+  drawn by every renderer without making new pixels. `Scene.picture` and `SceneVisitor.picture` take
+  one too.
+- `kpui-core`: `windowDensity()` beside `windowSize()`, how many of the screen's pixels a logical one
+  is, for what is loaded in pixels.
+- `kpui-core`: `Div.touchOutset(...)` lets an element take input around its box too, for a small
+  icon or the gaps in a row of keys: a gap goes to the nearest, and a box beside it keeps its own.
+- `kpui-core`: `Placement.Fill` for a popover over the whole window; `kpui-components`: `page`, a
+  page of its own over whatever is open, with `Motion.page` and the style rule `page`.
+- `kpui-core`: a view that reads `ListHandle.firstVisibleIndex`, the new `lastVisibleIndex` or
+  `isAtEnd` renders again when they change, for a page number or a scroll bar beside a list; and
+  `uniformList` takes a `ListHandle` too, to go to a row and to tell which are in view.
+- `kpui-core` on Android: `AndroidFiles.received(intent)` also answers with the file of an "open
+  with" (`ACTION_VIEW`).
+- `kpui-core` for tests: `HeadlessWindow.longPress` (an id or a place) and `longPressText` hold a
+  finger down, and `scrollTo(key)` scrolls a row further down into view.
 - `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
   panel that fades out no longer takes the taps meant for what is under it.
 - `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's

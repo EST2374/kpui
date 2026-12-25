@@ -1001,6 +1001,30 @@ class Window(private val host: WindowHost, private val root: View) {
         return changedBySizes
     }
 
+    /** Has the frame that is being painted drawn again before it shows, with [id] laid out anew. */
+    internal fun drawAgain(id: ElementId) {
+        sizeHandlers.add { invalidate(id) }
+        sizesToTell.add(Size(0f, 0f))
+    }
+
+    // The handles of lists that show other items than those told to the views that read them.
+    private val listsToTell = ArrayList<ListHandle>()
+
+    /** Notes that [handle]'s list, which is being painted, shows other items than before. */
+    internal fun reportList(handle: ListHandle) {
+        if (handle !in listsToTell) listsToTell.add(handle)
+    }
+
+    // After the frame, and not before it shows as sizes are: a list that is flung comes to other
+    // items in most frames, and drawing each of them twice would cost more than a number that is
+    // a frame late.
+    private fun tellLists() {
+        if (listsToTell.isEmpty()) return
+        val handles = listsToTell.toList()
+        listsToTell.clear()
+        for (handle in handles) handle.tell()
+    }
+
     // When the first frame since the last one was asked for ([scheduleFrame]): the time of the
     // change that frame shows, such as a popover closing. 0 for none.
     @Volatile private var askedNanos = 0L
@@ -1038,6 +1062,38 @@ class Window(private val host: WindowHost, private val root: View) {
     var clipboardText: String?
         get() = host.clipboardText
         set(value) { host.clipboardText = value }
+
+    /**
+     * Puts [text] on the clipboard and has [justCopied] answer `true` for [key] in the next moment,
+     * so that a button can say that it worked:
+     *
+     * ```
+     * button(if (justCopied(link)) "Copied" else "Copy link") { onClick { it.window.copy(link) } }
+     * ```
+     *
+     * [key] is the text itself unless it is given: give one where the same text can be copied in
+     * two places.
+     */
+    fun copy(text: String, key: Any = text) {
+        clipboardText = text
+        info.copied(key)
+        copiedUntilNanos = COPIED_NOW
+    }
+
+    /** Until when [copy]'s last key is told: [COPIED_NOW] until the first frame after it, 0 for no longer. */
+    private var copiedUntilNanos = 0L
+
+    private fun forgetCopied(timeNanos: Long) {
+        // The time counts from the frame that shows it, whichever clock the host draws by.
+        if (copiedUntilNanos == COPIED_NOW) copiedUntilNanos = timeNanos + COPIED_NANOS
+        val left = copiedUntilNanos - timeNanos
+        if (left > 0L) {
+            host.requestFrameAfter((left + 999_999L) / 1_000_000L)
+        } else {
+            copiedUntilNanos = 0L
+            info.copied(null)
+        }
+    }
 
     // -----------------------------------------------------------------------------------------
     // Saved state: what survives the platform dropping the window and making it again
@@ -1239,6 +1295,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // frame is drawn again; only the views of the containers that scrolled do any work.
             val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
             if (tellSizes()) host.requestFrame()
+            tellLists()
             reportSemantics()
             val handles = handlesBack
             if (handles != reportedBack) {
@@ -1276,7 +1333,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val resized = width != this.width || height != this.height
         val rescaled = scale != this.scale
         if (resized) bounds = Rect(0f, 0f, width, height)
-        info.update(width, height, Kpui.breakpoints)
+        info.update(width, height, scale, Kpui.breakpoints)
+        if (copiedUntilNanos != 0L) forgetCopied(timeNanos)
         // Less room than before, by a smaller window or more system UI over it (the soft keyboard
         // opening): what has focus may have gone out of view, and comes back.
         val area = SystemAppearance.safeArea
@@ -2798,14 +2856,24 @@ class Window(private val host: WindowHost, private val root: View) {
         if (id != null) focusClaims++
         focusRevealRect = null
         // Focus styles and carets are part of what the views of both elements painted.
-        previous?.let { invalidate(it) }
-        id?.let { invalidate(it) }
+        previous?.let { invalidateAround(it) }
+        id?.let { invalidateAround(it) }
         previous?.let { elementOf(it) }?.focusHandler?.invoke(false)
         val target = id?.let { elementOf(it) }
         focusedHandle = target?.focusHandle
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
+    }
+
+    /** [invalidate] for [id] and the elements around it that look different with focus inside, which other views may have painted. */
+    private fun invalidateAround(id: ElementId) {
+        invalidate(id)
+        var around = id.parent
+        while (around != null) {
+            if (elementOf(around)?.focusWithinStyle != null) invalidate(around)
+            around = around.parent
+        }
     }
 
     /**
@@ -2969,7 +3037,7 @@ class Window(private val host: WindowHost, private val root: View) {
             try {
                 val area = when (popover.placement) {
                     Placement.Bottom -> sheet
-                    Placement.Start -> window
+                    Placement.Start, Placement.Fill -> window
                     else -> anchored
                 }
                 // A popover beside an entry of a popover that is itself beside its anchor goes on
@@ -3132,7 +3200,7 @@ class Window(private val host: WindowHost, private val root: View) {
         var y = 0f
         var size = node.height
         when (placement) {
-            Placement.Center, Placement.Bottom -> y = 1f
+            Placement.Center, Placement.Bottom, Placement.Fill -> y = 1f
             Placement.Top -> {
                 y = if (slides) -1f else 1f
                 size += placed.y
@@ -3160,7 +3228,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val middleX = placed.x + node.width / 2f
         val middleY = placed.y + node.height / 2f
         when (placement) {
-            Placement.Center -> {
+            Placement.Center, Placement.Fill -> {
                 transition.originX = middleX
                 transition.originY = middleY
             }
@@ -5577,6 +5645,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L
+
+        /** How long [justCopied] tells of a copy: long enough to read a word, over before the next look. */
+        const val COPIED_NANOS = 1_600_000_000L
+
+        /** Copied since the last frame, whose time says until when it is told. */
+        const val COPIED_NOW = Long.MIN_VALUE
 
         /**
          * A pause between wheel steps after which the next one starts a new gesture: about how
