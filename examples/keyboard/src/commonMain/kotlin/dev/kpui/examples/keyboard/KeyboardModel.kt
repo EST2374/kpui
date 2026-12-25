@@ -169,6 +169,9 @@ data class Alternates(val pointer: Int, val key: Key, val choices: List<String>,
  * The space bar is the caret's as well: slid along, or held, it moves the caret under the
  * finger, by characters and by lines ([caretMode]).
  *
+ * Slid to the left, the backspace takes a word for every bit of the way, and gives them back as
+ * the finger returns ([wiping]).
+ *
  * A word can also be drawn in one stroke over its letters ([swipes]): the letter the finger came
  * down on is written as any, and as the finger lifts the word takes its place.
  *
@@ -398,6 +401,13 @@ class KeyboardModel(
     var caretMode: Boolean by state(false)
         private set
 
+    /**
+     * Whether a finger that came down on the backspace is on its way to the left and takes words
+     * now. The other keys step back until it lifts, or until one of them is pressed.
+     */
+    var wiping: Boolean by state(false)
+        private set
+
     /** The pointer of the finger that draws a word over the letters now, or `null`. */
     var swiping: Int?
         get() = drawing.value
@@ -621,6 +631,11 @@ class KeyboardModel(
         var edgeX = 0
         var edgeY = 0
 
+        // For the backspace: what was before the caret as the finger came down (`null` where it
+        // took from the search for an emoji), and once it takes words, those it took, in turn.
+        var before: String? = null
+        var wiped: ArrayList<String>? = null
+
         // What the key does as it lifts was done already, because another finger came down.
         var settled = false
 
@@ -745,8 +760,9 @@ class KeyboardModel(
     fun selectionMoved(collapsed: Boolean = false) {
         // What is before the caret now is the field's to say.
         remembered?.moved(collapsed)
-        // The space bar's own steps: the new place is looked at once, as the finger lifts.
-        if (caretMode) return
+        // The space bar's own steps, or the backspace's: the new place is looked at once, as the
+        // finger lifts.
+        if (caretMode || wiping) return
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
         val corrected = lastCorrection
         if (corrected != null && target?.textBefore(corrected.second.length + 1) != corrected.second + " ") lastCorrection = null
@@ -792,6 +808,7 @@ class KeyboardModel(
         val stale = presses.remove(pointer)
         stale?.job?.cancel()
         if (stale?.caret == true) caretMode = false
+        if (stale?.wiped != null) wiping = false
         if (caretMode) {
             // A key under another finger ends the caret's turn and types where the caret is:
             // a thumb that slid along the bar while typing fast must not cost the next letter.
@@ -853,6 +870,7 @@ class KeyboardModel(
             }
             KeyKind.Backspace -> {
                 val searching = emojiQuery != null
+                if (!searching) press.before = target.textBefore(WORD_LOOKBACK)
                 backspace()
                 press.job = launch {
                     delay(REPEAT_START_MILLIS)
@@ -936,6 +954,7 @@ class KeyboardModel(
             return
         }
         if (press.from != null) draw(pointer, press, x, y)
+        if (press.key.kind == KeyKind.Backspace) wipe(press, dx, y - press.downY)
         if (press.key.kind != KeyKind.Space) return
         // Its space is written: what the thumb does on the bar now moves no caret. Nor does it
         // while an emoji is searched for.
@@ -958,6 +977,90 @@ class KeyboardModel(
         press.edgeX = if (x <= EDGE) -1 else if (x >= width - EDGE) 1 else 0
         press.edgeY = if (y >= height - EDGE) 1 else 0
         stepCaret(press)
+    }
+
+    /**
+     * The backspace's finger of [press] is [dx] beside where it came down, and [dy] below: far
+     * enough to the left it has taken a word, and one more for every bit of the way from there.
+     * On its way back it gives them back, the last one first. Where it came down all is as it was
+     * before, the character included that went as the finger touched the key.
+     */
+    private fun wipe(press: Press, dx: Float, dy: Float) {
+        val target = target ?: return
+        if (press.wiped == null) {
+            // A thumb that rolls as it taps takes no word, nor does one on its way up to the
+            // letters, and none once another finger types.
+            if (emojiQuery != null || press.before == null || press.job == null || dx > -SLIDE_START || -dx < 2f * abs(dy)) return
+            beginWipe(press, target)
+        }
+        val wiped = press.wiped ?: return
+        val way = -dx - SLIDE_START
+        // A finger that rests between two words does not take and give one in turn.
+        val wanted = (if (way < 0f) 0 else 1 + (way / WIPE_STEP).toInt())
+            .let { if (it < wiped.size) (if (way + WIPE_REST < 0f) 0 else 1 + ((way + WIPE_REST) / WIPE_STEP).toInt()) else it }
+        var changed = false
+        while (wiped.size < wanted) {
+            val before = target.textBefore(WORD_LOOKBACK)
+            // The first word is the one the character belonged to that went with the touch.
+            val gone = press.before.orEmpty()
+            val word = lastWord(before + gone)
+            if (word.isEmpty()) break
+            if (word.length > gone.length) target.deleteBefore(word.dropLast(gone.length).codePointCount())
+            // A finger that rested on the key first may have taken more than a word already.
+            wiped.add(if (word.length > gone.length) word else gone)
+            press.before = ""
+            changed = true
+        }
+        while (wiped.size > wanted) {
+            target.commit(wiped.removeAt(wiped.lastIndex))
+            changed = true
+        }
+        if (changed && ticks) target.caretFeedback()
+    }
+
+    /** The finger of [press] takes words from now on: the word being typed is one of them, and the other keys step back. */
+    private fun beginWipe(press: Press, target: TextTarget) {
+        press.job?.cancel()
+        press.job = null
+        press.wiped = ArrayList()
+        if (composing.isNotEmpty()) {
+            target.finishComposing()
+            composing = ""
+        }
+        // What went since the finger came down: the character it took at once, or a few more
+        // where it was held. Nothing where the backspace took back a correction of the
+        // keyboard's, which stays taken back.
+        val now = target.textBefore(WORD_LOOKBACK)
+        val was = press.before.orEmpty()
+        val gone = (0..was.length).first { now.endsWith(was.dropLast(it)) }
+        press.before = if (gone == was.length && now.isNotEmpty()) "" else was.takeLast(gone)
+        takenBack = null
+        corrected = null
+        lastCorrection = null
+        own = Own.None
+        lastSpaceAt = NEVER
+        // They come back as the finger lifts, for the place where the caret is then.
+        noSuggestions()
+        wiping = true
+    }
+
+    /** The finger of [press] takes no more words: those it took are gone, and the keys come back. */
+    private fun endWipe(press: Press) {
+        press.wiped = null
+        press.settled = true
+        wiping = false
+        joinDue = true
+        caretPut = false
+        suggest()
+        updateAutoShift()
+    }
+
+    /** The last word of [text], with the spaces after it. */
+    private fun lastWord(text: String): String {
+        var start = text.length
+        while (start > 0 && text[start - 1].isWhitespace()) start--
+        while (start > 0 && !text[start - 1].isWhitespace()) start--
+        return text.substring(start)
     }
 
     /**
@@ -1040,6 +1143,7 @@ class KeyboardModel(
             updateAutoShift()
             return
         }
+        if (press.wiped != null) endWipe(press)
         if (swiping == pointer) endSwipe(press)
         if (press.settled) return
         when (press.key.kind) {
@@ -1168,6 +1272,7 @@ class KeyboardModel(
         if (alternates?.pointer == pointer) alternates = null
         if (swiping == pointer) swiping = null
         if (press.caret) caretMode = false
+        if (press.wiped != null) endWipe(press)
         if (press.key.kind == KeyKind.Shift) endHeldShift(press)
     }
 
@@ -1189,6 +1294,7 @@ class KeyboardModel(
             press.settled = true
             return
         }
+        if (press.wiped != null) return endWipe(press)
         // A word drawn is one as the next finger comes down, and no letter goes on to be one.
         if (swiping == pointer) endSwipe(press)
         press.from = null
@@ -1214,6 +1320,7 @@ class KeyboardModel(
         alternates = null
         swiping = null
         caretMode = false
+        wiping = false
     }
 
     /** A word may be drawn from the letter of [press], which the finger hit at [landing]. */
@@ -2066,12 +2173,7 @@ class KeyboardModel(
         takenBack = null
         val before = target.textBefore(WORD_LOOKBACK)
         if (before.isEmpty()) return
-        var end = before.length
-        while (end > 0 && before[end - 1].isWhitespace()) end--
-        var start = end
-        while (start > 0 && !before[start - 1].isWhitespace()) start--
-        val count = before.substring(start).codePointCount().coerceAtLeast(1)
-        target.deleteBefore(count)
+        target.deleteBefore(lastWord(before).codePointCount())
         suggest()
         updateAutoShift()
     }
@@ -2166,6 +2268,10 @@ class KeyboardModel(
         const val SLIDE_START = 28f
         const val CARET_STEP = 14f
         const val LINE_STEP = 26f
+        // The backspace's finger takes a word more each time it is this much further to the left,
+        // and gives it back once it is this much on the other side.
+        const val WIPE_STEP = 28f
+        const val WIPE_REST = 8f
         // How far a sweep may lean and still count for one direction only (about 35 degrees).
         const val SLANT = 0.7f
         // How near the window's edge a finger rests for the caret to go on, and every which

@@ -11,7 +11,8 @@ import kotlin.math.hypot
  * with two thumbs works and a letter reaches the field as the finger comes down.
  *
  * While the space bar moves the caret ([KeyboardModel.caretMode]) the other keys are faded: the
- * keyboard is a touchpad then, and says so.
+ * keyboard is a touchpad then, and says so. So they are while the backspace's finger takes words
+ * ([KeyboardModel.wiping]).
  *
  * A key going down changes nothing in this view: what shows of it (the cap darker, a letter's
  * preview, alternates) is a view of its own above the keys ([KeyPresses]), and the words
@@ -75,12 +76,12 @@ class KeyboardView(
                 // suggestions are otherwise.
                 div { py((gap / 2f).px); emojiSearch(palette) }
             } else if (model.field.corrects || model.pasteRow) {
-                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode) opacity(FADED); child(suggestions) }
+                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode || model.wiping) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
                 div {
                     id("code-keys"); row(); px(1.px)
-                    if (model.caretMode) opacity(FADED)
+                    if (model.caretMode || model.wiping) opacity(FADED)
                     for (key in codeRow) key(key, palette, strip - 4f, gapX = 4f, gapY = gap + 4f)
                 }
             }
@@ -233,7 +234,7 @@ class KeyboardView(
         id(key.id)
         h((height + gapY).px); flex1(); grow(key.width); col()
         px((gapX / 2f).px); py((gapY / 2f).px)
-        if (model.caretMode && key.kind != KeyKind.Space) opacity(FADED)
+        if (model.caretMode && key.kind != KeyKind.Space || model.wiping && key.kind != KeyKind.Backspace) opacity(FADED)
         // As it is while no finger is on it: a pressed key is darkened by [KeyPresses].
         val (fill, ink) = when (key.kind) {
             KeyKind.Action -> palette.accent to palette.onAccent

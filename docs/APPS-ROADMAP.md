@@ -2895,6 +2895,13 @@ among what replaces Samsung's apps; this builds it.
 - **Keys to be heard** (2026-12-25, sprint 8). A switch in the settings, off to begin with: every key plays the phone's own key sound, and
   the space bar, the backspace and Enter have theirs (`AudioManager.playSoundEffect`, which needs no permission). A silent phone stays
   silent. `KeyboardTest`.
+- **Words taken with a slide** (2026-12-25, sprint 8). Several words were deleted by holding the backspace, which takes a letter
+  every 60 ms, fifteen of them, before it goes on by words, and stops a word too late. The finger now slides from the backspace
+  to the left, as on Gboard: after 28 px the word before the caret is gone, and one more every 28 px. On the way back they
+  return, the last one first, and back on the key everything stands there again, the letter included that went with the touch.
+  The other keys step back meanwhile, each word ticks, and the finger may leave the key's row. A thumb that rolls, one on its
+  way up to the letters and one that rests on the key while another types take no word (`KeyboardModel.wiping`,
+  `WipeWordsTest`). What was taken is kept nowhere once the finger lifts. No switch: held still, the backspace does what it did.
 
 ### W11 · Log viewer and database client
 

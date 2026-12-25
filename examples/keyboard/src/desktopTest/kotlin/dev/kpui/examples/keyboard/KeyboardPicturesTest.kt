@@ -76,6 +76,16 @@ class KeyboardPicturesTest {
             model.cancel(1)
             model.tap(model.rows.flatten().first { it.id == "key-backspace" }, 0)
         }
+        // The backspace's finger is on its way to the left and takes words.
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            picture("wipe-${mode.name.lowercase()}", 388, mode, before = { host ->
+                val key = host.boundsOf("key-backspace").center
+                host.window.touchDown(0, key.x, key.y, 0)
+                host.window.touchMove(0, key.x - 40f, key.y, 20)
+                host.renderFrame()
+            }) { KeyboardView(model, it) }
+            model.cancel(0)
+        }
         // The space bar moves the caret: the other keys step back.
         for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
             var bar = Rect(0f, 0f, 0f, 0f)
