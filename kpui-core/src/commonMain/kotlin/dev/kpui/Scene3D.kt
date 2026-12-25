@@ -136,7 +136,9 @@ class Lighting(
  * A mesh that lies wholly outside the view is left out as a whole, before any of its vertices
  * is moved: what is behind the camera costs next to nothing.
  * Of one that moves and reaches in, the triangles beside the canvas are left out before they
- * are lit and sorted, so a long row of houses that goes by costs little more than those in sight.
+ * are lit and sorted, so a long row of houses that goes by costs little more than those in sight;
+ * and its edges along the canvas' rows and columns go without the soft band of [smoothEdges]
+ * while it is several pixels further in every frame.
  */
 class Scene3DScope internal constructor() {
     /** The camera of the scene being drawn. */
@@ -180,7 +182,9 @@ class Scene3DScope internal constructor() {
      *     scene3d(camera) { smoothEdges = true; model(pose) }
      *
      * Edges inside the outline, where two faces meet or meshes cut through each other, stay as
-     * they are, and so do those of a triangle that reaches behind the camera. A mesh that moves
+     * they are, and so do those of a triangle that reaches behind the camera. While a mesh is
+     * four pixels or more further across the screen in every frame, its upright and level edges
+     * go without the band, which shows on nothing that fast. A mesh that moves
      * costs about half as much again for it, one with many small parts up to twice as much, and
      * one that stands still next to nothing. A mesh's edges are found when it is first drawn so
      * and whenever its shape was changed, which is dear for one built anew in every frame.
@@ -316,7 +320,7 @@ class Scene3DScope internal constructor() {
     private var spare = IntArray(256)
     // Which of the frame's calls each triangle is from.
     private var callOf = IntArray(256)
-    private val counts = IntArray(256)
+    private val counts = IntArray(1 shl 12)
 
     // What the scene gets; kept, see Scene.triangles. With shadows cast, the ground goes
     // first in a row of its own, then the shadows in a layer of theirs, then the rest. Flat on
@@ -629,6 +633,22 @@ class Scene3DScope internal constructor() {
         keyAt++
     }
 
+    // Whether the mesh being drawn, unchanged itself, got so far since the last frame that its
+    // straight edges can do without a band, see [addBand].
+    private var swift = false
+
+    /** Whether what [place] found, moved from [from] to [to] since the last frame, went [SWIFT] pixels or more on the screen. */
+    private fun isSwift(from: FloatArray, to: FloatArray): Boolean {
+        val v = view
+        val x = to[12] - from[12]; val y = to[13] - from[13]; val z = to[14] - from[14]
+        // Only across the view; towards the camera nothing gets far.
+        val right = v[0] * x + v[1] * y + v[2] * z
+        val up = v[3] * x + v[4] * y + v[5] * z
+        val furthest = ballRadius - (v[6] * ballX + v[7] * ballY + v[8] * ballZ + v[11])
+        val least = SWIFT * pixel * furthest
+        return right * right + up * up >= least * least
+    }
+
     /**
      * Copies what the same call added in the last frame, if it is the same as this one and
      * the frame's camera and light are too, and answers whether it did. If not, this call is
@@ -663,6 +683,9 @@ class Scene3DScope internal constructor() {
         val repeated = same && entry.turn == turn
         val fill = repeated || entry.repeats
         entry.repeats = repeated
+        // What is kept may be all there is to see of it from now on.
+        swift = !fill && model != null && entry.hasModel && entry.mesh === mesh && entry.edition == mesh.edition &&
+            isSwift(entry.model, model)
         if (!same) entry.set(mesh, model, lit, level, tint)
         entry.turn = turn
         entry.filled = false
@@ -1096,11 +1119,18 @@ class Scene3DScope internal constructor() {
     /**
      * Adds the band along the outline of [mesh], whose vertices begin at [base]: from each edge
      * between a triangle that shows and one that does not, a pixel outwards, where it is gone.
+     *
+     * The band is there for the steps of a slanting edge. One along the canvas' rows or columns
+     * has one step at most, and otherwise only lies up to half a pixel off without a band.
+     * Nobody sees that on what is pixels further in each frame ([swift]), like the houses past a
+     * train, whose edges are mostly such: two triangles each that need not be sorted and drawn.
+     * What is thin itself keeps its band, or it would be a row thicker here than there.
      */
     private fun addBand(mesh: Mesh, base: Int, level: Int) {
         val edges = mesh.edges()
         val indices = mesh.indices
         val shown = shown
+        val swift = swift
         for (e in 0 until mesh.edgeCount) {
             val first = edges[e * 4 + 2]
             val other = edges[e * 4 + 3]
@@ -1120,7 +1150,9 @@ class Scene3DScope internal constructor() {
             val length = sqrt(nx * nx + ny * ny)
             if (!(length > 1e-9f)) continue
             // Away from the triangle's third corner.
-            val away = if (nx * (vx[inner] * iw - ax) + ny * (vy[inner] * iw - ay) > 0f) -pixel / length else pixel / length
+            val inwards = nx * (vx[inner] * iw - ax) + ny * (vy[inner] * iw - ay)
+            if (swift && min(abs(nx), abs(ny)) < 0.5f * pixel && abs(inwards) > THIN * pixel * length) continue
+            val away = if (inwards > 0f) -pixel / length else pixel / length
             nx *= away
             ny *= away
             val a2 = faded(a, nx, ny)
@@ -1543,27 +1575,31 @@ class Scene3DScope internal constructor() {
                 callOf[t] = i
             }
         }
-        // Least significant byte first; each pass is stable, so the earlier ones hold within ties.
+        // The least significant digit first; each pass is stable, so the earlier ones hold within
+        // ties. Two passes over long digits touch many triangles less often than three over
+        // short ones, but have sixteen times the counts to go through.
+        val bits = if (n < LONG_DIGITS) 8 else 12
+        val digits = 1 shl bits
         var from = order
         var to = spare
-        for (pass in 0 until 3) {
-            val shift = 8 * pass
-            counts.fill(0)
-            for (i in 0 until n) counts[(sortKeys[from[i]] ushr shift) and 0xFF]++
+        for (shift in 0 until KEY_BITS step bits) {
+            counts.fill(0, 0, digits)
+            // How many there are of each does not depend on the order.
+            for (t in 0 until n) counts[(sortKeys[t] ushr shift) and (digits - 1)]++
             var sum = 0
-            for (d in 0 until 256) {
+            for (d in 0 until digits) {
                 val c = counts[d]
                 counts[d] = sum
                 sum += c
             }
             for (i in 0 until n) {
                 val t = from[i]
-                val d = (sortKeys[t] ushr shift) and 0xFF
+                val d = (sortKeys[t] ushr shift) and (digits - 1)
                 to[counts[d]++] = t
             }
             val swap = from; from = to; to = swap
         }
-        // Three passes leave the result in the other array.
+        // The last pass's result lies in one of the two arrays, the other is the spare one.
         order = from
         spare = to
     }
@@ -1763,8 +1799,9 @@ class Scene3DScope internal constructor() {
     private fun writeAll(row: TriangleRow, from: Int, to: Int) {
         row.front.clear()
         row.back.clear()
-        row.room(to - from, pictured, finished)
-        row.count = write(from, to, row.xy, row.colors, row.depths, row.pictures, 0)
+        val piece = row.begin()
+        piece.room(to - from, pictured, finished)
+        piece.count = write(from, to, piece.xy, piece.colors, piece.depths, piece.pictures, 0)
     }
 
     /**
@@ -1860,7 +1897,8 @@ class Scene3DScope internal constructor() {
      * Writes the kept triangles from [stillFrom] to [stillTo] and the frame's own from
      * [freshFrom] to [freshTo] in [order], both sorted, as one sorted [row]: the kept ones
      * before and after all of the frame's own, if there are enough of them and [apart] is
-     * given, at the row's ends, where they are likely to be already.
+     * given, at the row's ends, where they are likely to be already, and so are long runs of
+     * them that lie between the frame's own.
      */
     private fun mergeInto(row: TriangleRow, stillFrom: Int, stillTo: Int, freshFrom: Int, freshTo: Int, apart: Boolean) {
         var from = stillFrom
@@ -1882,28 +1920,34 @@ class Scene3DScope internal constructor() {
             row.front.clear()
             row.back.clear()
         }
-        row.room(end - from + freshTo - freshFrom, pictured, finished)
-        val depths = row.depths
-        val pictures = row.pictures
-        var out = 0
+        var piece = row.begin()
+        // In pieces it is only known on the way how many come into each.
+        if (!apart) piece.room(end - from + freshTo - freshFrom, pictured, finished)
         var k = freshFrom
         while (true) {
             val to = if (k == freshTo) end else stillBefore(from, sortKeys[order[k]], callOf[order[k]], end)
             if (to > from) {
-                stillXy.copyInto(row.xy, out * 6, from * 6, to * 6)
-                stillColors.copyInto(row.colors, out * 3, from * 3, to * 3)
-                if (depths != null) stillDepths.copyInto(depths, out * 3, from * 3, to * 3)
-                if (pictured) pictures?.copyFrom(stillPictures, from, to, out)
-                out += to - from
+                if (apart && row.liesApart(from, to, stillEdition)) {
+                    row.part().take(stillXy, stillColors, stillDepths, from, to, stillEdition)
+                    piece = row.moving(row.parts)
+                } else {
+                    if (apart) piece.room(to - from, pictured, finished)
+                    val out = piece.count
+                    stillXy.copyInto(piece.xy, out * 6, from * 6, to * 6)
+                    stillColors.copyInto(piece.colors, out * 3, from * 3, to * 3)
+                    piece.depths?.let { stillDepths.copyInto(it, out * 3, from * 3, to * 3) }
+                    if (pictured) piece.pictures?.copyFrom(stillPictures, from, to, out)
+                    piece.count = out + to - from
+                }
                 from = to
             }
             if (k == freshTo) break
             // And those that follow before the next kept one.
             val first = k++
             while (k < freshTo && (from == end || !stillComesBefore(from, sortKeys[order[k]], callOf[order[k]]))) k++
-            out = write(first, k, row.xy, row.colors, depths, pictures, out)
+            if (apart) piece.room(k - first, pictured, finished)
+            piece.count = write(first, k, piece.xy, piece.colors, piece.depths, piece.pictures, piece.count)
         }
-        row.count = out
     }
 
     /**
@@ -1937,8 +1981,8 @@ class Scene3DScope internal constructor() {
         if (groundRow.isEmpty && shadowRow.isEmpty && restRow.isEmpty) return
         if (finished) {
             lampsOfFinishes()
-            restRow.pictures?.finishLight?.copyFrom(finishLight)
-            groundRow.pictures?.finishLight?.copyFrom(finishLight)
+            restRow.moving(0).pictures?.finishLight?.copyFrom(finishLight)
+            groundRow.moving(0).pictures?.finishLight?.copyFrom(finishLight)
         }
         val again = unchangedFrames > 0 && !finished
         scene.pushClip(x, y, width, height)
@@ -1967,26 +2011,25 @@ class Scene3DScope internal constructor() {
         var top = height
         var right = 0f
         var bottom = 0f
-        val front = shadowRow.front
-        if (front.count > 0) {
-            left = min(left, front.left); top = min(top, front.top)
-            right = max(right, front.right); bottom = max(bottom, front.bottom)
-        }
-        val back = shadowRow.back
-        if (back.count > 0) {
-            left = min(left, back.left); top = min(top, back.top)
-            right = max(right, back.right); bottom = max(bottom, back.bottom)
-        }
-        val points = shadowRow.xy
-        var i = 0
-        while (i < shadowRow.count * 6) {
-            val px = points[i]
-            val py = points[i + 1]
-            if (px < left) left = px
-            if (px > right) right = px
-            if (py < top) top = py
-            if (py > bottom) bottom = py
-            i += 2
+        for (i in -1..shadowRow.parts) {
+            val still = if (i < 0) shadowRow.front else if (i < shadowRow.parts) shadowRow.still(i) else shadowRow.back
+            if (still.count > 0) {
+                left = min(left, still.left); top = min(top, still.top)
+                right = max(right, still.right); bottom = max(bottom, still.bottom)
+            }
+            if (i < 0) continue
+            val moving = shadowRow.moving(i)
+            val points = moving.xy
+            var at = 0
+            while (at < moving.count * 6) {
+                val px = points[at]
+                val py = points[at + 1]
+                if (px < left) left = px
+                if (px > right) right = px
+                if (py < top) top = py
+                if (py > bottom) bottom = py
+                at += 2
+            }
         }
         left = max(0f, floor(left) - 1f)
         top = max(0f, floor(top) - 1f)
@@ -2130,6 +2173,10 @@ class Scene3DScope internal constructor() {
         // How many triangles must stand still for it to be worth keeping them sorted.
         private const val STILL_LEAST = 256
 
+        // The bits of a triangle's sort key, and from how many triangles on long digits sort sooner.
+        private const val KEY_BITS = 24
+        private const val LONG_DIGITS = 1024
+
         // For how many frames a mesh must be copied to count to that, and for how many one
         // that moved: a second or two, as each change to what counts sorts the scene anew.
         private const val STILL_FRAMES = 2
@@ -2138,6 +2185,11 @@ class Scene3DScope internal constructor() {
         // How far something must move to be seen to, in pixels of the screen. An edge's soft
         // band is one wide, and changes by a quarter of its strength on that way.
         private const val SEEN_MOVE = 0.25f
+
+        // How far something must get from one frame to the next, in the same pixels, for its
+        // straight edges to need no soft band, and how thin it is when they keep it all the same.
+        private const val SWIFT = 4f
+        private const val THIN = 3f
 
         // What of a mesh's triangle shows, in [shown].
         private const val HIDDEN: Byte = 0
