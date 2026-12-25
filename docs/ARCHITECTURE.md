@@ -1398,8 +1398,9 @@ use, there (Lambert per vertex: a sun, ambient light, point lights fading with d
 fog by distance). About half of a closed mesh's vertices sit only on faces turned away. It
 then cuts the triangles that cross the near plane into one or two, sorts all of them back to
 front by the depth of their middles, projects them and writes one `Scene.triangles`
-operation, clipped to the canvas. The sort is by radix, three passes over a key of the
-layer and the depth cut to 16 bits; it keeps the order of triangles at the same depth. Every
+operation, clipped to the canvas. The sort is by radix over a key of the layer and the depth
+cut to 16 bits, three passes, or two over longer digits from 1,024 triangles on; it keeps the
+order of triangles at the same depth. Every
 array is kept in the `ElementState` of what holds the canvas (its parent, or the view whose
 root it is), so a steady scene allocates nothing.
 5000 triangles cost about 0.2 ms on the desktop and 0.9 ms on a phone (the `scene3d`
@@ -1461,7 +1462,10 @@ which says that the same arrays hold what they did: Android's renderer records t
 render node, and `SceneParts` counts them to what stands still around the moving part of a
 window. A window with a depth buffer gets one operation as before, since depths are compared
 within one, and so does a scene with pictures or finishes. In the weather's office, 7,600 of
-32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62.
+32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62. What stands
+still between two things that move lies apart too, the train's carriage between the town and the
+verge: a run of 256 triangles or more into which nothing came in two frames
+(`TriangleRow.liesApart`), at most four of them, as each is an operation.
 
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
@@ -1498,7 +1502,10 @@ of the triangle they lie along and not at their own, which would bring the rim o
 neck out in front of its cap, and `mendOverlaps` leaves them where they are. An edge of a
 triangle cut at the near plane gets none. The band lies outside the mesh and not half on it,
 which makes the mesh half a pixel larger all round: pulling the outline in by as much would open
-a light seam wherever two meshes touch.
+a light seam wherever two meshes touch. Two thirds of the triangles of the train's town were
+bands, nearly all along walls and roofs that run with the canvas' rows and columns and have no
+steps to hide. So such an edge gets none while its mesh is four pixels or more further in each
+frame (`isSwift`), unless the mesh is thin there, and gets it back in the frame in which it stops.
 
 The depth of a corner is one over its distance, which is what changes evenly across a
 triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and

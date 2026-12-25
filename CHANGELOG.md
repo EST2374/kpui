@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `scene3d` in which much goes by costs less: the triangles are sorted in two passes
+  instead of three, what stands still between two things that move is not written again, and with
+  `smoothEdges` upright and level edges of what is four pixels or more further in every frame go
+  without their soft band, which nobody sees there. A frame of the weather's train takes 0.6 ms
+  of 3D instead of 0.9 on a desktop JVM.
 - `kpui-core`: a `ModelPose` of which nothing moved by a quarter of a pixel since it was last
   worked out is drawn as it was, so somebody who breathes or reads in a `scene3d` costs next to
   nothing in most frames; and what rests between its movements no longer has the scene around it

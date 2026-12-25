@@ -178,7 +178,8 @@ class Scene3DTest {
     ): List<DrawOp> {
         val window = Window(FakeHost(), SceneView(draw, { camera }, { lighting }))
         window.draw(100f, 100f)
-        return window.scene.ops
+        // Hundreds of them are drawn in here, and an open window is kept with all its arrays.
+        return window.scene.ops.also { window.dispose() }
     }
 
     // Ten above the origin looking straight down, -z up the canvas: at the ground a unit is
@@ -566,9 +567,10 @@ class Scene3DTest {
             val view = SceneView(draw, { camera }, { lighting })
             val window = Window(FakeHost(), view)
             for (frame in 0 until 14) {
-                // Now and then it stands for a frame, or something else moves as well.
-                if (frame != 7) x += 0.31f
-                if (frame == 10) things[3][0] += 0.5f
+                // Now and then it stands for a frame, or something else moves as well; less than
+                // four pixels each, from which on smooth edges are not what they are at rest.
+                if (frame != 7) x += 0.19f
+                if (frame == 10) things[3][0] += 0.2f
                 view.frame++
                 window.draw(100f, 100f)
                 merged += if (scope!!.mergedFrames > 0) 1 else 0
@@ -714,6 +716,68 @@ class Scene3DTest {
             })
         }
         assertTrue(still > all * 0.8f, "$still of $all triangles came as they were")
+    }
+
+    /**
+     * What stands between two things that move, a carriage before a town and behind the grass,
+     * comes as it was too, and is given up in the frame in which something moves through it.
+     */
+    @Test
+    fun whatStandsStillBetweenWhatMovesKeepsItsEdition() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val town = Mesh.sphere(0.8f, rgb(0x9CC484), segments = 24, rings = 16)
+        val carriage = Mesh.sphere(1f, rgb(0x3B7DD8), segments = 32, rings = 24)
+        val lamp = Mesh.box(0.2f, 0.2f, 0.2f, rgb(0xD9603B))
+        val camera = Camera(Point3D(0f, 1f, 7f))
+        var x = 0f
+        var inside = false
+        val draw: Scene3DScope.() -> Unit = {
+            ground(floor, Transform3D().translate(0f, -1f, 0f))
+            mesh(town, Transform3D().translate(x, 0f, -3f))
+            mesh(carriage, Transform3D().translate(-1f, 0f, 0f), layer = 1)
+            mesh(carriage, Transform3D().translate(1f, 0f, 0f), layer = 1)
+            mesh(lamp, Transform3D().translate(x, 0.5f, if (inside) 0.5f else 3f), layer = if (inside) 1 else 2)
+        }
+        val view = SceneView(draw, { camera }, { Lighting() })
+        val window = Window(FakeHost(), view)
+        var last = emptyList<Pair<FloatArray, Int>>()
+        for (frame in 0 until 40) {
+            x = sin(frame * 0.3f)
+            inside = frame in 20 until 30
+            view.frame++
+            window.draw(100f, 100f)
+            assertSameTriangles(ops(camera, Lighting(), draw), window.scene.ops, "frame $frame")
+            val pieces = ArrayList<Triple<FloatArray, Int, Int>>()
+            window.scene.replay(TrianglesOnly { xy, _, count, edition -> pieces.add(Triple(xy, count, edition)) })
+            val same = pieces.filter { (xy, _, edition) -> edition != 0 && last.any { it.first === xy && it.second == edition } }
+            if (frame in 8 until 20 || frame >= 36) {
+                assertEquals(listOf(true, false, true, false), pieces.map { it.third != 0 }, "frame $frame: floor, town, carriages, lamp")
+                assertEquals(2, same.size, "frame $frame")
+                assertTrue(same.last().second > 600, "frame $frame: ${same.last().second} triangles")
+            }
+            last = pieces.map { it.first to it.third }
+        }
+    }
+
+    /** Few triangles and many are sorted in other ways, which give the same order. */
+    @Test
+    fun manyTrianglesAreSortedLikeFew() {
+        val random = Random(3)
+        for (many in listOf(300, 1500, 5000)) {
+            val leaf = Mesh.plane(0.1f, 0.1f, rgb(0x9CC484))
+            val leaves = Mesh()
+            repeat(many / 2) {
+                leaves.add(leaf, Transform3D().translate(random.nextFloat() * 4 - 2, random.nextFloat() * 4 - 2, random.nextFloat() * 8 - 4).rotateX(90f))
+            }
+            val drawn = ops(Camera(Point3D(0f, 0f, 12f)), Lighting()) { mesh(leaves); mesh(leaves, Transform3D().translate(0f, 0f, 0.01f), layer = 1) }
+                .filterIsInstance<DrawOp.Triangles>().single()
+            assertEquals(2 * leaves.triangleCount, drawn.count)
+            // A sheet that faces the camera has one depth, and a higher layer all lower ones.
+            for (t in 1 until drawn.count) {
+                val before = drawn.depths!![t * 3 - 3]
+                assertTrue(drawn.depths!![t * 3] <= before + 1e-4f, "triangle $t of ${drawn.count}")
+            }
+        }
     }
 
     /** A depth buffer compares the triangles of one operation, so there all that stands above the ground stays one. */
