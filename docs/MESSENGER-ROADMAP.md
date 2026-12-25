@@ -31,7 +31,7 @@ in the example.
 - [ ] C7 Pictures and files · Depends on: C3, K5
 - [x] C8 Notifications without Google · Depends on: C3, K6
 - [ ] C9 Groups, invites and profiles · Depends on: C3
-- [ ] C10 Privacy and data protection · Depends on: C2, C5
+- [x] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
 - [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
 - [ ] C13 Voice messages and polls · Depends on: C4, C7
@@ -181,7 +181,6 @@ Built in `examples/messenger-matrix`, for the desktop and the phone.
   - Servers that offer nothing but OAuth 2.0 (Trixnity has the flow; Tuwunel as set up here can't
     test it). Nothing has been tried against a public server.
   - A homeserver at home with a certificate of its own, which the account accepts and this does not.
-  - Signing out another device asks for the password or the browser once more (with C10).
 - Check: sign in on the desktop and on the phone against C11's server and against a public one,
   restart, still signed in.
 
@@ -234,8 +233,8 @@ are `ChatStart.kt` and `ChatCompare.kt`.
   the server.
 - Two people compare the same emoji from the page of the person (SAS); from then on that person
   counts as checked on all their devices. "They differ" says what that may mean.
-- Whoever has lost everything makes a new key with their password. Old messages stay locked, and
-  other people have to compare again.
+- Whoever has lost everything makes a new key; the server asks them for a proof first (C10). Old
+  messages stay locked, and other people have to compare again.
 - A device whose store is damaged has lost its keys and can't go on with the same session, so it signs
   itself out and says why (see C5).
 - Signing out waits up to four seconds until the newest keys are in the backup.
@@ -247,11 +246,8 @@ are `ChatStart.kt` and `ChatCompare.kt`.
   forgotten, so `MatrixKeys` asks once more; `bootstrapCrossSigning` changes the secrets on the
   server before the server may ask for a password.
 - Left:
-  - A new key on a server where people sign in on a page instead of with a password (a kpui account):
-    the server wants the proof on a page of its own (with C10). The app says so.
   - What is written to somebody in the first moment after their very first sign-in, before their keys
     are made (about 0.1 s), stays unreadable for them.
-  - Signing out another device (C10).
 - Check: verify the phone from the desktop. Sign in on a third device and restore the history
   from the backup.
 
@@ -276,7 +272,6 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
   Signing out deletes the file.
 - Left:
   - The file only grows. Trixnity has nothing that drops old messages, and pictures come with C7.
-  - Signing out does not say that messages are still waiting to be sent; they are gone then.
 - Check: airplane mode, write two messages, back online, both arrive in order (`ServerStoreTest`,
   and by hand on an Android 11 emulator).
 
@@ -348,18 +343,33 @@ Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a 
 
 ### C10 · Privacy and data protection
 
-- What the app sends and to whom, in a short page in the app and in `examples/apps`. Only the
-  user's homeserver, the push server the user chose, if any (C8), and the OIDC provider of the server.
-  Under the GDPR the homeserver's operator is the controller of what is stored there. The app
-  makes it easy to see who that is: the server's name and its privacy policy link (from
-  `/.well-known/matrix/support` and the terms the server asks to accept at registration).
-- The user can export their messages (the room keys export plus a readable export of chats),
-  sign out of other devices, and deactivate the account on the server, with erasure requested
-  (`erase: true`).
-- Read receipts and typing notifications can be turned off. Link previews are off by default,
-  because fetching them tells a third site what was linked.
-- Nothing in the app is analytics. A test checks that the Matrix module makes requests only to
-  the configured homeserver (with a mock HTTP engine).
+Built: `MatrixProof` in `examples/messenger-matrix`, `ChatExport` and `ChatProof` in `examples/apps`.
+
+- **Who gets what.** The page "Server" names whoever the app talks to and why: the homeserver, the
+  server its name leads to, the push server the user chose (C8) and the kpui server. The list comes
+  from the backend (`ChatState.contacted`), and `ServerPrivacyTest` compares it with the hosts that
+  were really asked. There are no analytics and no link previews, as fetching one tells a third site
+  what was linked.
+- **Who runs the server**, who is the controller under the GDPR of what is stored there: what the
+  server says in `/.well-known/matrix/support`, to be copied. Most say nothing, and then so does the page.
+- **Another device** is signed out from the page "Devices", which asks the server again when it opens.
+- **All chats as a file**: a ZIP archive with a text for each chat and the same as JSON, back to the
+  first message the server has. It goes where the user says (`SavePlace`), and a dialog says first
+  that everybody who has the file can read it.
+- **The account** is deleted on the server with `erase: true`, and everything on the device with it.
+  Whoever wrote with them keeps the chat, which says that nobody else is in it.
+- **The proof.** For a device, the account and a new key the server wants to know once more that it is
+  the user. With a kpui account the app answers by itself, as at the sign-in, since no browser knows the
+  user there. Else it asks for the password, or opens the server's page in the browser and waits.
+- A kpui account outlives its chat account and can't open another: Tuwunel gives no address twice.
+- Read ticks and typing can be turned off (C3). Signing out says how many messages were never sent.
+- Left:
+  - The server's privacy policy. A server names it only while somebody registers, and asking for that
+    without wanting an account could leave one behind.
+  - The keys of the chats as a file. The recovery key and the backup do that job (C4).
+  - Pictures and files in the export (C7).
+  - Servers with OAuth 2.0 only have their own page for devices and the account; C2 does not reach them yet.
+- Check: sign the desktop out from the phone, save the chats and read them, delete a test account.
 
 ### C11 · A homeserver of our own for tests and use
 

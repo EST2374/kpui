@@ -35,6 +35,9 @@ class ChatView(
 
     private var menuOpen by state(false)
 
+    // For the server that wants to know that it is the user.
+    private var password by state("")
+
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
@@ -78,6 +81,7 @@ class ChatView(
         }
         // Whoever asks to compare does so whatever is open.
         compareDialog(model)
+        proofDialog(model, password) { password = it }
         model.said?.let { said ->
             snackbar(said, style = {
                 val bar = SystemAppearance.safeArea.bottom

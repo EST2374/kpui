@@ -14,11 +14,7 @@ import de.connect2x.trixnity.client.verification.ActiveVerification
 import de.connect2x.trixnity.client.verification.ActiveVerificationState
 import de.connect2x.trixnity.client.verification.SelfVerificationMethod
 import de.connect2x.trixnity.client.verification.VerificationService.SelfVerificationMethods
-import de.connect2x.trixnity.clientserverapi.client.UIA
-import de.connect2x.trixnity.clientserverapi.model.authentication.IdentifierType
 import de.connect2x.trixnity.clientserverapi.model.room.GetEvents
-import de.connect2x.trixnity.clientserverapi.model.uia.AuthenticationRequest
-import de.connect2x.trixnity.clientserverapi.model.uia.AuthenticationType
 import de.connect2x.trixnity.core.ClientEventEmitter
 import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code
@@ -90,6 +86,7 @@ internal class MatrixKeys(
     private val scope: CoroutineScope,
     private val rooms: MatrixRooms,
     private val vault: Vault,
+    private val proof: MatrixProof,
     private val change: ((ChatState) -> ChatState) -> Unit,
 ) {
     /** What the session keeps of the keys. */
@@ -180,21 +177,9 @@ internal class MatrixKeys(
         vault.keep(RecoveryKey(text, RecoveryKey.Step.Making))
         val iv = SecureRandom.nextBytes(16)
         val secret = SecretKeyEventContent.AesHmacSha2Key(iv = Base64.encode(iv), mac = createAesHmacSha2MacFromKey(key, iv))
-        prove(client.key.bootstrapCrossSigning(key, secret).result.getOrThrow(), password)
+        proof.give(client.key.bootstrapCrossSigning(key, secret).result.getOrThrow(), password)
         vault.keep(RecoveryKey(text, RecoveryKey.Step.New))
         show()
-    }
-
-    // Tells the server who the user is, where it asks.
-    private suspend fun prove(asked: UIA<Unit>, password: String?) {
-        if (asked is UIA.Success) return
-        val step = asked as? UIA.Step ?: throw ChatProblem("The server did not take the new key. Try again.")
-        if (step.state.flows.none { it.stages == listOf(AuthenticationType.Password) }) {
-            throw ChatProblem("Your server asks for this on a page of its own, which this app can't open yet. Use your recovery key or another device.")
-        }
-        if (password == null) throw NeedsPassword()
-        val answer = step.authenticate(AuthenticationRequest.Password(IdentifierType.User(me.full), password)).getOrThrow()
-        if (answer !is UIA.Success) throw ChatProblem("The password is wrong.")
     }
 
     private suspend fun letIn() {
@@ -266,7 +251,7 @@ internal class MatrixKeys(
     suspend fun newKey(password: String?) {
         // Making the keys changes what the old key opens before the server asks for a password. So
         // it is asked first about something that does no harm: a device that does not exist.
-        prove(client.api.device.deleteDevice("KPUI" + SecureRandom.nextBytes(6).joinToString("") { (it.toInt() and 0xff).toString(16) }).getOrThrow(), password)
+        proof.give(client.api.device.deleteDevice("KPUI" + SecureRandom.nextBytes(6).joinToString("") { (it.toInt() and 0xff).toString(16) }).getOrThrow(), password)
         make(password)
     }
 

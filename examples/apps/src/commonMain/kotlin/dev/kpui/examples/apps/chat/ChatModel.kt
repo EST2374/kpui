@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.backend.SavePlace
 import dev.kpui.examples.apps.Dates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -10,6 +11,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /**
  * What the messenger's screens show and do. The chats, the people and the account are the
@@ -20,6 +22,8 @@ class ChatModel(
     val backend: ChatBackend = FakeChatBackend(),
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val alerting: ChatAlerts? = null,
+    /** Where a file with all chats can go; `null` where the user can't keep files. */
+    private val place: SavePlace? = null,
 ) : Entity() {
     /** What [backend] held last. */
     private var held by state(backend.state.value)
@@ -60,7 +64,7 @@ class ChatModel(
      * Has the backend do something, and says so if it could not. It begins at once and not in
      * the next turn of the event loop, so what the backend changes right away is in the same frame.
      */
-    private fun ask(command: suspend () -> Unit) {
+    private fun ask(command: suspend () -> Unit): Job =
         commandScope().launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 command()
@@ -69,7 +73,6 @@ class ChatModel(
             }
             take()
         }
-    }
 
     private fun commandScope(): CoroutineScope =
         commands ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { commands = it }
@@ -659,9 +662,116 @@ class ChatModel(
         if (name.isNotBlank()) ask { backend.rename(name.trim()) }
     }
 
-    fun signOutDevice(device: ChatDevice) = ask {
-        backend.signOutDevice(device)
+    fun signOutDevice(device: ChatDevice) = prove("Sign out ${device.name}?", "Sign out") { password ->
+        backend.signOutDevice(device, password)
         say("${device.name} is signed out")
+    }
+
+    fun lookAtDevices() = ask { backend.loadDevices() }
+
+    /** Deletes the account on the server. The view has asked whether the user means it. */
+    fun deleteAccount() = prove("Delete your account?", "Delete") { password ->
+        backend.deleteAccount(password)
+        forgetScreen()
+    }
+
+    /** Somebody has to give the password of the account before [title] is done. */
+    class PasswordQuestion internal constructor(
+        val title: String,
+        /** What the button says that does it. */
+        val yes: String,
+        /** What was wrong with the last one. */
+        val problem: String? = null,
+        internal val command: suspend (password: String?) -> Unit,
+    )
+
+    /** What the server wants the user's password for, until they give it or give up. */
+    var asksPassword by state<PasswordQuestion?>(null)
+        private set
+
+    /** Whether the server wants to know in the browser that it is the user. */
+    val asksInBrowser: Boolean get() = held.asksInBrowser
+
+    /** Whether the server is being asked for what needs [prove]. */
+    var proving by state(false)
+        private set
+    private var proof: Job? = null
+
+    private fun prove(title: String, yes: String, command: suspend (password: String?) -> Unit) = prove(PasswordQuestion(title, yes, command = command), null)
+
+    /** Answers [asksPassword]. */
+    fun prove(password: String) {
+        asksPassword?.let { prove(it, password) }
+    }
+
+    private fun prove(question: PasswordQuestion, password: String?) {
+        if (proving) return
+        proving = true
+        proof = ask {
+            try {
+                question.command(password)
+                asksPassword = null
+            } catch (_: NeedsPassword) {
+                asksPassword = question
+            } catch (problem: ChatProblem) {
+                if (password == null) throw problem
+                asksPassword = PasswordQuestion(question.title, question.yes, problem.message, question.command)
+            } finally {
+                proving = false
+            }
+        }
+    }
+
+    /** The user wants it no more. */
+    fun stopProving() {
+        proof?.cancel()
+        asksPassword = null
+    }
+
+    /** What the server says of whoever runs it, once [lookAtServer] has asked. */
+    var aboutServer by state<AboutServer?>(null)
+        private set
+
+    fun lookAtServer() = ask { aboutServer = backend.aboutServer() }
+
+    /** Everybody this device talks to for the chats. */
+    val contacted: List<Contacted> get() = held.contacted
+
+    /** How many messages wait here because the server could not be reached. */
+    val waiting: Int get() = chats.sumOf { chat -> chat.messages.count { it.state == MessageState.Sending } }
+
+    // -----------------------------------------------------------------------------------------
+    // A file with everything
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether [export] can keep a file here. */
+    val exports: Boolean get() = place != null
+
+    /** How far [export] is, in words, while it runs. */
+    var exported by state<String?>(null)
+        private set
+    private var exporting: Job? = null
+
+    /** Writes all chats into a file; over [window] the user says where it goes. */
+    fun export(window: Window) {
+        val place = place ?: return
+        if (exporting?.isActive == true) return
+        exporting = ask {
+            try {
+                val written = place.save(window, ChatExport.archiveName(dates)) { out ->
+                    ChatExport(me, dates).write(backend, out) { done, of -> exported = "Chat ${done + 1} of $of" }
+                }
+                if (written) say("Your chats are in the file")
+            } catch (_: IOException) {
+                say("The file could not be written. Is there enough room for it?")
+            } finally {
+                exported = null
+            }
+        }
+    }
+
+    fun cancelExport() {
+        exporting?.cancel()
     }
 
     /** Whether it is known yet who is signed in; until then no page is the right one. */
@@ -795,11 +905,18 @@ class ChatModel(
     fun keyIsSafe() = ask { backend.keyKept() }
 
     fun signOut() = ask {
+        cancelExport()
         backend.signOut()
+        forgetScreen()
+    }
+
+    // What the next user must not find.
+    private fun forgetScreen() {
         closeChat()
         show(ChatTab.Chats)
         drafts = emptyMap()
         search = ""
+        aboutServer = null
     }
 
     /** The key that opens the old messages on a new device: twelve groups of four. Empty while there is none. */

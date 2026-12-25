@@ -148,6 +148,8 @@ internal class YouView(private val model: ChatModel) : View() {
     private var renaming by state(false)
     private var name by state("")
     private var leaving by state(false)
+    private var deleting by state(false)
+    private var saving by state(false)
 
     override fun render(): Element = div {
         col(); flex1(); minH(0.px)
@@ -173,9 +175,9 @@ internal class YouView(private val model: ChatModel) : View() {
                 val others = model.devices.size
                 settingRow(
                     ChatIcons.Phone, "Devices", if (others == 0) "Only this one" else if (others == 1) "This one and one more" else "This one and $others more",
-                    "devices", onClick = { model.open(ChatPage.Devices) },
+                    "devices", onClick = { model.lookAtDevices(); model.open(ChatPage.Devices) },
                 ) { forth() }
-                settingRow(ChatIcons.Server, "Server", model.server, "server", onClick = { model.open(ChatPage.Server) }) { forth() }
+                settingRow(ChatIcons.Server, "Server", model.server, "server", onClick = { model.lookAtServer(); model.open(ChatPage.Server) }) { forth() }
             }
             section("What others see")
             sheetOfRows {
@@ -188,11 +190,17 @@ internal class YouView(private val model: ChatModel) : View() {
                 model.alerts?.let { alerts ->
                     settingRow(AppIcons.Chat, "While the app is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
                 }
+                if (model.exports) {
+                    val running = model.exported
+                    if (running == null) settingRow(ChatIcons.Import, "Save your chats", "All of them, as a file", "export", onClick = { saving = true }) { forth() }
+                    else settingRow(ChatIcons.Import, "Saving your chats", running, "export") { button("Cancel") { id("export-cancel"); h(44.px); onClick { model.cancelExport() } } }
+                }
                 switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
             }
             div { h(12.px); flexNone() }
             sheetOfRows {
                 settingRow(ChatIcons.Leave, "Sign out", "", "sign-out", danger = true, onClick = { leaving = true })
+                settingRow(ChatIcons.Trash, "Delete account", "", "delete-account", danger = true, onClick = { deleting = true })
             }
         }
         dialog(renaming, onClose = { renaming = false }, title = "Your name", style = { w(340.px) }) {
@@ -210,10 +218,35 @@ internal class YouView(private val model: ChatModel) : View() {
                 button("Save", ButtonVariant.Primary, enabled = name.isNotBlank()) { id("rename-save"); onClick { keep() } }
             }
         }
+        val waiting = when (val count = if (leaving) model.waiting else 0) {
+            0 -> ""
+            1 -> " A message that was not sent yet is lost."
+            else -> " $count messages that were not sent yet are lost."
+        }
         confirm(
-            leaving, "Sign out here?", "This device forgets your chats." + if (model.recoveryKey.isEmpty()) "" else " With your recovery key they come back when you sign in again.", "Sign out",
+            leaving, "Sign out here?", "This device forgets your chats." + (if (model.recoveryKey.isEmpty()) "" else " With your recovery key they come back when you sign in again.") + waiting, "Sign out",
             onClose = { leaving = false },
         ) { model.signOut() }
+        confirm(
+            deleting, "Delete your account?",
+            "Your account on ${model.server}, your chats and your keys are gone for good, on all your devices. The people you wrote to keep what they have. You can't have this address again, not even with your kpui account.",
+            "Delete account", onClose = { deleting = false },
+        ) { model.deleteAccount() }
+        dialog(saving, onClose = { saving = false }, title = "Save your chats?", style = { w(340.px) }) {
+            id("export-form")
+            text("You get a file with every message in plain words. Whoever has the file can read them.") { size(15.px); lineHeight(1.4f); color(theme.palette.textMuted) }
+            div {
+                row(); justifyEnd(); gap(8.px)
+                button("Cancel") { id("export-no"); onClick { saving = false } }
+                button("Save", ButtonVariant.Primary) {
+                    id("export-yes")
+                    onClick {
+                        saving = false
+                        model.export(it.window)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -352,7 +385,7 @@ internal class PageView(private val model: ChatModel) : View() {
             settingRow(ChatIcons.Phone, "This device", "In use now", "this-device")
             for (device in model.devices) {
                 settingRow(ChatIcons.Computer, device.name, device.lastUsed, "device-${device.id}") {
-                    button("Sign out") { id("sign-out-${device.id}"); h(44.px); onClick { model.signOutDevice(device) } }
+                    button("Sign out", enabled = !model.proving) { id("sign-out-${device.id}"); h(44.px); onClick { model.signOutDevice(device) } }
                 }
             }
         }
@@ -364,6 +397,29 @@ internal class PageView(private val model: ChatModel) : View() {
         sheetOfRows {
             settingRow(ChatIcons.Server, model.server, "You are ${model.me.address} there", "server-name")
             settingRow(AppIcons.Lock, "What it knows", if (private) "Who writes with whom, and when. Not what." else "Who writes with whom, when, and in chats that are not private also what.", "server-knows")
+        }
+        model.aboutServer?.let { about ->
+            section("Who runs it")
+            sheetOfRows {
+                for (contact in about.contacts) copied(contact, "For questions about your data")
+                about.page?.let { copied(it, "Their page for questions") }
+                if (about.contacts.isEmpty() && about.page == null) settingRow(ChatIcons.People, "It doesn't say", "Ask whoever invited you", "server-people")
+            }
+        }
+        section("Who this app talks to")
+        sheetOfRows {
+            for (one in model.contacted) settingRow(ChatIcons.Forward, one.server, one.why, "contacted-${one.server}")
+        }
+        div {
+            px(20.px); pt(12.px); flexNone()
+            text("Nobody else. The app counts nothing, and never looks up a link that somebody sends you.") { size(13.px); lineHeight(1.4f); color(theme.palette.textMuted) }
+        }
+    }
+
+    private fun ParentElement.copied(what: String, line: String) = settingRow(ChatIcons.People, what, line, "contact-$what") {
+        tool(AppIcons.Copy, "Copy $what", "copy-$what") {
+            it.window.clipboardText = what
+            model.say("Copied")
         }
     }
 

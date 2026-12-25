@@ -15,10 +15,11 @@ val appSources = listOf(
     "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
 )
 
-// Of these apps, what keeps contacts, calendars and notes in files and in step with a server.
+// Of these apps, what keeps contacts, calendars, notes and chats in files and in step with a server.
 val jvmSources = listOf(
     "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/StoredCalendars.kt",
-    "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/*Contacts.kt", "contacts/stored/P*.kt", "contacts/stored/VCard.kt",
+    "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt", "notes/NotesSync.kt",
+    "contacts/stored/*Contacts.kt", "contacts/stored/P*.kt", "contacts/stored/VCard.kt",
 )
 
 kotlin {

@@ -33,6 +33,7 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
             // Nothing answers there: example is a domain kept for samples.
             inviteLink = "https://chat.example/i/7f3k-2qpd",
             bringsChats = true,
+            contacted = listOf(Contacted("chat.example", "Your chat server. Everything you do here goes through it.")),
         ),
     )
     override val state: StateFlow<ChatState> = held.asStateFlow()
@@ -232,7 +233,15 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
 
     override suspend fun rename(name: String) = held.update { it.copy(me = it.me.copy(name = name)) }
 
-    override suspend fun signOutDevice(device: ChatDevice) = held.update { it.copy(devices = it.devices - device) }
+    override suspend fun signOutDevice(device: ChatDevice, password: String?) = held.update { it.copy(devices = it.devices - device) }
+
+    /** Any password is right. */
+    override suspend fun deleteAccount(password: String?) {
+        if (password == null) throw NeedsPassword()
+        held.update { it.copy(signedIn = false, signedOutBecause = "Your account on ${it.server} is deleted.") }
+    }
+
+    override suspend fun aboutServer() = AboutServer(listOf("hello@chat.example"), "https://chat.example/help")
 
     // -----------------------------------------------------------------------------------------
 
