@@ -59,6 +59,18 @@ class ChatLogTest {
     private fun read(group: Boolean = false, seen: Map<UserId, Set<EventId>> = emptyMap(), outbox: List<RoomOutboxMessage<*>> = emptyList()) =
         log.read(anna, group, seen, outbox) { Person(it.localpart.replaceFirstChar(Char::uppercase), 0f, it.full) }
 
+    private fun ask(id: String, from: UserId, most: Int = 1, secret: Boolean = false) =
+        log.addLast(event(id, from, PollStart("Which evening?", listOf(PollStart.Answer("a", "Friday"), PollStart.Answer("b", "Saturday")), most, secret)))
+
+    private fun vote(id: String, from: UserId, poll: String, vararg picks: String) = log.addLast(event(id, from, PollVote(EventId(poll), picks.toList())))
+
+    private fun end(id: String, from: UserId, poll: String) = log.addLast(event(id, from, PollEnd("Over", RelatesTo.Reference(EventId(poll)))))
+
+    private fun votes(poll: String, moderators: Set<UserId> = emptySet()) = poll(poll, moderators).options.map { it.votes }
+
+    private fun poll(id: String, moderators: Set<UserId> = emptySet()) =
+        log.read(anna, group = true, emptyMap(), emptyList(), moderators) { Person(it.localpart, 0f, it.full) }.messages.first { it.id == id }.poll!!
+
     private fun waiting(transaction: String, text: String, sentAs: String? = null, error: RoomOutboxMessage.SendError? = null) = RoomOutboxMessage(
         room, transaction, Text(text), Instant.fromEpochMilliseconds(++time), sentAt = sentAs?.let { Instant.fromEpochMilliseconds(time) },
         eventId = sentAs?.let(::EventId), sendError = error,
@@ -91,6 +103,71 @@ class ChatLogTest {
         log.addLast(event("6", anna, RedactionEventContent(redacts = EventId("2"))))
         assertEquals(listOf(Reaction("👍", 1), Reaction("🎉", 1)), read().messages.single().reactions)
         assertNull(log.reaction(EventId("1"), anna), "it was taken back")
+    }
+
+    @Test
+    fun theNewestVoteOfEverybodyCounts() {
+        ask("1", ben)
+        vote("2", anna, "1", "a")
+        vote("3", ben, "1", "a")
+        assertEquals(listOf(2, 0), votes("1"))
+        vote("4", anna, "1", "b")
+        assertEquals(listOf(1, 1), votes("1"))
+        assertEquals(listOf(false, true), poll("1").options.map { it.mine })
+        // One answer too many is cut off, and one that nobody was offered is no vote.
+        vote("5", ben, "1", "b", "a")
+        assertEquals(listOf(0, 2), votes("1"))
+        vote("6", ben, "1", "c")
+        assertEquals(listOf(0, 1), votes("1"))
+        // Whoever takes a vote back has the one before it, and an empty one is none.
+        log.addLast(event("7", ben, RedactionEventContent(redacts = EventId("6"))))
+        assertEquals(listOf(0, 2), votes("1"))
+        vote("8", anna, "1")
+        assertEquals(listOf(0, 1), votes("1"))
+        val reading = read(group = true)
+        assertEquals(listOf("Poll: Which evening?"), reading.messages.map { it.summary }, "votes are no messages")
+    }
+
+    @Test
+    fun severalAnswersOfOnePersonCountWhereTheyMayPickThem() {
+        ask("1", ben, most = 2)
+        vote("2", anna, "1", "b", "a")
+        vote("3", ben, "1", "b", "b")
+        assertEquals(listOf(1, 2), votes("1"))
+    }
+
+    @Test
+    fun aPollEndsWhenItsWriterSaysSo() {
+        ask("1", ben, secret = true)
+        vote("2", ben, "1", "a")
+        end("3", anna, "1")
+        assertEquals(false to false, poll("1").ended to poll("1").showsVotes)
+        end("4", ben, "1")
+        vote("5", anna, "1", "b")
+        end("6", ben, "1")
+        val over = poll("1")
+        assertEquals(true to true, over.ended to over.showsVotes)
+        assertEquals(listOf("Friday"), over.winners.map { it.text }, "a vote after the end is none")
+        assertEquals(listOf("Ben ended the poll “Which evening?”"), read(group = true).notes.map { it.text })
+        // Whoever may delete the poll may end it too.
+        assertEquals(setOf(anna, ben), log.enders)
+        assertEquals(listOf(1, 0), votes("1", setOf(anna)))
+    }
+
+    @Test
+    fun aPollIsChangedAndDeletedAsAMessage() {
+        ask("1", ben)
+        val new = PollStart("Which morning?", listOf(PollStart.Answer("a", "Sunday")))
+        log.addLast(event("2", anna, new.copy(relatesTo = RelatesTo.Replace(EventId("1"), new))))
+        assertEquals("Which evening?", poll("1").question, "it is not hers")
+        log.addLast(event("3", ben, new.copy(relatesTo = RelatesTo.Replace(EventId("1"), new))))
+        assertEquals("Which morning?" to true, read().messages.single().let { it.poll!!.question to it.edited })
+        log.addLast(event("4", ben, RedactionEventContent(redacts = EventId("1"))))
+        log.addLast(event("5", ben, RedactedMessageEventContentImpl("org.matrix.msc3381.poll.start")))
+        log.addLast(event("6", ben, RedactedMessageEventContentImpl("org.matrix.msc3381.poll.response")))
+        val left = read().messages
+        assertEquals(listOf("1", "5"), left.map { it.id })
+        assertTrue(left.all { it.deleted && it.poll == null })
     }
 
     @Test

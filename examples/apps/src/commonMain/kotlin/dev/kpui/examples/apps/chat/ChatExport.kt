@@ -133,7 +133,7 @@ internal class ChatExport(private val me: Person, private val dates: Dates) {
             return if (message.text.isEmpty()) file else "$file ${message.text}"
         }
         val poll = message.poll ?: return if (message.text.isEmpty() || message.deleted || message.unreadable) message.summary else message.text
-        return message.summary + poll.options.joinToString("") { "\n- ${it.text}: ${it.votes}" }
+        return message.summary + poll.options.joinToString("") { "\n- ${it.text}" + if (poll.showsVotes) ": ${it.votes}" else "" }
     }
 
     private fun String.shortened(): String = if (length <= QUOTED) this else take(QUOTED).trimEnd() + "…"

@@ -14,18 +14,40 @@ data class Person(val name: String, val hue: Float, val address: String = "", va
 /** An [emoji] under a message, from how many people, and whether the user is one of them. */
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean = false)
 
-/** One answer of a [Poll]. */
-data class PollOption(val text: String, val votes: Int = 0, val mine: Boolean = false)
+/** One answer of a [Poll]. Its [id] is what the server calls it, if there is one. */
+data class PollOption(val text: String, val votes: Int = 0, val mine: Boolean = false, val id: String = "")
 
-/** A question to a chat where everyone picks one answer. */
-data class Poll(val question: String, val options: List<PollOption>) {
-    /** This poll after the user picked option [index], or took the pick back. */
-    fun voted(index: Int): Poll = copy(
-        options = options.mapIndexed { i, option ->
-            val on = i == index && !option.mine
-            option.copy(votes = option.votes + (if (on) 1 else 0) - (if (option.mine) 1 else 0), mine = on)
-        },
-    )
+/** A question to a chat where everyone picks one answer, or as many as [most]. */
+data class Poll(
+    val question: String,
+    val options: List<PollOption>,
+    val most: Int = 1,
+    /** Whether nobody is to see the votes before it has [ended]. */
+    val secret: Boolean = false,
+    /** Whether nobody can vote any more. */
+    val ended: Boolean = false,
+) {
+    /** Whether the user is to see how many picked what. */
+    val showsVotes: Boolean get() = ended || !secret
+
+    /** The answers with the most votes: several when they have as many, none while nobody has voted. */
+    val winners: List<PollOption> get() = options.filter { one -> one.votes > 0 && options.none { it.votes > one.votes } }
+
+    /** This poll after the user picked option [index], or took the pick back. It stays the same where they may not. */
+    fun voted(index: Int): Poll {
+        val had = options.getOrNull(index)?.mine
+        if (ended || had == null || !had && most > 1 && options.count { it.mine } >= most) return this
+        return copy(
+            options = options.mapIndexed { i, option ->
+                // Where only one can be picked, a new one takes the place of the old one.
+                val on = if (i == index) !had else option.mine && most > 1
+                option.copy(votes = option.votes + (if (on) 1 else 0) - (if (option.mine) 1 else 0), mine = on)
+            },
+        )
+    }
+
+    /** The same question for others, who have not voted yet. */
+    fun again(): Poll = copy(options = options.map { PollOption(it.text) }, ended = false)
 }
 
 /** How far one of the user's own messages got. */

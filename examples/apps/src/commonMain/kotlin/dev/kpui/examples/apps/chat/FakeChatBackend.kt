@@ -191,6 +191,13 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
     override suspend fun vote(chatId: String, messageId: String, option: Int) =
         updateMessage(chatId, messageId) { it.copy(poll = it.poll?.voted(option)) }
 
+    override suspend fun endPoll(chatId: String, messageId: String) {
+        val chat = held.value.chats.firstOrNull { it.id == chatId } ?: return
+        val poll = chat.messages.firstOrNull { it.id == messageId }?.poll ?: return
+        updateMessage(chatId, messageId) { it.copy(poll = poll.copy(ended = true)) }
+        if (chat.group) note(chatId, "You ended the poll “${poll.question}”") { it }
+    }
+
     override fun markRead(chatId: String, tellOthers: Boolean) = update(chatId) { it.copy(unread = 0) }
 
     override fun setTyping(chatId: String, typing: Boolean) {

@@ -26,6 +26,7 @@ import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
+import dev.kpui.examples.apps.chat.Poll
 import dev.kpui.examples.apps.chat.Reaction
 
 /**
@@ -42,6 +43,9 @@ internal class ChatLog {
 
     /** Everybody who did something in here. */
     val senders: Set<UserId> get() = events.values.mapTo(HashSet()) { it.sender }
+
+    /** Everybody who ended a poll in here, or tried to. */
+    val enders: Set<UserId> get() = events.values.filter { it.content?.getOrNull() is PollEnd }.mapTo(HashSet()) { it.sender }
 
     /** Whether the server has nothing before [first]. */
     val fromTheStart: Boolean get() = first?.isFirst == true
@@ -80,11 +84,16 @@ internal class ChatLog {
 
     /**
      * Reads the log for the user [me]. [seen] is how far everybody has read, [outbox] what [me]
-     * wrote and the server may not have yet. In a [group] the messages name their senders.
+     * wrote and the server may not have yet. In a [group] the messages name their senders. The
+     * [moderators] may end polls that are not theirs.
      */
-    fun read(me: UserId, group: Boolean, seen: Map<UserId, Set<EventId>>, outbox: List<RoomOutboxMessage<*>>, person: (UserId) -> Person): Reading {
+    fun read(
+        me: UserId, group: Boolean, seen: Map<UserId, Set<EventId>>, outbox: List<RoomOutboxMessage<*>>, moderators: Set<UserId> = emptySet(), person: (UserId) -> Person,
+    ): Reading {
         val place = HashMap<EventId, Int>(order.size * 2)
-        val edits = HashMap<EventId, RoomMessageEventContent>()
+        val edits = HashMap<EventId, MessageEventContent>()
+        val votes = HashMap<EventId, ArrayList<TimelineEvent>>()
+        val ends = HashMap<EventId, TimelineEvent>()
         val reactions = HashMap<EventId, LinkedHashMap<String, LinkedHashSet<UserId>>>()
         val deleted = HashSet<EventId>()
         for (id in order) (content(id) as? RedactionEventContent)?.let { deleted += it.redacts }
@@ -103,8 +112,14 @@ internal class ChatLog {
                 about.key?.let { reactions.getOrPut(about.eventId, ::LinkedHashMap).getOrPut(it, ::LinkedHashSet) += event.sender }
             } else if (about is RelatesTo.Replace) {
                 // Anybody can send a change, but it counts only when it is the writer's.
-                val new = about.newContent as? RoomMessageEventContent
+                val new = about.newContent
                 if (new != null && events[about.eventId]?.sender == event.sender) edits[about.eventId] = new
+            } else if (content is PollVote && about != null) {
+                votes.getOrPut(about.eventId, ::ArrayList) += event
+            } else if (content is PollEnd && about != null && (event.sender == events[about.eventId]?.sender || event.sender in moderators)) {
+                // The first one counts, by the servers' clocks and not by when it got here.
+                val before = ends[about.eventId]
+                if (before == null || event.originTimestamp < before.originTimestamp) ends[about.eventId] = event
             }
         }
         for ((user, ids) in seen) for (id in ids) {
@@ -117,12 +132,21 @@ internal class ChatLog {
         val sent = HashSet<String>()
         val notes = if (group) GroupNotes(me, person) else null
         val came = cameAt(me)
+        fun poll(of: EventId, asked: PollStart): Poll {
+            val until = ends[of]?.originTimestamp
+            // The newest vote of everybody counts.
+            val counted = votes[of].orEmpty().filter { until == null || it.originTimestamp <= until }.sortedBy { it.originTimestamp }
+                .associate { it.sender to (it.content?.getOrNull() as? PollVote)?.picks.orEmpty() }
+            return ((edits[of] as? PollStart) ?: asked).shown(me, counted, ended = until != null)
+        }
         for ((index, id) in order.withIndex()) {
             val event = events.getValue(id)
             notes?.add(event)
+            val ending = (content(id) as? PollEnd)?.relatesTo?.eventId
+            if (ending != null && ends[ending] === event && ending !in deleted) (content(ending) as? PollStart)?.let { notes?.ended(event, poll(ending, it).question) }
             event.unsigned?.transactionId?.let(sent::add)
             val mine = event.sender == me
-            val message = message(event, mine, id in deleted, edits[id], person) ?: continue
+            val message = message(event, mine, id in deleted, edits[id], person, ::poll) ?: continue
             // Nobody gives somebody new the keys to what was written before they came.
             if (message.unreadable && index < came) continue
             notes?.message(message.id)
@@ -136,10 +160,11 @@ internal class ChatLog {
         for (waiting in outbox.sortedBy { it.createdAt }) {
             // The server's list may have it before its answer to the sending is here, or after.
             if (waiting.transactionId in sent || waiting.eventId in events || waiting.isDraft) continue
-            val content = waiting.content as? RoomMessageEventContent ?: continue
-            if (content.relatesTo is RelatesTo.Replace) continue
+            val content = waiting.content
+            if (content !is RoomMessageEventContent && content !is PollStart || content.relatesTo is RelatesTo.Replace) continue
             messages += Message(
-                waiting.eventId?.full ?: waiting.transactionId, words(content, me, person), mine = true, at = waiting.createdAt.toEpochMilliseconds(), file = file(content),
+                waiting.eventId?.full ?: waiting.transactionId, if (content is RoomMessageEventContent) words(content, me, person) else "", mine = true,
+                at = waiting.createdAt.toEpochMilliseconds(), file = (content as? RoomMessageEventContent)?.let(::file), poll = (content as? PollStart)?.shown(me, emptyMap(), ended = false),
                 state = if (waiting.sendError != null) MessageState.Failed else if (waiting.sentAt != null) MessageState.Sent else MessageState.Sending,
                 replyTo = content.relatesTo?.replyTo?.eventId?.full,
             )
@@ -169,7 +194,9 @@ internal class ChatLog {
 
     private fun content(id: EventId) = events[id]?.content?.getOrNull()
 
-    private fun message(event: TimelineEvent, mine: Boolean, deleted: Boolean, edit: RoomMessageEventContent?, person: (UserId) -> Person): Message? {
+    private fun message(
+        event: TimelineEvent, mine: Boolean, deleted: Boolean, edit: MessageEventContent?, person: (UserId) -> Person, poll: (EventId, PollStart) -> Poll,
+    ): Message? {
         val id = event.eventId.full
         val at = event.originTimestamp
         val raw = event.event.content
@@ -177,12 +204,19 @@ internal class ChatLog {
         return when {
             // Without its content only its kind is left. An encrypted one does not say what it was.
             content is RedactedMessageEventContent ->
-                if (content.eventType == MESSAGE || content.eventType == ENCRYPTED) Message(id, "", mine, at, deleted = true) else null
+                if (content.eventType == MESSAGE || content.eventType == ENCRYPTED || content.eventType == PollStart.Serializer.type) Message(id, "", mine, at, deleted = true) else null
             content is RoomMessageEventContent -> when {
                 content.relatesTo is RelatesTo.Replace -> null
                 content is RoomMessageEventContent.VerificationRequest -> null
                 deleted -> Message(id, "", mine, at, deleted = true)
-                else -> Message(id, words(edit ?: content, event.sender, person), mine, at, file = file(content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null)
+                else -> Message(
+                    id, words(edit as? RoomMessageEventContent ?: content, event.sender, person), mine, at, file = file(content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null,
+                )
+            }
+            content is PollStart -> when {
+                content.relatesTo is RelatesTo.Replace -> null
+                deleted -> Message(id, "", mine, at, deleted = true)
+                else -> Message(id, "", mine, at, poll = poll(event.eventId, content), replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null)
             }
             // It says what it is about, but not what it is. Without a content nobody has tried to open
             // it yet.

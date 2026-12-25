@@ -196,7 +196,7 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
   the ticks. It is a virtual list, and asks for older messages before the user gets to the first one
   that is here (`ChatBackend.loadOlder`); what is on the screen stays where it is.
 - Answers, emoji, edits and deletions go both ways already, since the view had them; pictures and
-  files since C7. Voice messages and polls say in words that they are there (C13), and can't be sent.
+  files since C7, polls since C13. Voice messages can't be recorded and sent yet (C13).
 - Typing goes both ways if the user turns it on, and ends when the last key is a while ago. Read
   receipts are sent when a message is seen, private ones when the user doesn't want to tell.
   Nobody is told that the user is online.
@@ -490,13 +490,25 @@ away.
 
 ### C13 · Voice messages and polls
 
-- Both are in the look and work on sample data; the recording is only counted, not heard.
-- A voice message is recorded on the device (Android's `MediaRecorder`, Opus), sent as
-  encrypted media with its length and waveform (`org.matrix.msc3245.voice`), and played in the
-  bubble. The framework has no microphone yet: that is an item of its own, for Android and the
-  desktop.
-- Polls are Matrix's `m.poll.start`, `m.poll.response` and `m.poll.end` events. The user can
-  change a vote, and who started a poll can end it, which the look does not have yet.
+Polls are done, voice messages are not; on sample data the look has both.
+
+- **Polls** are the events that Element and others send (MSC3381, `org.matrix.msc3381.poll.*`): the
+  proposal allows the plain `m.poll.*` only in rooms with extensible events, which do not exist yet.
+  Trixnity does not know them, so `Polls.kt` reads and writes them, and `ChatLog` counts the votes:
+  the newest of everybody, and none that came after the end.
+- The user picks an answer, another one instead, or none again, and ends a poll of their own after a
+  question, since that can't be undone. The group's moderators can end others' too, in messengers
+  that offer it. A group's chat says who ended which poll.
+- Polls from other messengers may take several answers of one person, or keep the votes to
+  themselves until the end; both work, and can't be chosen here when asking.
+- `PollsTest` holds the proposal's own examples, `ServerPollsTest` lets three people vote in an
+  encrypted group and one send what another messenger sends.
+- Left:
+  - **Voice messages**: recorded on the device (Android's `MediaRecorder`, Opus), sent as encrypted
+    media with their length and waveform (`org.matrix.msc3245.voice`), and played in the bubble. On
+    sample data the recording is only counted, not heard. The framework has no microphone yet: that
+    is an item of its own, for Android and the desktop.
+  - A vote that this device can't open is not counted, and nobody is told that one is missing.
 - Check: record on the phone, listen on the desktop. Vote from two accounts.
 
 ### C14 · The messenger as a web page

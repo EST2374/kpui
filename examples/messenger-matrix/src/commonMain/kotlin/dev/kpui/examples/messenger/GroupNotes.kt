@@ -30,7 +30,7 @@ internal const val ADMIN = 100L
 internal class GroupNotes(private val me: UserId, private val person: (UserId) -> Person) {
     private class Line(val first: TimelineEvent, val after: String?, val kind: Kind, val by: UserId, val whom: ArrayList<UserId>, val what: String = "")
 
-    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin }
+    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Ended }
 
     private val lines = ArrayList<Line>()
     private val members = HashMap<UserId, Membership>()
@@ -68,6 +68,9 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             else -> Unit
         }
     }
+
+    /** With [event] somebody ended the poll about [question]. */
+    fun ended(event: TimelineEvent, question: String) = line(event, Kind.Ended, event.sender, what = question)
 
     private fun PowerLevelsEventContent.level(user: UserId) = users[user] ?: usersDefault
 
@@ -122,6 +125,7 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             Kind.TookBack -> "$by took back the invite for $whom"
             Kind.Removed -> "$by removed $whom"
             Kind.Renamed -> "$by called the group “${line.what}”"
+            Kind.Ended -> "$by ended the poll “${line.what}”"
             Kind.Picture -> "$by changed the group's picture"
             Kind.NoPicture -> "$by took the group's picture away"
             Kind.Admin -> if (line.whom.size == 1) "$by made $whom an admin" else "$by made $whom admins"
