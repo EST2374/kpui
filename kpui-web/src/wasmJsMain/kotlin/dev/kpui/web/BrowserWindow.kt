@@ -9,6 +9,7 @@ import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesRequest
 import dev.kpui.PlatformRequest
+import dev.kpui.PlatformViewBox
 import dev.kpui.ShareFilesRequest
 import dev.kpui.SystemAppearance
 import dev.kpui.TextKind
@@ -89,7 +90,7 @@ class BrowserWindow private constructor(
 
     private val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
-    private val batcher = SceneBatcher(atlas, images)
+    private val batcher = SceneBatcher(atlas, images).apply { isBehind = { it in platformViews } }
     private val frame = GpuFrame()
     private val format = if (gpu != null) jsPreferredFormat() else ""
     private val gpuRenderer = gpu?.let { WebGpuRenderer(it, atlas, images, format) }
@@ -99,18 +100,28 @@ class BrowserWindow private constructor(
 
     /** The canvas's WebGPU or 2D context; with WebGL, [gl] has it. */
     private val surface: JsAny? = when {
-        gpu != null -> jsConfigureCanvas(canvas, gpu.device, format)
+        gpu != null -> jsConfigureCanvas(canvas, gpu.device, format, "opaque")
         gl != null -> null
         else -> jsContext2d(canvas)
     }
     private val cpu by lazy { CpuRenderer(atlas, images) }
     private var pixels = IntArray(0)
 
-    /** What the canvas is filled with before a frame: [background], premultiplied, 0 to 1. */
+    /**
+     * What the canvas is filled with before a frame: [background], premultiplied, 0 to 1. Always
+     * opaque: the page behind the canvas shows only where a native view does.
+     */
     private val clear = floatArrayOf(
         background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
-        background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
+        background.blue / 255f * background.alpha / 255f, 1f,
     )
+    private val clearArgb = (0 until 3).fold(0xFF) { argb, i -> (argb shl 8) or (clear[i] * 255).roundToInt() }
+
+    // The page's elements shown for platform views, where those were painted last, and the box
+    // behind the canvas that holds them, made for the first.
+    private val platformViews = LinkedHashMap<Any, JsAny>()
+    private var platformBoxes = emptyList<PlatformViewBox>()
+    private var behind: JsAny? = null
 
     private val textarea: JsAny = jsTextarea(canvas)
 
@@ -220,6 +231,8 @@ class BrowserWindow private constructor(
         syncHistory()
         jsUnwatchHistory(canvas)
         window.dispose()
+        behind?.let(::jsRemove)
+        platformViews.clear()
         gpuRenderer?.close()
         glRenderer?.close()
     }
@@ -232,6 +245,60 @@ class BrowserWindow private constructor(
         if (frameScheduled || closed) return
         frameScheduled = true
         jsAnimationFrame(::drawFrame)
+    }
+
+    /**
+     * Shows [element], an `HTMLElement` of the page such as a `<video>`, wherever the UI has a
+     * [dev.kpui.PlatformView] with [key], replacing one added with that key before. Until a
+     * frame shows its box, it is invisible.
+     *
+     * The element lies behind the canvas, in which kpui leaves a hole for it: what is painted
+     * after it, a video's controls, shows over it, and the clips around it apply, but it gets no
+     * presses, which stay kpui's. While it is in a layer (something fading, growing or turned),
+     * what the [dev.kpui.PlatformView] itself paints shows instead. The window sets the
+     * element's place and size (CSS); what is in it fits itself to that, as a `<video>` does by
+     * its `object-fit`. Add a video once it has a picture: until then there is only the hole.
+     */
+    @ExperimentalKpuiApi
+    fun addPlatformView(key: Any, element: JsAny) {
+        if (closed || platformViews[key] === element) return
+        removePlatformView(key)
+        val layer = behind ?: jsLayerBehind(canvas).also {
+            behind = it
+            if (gpu != null) jsConfigureCanvas(canvas, gpu.device, format, "premultiplied")
+        }
+        platformViews[key] = element
+        jsAddBehind(layer, element)
+        requestFrame()
+    }
+
+    /** Takes the element added with [key] out of the page, if there is one. */
+    @ExperimentalKpuiApi
+    fun removePlatformView(key: Any) {
+        jsRemove(platformViews.remove(key) ?: return)
+        requestFrame()
+    }
+
+    /** The element added with [key], or `null`. */
+    @ExperimentalKpuiApi
+    fun platformView(key: Any): JsAny? = platformViews[key]
+
+    override fun placePlatformViews(boxes: List<PlatformViewBox>) { platformBoxes = boxes }
+
+    private fun placeBehind() {
+        if (platformViews.isEmpty()) return
+        jsPlaceBehind(canvas, behind!!)
+        for ((key, element) in platformViews) {
+            val box = platformBoxes.firstOrNull { it.key == key && !it.visible.isEmpty && it.opacity > 0f }
+            if (box == null) {
+                jsHideBehind(element)
+                continue
+            }
+            val b = box.bounds
+            val v = box.visible
+            // Beyond the clips it would show where the canvas is see-through itself, at its rounded corners.
+            jsShowBehind(element, b.x, b.y, b.width, b.height, v.y - b.y, b.right - v.right, b.bottom - v.bottom, v.x - b.x)
+        }
     }
 
     override fun requestFrameAfter(delayMillis: Long) {
@@ -325,6 +392,7 @@ class BrowserWindow private constructor(
         placeTextarea()
         semantics.afterFrame()
         syncHistory()
+        placeBehind()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
             gpuRenderer.render(frame, jsCurrentView(surface!!), clear)
@@ -338,14 +406,23 @@ class BrowserWindow private constructor(
             return
         }
         if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
-        pixels.fill(background.argb)
+        pixels.fill(clearArgb)
         cpu.render(frame, pixels)
-        // ImageData wants the bytes R, G, B, A, straight; the frame is opaque where it counts.
+        // ImageData wants the bytes R, G, B, A, straight; the frame is opaque but for its holes.
         for (i in pixels.indices) {
-            val p = pixels[i]
+            var p = pixels[i]
+            if (p ushr 24 != 0xFF && p != 0) p = straight(p)
             pixels[i] = (p and 0xFF00FF00.toInt()) or ((p shr 16) and 0xFF) or ((p and 0xFF) shl 16)
         }
         jsPutPixels(surface!!, clampedBytes(pixels), pixelWidth, pixelHeight)
+    }
+
+    // The colour of a premultiplied pixel that one can see through.
+    private fun straight(p: Int): Int {
+        val alpha = p ushr 24
+        if (alpha == 0) return 0
+        fun part(shift: Int) = minOf(255, (((p ushr shift) and 0xFF) * 255 + alpha / 2) / alpha) shl shift
+        return (alpha shl 24) or part(16) or part(8) or part(0)
     }
 
     /** Puts the textarea at the focused field's caret, where input methods show their candidates. */
@@ -671,13 +748,78 @@ private fun jsElement(id: String): JsAny? = js("document.getElementById(id)")
 /** Whether the page's address has `?name`: `?cpu` draws on the CPU and `?webgl` with WebGL, to compare. */
 private fun jsAsked(name: String): Boolean = js("new URLSearchParams(location.search).has(name)")
 
-private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String): JsAny = js(
+private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String, alphaMode: String): JsAny = js(
     """(() => {
         const context = canvas.getContext('webgpu');
-        context.configure({ device, format, alphaMode: 'opaque' });
+        context.configure({ device, format, alphaMode });
         return context;
     })()""",
 )
+
+/**
+ * The box behind the canvas for the elements of platform views: before the canvas in the page, which
+ * is positioned so that it is painted after them.
+ */
+private fun jsLayerBehind(canvas: JsAny): JsAny = js(
+    """(() => {
+        const layer = document.createElement('div');
+        layer.setAttribute('data-kpui-behind', '');
+        // Screen readers read of kpui's elements what is there (the semantics layer).
+        layer.setAttribute('aria-hidden', 'true');
+        Object.assign(layer.style, { position: 'absolute', overflow: 'hidden', pointerEvents: 'none' });
+        if (getComputedStyle(canvas).position === 'static') canvas.style.position = 'relative';
+        canvas.style.background = 'transparent';
+        canvas.parentElement.insertBefore(layer, canvas);
+        return layer;
+    })()""",
+)
+
+/** Puts the box where the canvas is, with its corners. */
+private fun jsPlaceBehind(canvas: JsAny, layer: JsAny) {
+    js(
+        """{
+            const s = layer.style;
+            const put = (name, value) => { if (s[name] !== value) s[name] = value; };
+            put('left', (canvas.offsetLeft + canvas.clientLeft) + 'px');
+            put('top', (canvas.offsetTop + canvas.clientTop) + 'px');
+            put('width', canvas.clientWidth + 'px');
+            put('height', canvas.clientHeight + 'px');
+            put('borderRadius', getComputedStyle(canvas).borderRadius);
+        }""",
+    )
+}
+
+private fun jsAddBehind(layer: JsAny, element: JsAny) {
+    js(
+        """{
+            Object.assign(element.style, { position: 'absolute', margin: '0', visibility: 'hidden', maxWidth: 'none', maxHeight: 'none' });
+            layer.appendChild(element);
+        }""",
+    )
+}
+
+// Hidden, not taken out: a video goes on where it is.
+private fun jsHideBehind(element: JsAny) { js("{ if (element.style.visibility !== 'hidden') element.style.visibility = 'hidden'; }") }
+
+private fun jsShowBehind(
+    element: JsAny, x: Float, y: Float, width: Float, height: Float,
+    top: Float, right: Float, bottom: Float, left: Float,
+) {
+    js(
+        """{
+            const s = element.style;
+            const put = (name, value) => { if (s[name] !== value) s[name] = value; };
+            put('left', x + 'px');
+            put('top', y + 'px');
+            put('width', width + 'px');
+            put('height', height + 'px');
+            put('clipPath', top || right || bottom || left ? 'inset(' + top + 'px ' + right + 'px ' + bottom + 'px ' + left + 'px)' : '');
+            put('visibility', 'visible');
+        }""",
+    )
+}
+
+private fun jsRemove(element: JsAny) { js("element.remove()") }
 
 private fun jsContext2d(canvas: JsAny): JsAny = js("canvas.getContext('2d')")
 

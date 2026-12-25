@@ -35,6 +35,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         for (c in 0 until frame.commandCount) {
             when (frame.kind(c)) {
                 GpuFrame.DRAW_QUADS -> for (i in 0 until frame.count(c)) quad(frame, frame.first(c) + i, current)
+                GpuFrame.DRAW_HOLES -> for (i in 0 until frame.count(c)) hole(frame, frame.first(c) + i, current)
                 GpuFrame.DRAW_SHADOWS -> for (i in 0 until frame.count(c)) shadow(frame, frame.first(c) + i, current)
                 GpuFrame.DRAW_GLYPHS -> {
                     val page = atlas.pages[frame.texture(c)]
@@ -218,6 +219,24 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 a = cover + a * keep
             }
             blend(target, pixel, r * clip, g * clip, b * clip, a * clip)
+        }
+    }
+
+    /** Takes away what is in [target] where the box of quad [index] lies. */
+    private fun hole(frame: GpuFrame, index: Int, target: IntArray) {
+        val d = frame.quads.data
+        val at = index * QuadInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val right = x + d[at + 2]
+        val bottom = y + d[at + 3]
+        forPixels(frame, d, at + QuadInstance.CLIP_RECT, x - 1f, y - 1f, right + 1f, bottom + 1f) { px, py, clip, pixel ->
+            val keep = 1f - boxCoverage(px, py, x, y, right, bottom, d[at + 4], d[at + 5], d[at + 6], d[at + 7]) * clip
+            if (keep >= 1f) return@forPixels
+            val p = target[pixel]
+            var left = 0
+            for (shift in 0..24 step 8) left = left or ((((p ushr shift) and 0xFF) * keep + 0.5f).toInt() shl shift)
+            target[pixel] = left
         }
     }
 

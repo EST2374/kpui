@@ -847,6 +847,16 @@ showing cancels the child's part. A child that calls `requestDisallowInterceptTo
 keeps the rest of the touch, and the window's part of it is cancelled. Screen readers find
 the shown native views as children of the view's node.
 
+In the browser it is the other way round: `BrowserWindow.addPlatformView(key, element)` puts the
+page's element into a layer *behind* the canvas, and kpui cuts a hole into its picture where the
+view is. `SceneBatcher.isBehind` says for which keys, `GpuFrame.DRAW_HOLES` is the draw call, a box
+that takes colour and opacity away (`target * (1 - coverage)`). What is painted later draws over the
+hole as over anything else, so controls and menus lie on a playing video, clips cut the hole as they
+cut a box, and the video's own frames need none of kpui's. In a layer there is no hole, since nothing
+of the picture is under it yet: what the view paints itself shows until the layer is gone. The
+canvas has an alpha channel for this (WebGL's always, WebGPU's once there is such an element), and is
+cleared opaque, so the page shows nowhere else.
+
 ### Notifications (roadmap K6)
 
 Notifications belong to the app, not to a window: `Kpui.notifications` posts them from common

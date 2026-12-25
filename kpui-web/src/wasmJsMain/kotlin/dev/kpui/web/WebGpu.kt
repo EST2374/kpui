@@ -214,6 +214,22 @@ internal fun jsPipeline(device: JsAny, layout: JsAny, module: JsAny, vertex: Str
     })""",
 )
 
+/** [jsPipeline] for [dev.kpui.gpu.GpuFrame.DRAW_HOLES]: takes away what is there as much as the fragment is opaque. */
+internal fun jsHolePipeline(device: JsAny, layout: JsAny, module: JsAny, vertex: String, fragment: String, format: String): JsAny = js(
+    """device.createRenderPipeline({
+        layout,
+        vertex: { module, entryPoint: vertex },
+        fragment: { module, entryPoint: fragment, targets: [{
+            format,
+            blend: {
+                color: { operation: 'add', srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' },
+                alpha: { operation: 'add', srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' },
+            },
+        }] },
+        primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
+    })""",
+)
+
 /**
  * [jsPipeline] with a depth buffer of `depth32float`: the nearest wins, the later of two as
  * near, and each fragment that is drawn writes its depth.
