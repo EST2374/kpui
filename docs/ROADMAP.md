@@ -3246,8 +3246,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
     own, so that hooks run and what waits in the repository's index stays there; the same from a
     phone in a project on a computer. The choice follows the file while it is edited; where it
-    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
-    change, a part of a new file.
+    is no longer clear what was left out, the commit asks to look again. A click on the numbers of
+    a line does the same for this line alone, with Shift for all from the last one on; on a phone
+    a long press. A line that is gone and stays out is in the commit, a new one is not, each in
+    its place. Not done: a part of a new file. Pictures `commit-lines-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before

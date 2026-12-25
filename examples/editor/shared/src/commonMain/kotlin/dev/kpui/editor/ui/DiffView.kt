@@ -1,9 +1,11 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.ChangedLine
 import dev.kpui.editor.model.DiffRow
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
@@ -21,13 +23,13 @@ internal interface DiffSource {
     val tabSize: Int
 
     /**
-     * The changes that are to stay out of what is done with the file, by their
-     * [FileDiff.changeStarts], each with a tick that puts it in; `null` where there is no choice.
+     * What is to stay out of what is done with the file: each change has a tick that puts it in,
+     * and the numbers of a line do it for this one; `null` where there is no choice.
      */
-    val leftOut: Set<Int>? get() = null
+    val leftOut: LeftOut? get() = null
 
-    /** Puts the change that starts at the line [start] of the old text in, or leaves it out. */
-    fun toggle(start: Int) {}
+    /** Puts [lines] in, or leaves them out unless they [go]. */
+    fun choose(lines: List<ChangedLine>, go: Boolean) {}
 
     /** Shows the editors again. */
     fun close()
@@ -52,6 +54,9 @@ internal class DiffView(private val source: DiffSource) : View() {
     private var newCode: Highlighter? = null
     private val tokens = Tokens()
     private val scratch = StringBuilder()
+
+    // The line that was put in or left out last: with Shift, all from there on follow it.
+    private var last: ChangedLine? = null
 
     fun clear() {
         diff = null
@@ -84,7 +89,10 @@ internal class DiffView(private val source: DiffSource) : View() {
         val tokenizer = Tokenizer.forFile(name)
         oldCode = Highlighter(found.old, tokenizer)
         newCode = Highlighter(found.new, tokenizer)
-        if (!keepOpened) opened = emptySet()
+        if (!keepOpened) {
+            opened = emptySet()
+            last = null
+        }
         rows = found.rows(opened = opened)
         said = if (rows.isEmpty()) "The text is the same" else null
         diff = found
@@ -93,6 +101,20 @@ internal class DiffView(private val source: DiffSource) : View() {
     private fun open(gap: DiffRow.Gap) {
         opened = opened + gap.new
         rows = diff?.rows(opened = opened).orEmpty()
+    }
+
+    // The whole change where some of it is out, or all.
+    private fun choose(found: FileDiff, out: LeftOut, change: Int) =
+        source.choose(List(found.lineCount(change)) { ChangedLine(change, it) }, go = change in out.changes || change in out.lines)
+
+    private fun choose(found: FileDiff, out: LeftOut, line: ChangedLine, upTo: Boolean) {
+        val from = last
+        val goes = if (upTo && from != null) from !in out else line in out
+        val lines = rows.mapNotNull { row -> (row as? DiffRow.Line)?.let { found.changedLine(it) } }
+        val start = if (upTo) lines.indexOf(from) else -1
+        val end = lines.indexOf(line)
+        source.choose(if (start < 0) listOf(line) else lines.subList(minOf(start, end), maxOf(start, end) + 1), goes)
+        last = line
     }
 
     override fun render(): Element {
@@ -139,8 +161,8 @@ internal class DiffView(private val source: DiffSource) : View() {
         val newBack = colors.added.withAlpha(if (theme.isDark) 0.16f else 0.2f)
         val goneBack = palette.danger.withAlpha(if (theme.isDark) 0.16f else 0.1f)
         // Behind the lines that stay out.
-        val fadedNew = colors.added.withAlpha(if (theme.isDark) 0.06f else 0.08f)
-        val fadedGone = palette.danger.withAlpha(if (theme.isDark) 0.06f else 0.04f)
+        val fadedNew = colors.added.withAlpha(if (theme.isDark) 0.04f else 0.08f)
+        val fadedGone = palette.danger.withAlpha(0.04f)
         box.uniformList(shownRows.size, lineHeight.px, block = {
             // The keys stay with the list of files, whose next file they show.
             id("diffLines"); keepFocus(); flex1(); minH(0.px); overflowXScroll(); py(4.px)
@@ -157,34 +179,40 @@ internal class DiffView(private val source: DiffSource) : View() {
                     onClick { open(line) }
                 }
                 is DiffRow.Line -> {
-                    val change = if (out == null) -1 else found.changeOf(line)
-                    val goes = out == null || change !in out
+                    val changed = if (out == null) null else found.changedLine(line)
+                    val change = changed?.change ?: -1
+                    val goes = changed == null || changed !in out!!
                     if (line.isAdded) bg(if (goes) newBack else fadedNew)
                     else if (line.isRemoved) bg(if (goes) goneBack else fadedGone)
                     if (out != null && change >= 0 && phone) {
-                        keepFocus(); onClick { source.toggle(change) }
+                        keepFocus(); onClick { choose(found, out, change) }; onLongPress { choose(found, out, changed!!, upTo = false) }
                     }
                     div {
                         row(); itemsCenter(); h(lineHeight.px); shrink0()
-                        if (out != null) {
-                            if (change >= 0) {
-                                // The numbers are part of the tick.
-                                id("change"); cursorPointer(); keepFocus(); onClick { source.toggle(change) }
-                            }
-                            div {
-                                row(); justifyEnd(); w((TICK + 8f).px); shrink0()
-                                val before = (shownRows.getOrNull(index - 1) as? DiffRow.Line)?.let { found.changeOf(it) } ?: -1
-                                if (change >= 0 && before != change) checkbox(goes, style = {
-                                    id("tick"); label("Commit the change at line ${(if (line.isRemoved) line.old else line.new) + 1}"); shrink0()
-                                }) { source.toggle(change) }
-                            }
+                        if (out != null) div {
+                            row(); justifyEnd(); w((TICK + 8f).px); shrink0()
+                            val before = (shownRows.getOrNull(index - 1) as? DiffRow.Line)?.let { found.changeOf(it) } ?: -1
+                            if (change >= 0 && before != change) checkbox(change !in out.changes && change !in out.lines, style = {
+                                id("tick"); label("Commit the change at line ${(if (line.isRemoved) line.old else line.new) + 1}"); shrink0()
+                                // Neither all of it nor nothing.
+                                if (change in out.lines) div { absolute(); left(4.px); top(50.percent); mt((-1).px); w(8.px); h(2.px); bg(palette.accent) }
+                            }) { choose(found, out, change) }
                         }
-                        number(this, line.old, numberWidth, colors)
-                        number(this, line.new, numberWidth, colors)
+                        div {
+                            row(); itemsCenter(); h(lineHeight.px); shrink0()
+                            if (out != null && changed != null && !phone) {
+                                id("line"); cursorPointer(); keepFocus(); rounded(3.px); hover { bg(palette.surfaceHover) }
+                                role(Role.Checkbox); checked(goes); label("Commit line ${(if (line.isRemoved) line.old else line.new) + 1}, ${if (line.isRemoved) "gone" else "new"}")
+                                if (found.lineCount(change) > 1) tooltip(if (goes) "Leave this line out" else "Commit this line")
+                                onClick { choose(found, out, changed, upTo = it.modifiers.shift) }
+                            }
+                            number(this, line.old, numberWidth, colors)
+                            number(this, line.new, numberWidth, colors)
+                        }
                     }
                     // The sign says it as well, for whoever does not tell the colours apart.
                     text(if (line.isAdded) "+" else if (line.isRemoved) "−" else " ") {
-                        w((size * 1.4f).px); shrink0(); textCenter(); textColor(if (line.isAdded) colors.addedName else palette.danger)
+                        w((size * 1.4f).px); shrink0(); textCenter(); textColor(if (!goes) colors.gutter else if (line.isAdded) colors.addedName else palette.danger)
                     }
                     val code = if (line.isRemoved) oldCode else newCode
                     if (code != null) addPieces(this, code.tokens(if (line.isRemoved) line.old else line.new, tokens), tokens, colors, tab, scratch)

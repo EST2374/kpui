@@ -1,12 +1,14 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.ChangedLine
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import kotlinx.coroutines.CancellationException
@@ -29,17 +31,17 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         override val tabSize: Int get() = this@CommitTool.tabSize
         override fun close() = show(null)
 
-        override val leftOut: Set<Int>?
+        override val leftOut: LeftOut?
             get() {
                 val path = shown ?: return null
                 val now = status ?: return null
                 // A file that is new or gone is so as a whole, and so is a merge.
                 if (!git.splits || now.merging || now.changes[path] != GitChange.Modified) return null
-                if (!isTicked(path)) return comparison.diff?.changeStarts?.toSet()
-                return parted[path]?.starts ?: emptySet()
+                if (!isTicked(path)) return comparison.diff?.let { LeftOut(it.changeStarts.toSet()) }
+                return parted[path]?.out ?: LeftOut()
             }
 
-        override fun toggle(start: Int) = tickChange(start)
+        override fun choose(lines: List<ChangedLine>, go: Boolean) = tickLines(lines, go)
 
         override fun buttons(row: Div, height: Px) {
             val path = shown ?: return
@@ -151,15 +153,22 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
 
     /** Puts the change of the file [shown] that starts at the line [start] of the committed text into the commit, or leaves it out. */
     fun tickChange(start: Int) {
+        val diff = comparison.diff ?: return
+        val out = compared.leftOut ?: return
+        tickLines(List(diff.lineCount(start)) { ChangedLine(start, it) }, on = start in out.changes || start in out.lines)
+    }
+
+    /** Puts [lines] of what changed in the file [shown] into the commit, or leaves them out. */
+    fun tickLines(lines: List<ChangedLine>, on: Boolean) {
         val path = shown ?: return
         val diff = comparison.diff ?: return
         val out = compared.leftOut ?: return
-        leaveOut(path, diff, if (start in out) out - start else out + start)
+        leaveOut(path, diff, diff.choose(out, lines, on))
     }
 
-    private fun leaveOut(path: String, diff: FileDiff, starts: Set<Int>) {
-        tick(listOf(path), on = starts.size < diff.changeStarts.size)
-        if (starts.isNotEmpty() && isTicked(path)) parted = parted + (path to Parted(diff.old.toString(), starts, diff.changeStarts))
+    private fun leaveOut(path: String, diff: FileDiff, out: LeftOut) {
+        tick(listOf(path), on = out.changes.size < diff.changeStarts.size)
+        if (!out.isNothing && isTicked(path)) parted = parted + (path to Parted(diff, out))
     }
 
     // The choice among the changes of [path] once more, for what the file and the last commit are now.
@@ -168,7 +177,11 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         val choice = parted[path] ?: return
         // Where the last commit has another text the lines say nothing any more; nothing goes in unasked.
         if (diff.old.toString() != choice.old) tick(listOf(path), false)
-        else leaveOut(path, diff, choice.starts.filterTo(HashSet()) { it in diff.changeStarts })
+        else {
+            // What a line of a change is, nobody can say once the change is another one: then it stays out.
+            val (same, others) = choice.out.lines.keys.filter { it in diff.changeStarts }.partition { diff.texts(it) == choice.texts[it] }
+            leaveOut(path, diff, LeftOut(choice.out.changes.filterTo(HashSet()) { it in diff.changeStarts } + others, choice.out.lines.filterKeys { it in same }))
+        }
     }
 
     /** The files that go into the commit. */
@@ -291,7 +304,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                     show(path)
                     return@work "${PathText.name(path)} changed since you chose what goes in. Look at its ticks again."
                 }
-                parts[path] = diff.part(choice.starts)
+                parts[path] = diff.part(choice.out)
             }
             git.commit(root, paths, now, text, again, parts)?.let { return@work it }
             message = ""
@@ -539,7 +552,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 val some = paths.any { isTicked(it) }
                 val all = some && paths.all { isTicked(it) && !isParted(it) }
                 val name = group?.name ?: relative(row.key as String)
-                val part = if (group == null) parted[row.key]?.let { "${it.all.size - it.starts.size} of ${it.all.size} changes" } else null
+                val part = if (group == null) parted[row.key]?.said else null
                 checkbox(all, enabled = !now.waits || group?.new ?: (now.changes[row.key] == GitChange.Untracked), style = {
                     id("tick"); label("Commit $name" + if (part == null) "" else ", $part"); shrink0()
                     // Neither all nor nothing.
@@ -642,10 +655,20 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         }
     }
 
-    // A choice among the changes of a file: those of [all] that stay out, by the line of the [old]
-    // text that they start at.
-    private class Parted(val old: String, val starts: Set<Int>, val all: List<Int>) {
-        fun fits(diff: FileDiff): Boolean = diff.splits && diff.changeStarts == all && diff.old.toString() == old
+    // A choice among the changes of a file, made in [diff]: what stays [out].
+    private class Parted(diff: FileDiff, val out: LeftOut) {
+        val old: String = diff.old.toString()
+        val texts: Map<Int, Pair<String, String>> = out.lines.keys.associateWith { diff.texts(it) }
+        private val all = diff.changeStarts
+
+        // How much goes in, for the list of the files: in lines where a change is cut.
+        val said: String = if (out.lines.isEmpty()) "${all.size - out.changes.size} of ${all.size} changes" else {
+            val lines = diff.added + diff.removed
+            "${lines - out.changes.sumOf { diff.lineCount(it) } - out.lines.values.sumOf { it.size }} of $lines lines"
+        }
+
+        fun fits(diff: FileDiff): Boolean =
+            diff.splits && diff.changeStarts == all && diff.old.toString() == old && texts.all { (start, both) -> diff.texts(start) == both }
     }
 
     private data class Group(val new: Boolean, val paths: List<String>) {

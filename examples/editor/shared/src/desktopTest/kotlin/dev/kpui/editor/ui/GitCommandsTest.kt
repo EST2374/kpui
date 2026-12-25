@@ -2,7 +2,9 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.ChangedLine
 import dev.kpui.editor.model.ConflictSide
+import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
@@ -11,6 +13,7 @@ import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitRebase
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Shell
@@ -409,6 +412,54 @@ class GitCommandsTest {
         assertTrue(tool.isTicked(cart) && !tool.isParted(cart))
         window.press(Keys.Space)
         assertFalse(tool.isTicked(cart))
+    }
+
+    @Test
+    fun commitsSingleLinesOfAChange() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        fun lines() = window.find { it.key == "line" }.sortedBy { it.bounds.y }
+        val texts = tool.comparison.diff!!.let { diff -> diff.changeStarts.flatMap { start -> List(diff.lineCount(start)) { ChangedLine(start, it) } } }
+        assertEquals(texts.size, lines().size)
+        // The numbers of a line leave out this one.
+        val last = lines().last()
+        window.click(last)
+        window.renderFrame()
+        assertTrue(tool.isParted(cart) && window.shows("${texts.size - 1} of ${texts.size} lines"), "one is out")
+        // With Shift all up to there do the same.
+        val third = lines()[2]
+        window.window.mouseDown(third.center.x, third.center.y, modifiers = Modifiers(shift = true))
+        window.window.mouseUp(third.center.x, third.center.y, modifiers = Modifiers(shift = true))
+        window.renderFrame()
+        assertTrue(window.shows("1 of 2 changes"), "all of the second change is out")
+        tool.tickLines(listOf(texts.last()), on = true)
+        window.renderFrame()
+        assertTrue(window.shows("3 of ${texts.size} lines"))
+        tool.message = "One line"
+        // The change itself is another one now: what its lines are nobody knows, so that it stays out.
+        val written = disk.contents.getValue(cart)
+        disk.contents[cart] = written.replace("- discount", "- 2 * discount")
+        tool.refresh(git.status)
+        until(window, "the choice again") { window.shows("1 of 2 changes") }
+        disk.contents[cart] = written
+        tool.refresh(git.status)
+        until(window, "the text again") { "- discount" in tool.comparison.diff!!.new.toString() }
+        tool.tickLines(listOf(texts.last()), on = true)
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        val diff = FileDiff(before, now)
+        assertEquals(mapOf(cart to diff.part(diff.choose(LeftOut(), texts.drop(2).dropLast(1), go = false))), git.made.single().parts)
+        // The tick of a change that is cut puts all of it in.
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        tool.tickLines(listOf(texts.last()), on = false)
+        window.renderFrame()
+        val tick = window.find { it.key == "tick" && it.bounds.x > window.boundsOf("comparison").x }.maxBy { it.bounds.y }
+        window.click(tick)
+        window.renderFrame()
+        assertFalse(tool.isParted(cart))
     }
 
     @Test
@@ -1128,9 +1179,20 @@ class GitCommandsTest {
         window.clickText("    fun isEmpty() = items.isEmpty()")
         window.renderFrame()
         assertFalse(tool.isParted(cart))
+        // A finger that rests on a line takes out this one.
+        val line = window.find { it.text == "    fun isEmpty() = items.isEmpty()" }.single().center
+        window.window.touchDown(0, line.x, line.y, 0L)
+        repeat(30) {
+            window.advance(20)
+            window.renderFrame()
+        }
+        window.window.touchUp(0, line.x, line.y, 600L)
+        window.renderFrame()
+        assertTrue(tool.isParted(cart))
         assertTrue(window.window.back())
         window.renderFrame()
         assertNull(tool.shown)
+        assertTrue(window.shows("5 of 6 lines"))
         assertTrue(ide.commitOpen)
         tool.message = "From the train"
         window.click("commit")
@@ -1246,6 +1308,11 @@ class GitCommandsTest {
             ide.commits!!.tickChange(5)
             pass(window, 600)
             window.screenshot(File(out, "commit-$name.png"))
+            ide.commits!!.tickLines(listOf(ChangedLine(5, 0), ChangedLine(5, 1)), on = true)
+            window.renderFrame()
+            window.find { it.key == "line" }.maxBy { it.bounds.y }.let { window.window.mouseMove(it.center.x, it.center.y) }
+            pass(window, 300)
+            window.screenshot(File(out, "commit-lines-$name.png"))
             ide.closeCommit()
             ide.open(cart)
             ide.openBranches()
