@@ -437,6 +437,9 @@ class LspDocument internal constructor(
     /** Whether the server is running and has this file open, so that asking it makes sense. */
     val isReady: Boolean get() = isOpen && server.isReady
 
+    /** Whether the server runs or is about to; not where it is missing or has stopped. */
+    val isServed: Boolean get() = server.state !is ServerState.Failed
+
     /** What the server can do. */
     val capabilities: ServerCapabilities get() = server.capabilities
 

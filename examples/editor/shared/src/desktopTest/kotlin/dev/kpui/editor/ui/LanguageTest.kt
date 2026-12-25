@@ -748,6 +748,23 @@ class LanguageTest {
     }
 
     @Test
+    fun whereTheServerIsMissingTheEditorsOwnKnowledgeIsThere() {
+        val ide = ide(installed = false)
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        typeOnNewLine(window, "t")
+        settle(window, 150)
+        assertTrue("twice" in code.completionLabels(), "the names of the file: ${code.completionLabels()}")
+        window.window.keyDown(Keys.Escape)
+        // And where it is declared, from the project's files.
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("b", Modifiers(control = true))
+        settle(window, 300)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+    }
+
+    @Test
     fun theStatusBarSaysWhyAServerStoppedAndStartsItAgain() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf("server-light" to Theme.light(), "server-dark" to Theme.dark())) {

@@ -275,9 +275,12 @@ class CodeView : View() {
 
     /**
      * The file as a language server sees it (stage E3): hover asks it what the code under the
-     * pointer is, Ctrl+B and Ctrl+click where it is declared. `null` without a server.
+     * pointer is, Ctrl+B and Ctrl+click where it is declared. `null` without a server, also as
+     * long as the one for the file is not installed or has stopped: what the editor knows by
+     * itself is there then.
      */
     var language: LspDocument? = null
+        get() = field?.takeIf { it.isServed }
 
     /**
      * The texts of the other open files, whose names completion proposes when there is no
