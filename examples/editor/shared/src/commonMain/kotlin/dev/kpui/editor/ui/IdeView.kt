@@ -1141,9 +1141,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var treeMenuAt: Point? by state(null)
     private val treeFocus = FocusHandle()
 
+    private val managesFiles: Boolean get() = fs.managesFiles && !fs.isReadOnly(root)
+
     // What is selected, where it can be renamed or deleted: something in the project, not a
     // file that was opened from elsewhere, and not the project's own folder.
-    private fun changeable(): String? = selected?.takeIf { fs.managesFiles && PathText.isInside(it, root) }
+    private fun changeable(): String? = selected?.takeIf { managesFiles && PathText.isInside(it, root) }
 
     // The folder that something new goes into: the one selected, or the one of the file selected.
     private fun folderForNew(): String {
@@ -1163,12 +1165,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * (`ui/Button.kt`), which are made with it.
      */
     fun openNewFile() {
-        if (fs.managesFiles) ask(FilePrompt.NewFile, folderForNew(), "")
+        if (managesFiles) ask(FilePrompt.NewFile, folderForNew(), "")
     }
 
     /** Asks for the name of a new folder, which goes where [openNewFile] puts a file. */
     fun openNewFolder() {
-        if (fs.managesFiles) ask(FilePrompt.NewFolder, folderForNew(), "")
+        if (managesFiles) ask(FilePrompt.NewFolder, folderForNew(), "")
     }
 
     /** Asks for a new name for what is selected in the tree, as Shift+F6 there does. */
@@ -1336,7 +1338,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun openReplaceInFiles() = openFindTool(replace = true)
 
     private fun openFindTool(replace: Boolean) {
-        replacing = replace
+        replacing = replace && !fs.isReadOnly(root)
         replaced = null
         val code = activeEditor?.code
         if (code != null && !activeEditor!!.loading) {
@@ -1379,13 +1381,24 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 indexed++
             }
-            val files = index.files
+            val files = nearFiles()
             val result = withContext(Dispatchers.Default) {
                 ProjectSearch.search(files, query, { path -> open[path] ?: Rope.of(fs.read(path)) })
             }
             findResult = result
             finding = false
         }
+    }
+
+    // What a search through the whole project reads.
+    private fun nearFiles(): List<FileIndex.File> = index.files.filter { fs.isNear(it.path) }
+
+    // Said where such a search leaves files out, which would look like an answer about all of them.
+    private fun leftOut(): String? {
+        indexed
+        val all = index.files
+        val near = all.count { fs.isNear(it.path) }
+        return if (near == all.size) null else "Only the ${count(near, "file")} opened so far of ${all.size} can be searched: the others are read from the server when they are opened."
     }
 
     /**
@@ -1396,7 +1409,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun replaceAllInFiles() {
         val query = findQuery
         val replacement = replaceWith
-        if (query.pattern == null) return
+        if (query.pattern == null || fs.isReadOnly(root)) return
         findJob?.cancel()
         finding = true
         findJob = launch {
@@ -1536,7 +1549,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     index.scan()
                     indexed++
                 }
-                val files = index.files
+                val files = nearFiles()
                 projectSymbols = withContext(Dispatchers.Default) {
                     ProjectSymbols.scan(files) { path -> open[path] ?: Rope.of(fs.read(path)) }
                 }
@@ -1628,7 +1641,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             index.scan()
             indexed++
         }
-        val files = index.files
+        val files = nearFiles()
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
         val result = withContext(Dispatchers.Default) {
@@ -1851,7 +1864,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
             onAction<FindInFile> { activeEditor?.openFind() }
-            onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
+            if (!fs.isReadOnly(this@IdeView.root)) onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
             onAction<ReloadProject> {
                 indexStale = true
                 symbolsStale = true
@@ -1862,7 +1875,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (served != null) onAction<RestartLanguageServer> { languages.restart(served) }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
             // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
-            if (fs.managesFiles) {
+            if (managesFiles) {
                 onAction<NewFile> { openNewFile() }
                 onAction<NewFolder> { openNewFolder() }
                 if (changeable() != null) {
@@ -1905,7 +1918,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
-                onAction<ReplaceInFilesAction> { openReplaceInFiles() }
+                if (!fs.isReadOnly(this@IdeView.root)) onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
         }
     }
@@ -2275,7 +2288,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val openRecent = onOpenRecent
         val canOpen = opensProjects()
         val canClose = onCloseProject != null
-        val managesFiles = fs.managesFiles
+        val managesFiles = managesFiles
         val hasGit = gitStatus != null
         val hasShells = shells != null
         val commitsHere = fs.git?.commits == true
@@ -2484,7 +2497,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             treeFocus.focus()
             treeMenuAt = at
         }
-        val managesFiles = fs.managesFiles
+        val managesFiles = managesFiles
         box.div {
             id("projectTree")
             col(); flex1(); minH(0.px)
@@ -2951,6 +2964,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (done != null) text(done) { textColor(palette.textMuted); textSize(12.px) }
             }
         }
+        val leftOut = if (query.text.isEmpty()) null else leftOut()
+        if (leftOut != null) box.div { px(12.px); pb(4.px); shrink0(); text(leftOut) { textColor(palette.textMuted); textSize(12.px) } }
         if (result == null || result.files.isEmpty()) {
             val empty = when {
                 query.text.isEmpty() -> "Type what to look for in every file of the project"
@@ -3206,7 +3221,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         query.isBlank() -> "Type a name. Tab goes on to classes, files, symbols and actions alone"
                         !listed -> "Listing the project…"
                         listing -> "Reading the project…"
-                        else -> "Nothing found"
+                        tab == SearchTab.Files || tab == SearchTab.Actions -> "Nothing found"
+                        else -> leftOut() ?: "Nothing found"
                     }
                     text(note) { px(10.px); py(8.px); textColor(palette.textMuted) }
                 }
@@ -3368,8 +3384,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     val note = when {
                         listing -> "Reading the project…"
                         query.isBlank() -> if (classes) "Type the name of a class: KM finds KeyboardModel" else "Type a name: Outer.inner looks inside a class"
-                        classes -> "No matching class"
-                        else -> "No matching declaration"
+                        else -> leftOut() ?: if (classes) "No matching class" else "No matching declaration"
                     }
                     text(note) { px(10.px); py(8.px); textColor(palette.textMuted) }
                 }
@@ -3420,7 +3435,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             indexStale = false
             index.scan()
         }
-        val sources = index.files.filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
+        val sources = nearFiles().filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
         val out = ArrayList<CsClass>()
         for (file in sources) {
             val rope = open[file.path] ?: try {
@@ -3454,7 +3469,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         val symbols = ArrayList<ImportSymbol>()
         val implicit = HashSet<String>()
-        val sources = index.files.filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
+        val sources = nearFiles().filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
         // The folder of the project file nearest above a path; "" where there is none.
         val projects = sources.filter { it.name.endsWith(".csproj") }.map { it.path.substringBeforeLast('/') + "/" }
         fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
@@ -3912,6 +3927,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     fact(this, editor.status())
                     fact(this, "${size.tabSize} spaces")
                     fact(this, "UTF-8")
+                    if (editor.code.readOnly) fact(this, "Read only")
                 }
             }
         }

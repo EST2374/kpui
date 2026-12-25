@@ -3259,7 +3259,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `/editor/`. Its projects are folders of the computer, read and written in place in browsers
     based on Chromium (the File System API; the page asks once and remembers the folder), and
     copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. A
-    folder or files dropped onto the page open the same two ways. The
+    folder or files dropped onto the page open the same two ways. A public repository opens by
+    its address, only to be read (`?repo=github.com/owner/name` links to one): from GitHub,
+    GitLab, and Forgejo where its server lets web pages ask it, but not from Bitbucket. GitHub and
+    GitLab give their files one by one, so a search looks into those opened before. The
     first visit opens a small sample project. Once it was open, the page starts without a network
     and can be installed; the system then offers it for source files ("Open with", Chromium only). Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
     Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
