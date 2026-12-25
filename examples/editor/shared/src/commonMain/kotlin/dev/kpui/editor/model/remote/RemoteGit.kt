@@ -7,6 +7,7 @@ import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitRebase
+import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.LspException
@@ -75,6 +76,18 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 // The files that were looked at are those of one commit, and it takes all of them.
                 if (status.rebasing?.step != params["step"].asInt()) return "The rebase went on or ended on the computer meanwhile. Look at the files again."
                 git.continueRebase(root, paths, status)
+            }
+            "gitStash" -> {
+                val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
+                val status = ask(git, all = true) ?: return NO_REPOSITORY
+                if (status.merging || status.rebasing != null) return "A merge or a rebase was started on the computer meanwhile. Look at the files again."
+                git.stash(root, paths, status, text(params, "message"))
+            }
+            "gitStashes" -> git.stashes(root).map { GitMessages.write(it) }
+            "gitUnstash", "gitDropStash" -> {
+                val id = id(params["id"])
+                val stash = git.stashes(root).firstOrNull { it.id == id } ?: return "The stash is not there any more"
+                if (method == "gitUnstash") git.unstash(root, stash) else git.dropStash(root, stash)
             }
             "gitCreateBranch" -> text(params, "name").let { refusedName(it) ?: git.createBranch(root, it) }
             "gitExchange" -> {
@@ -179,6 +192,16 @@ internal class RemoteGit(
 
     override suspend fun createBranch(root: String, name: String): String? = change("gitCreateBranch", mapOf("path" to root, "name" to name))
 
+    override suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? =
+        change("gitStash", mapOf("path" to root, "paths" to paths, "message" to message))
+
+    override suspend fun stashes(root: String): List<GitStash> =
+        request("gitStashes", mapOf("path" to root)).asList().orEmpty().mapNotNull { GitMessages.stash(it) }
+
+    override suspend fun unstash(root: String, stash: GitStash): String? = change("gitUnstash", mapOf("path" to root, "id" to stash.id))
+
+    override suspend fun dropStash(root: String, stash: GitStash): String? = change("gitDropStash", mapOf("path" to root, "id" to stash.id))
+
     override suspend fun exchange(root: String, what: GitExchange): String? = change("gitExchange", mapOf("path" to root, "what" to what.name))
 
     override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
@@ -249,6 +272,15 @@ internal object GitMessages {
         message["id"].asString() ?: return null, message["parents"].asList().orEmpty().mapNotNull { it.asString() },
         message["author"].asString().orEmpty(), message["age"].asString().orEmpty(), message["names"].asList().orEmpty().mapNotNull { it.asString() },
         message["subject"].asString().orEmpty(), message["body"].asString().orEmpty(), message["path"].asString(), message["date"].asString().orEmpty(),
+    )
+
+    fun write(stash: GitStash): Map<String, Any?> = mapOf(
+        "id" to stash.id, "parents" to stash.parents, "branch" to stash.branch, "age" to stash.age, "message" to stash.message,
+    )
+
+    fun stash(message: Any?): GitStash? = GitStash(
+        message["id"].asString() ?: return null, message["parents"].asList().orEmpty().mapNotNull { it.asString() },
+        message["branch"].asString().orEmpty(), message["age"].asString().orEmpty(), message["message"].asString().orEmpty(),
     )
 
     fun write(file: GitCommitFile): Map<String, Any?> = mapOf("path" to file.path, "change" to file.change.name, "was" to file.was)

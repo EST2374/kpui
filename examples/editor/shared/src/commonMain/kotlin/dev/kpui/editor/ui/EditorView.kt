@@ -704,7 +704,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 if (color != null) div { size(8.px); shrink0(); rounded(2.px); bg(color) }
                 act(key, if (phone) name else "Keep ${name.lowercase()}", says, enabled = here != null) { code.resolveConflict(side) }
             }
-            side("keepMine", "Mine", (if (code.inRebase) "Keep the lines of your commit" else "Keep the lines of this branch") + here?.mine?.takeIf { it != "HEAD" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
+            side("keepMine", "Mine", (if (code.inRebase) "Keep the lines of your commit" else "Keep the lines of this branch") + here?.mine?.takeIf { it != "HEAD" && it != "Updated upstream" }?.let { ", $it" }.orEmpty(), colors.changed, ConflictSide.Mine)
             side("keepTheirs", "Theirs", (if (code.inRebase) "Keep the lines of what is below your commit" else "Keep the lines that come in") + here?.theirs?.takeIf { it.isNotEmpty() && it != "HEAD" }?.let { " from $it" }.orEmpty(), colors.added, ConflictSide.Theirs)
             side("keepBoth", "Both", if (code.inRebase) "Keep both, theirs first" else "Keep both, mine first", null, ConflictSide.Both)
         }

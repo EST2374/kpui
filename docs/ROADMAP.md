@@ -3255,6 +3255,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     a line does the same for this line alone, with Shift for all from the last one on; on a phone
     a long press. A line that is gone and stays out is in the commit, a new one is not, each in
     its place. Not done: a part of a new file. Pictures `commit-lines-*`.
+  - [x] Stash: a button beside the commit puts the ticked files away as a whole, new ones too, with
+    the message as their name; the list under the files shows what is in each and what was changed
+    in it, brings it back or deletes it after a question. What would be written over keeps it
+    from coming back before anything is touched, since Git itself would stop half-way; where a
+    commit changed the same lines, the files say so and the stash stays. The same from a phone in
+    a project on a computer. Not done: putting away single changes or lines. Pictures `stash-*`,
+    `git-phone-stash-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before

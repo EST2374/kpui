@@ -186,6 +186,21 @@ class RemoteProjectTest {
         assertTrue(answer { far.merge(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
         assertTrue(answer { far.files(root) }!!.merging)
         assertNull(answer { far.abortMerge(root) })
+        // Put away from the phone, new files too, and looked at and brought back there.
+        File(app).writeText("half\n")
+        File(root, "Half.kt").writeText("new\n")
+        assertNull(answer { far.stash(root, listOf(app, "$root/Half.kt"), answer { far.files(root) }!!, "Half done") })
+        assertEquals(emptyMap(), answer { near.files(root) }!!.changes)
+        val away = same("the stashes") { it.stashes(root) }.single()
+        assertEquals("Half done" to "main", away.message to away.branch)
+        assertEquals(setOf("Half.kt", "App.kt"), same("its files") { away.files(it, root) }.map { it.path.substringAfterLast('/') }.toSet())
+        assertEquals(listOf("half\n", "new\n"), same("its texts") { git -> away.files(git, root).map { away.after(git, root, it) } })
+        assertFailsWith<LspException> { answer { far.dropStash(root, away.copy(id = "--all")) } }
+        assertFailsWith<LspException> { answer { far.stash(root, listOf("/etc/passwd"), answer { far.files(root) }!!, "") } }
+        assertNull(answer { far.unstash(root, away) })
+        assertEquals("half\n" to true, File(app).readText() to File(root, "Half.kt").exists())
+        assertEquals("The stash is not there any more", answer { far.dropStash(root, away) })
+        run("git checkout -q -- . && rm Half.kt")
         // A rebase the same way, commit by commit.
         assertEquals(3, same("replaced commits") { it.replacedBy(root, GitBranch("side")) })
         val before = answer { far.files(root) }!!

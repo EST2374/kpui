@@ -152,6 +152,7 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     checkMerges(git, root, ::run)
     checkRebase(git, fs, root, ::run)
     checkRemoteBranches(git, root, ::run)
+    checkStash(git, fs, root, ::run)
 }
 
 // A rebase that goes through, one that stops twice, one that is given up; and the push after it.
@@ -222,6 +223,82 @@ private suspend fun checkRebase(git: Git, fs: ProjectFs, root: String, run: (com
     assertNull(git.abortRebase(root))
     assertEquals(Triple("fix/three", null, emptyMap()), now().let { Triple(it.branch, it.rebasing, it.changes) })
     assertEquals(listOf("two", "one", "other"), subjects().take(3))
+}
+
+// Every kind of change put away and brought back, what keeps Git from it, and a conflict.
+private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    val app = "$root/Grüße app"
+    run("git checkout -q -f -B stashed && git clean -q -f -d && git rm -q -r . && mkdir 'Grüße app'")
+    for (name in listOf("Kept", "Edited", "Gone", "Removed", "Old")) {
+        fs.createFile("$app/$name.kt")
+        fs.write("$app/$name.kt", "$name\n2\n3\n")
+    }
+    run("git add . && git commit -q -m 'base: with a colon'")
+    assertEquals(emptyList(), git.stashes(root))
+    suspend fun change() {
+        fs.write("$app/Edited.kt", "Edited\nmine\n3\n")
+        run("rm 'Grüße app/Gone.kt' && git rm -q 'Grüße app/Removed.kt' && git mv 'Grüße app/Old.kt' 'Grüße app/Name*.kt'")
+        fs.write("$app/New.kt", "new\n")
+        fs.write("$app/Told.kt", "told\n")
+        run("git add 'Grüße app/Told.kt'")
+        fs.write("$app/Kept.kt", "Kept\nstays\n3\n")
+        fs.write("$app/Loose.kt", "stays\n")
+    }
+    change()
+    val before = now().changes
+    val chosen = before.keys.filter { !it.endsWith("Kept.kt") && !it.endsWith("Loose.kt") }
+    assertNull(git.stash(root, chosen, now(), "Half of it\n\nand why"))
+    assertEquals(mapOf("$app/Kept.kt" to GitChange.Modified, "$app/Loose.kt" to GitChange.Untracked), now().changes)
+    assertEquals("Edited\n2\n3\n", fs.read("$app/Edited.kt"))
+    val half = git.stashes(root).single()
+    assertEquals("stashed" to "Half of it\n\nand why", half.branch to half.message)
+    val files = half.files(git, root).associateBy { it.path.substringAfterLast('/') }
+    assertEquals(
+        mapOf("Edited.kt" to GitChange.Modified, "Gone.kt" to GitChange.Deleted, "Removed.kt" to GitChange.Deleted, "New.kt" to GitChange.Untracked, "Told.kt" to GitChange.Untracked),
+        files.filterKeys { "Old" !in it && "Name" !in it }.mapValues { it.value.change },
+    )
+    assertEquals("Edited\n2\n3\n" to "Edited\nmine\n3\n", files.getValue("Edited.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("" to "new\n", files.getValue("New.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("Gone\n2\n3\n" to "", files.getValue("Gone.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals(files.keys, half.files(git, app).map { it.path.substringAfterLast('/') }.toSet(), "the project is a folder of the repository")
+
+    // Another one without a message; the first is found although its number is another now.
+    assertNull(git.stash(root, listOf("$app/Kept.kt"), now(), " "))
+    assertEquals(listOf("", "Half of it\n\nand why"), git.stashes(root).map { it.message })
+    assertEquals("stashed", git.stashes(root).first().branch)
+    // What would be written over keeps it from coming back, and then nothing of it comes.
+    fs.write("$app/New.kt", "another\n")
+    assertEquals("Already there, rename or delete first: Grüße app/New.kt", git.unstash(root, half))
+    run("rm 'Grüße app/New.kt'")
+    fs.write("$app/Edited.kt", "Edited\nother\n3\n")
+    val dirty = now().changes
+    assertEquals("Changed since, commit or stash first: Grüße app/Edited.kt", git.unstash(root, half))
+    assertEquals(dirty, now().changes)
+    run("git checkout -q -- 'Grüße app/Edited.kt'")
+    assertNull(git.unstash(root, half))
+    assertEquals(listOf(""), git.stashes(root).map { it.message })
+    assertEquals("The stash is not there any more", git.dropStash(root, half))
+    assertEquals("Edited\nmine\n3\n" to "new\n", fs.read("$app/Edited.kt") to fs.read("$app/New.kt"))
+    run("test ! -e 'Grüße app/Gone.kt' && test ! -e 'Grüße app/Removed.kt' && test ! -e 'Grüße app/Old.kt' && test -e 'Grüße app/Name*.kt' && test -e 'Grüße app/Loose.kt'")
+    assertNull(git.dropStash(root, git.stashes(root).single()))
+
+    // The same lines in a commit since: marks as after a merge, and nothing is forgotten.
+    run("git reset -q --hard && git clean -q -f -d")
+    fs.write("$app/Edited.kt", "Edited\nmine\n3\n")
+    assertNull(git.stash(root, listOf("$app/Edited.kt"), now(), "Mine"))
+    fs.write("$app/Edited.kt", "Edited\ntheirs\n3\n")
+    run("git commit -q -a -m theirs")
+    val mine = git.stashes(root).single()
+    assertEquals(true, git.unstash(root, mine)?.contains("Edited.kt"))
+    assertEquals(mapOf("$app/Edited.kt" to GitChange.Conflicted), now().changes)
+    assertEquals(false, now().merging)
+    assertEquals("mine\n", Conflict.allIn(fs.read("$app/Edited.kt")).single().keep(ConflictSide.Theirs))
+    fs.write("$app/Edited.kt", "Edited\nboth\n3\n")
+    assertNull(git.commit(root, listOf("$app/Edited.kt"), now(), "Both"))
+    assertEquals(emptyMap(), now().changes)
+    assertEquals(listOf(mine.id), git.stashes(root).map { it.id })
+    assertNull(git.dropStash(root, mine))
 }
 
 // Deleting on the remote what is deleted for everybody.

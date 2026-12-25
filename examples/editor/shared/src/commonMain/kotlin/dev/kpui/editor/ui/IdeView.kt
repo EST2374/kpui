@@ -563,7 +563,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun closeCommit() {
         if (!commitOpen) return
         commitOpen = false
-        commits?.show(null)
+        commits?.closeComparison()
         // The tree colours a new folder as one, which the list of every new file does not name.
         followGit()
         if (!onPhone) focusCode()
@@ -869,7 +869,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun open(path: String, record: Boolean = true) {
         // What lies over the editors makes room for the file.
-        commits?.show(null)
+        commits?.closeComparison()
         if (onPhone) leaveGit()
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
@@ -1991,8 +1991,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 id("phoneGit")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (committing != null) {
-                    onBack { if (committing.shown != null) committing.show(null) else closeCommit() }
-                    child(if (committing.shown != null) committing.comparison else committing)
+                    onBack { if (committing.isComparing) committing.closeComparison() else closeCommit() }
+                    child(if (committing.isComparing) committing.comparison else committing)
                 } else if (history != null) {
                     onBack { history.back() }
                     child(if (history.shown != null) history.comparison else history)
@@ -2576,7 +2576,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun mainArea(box: Div, bottom: BottomTool?) {
         box.div {
             col(); flex1(); minW(0.px); minH(0.px)
-            val compared = commits?.takeIf { commitOpen && it.shown != null }?.comparison
+            val compared = commits?.takeIf { commitOpen && it.isComparing }?.comparison
                 ?: log?.takeIf { bottom == BottomTool.Log && it.shown != null }?.comparison
             div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)

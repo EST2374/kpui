@@ -12,6 +12,7 @@ import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitRebase
+import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.NioProjectFs
@@ -108,12 +109,14 @@ class GitCommandsTest {
             return List(before.lines().size - 1) { if (it in 4..6) mina else jon }
         }
 
-        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = listOf(
+        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = if (commit.id == "u1") listOf(GitCommitFile(notes, GitChange.Added)) else if (commit.id.startsWith("5")) {
+            held.getValue(commit.id).filter { it.value != GitChange.Untracked }.map { GitCommitFile(it.key, it.value) }
+        } else listOf(
             GitCommitFile("$root/src/Cart.kt", GitChange.Modified), GitCommitFile("$root/src/Coupon.kt", GitChange.Added),
             GitCommitFile(notes, GitChange.Modified, "$root/ideas.md"),
         )
 
-        override suspend fun textAt(root: String, path: String, id: String): String? =
+        override suspend fun textAt(root: String, path: String, id: String): String? = if (id == "i1" || id == "u1" || id.startsWith("5")) texts[path] else if (path == cart && id == "base") before else
             "package shop\n\nclass Cart(val items: List<Item>) {\n    val total = items.sumOf { it.price }${if (id == "b1c2d3e4f5") " - discount" else ""}\n}\n"
 
         var all = listOf(
@@ -184,6 +187,35 @@ class GitCommandsTest {
             asked += "abort the rebase"
             disk.contents[cart] = beforeMerge
             status = status.copy(commit = "c1", rebasing = null, changes = mapOf(cart to GitChange.Modified))
+            return null
+        }
+
+        var away = emptyList<GitStash>()
+        private val texts = HashMap<String, String>()
+
+        override suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? {
+            against?.let { return it }
+            for (path in paths) texts[path] = disk.contents[path].orEmpty()
+            if (cart in paths) disk.contents[cart] = before
+            away = listOf(GitStash("5${away.size}", listOf("base", "i1", "u1"), status.branch, "2 minutes ago", message)) + away
+            held[away.first().id] = status.changes.filterKeys { it in paths }
+            this.status = status.copy(changes = status.changes - paths.toSet())
+            return null
+        }
+
+        private val held = HashMap<String, Map<String, GitChange>>()
+
+        override suspend fun stashes(root: String): List<GitStash> = away
+
+        override suspend fun unstash(root: String, stash: GitStash): String? {
+            against?.let { return it }
+            for (path in held.getValue(stash.id).keys) disk.contents[path] = texts.getValue(path)
+            status = status.copy(changes = status.changes + held.getValue(stash.id))
+            return dropStash(root, stash)
+        }
+
+        override suspend fun dropStash(root: String, stash: GitStash): String? {
+            away = away - stash
             return null
         }
 
@@ -1050,6 +1082,101 @@ class GitCommandsTest {
     }
 
     @Test
+    fun putsAwayWhatIsTickedAndBringsItBack() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        ide.open(cart)
+        until(window, "the file") { ide.activeEditor != null }
+        assertFalse(window.shows("Stashes"))
+        tool.tick(listOf(gone), false)
+        tool.tick(listOf(notes), true)
+        tool.message = "A discount\n\nnot ready"
+        window.renderFrame()
+        window.click("stash")
+        until(window, "the stash") { tool.stashes.size == 1 && !tool.busy }
+        assertEquals(setOf(gone), tool.status!!.changes.keys)
+        assertEquals("", tool.message)
+        assertTrue(window.shows("Put away 2 files") && window.shows("Stashes") && window.shows("A discount"))
+        until(window, "the file as it was committed") { ide.activeEditor!!.code.document.rope.toString() == before }
+
+        // What is in it, and what was changed in a file of it.
+        window.clickText("A discount")
+        until(window, "its files") { tool.stashedFiles.size == 2 }
+        assertEquals(listOf(notes to GitChange.Untracked, cart to GitChange.Modified), tool.stashedFiles.map { it.path to it.change })
+        window.click("stashed:$cart")
+        until(window, "what changed") { window.shows("+4") && window.shows("put away") }
+        assertEquals(cart, tool.shownStashed?.path)
+        assertFalse(window.shows("Rollback…"))
+        tool.show(gone)
+        assertEquals(null, tool.shownStashed)
+        window.clickText("todo.md")
+        until(window, "the new file") { window.shows("+1") && tool.shown == null }
+        window.click("closeComparison")
+        window.renderFrame()
+        assertFalse(tool.isComparing)
+
+        // What Git has against it leaves everything as it is.
+        git.against = "Changed since, commit or stash first: src/Cart.kt"
+        window.click("unstash")
+        until(window, "the refusal") { tool.refused != null && !tool.busy }
+        assertEquals(1, tool.stashes.size)
+        git.against = null
+        window.click("unstash")
+        until(window, "the way back") { tool.stashes.isEmpty() && !tool.busy }
+        assertEquals("A discount\n\nnot ready", tool.message)
+        assertEquals(setOf(cart, gone, notes), tool.status!!.changes.keys)
+        assertEquals(null, tool.openStash)
+        until(window, "the file as it was put away") { ide.activeEditor!!.code.document.rope.toString() == now }
+
+        // One without a name; deleting asks.
+        tool.message = ""
+        tool.stash()
+        until(window, "another") { tool.stashes.size == 1 && !tool.busy }
+        assertTrue(window.find { it.text?.startsWith("2 minutes ago") == true }.isNotEmpty())
+        window.click("dropStash")
+        until(window, "the question") { window.shows("The changes that were put away in it are lost.") }
+        window.click("dropCancel")
+        pass(window, 400)
+        assertEquals(1, git.away.size)
+        window.click("dropStash")
+        pass(window, 400)
+        window.click("dropYes")
+        until(window, "the end of it") { tool.stashes.isEmpty() }
+        assertFalse(window.shows("Stashes"))
+    }
+
+    @Test
+    fun picturesOfWhatIsPutAway() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            host?.dispose()
+            disk.contents[cart] = now
+            git.away = emptyList()
+            git.status = git.status.copy(ahead = 1, changes = mapOf(cart to GitChange.Modified, gone to GitChange.Deleted, notes to GitChange.Untracked))
+            val (ide, window) = open(theme, scale = 2f, shells = FakeShells())
+            val tool = ide.commits!!
+            tool.tick(listOf(notes), true)
+            tool.tick(listOf(gone), false)
+            tool.message = "Discount for a whole cart"
+            tool.stash()
+            until(window, "the stash") { tool.stashes.size == 1 && !tool.busy }
+            tool.stash()
+            until(window, "the second") { tool.stashes.size == 1 && tool.refused != null }
+            tool.tick(listOf(gone), true)
+            tool.stash()
+            until(window, "the second") { tool.stashes.size == 2 && !tool.busy }
+            git.status = git.status.copy(changes = mapOf("$root/src/Item.kt" to GitChange.Modified))
+            tool.refresh(git.status)
+            tool.open(tool.stashes.last())
+            until(window, "its files") { tool.stashedFiles.size == 2 }
+            tool.showStashed(tool.stashedFiles.last())
+            until(window, "what changed") { window.shows("+4") }
+            pass(window, 600)
+            window.screenshot(File(out, "stash-$name.png"))
+        }
+    }
+
+    @Test
     fun nothingToCommitWithWhereGitOnlyReads() {
         val reading = object : ProjectFs by disk {
             override val git: Git = object : Git {
@@ -1268,6 +1395,18 @@ class GitCommandsTest {
             ide.commits!!.tickChange(5)
             window.renderFrame()
             window.screenshot(File(out, "git-phone-changes-$name.png"))
+            ide.commits!!.closeComparison()
+            ide.commits!!.tick(listOf(cart), false)
+            window.renderFrame()
+            window.click("stash")
+            until(window, "the stash") { ide.commits!!.stashes.isNotEmpty() && !ide.commits!!.busy }
+            ide.commits!!.open(ide.commits!!.stashes.single())
+            until(window, "its files") { ide.commits!!.stashedFiles.isNotEmpty() }
+            settle(window)
+            assertTrue(window.boundsOf("unstash").height >= 40f)
+            window.screenshot(File(out, "git-phone-stash-$name.png"))
+            ide.commits!!.unstash(ide.commits!!.stashes.single())
+            until(window, "the way back") { ide.commits!!.stashes.isEmpty() && !ide.commits!!.busy }
             ide.openLog()
             until(window, "the commits") { window.shows("Name the items of the cart") }
             window.screenshot(File(out, "git-phone-log-$name.png"))

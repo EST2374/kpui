@@ -131,6 +131,29 @@ interface Git {
         throw UnsupportedOperationException("Nothing can be exchanged here")
 
     /**
+     * Puts the files at [paths] away as they are on disk, new ones too, with a [message] or without:
+     * they are as in the last commit then, and what was changed in them waits in [stashes]. Returns
+     * what Git said against it, or `null`.
+     */
+    suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? =
+        throw UnsupportedOperationException("Nothing can be put away here")
+
+    /** What was put away in the repository of the project at [root], the last one first. */
+    suspend fun stashes(root: String): List<GitStash> = emptyList()
+
+    /**
+     * Brings back what [stash] holds, and forgets it then. Nothing happens where one of its files
+     * was changed since, or a new one is there again. Where a commit changed the same lines the files
+     * say so as after a merge, and the stash stays. Returns what is against it, or `null`.
+     */
+    suspend fun unstash(root: String, stash: GitStash): String? =
+        throw UnsupportedOperationException("Nothing can be brought back here")
+
+    /** Deletes [stash] with what is in it. Returns what Git said against it, or `null`. */
+    suspend fun dropStash(root: String, stash: GitStash): String? =
+        throw UnsupportedOperationException("Nothing can be deleted here")
+
+    /**
      * The commits that led to where the project at [root] is, the last one first: [count] of
      * them after the first [skip]. With a [search] only those with it in their message, and the
      * one whose id starts so; with a [path] only those that changed this file, under the names it
@@ -205,6 +228,28 @@ data class GitCommit(
 ) {
     /** The start of [id] that is enough to tell it from others. */
     val shortId: String get() = id.take(8)
+}
+
+/**
+ * Changes that were put away (`git stash`): the commit [id] that Git keeps them in, its [parents]
+ * (the commit they were made on, and as the third, where there are any, one with the new files), the
+ * [branch] they were made on, how long ago as Git says it, and the [message], empty without one.
+ */
+data class GitStash(val id: String, val parents: List<String>, val branch: String = "", val age: String = "", val message: String = "") {
+    // The commit that has the new files, and nothing else.
+    private val untracked: String? get() = parents.getOrNull(2)
+
+    /** The files of the project at [root] that are in it. */
+    suspend fun files(git: Git, root: String): List<GitCommitFile> =
+        git.changes(root, GitCommit(id, parents)) + untracked?.let { git.changes(root, GitCommit(it)) }.orEmpty().map { it.copy(change = GitChange.Untracked) }
+
+    /** The text of [file], one of [files], before the change, empty for a new one. */
+    suspend fun before(git: Git, root: String, file: GitCommitFile): String =
+        if (file.change == GitChange.Added || file.change == GitChange.Untracked) "" else git.textAt(root, file.was ?: file.path, parents.first()).orEmpty()
+
+    /** The text of [file], one of [files], as it was put away, empty for one that was deleted. */
+    suspend fun after(git: Git, root: String, file: GitCommitFile): String =
+        if (file.change == GitChange.Deleted) "" else git.textAt(root, file.path, if (file.change == GitChange.Untracked) untracked ?: id else id).orEmpty()
 }
 
 /** A file that a commit changed, and the path it had before when it was renamed. */
@@ -575,6 +620,52 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         return if (left != null && left.isBlank()) refusal(root, "branch", "--quiet", "--delete", "--remotes", "--", branch.name) else lockedOut(said)
     }
 
+    override suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? {
+        if (paths.isEmpty()) return "There is nothing to put away"
+        // The old name goes with the new one, as in a commit.
+        val names = paths.flatMap { path -> listOfNotNull(spec(root, path), status.renamedFrom[path]?.let { TOP + it }) }.joinToString("\u0000")
+        val from = arrayOf("--pathspec-from-file=-", "--pathspec-file-nul")
+        // Git stops half-way at a file that is gone from its index: the stash is there and the files are
+        // still changed. Without what was added, a file is only changed, gone or new.
+        refusal(root, "reset", "--quiet", *from, input = names)?.let { return it }
+        val said = if (message.isBlank()) emptyArray() else arrayOf("--message=" + message.trim())
+        return refusal(root, "stash", "push", "--quiet", "--include-untracked", *said, *from, input = names)
+    }
+
+    override suspend fun stashes(root: String): List<GitStash> {
+        val parts = git(root, "stash", "list", "--no-show-signature", "--format=%H%x00%P%x00%cr%x00%B%x00").orEmpty().split('\u0000')
+        return parts.chunked(4).filter { it.size == 4 }.map { (id, parents, age, said) ->
+            // "On main: what was typed", or "WIP on main: 1a2b3c4 the last commit"; no branch has a colon in its name.
+            val named = said.startsWith("On ")
+            GitStash(
+                id.trim(), parents.split(' ').filter { it.isNotEmpty() }, said.removePrefix("WIP on ").removePrefix("On ").substringBefore(':'), age,
+                if (named) said.substringAfter(": ", "").trim() else "",
+            )
+        }
+    }
+
+    override suspend fun unstash(root: String, stash: GitStash): String? {
+        // Git looks at the new files on their own, after or before the others: what it has against the
+        // one kind comes when the other is there already, and a second try fails on that.
+        val base = stash.parents.firstOrNull() ?: return GONE
+        val inIt = names(git(root, "diff-tree", "-r", "-z", "--name-only", "--no-renames", base, stash.id))
+        val changed = names(git(root, "diff", "-z", "--name-only", "--no-renames", "HEAD"))
+        val new = stash.parents.getOrNull(2)?.let { names(git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", it)) }.orEmpty()
+        val there = if (new.isEmpty()) emptySet() else names(git(root, "ls-files", "-z", "--cached", "--others", "--full-name", "--", *new.map { TOP + it }.toTypedArray()))
+        val inTheWay = inIt.filter { it in changed }
+        if (inTheWay.isNotEmpty()) return "Changed since, commit or stash first: " + inTheWay.sorted().joinToString()
+        if (there.isNotEmpty()) return "Already there, rename or delete first: " + there.sorted().joinToString()
+        return refusal(root, "stash", "apply", "--quiet", stash.id) ?: dropStash(root, stash)
+    }
+
+    private fun names(printed: String?): Set<String> = printed.orEmpty().split('\u0000').filterTo(HashSet()) { it.isNotEmpty() }
+
+    // Git deletes by the number in the list, which another stash can have moved since.
+    override suspend fun dropStash(root: String, stash: GitStash): String? {
+        val number = stashes(root).indexOfFirst { it.id == stash.id }
+        return if (number < 0) GONE else refusal(root, "stash", "drop", "--quiet", "stash@{$number}")
+    }
+
     private suspend fun remotes(root: String): List<String> = git(root, "remote").orEmpty().lines().filter { it.isNotEmpty() }
 
     // Nobody could answer: neither where ssh asks nor where Git does itself. A helper that
@@ -707,8 +798,8 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }?.printed
 
     // Runs a command that changes something; what it says when it fails, else null.
-    private suspend fun refusal(folder: String, vararg arguments: String, environment: Map<String, String> = emptyMap()): String? {
-        val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, environment = environment)) ?: return "The git program could not be started"
+    private suspend fun refusal(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? {
+        val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, input = input, environment = environment)) ?: return "The git program could not be started"
         return if (answer.succeeded) null else answer.printed.trim()
             // Git sets the files it lists in with a tab, which a text on the screen has no glyph for.
             .replace("\t", "    ").ifEmpty { "Git failed and did not say why" }
@@ -731,6 +822,8 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
         // How Git and ssh say that they were not let in.
         private val LOCKED_OUT = listOf("Authentication failed", "Permission denied", "could not read Username", "could not read Password", "Host key verification failed")
+
+        private const val GONE = "The stash is not there any more"
 
         private const val HEADS = "refs/heads/"
         private const val REMOTES = "refs/remotes/"

@@ -6,7 +6,9 @@ import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
@@ -22,14 +24,17 @@ import kotlinx.coroutines.Job
  * with a tick of its own in the comparison; the message and the ticks stay while the panel is
  * closed. A push runs in the terminal ([inTerminal]), where Git can ask for a password; without
  * a terminal, as for a phone's project on a computer, Git does it here and says how it went.
+ *
+ * What is not ready for a commit can be put away ([stash]) and brought back from the list under the
+ * files, which shows what is in each.
  */
 class CommitTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
     // What the comparison shows, and its buttons.
     private val compared: DiffSource = object : DiffSource {
-        override val path: String? get() = shown
+        override val path: String? get() = shown ?: shownStashed?.path
         override val fontSize: Float get() = this@CommitTool.fontSize
         override val tabSize: Int get() = this@CommitTool.tabSize
-        override fun close() = show(null)
+        override fun close() = closeComparison()
 
         override val leftOut: LeftOut?
             get() {
@@ -44,6 +49,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         override fun choose(lines: List<ChangedLine>, go: Boolean) = tickLines(lines, go)
 
         override fun buttons(row: Div, height: Px) {
+            if (shownStashed != null) row.text("put away") { textColor(theme.palette.textMuted); textSize(12.px); shrink0() }
             val path = shown ?: return
             val change = status?.changes?.get(path)
             if (change != null && change != GitChange.Untracked && status?.merging != true) row.button("Rollback…", ButtonVariant.Ghost) {
@@ -69,6 +75,25 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     /** The file whose changes show, or `null`. */
     var shown: String? by state(null)
         private set
+
+    /** What was put away in this repository, the last one first. */
+    var stashes: List<GitStash> by state(emptyList())
+        private set
+
+    /** The one of [stashes] whose files show under it, or `null`. */
+    var openStash: GitStash? by state(null)
+        private set
+
+    /** The files of [openStash], as far as Git has said them. */
+    var stashedFiles: List<GitCommitFile> by state(emptyList())
+        private set
+
+    /** The one of [stashedFiles] whose changes show, or `null`. */
+    var shownStashed: GitCommitFile? by state(null)
+        private set
+
+    /** Whether the changes of a file show, a changed one or one that was put away. */
+    val isComparing: Boolean get() = shown != null || shownStashed != null
 
     /** Whether Git is at work on a command from here. */
     var busy: Boolean by state(false)
@@ -124,6 +149,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     private var looking: Job? = null
     private var aborting: Boolean by state(false)
     private var forcing: Boolean by state(false)
+    private var dropping: GitStash? by state(null)
+    private var listing: Job? = null
+    private var opening: Job? = null
 
     // Git takes a merge or a commit of a rebase as a whole, and does nothing else before it has it.
     private val GitStatus.waits: Boolean get() = merging || rebasing != null
@@ -205,6 +233,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         parted = if (now?.waits == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
         val path = shown
         if (path != null) show(path.takeIf { it in paths })
+        if (now != null) readStashes()
         looking?.cancel()
         if (now == null || GitChange.Conflicted !in now.changes.values) unsolved = emptySet()
         else looking = launch {
@@ -232,6 +261,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
     /** Shows what changed in the file at [path]; `null` shows the editors again. */
     fun show(path: String?) {
         val same = path == shown
+        if (path != null) shownStashed = null else if (shownStashed != null) return
         shown = path
         comparing?.cancel()
         val now = status
@@ -252,6 +282,112 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             if (shown == path) chooseAgain(path)
         }
     }
+
+    /** Shows the editors again in the place of what changed in a file. */
+    fun closeComparison() {
+        show(null)
+        showStashed(null)
+    }
+
+    // Beside the status, which nobody waits for longer because of it.
+    private fun readStashes() {
+        listing?.cancel()
+        listing = launch {
+            try {
+                stashes = git.stashes(root)
+                if (openStash !in stashes) open(null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A computer with an older editor knows of none.
+                stashes = emptyList()
+                open(null)
+            }
+        }
+    }
+
+    /** Shows the files of [stash] under it; `null` shows none. */
+    fun open(stash: GitStash?) {
+        if (stash == openStash) return
+        openStash = stash
+        stashedFiles = emptyList()
+        showStashed(null)
+        opening?.cancel()
+        if (stash == null) return
+        opening = launch {
+            try {
+                stashedFiles = stash.files(git, root).sortedBy { relative(it.path).lowercase() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+            }
+        }
+    }
+
+    /** Shows what was changed in [file], one of [stashedFiles]; `null` shows the editors again. */
+    fun showStashed(file: GitCommitFile?) {
+        val stash = openStash
+        if (file == null || stash == null) {
+            if (shownStashed == null) return
+            shownStashed = null
+            comparing?.cancel()
+            return comparison.clear()
+        }
+        show(null)
+        selected = null
+        shownStashed = file
+        comparison.clear()
+        comparing?.cancel()
+        comparing = launch {
+            comparison.compare(PathText.name(file.path), keepOpened = false, old = { stash.before(git, root, file) }, new = { stash.after(git, root, file) })
+        }
+    }
+
+    /** Puts the ticked files away as a whole, with what stands in the message as their name. */
+    fun stash() {
+        val now = status
+        if (busy || now == null) return
+        val paths = ticked
+        done = null
+        if (paths.isEmpty()) {
+            refused = "Tick the files to put away"
+            return
+        }
+        val text = if (message == amended) "" else message
+        work {
+            (save(paths) ?: git.stash(root, paths, now, text).also { onPulled() })?.let { return@work it }
+            if (text.isNotEmpty() && message == text) message = ""
+            chosen = chosen - paths.toSet()
+            parted = parted - paths.toSet()
+            done = "Put away " + files(paths.size)
+            null
+        }
+    }
+
+    /** Brings back what [stash] holds, its message too where none was typed. */
+    fun unstash(stash: GitStash) {
+        if (busy) return
+        done = null
+        work {
+            val against = saveAll() ?: git.unstash(root, stash).also { onPulled() }
+            if (against == null || GitChange.Conflicted in git.files(root)?.changes?.values.orEmpty()) {
+                if (message.isBlank()) message = stash.message
+                done = if (against == null) "Brought it back" else "Some of it is in conflict. It stays in the list until you delete it."
+                return@work null
+            }
+            against
+        }
+    }
+
+    /** Deletes [stash] with what is in it. */
+    fun dropStash(stash: GitStash) {
+        if (busy) return
+        done = null
+        work { git.dropStash(root, stash) }
+    }
+
+    private fun files(count: Int): String = if (count == 1) "1 file" else "$count files"
 
     /** Changes the last commit instead of making another, or not; its message comes into an empty field and goes again. */
     fun changeAmend(on: Boolean) {
@@ -312,8 +448,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             amended = null
             chosen = emptyMap()
             parted = emptyMap()
-            val files = if (paths.size == 1) "1 file" else "${paths.size} files"
-            done = if (again) "Changed the last commit" else if (now.merging) "Committed the merge" else "Committed $files"
+            done = if (again) "Changed the last commit" else if (now.merging) "Committed the merge" else "Committed ${files(paths.size)}"
             null
         }
     }
@@ -459,6 +594,8 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                 now.changes.isEmpty() -> div { flex1(); px(12.px); py(6.px); text("Nothing changed since the last commit") { textColor(palette.textMuted) } }
                 else -> files(this, now, phone)
             }
+            // Git brings nothing back into a merge.
+            if (stashes.isNotEmpty() && now?.waits != true) stashList(this, phone)
             div {
                 col(); gap(8.px); p(10.px); shrink0(); borderT(1.px); borderColor(palette.border)
                 // The commits of a rebase keep their messages.
@@ -489,6 +626,12 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
                         tooltip("Commit (Ctrl+Enter in the message)")
                         onClick { commit() }
                     }
+                    if (now?.commit != null && !now.waits && count > 0) button("Stash") {
+                        id("stash"); enabled(!busy); if (phone) h(44.px)
+                        label("Stash ${files(count)}")
+                        tooltip("Put the ticked files away as a whole, to bring them back later")
+                        onClick { stash() }
+                    }
                     if (now?.waits == true) button(if (rebase != null) "Abort rebase…" else "Abort merge…") {
                         id("abortMerge"); enabled(!busy); if (phone) h(44.px); onClick { aborting = true }
                     }
@@ -511,6 +654,73 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             rollbackDialog(this)
             abortDialog(this)
             forceDialog(this)
+            dropDialog(this)
+        }
+    }
+
+    // What was put away, each with its files under it once it is opened.
+    private fun stashList(box: Div, phone: Boolean) {
+        val palette = theme.palette
+        val colors = CodeColors.forTheme(theme)
+        val opened = openStash
+        val height = if (phone) 44.px else 28.px
+        box.div {
+            id("stashes")
+            col(); shrink0(); maxH(if (phone) 260.px else 200.px); overflowYScroll(); borderT(1.px); borderColor(palette.border); py(4.px); label("Stashes")
+            text("Stashes") { medium(); px(12.px); py(4.px); shrink0() }
+            for (stash in stashes) {
+                val name = nameOf(stash)
+                div {
+                    id("stash:" + stash.id)
+                    row(); itemsCenter(); gap(6.px); h(height); shrink0(); pl(12.px); pr(6.px); minW(0.px); cursorPointer()
+                    focusable(); role(Role.Button); label("$name, ${stash.age}"); expanded(stash == opened)
+                    tooltip("On ${stash.branch}, ${stash.age}")
+                    hover { bg(palette.surfaceHover) }
+                    focusVisible { bg(palette.surfaceHover) }
+                    onClick { open(stash.takeIf { it != openStash }) }
+                    text(name) { flex1(); minW(0.px); maxLines(1); ellipsis(); if (stash.message.isEmpty()) textColor(palette.textMuted) }
+                    button("Bring back", ButtonVariant.Ghost) {
+                        id("unstash"); h(if (phone) 40.px else 24.px); shrink0(); enabled(!busy); label("Bring back $name"); onClick { unstash(stash) }
+                    }
+                    button("×", ButtonVariant.Ghost) {
+                        id("dropStash"); shrink0(); enabled(!busy); label("Delete $name"); if (phone) { size(40.px); textSize(20.px) } else { w(24.px); h(24.px) }
+                        onClick { dropping = stash }
+                    }
+                }
+                if (stash != opened) continue
+                for (file in stashedFiles) div {
+                    id("stashed:" + file.path)
+                    row(); itemsCenter(); gap(6.px); h(if (phone) 40.px else 24.px); shrink0(); pl(26.px); pr(6.px); minW(0.px); cursorPointer()
+                    focusable(); role(Role.Button); label(relative(file.path)); selected(file == shownStashed)
+                    if (file == shownStashed) bg(palette.selection) else hover { bg(palette.surfaceHover) }
+                    focusVisible { bg(palette.surfaceHover) }
+                    onClick { showStashed(file) }
+                    text(PathText.name(file.path)) { maxLines(1); shrink0(); textColor(colors.of(file.change)); if (file.change == GitChange.Deleted) lineThrough() }
+                    text(relative(file.path).substringBeforeLast('/', "")) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) }
+                }
+            }
+        }
+    }
+
+    private fun nameOf(stash: GitStash): String = stash.message.lineSequence().first().ifEmpty { "${stash.age} on ${stash.branch}" }
+
+    private fun dropDialog(box: Div) {
+        val stash = dropping
+        box.dialog(stash != null, onClose = { dropping = null }, title = "Delete “${stash?.let { nameOf(it) }.orEmpty()}”?") {
+            if (stash == null) return@dialog
+            id("drop"); w(420.px); maxW(90.percent)
+            text("The changes that were put away in it are lost.") { textColor(theme.palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("dropCancel"); onClick { dropping = null } }
+                button("Delete", ButtonVariant.Danger) {
+                    id("dropYes"); autoFocus()
+                    onClick {
+                        dropping = null
+                        dropStash(stash)
+                    }
+                }
+            }
         }
     }
 
