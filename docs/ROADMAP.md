@@ -2930,18 +2930,25 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it. On the phone, "Connect to a computer" (on the start page and in the drawer) asks for
     the address and the token, connects again on the next start, and keeps a session and undo
     of its own beside the folder's.
+  - [x] A language server's connection comes back after it was lost, as the files' does: at once
+    if it had held for a while, else when the editor is in front again, another file opens or
+    someone types, and less often while that fails. The host says when a server stopped
+    (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the
     background, and after the process was stopped the editor connected again by itself with
     the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
     server the form says so, and Cancel goes back to the phone's folder.
+  - [x] Until the other side has shown that it knows the token it is a stranger: a connection
+    takes 64 KB from it in all, a host waits 15 seconds for the proof, and for at most 64
+    clients at a time. Before, whoever reached a port opened with `--listen=` could fill the
+    computer's memory with one long message.
   - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
     for it before it connects to a computer there (not through `adb reverse`), and the form says
     what is missing when it was refused. Not yet tried on a phone.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
-    TLS needs certificates or a dependency), a language server connection that comes back
-    after it was lost (the files' does). The phone keeps the token in the framework's secrets
+    TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
 
 **E5 · Closer to IntelliJ.**
@@ -3069,11 +3076,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
     `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] The declarations of C and C++ (`COutline`), for the file structure, Go to Class, Go to
+    Symbol, Ctrl+B and Ctrl+Q without `clangd`: classes, structs, unions and enums, functions in
+    a header and in a source (`Cart::total` knows its class, and Ctrl+B goes from the one to the
+    other), fields and variables, `typedef` and `using` names, macros that stand for something.
+    It reads tokens and knows no macro, so it takes a line like `EXPORT_BEGIN(4251)` for one by
+    its shape; of an `#if` and its `#else` a half function counts once. Compared with
+    `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
+    names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
@@ -3086,8 +3101,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `ide-search-everywhere*`.
   - [x] Without a language server (none is installed on most machines the editor is tried
     on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
-    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
-    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`),
+    this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
     every place the name is written as a whole word, in the Usages tool window. They go by
@@ -3151,7 +3166,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when the editor comes back to the front. Only the lines that differ are replaced, so the
     caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
     back. A file that has unsaved changes here as well is asked about, as before.
-  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+  - [x] What changed since the last commit, asked of the `git` program: a
     strip beside new and changed lines and a wedge where lines are gone, following the typing;
     a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
     way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
@@ -3167,7 +3182,89 @@ renderer. It is where the input track and M7's Android part get their acceptance
     opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
     directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
     bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
-    Not done: links to files and lines in what is printed, a phone's shell on the computer.
+    A file that the output names (`File.kt:12:5`, `Cart.cs(12,5)`, a stack trace, `git status`)
+    is underlined under the pointer once it is known to be there, and a click opens it at its
+    line (`OutputPlaces`, `TerminalGrid.links`). A web address opens in the browser
+    (`WebAddresses`), also the one that a stopped language server's last words name. Not done:
+    a phone's shell on the computer.
+  - [x] Running from the code, where there is a terminal: a green arrow takes the place of the
+    line number at a `main`, a test and a class of tests (Kotlin, Java, C#; programs also in
+    C, C++, Python and shell scripts; `RunPlaces`), and starts it in a tab of the terminal, so
+    that programs that ask for input work and a file named in an error opens with a click.
+    Shift+F10 runs again what ran last, Ctrl+Shift+F10 what the caret is in, Ctrl+F2 stops
+    it; the same in the Run menu and beside the magnifier. The open files are saved first. The
+    command is the one a person would type (`RunCommands`): Gradle's task for the file's
+    module and source set, Maven, `dotnet run` and `dotnet test`, CMake's target, or the
+    compiler for a file on its own; it starts from the user's shell, whose settings say
+    where the tools are. Beside the output of tests stands a tree of how each ended (`TestPane`),
+    read from the files that Gradle, Maven and `dotnet test` write (`TestReports`): a failed
+    one shows its message and the calls in the project's files, Enter goes to the line, "Rerun
+    failed" runs only those, and the arrows in the code get a tick or a cross. While they run
+    the count and the tree grow by what the tool prints (`TestOutput`): Gradle names what failed
+    and counts the rest, .NET names every test, Maven's files are read class by class.
+    Alt+Shift+F10 shows the command to change it, for arguments or variables; the arrow uses the
+    changed one from then on. What ran last is kept with the project's open files. Not done: a
+    debugger. Pictures `run-*`.
+  - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
+    ticks take the place of the tree, over the message and the button; new files are not ticked
+    by themselves. The file that is selected shows what changed in it, over the editors: gone
+    and new lines one under the other, code coloured, far lines behind a row that opens
+    (`FileDiff`, `DiffView`), with Rollback for the whole file. The `git` program commits
+    exactly the ticked files as they are on disk (`git commit --only`), whatever else is in the
+    index, runs the repository's hooks and shows what they or Git have against it; the last
+    commit can be changed instead; a merge goes in as a whole once no file has conflict marks.
+    A push (Ctrl+Shift+K, or the button that counts the commits) runs in the terminal, where
+    Git can ask for a password. Pictures `commit-*`.
+  - [x] Committing a part of a file: each change in the comparison has a tick (on a phone a tap
+    anywhere on it), and what stays out is in the file as before, for the next commit. The text
+    that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
+    own, so that hooks run and what waits in the repository's index stays there; the same from a
+    phone in a project on a computer. The choice follows the file while it is edited; where it
+    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
+    change, a part of a new file.
+  - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
+    here and those that only a remote has, the last committed to first, found by a few letters
+    of the name; a name that is not there makes a new branch. The open files are saved before
+    and follow to the other branch; where Git refuses, the list says why. Pull (Ctrl+T) and
+    Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
+    the current one, rename or delete it; where commits are on no other branch, it says how many
+    are lost first. A merge that stops at a conflict goes on where the commit is made, or is
+    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+  - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
+    Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
+    text goes from one place to the next and keeps mine, theirs or both of the one at the caret
+    (Alt+Enter there has the same), each as one step to undo. The commit's panel says which files
+    are still open and which are solved. Not done: the version before both, and a view of the
+    three side by side. Pictures `conflicts-*`, `git-phone-solve-*`.
+  - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
+    a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
+    them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
+    leads through it step by step. Push, pull and fetch run there without a terminal: Git may
+    ask for nothing then, and where it needs a password the panel says so. A computer with an
+    older editor is only read, as before. Not done: the names beside the lines on a phone, whose
+    column is too wide for it. Pictures `git-phone-*`.
+  - [x] Why a language server is gone: a click on it in the status bar shows the last lines it
+    wrote before it stopped (`kotlin-lsp` builds expire some weeks after their release), or how
+    to install it, and starts it again, as "Restart language server" does for one that is
+    stuck. A server on another computer says it too. Pictures `server-*`.
+  - [x] The log (Alt+9, the stripe's "L", the Git menu) in the tool window under the editors: the
+    commits with the branches and tags at them, found by a word of their message or by their id;
+    the selected one's message and files, and what it changed in a file over the editors. "Git
+    history" in the tree's menu and in the Git menu shows one file's commits, through its
+    renames. Not done: the lines between the commits, other branches than the current one,
+    taking a commit back. Pictures `log-*`.
+  - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
+    column before the line numbers, which stay at their lines while something is typed; a line
+    that no commit has yet is left empty. The commit's message shows under the pointer, and a
+    click opens it in the log with what it did to the file. Not done: hiding a commit that only
+    formatted (Git's own `blame.ignoreRevsFile` is followed). Pictures `authors-*`.
+  - [x] In the browser: `examples/editor/web` is the same IDE as a web page, published under
+    `/editor/`. Its projects are folders of the computer, read and written in place in browsers
+    based on Chromium (the File System API; the page asks once and remembers the folder), and
+    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. The
+    first visit opens a small sample project. Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
+    Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
+    language servers, which need a program beside the page; Safari, which nobody has checked.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

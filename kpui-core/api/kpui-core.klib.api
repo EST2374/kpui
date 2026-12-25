@@ -3273,7 +3273,19 @@ final class dev.kpui/TerminalGrid : dev.kpui/Div { // dev.kpui/TerminalGrid|null
         final fun <get-terminal>(): dev.kpui/Terminal // dev.kpui/TerminalGrid.terminal.<get-terminal>|<get-terminal>(){}[0]
 
     final fun cursorBlink(kotlin/Boolean): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.cursorBlink|cursorBlink(kotlin.Boolean){}[0]
+    final fun links(kotlin/Function1<kotlin/String, kotlin.collections/List<dev.kpui/TerminalLink>>): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.links|links(kotlin.Function1<kotlin.String,kotlin.collections.List<dev.kpui.TerminalLink>>){}[0]
     final fun palette(dev.kpui/TerminalPalette): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.palette|palette(dev.kpui.TerminalPalette){}[0]
+}
+
+final class dev.kpui/TerminalLink { // dev.kpui/TerminalLink|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Function0<kotlin/Unit>) // dev.kpui/TerminalLink.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Function0<kotlin.Unit>){}[0]
+
+    final val end // dev.kpui/TerminalLink.end|{}end[0]
+        final fun <get-end>(): kotlin/Int // dev.kpui/TerminalLink.end.<get-end>|<get-end>(){}[0]
+    final val open // dev.kpui/TerminalLink.open|{}open[0]
+        final fun <get-open>(): kotlin/Function0<kotlin/Unit> // dev.kpui/TerminalLink.open.<get-open>|<get-open>(){}[0]
+    final val start // dev.kpui/TerminalLink.start|{}start[0]
+        final fun <get-start>(): kotlin/Int // dev.kpui/TerminalLink.start.<get-start>|<get-start>(){}[0]
 }
 
 final class dev.kpui/TerminalPalette { // dev.kpui/TerminalPalette|null[0]

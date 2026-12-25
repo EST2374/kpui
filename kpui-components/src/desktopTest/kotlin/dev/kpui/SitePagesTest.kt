@@ -122,7 +122,7 @@ class SitePagesTest {
 
     private companion object {
         const val REPOSITORY = "https://github.com/EST2374/kpui/blob/main/"
-        val DEPLOYED = listOf("api", "gallery", "try", "apps", "fdroid")
+        val DEPLOYED = listOf("api", "gallery", "try", "editor", "apps", "fdroid")
         val SAMPLE = Regex("<pre class=\"code\"><code[^>]*>(.*?)</code></pre>", RegexOption.DOT_MATCHES_ALL)
         val NAVIGATION = Regex("<nav class=\"docs-nav\".*?</nav>", RegexOption.DOT_MATCHES_ALL)
         val TAG = Regex("<[^>]+>")

@@ -3075,6 +3075,7 @@ public final class dev/kpui/TerminalGrid : dev/kpui/Div {
 	public final fun cursorBlink (Z)Ldev/kpui/TerminalGrid;
 	public final fun getSelection ()Ljava/lang/String;
 	public final fun getTerminal ()Ldev/kpui/Terminal;
+	public final fun links (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public final fun palette (Ldev/kpui/TerminalPalette;)Ldev/kpui/TerminalGrid;
 }
 
@@ -3083,6 +3084,13 @@ public final class dev/kpui/TerminalGridKt {
 	public static final fun terminalGrid (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/ParentElement;Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
 	public static synthetic fun terminalGrid$default (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
+}
+
+public final class dev/kpui/TerminalLink {
+	public fun <init> (IILkotlin/jvm/functions/Function0;)V
+	public final fun getEnd ()I
+	public final fun getOpen ()Lkotlin/jvm/functions/Function0;
+	public final fun getStart ()I
 }
 
 public final class dev/kpui/TerminalPalette {
