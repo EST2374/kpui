@@ -118,6 +118,7 @@ class KpuiView @JvmOverloads constructor(
     private var toldGround: Color? = null
     private var toldGroundDark: Boolean? = null
     private var scrimOff = false
+    private val barPixels = if (Build.VERSION.SDK_INT >= 26) BarPixels(this) { window?.let { applySystemBars(it, drawn = false) } } else null
 
     // Whether an input method's last layout is from before its safe area changed.
     private var contentIsStale = false
@@ -344,6 +345,7 @@ class KpuiView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         accessibility.onDetachedFromWindow()
+        barPixels?.stop()
         if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
@@ -473,9 +475,10 @@ class KpuiView @JvmOverloads constructor(
 
     /**
      * Lets the UI show through the system bars, and gives their signs the shade that is legible
-     * on what it draws there.
+     * on what it draws there: after each frame that was [drawn], and when the pixels behind a bar
+     * were looked at.
      */
-    private fun applySystemBars(window: Window) {
+    private fun applySystemBars(window: Window, drawn: Boolean = true) {
         if (isInputMethod) return applyButtonsUnderKeys(window)
         val activity = context as? Activity ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
@@ -501,7 +504,9 @@ class KpuiView @JvmOverloads constructor(
         val behind = window.lookBehindStatusBar()
         val status = window.isDarkBehindStatusBar(behind)
         tellStatusBarGround(activity, window.statusBarGround(behind), status)
-        val buttons = window.isDarkBehindNavigationBar()
+        val atButtons = window.lookBehindButtons()
+        val buttons = window.isDarkBehindNavigationBar(atButtons)
+        if (drawn) barPixels?.frame(activity, window, window.unknownBehindStatusBar(behind), window.unknownBehindButtons(atButtons))
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons

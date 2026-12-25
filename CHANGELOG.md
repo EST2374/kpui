@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: the signs of the status bar and of the three buttons follow pictures,
+  maps, videos and 3D scenes that come to lie behind them, not only colours and gradients: white
+  over a dark photo, dark over a bright one, while it is swiped or panned. The host looks at the
+  pixels there, a few times a second while they change and not at all while nothing moves. A page
+  says its theme with the new `reportPageBehindBars(dark, color)`, as `surface { }` does; a view
+  that calls `reportContentBehindBars` keeps the last word, as before.
 - `kpui-core` on Android: `KpuiView.onStatusBarGround` (experimental) hears the colour that the
   activity in front shows behind the status bar, whenever it changes, for a status bar of one's own
   that is to look like the app below it. kpui's own status bar uses it: over the weather at night

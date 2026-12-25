@@ -2097,9 +2097,19 @@ is behind the bars then is the business of the paint, not of each app:
   container, or when the window's size or the bars change; both paint it again
   (`movedAlongBars`, `barsMoved`).
 - The Android host turns off the system's scrim behind the buttons and gives each bar light or
-  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
-  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
-  decides, for both bars or for each by itself (`darkBehindButtons`).
+  dark signs by the colour the scene has there (`Scene.colorAt`), after every frame. Where that
+  does not say, over a picture, a map or a 3D scene, it looks at the window's pixels behind the
+  bar (`BarPixels`, with `PixelCopy` at an eighth of the size). A look costs the graphics chip a
+  copy, so `BarGlances` spaces them: 100 ms after something begins to move, then as often while
+  the colour changes, ever more seldom up to 1.6 s while it does not, never without frames, and
+  always once after the last one. Until the first look the signs stay as they are
+  (`SeenGround`), and on a colour of middling brightness they stay too, so that they do not
+  flicker.
+- `surface` says what the page's theme is (`reportPageBehindBars`), which counts where nothing
+  else is known. A view that knows better, as the weather does of its sky and the launcher of its
+  wallpaper, calls `reportContentBehindBars`, for both bars or for each by itself
+  (`darkBehindButtons`); it is the last word where the scene does not tell, and no pixels are
+  looked at.
 
 A window that is not the activity's own, as a status bar of kpui's own, has no bars
 (`KpuiView.isOverlay`, `Window.hasSystemBars`).

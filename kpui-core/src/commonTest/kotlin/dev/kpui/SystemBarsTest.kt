@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -395,6 +396,131 @@ class SystemBarsTest {
         window.redraw()
         assertEquals(false, window.isDarkBehindStatusBar())
         assertEquals(true, window.isDarkBehindNavigationBar())
+    }
+
+    /** A page of a light theme whose canvas shows something behind both bars that no box tells the colour of. */
+    private fun overAPicture(ground: () -> Color = { page }, report: () -> Unit = { reportPageBehindBars(dark = false, color = page) }) = window {
+        div {
+            sizeFull(); bg(ground())
+            report()
+            if (!flag) canvas({ sizeFull() }) { circle(100f, 100f, 200f, head) }
+        }
+    }
+
+    @Test
+    fun overAPictureTheSignsFollowThePixelsThatTheHostSees() {
+        val (window, screen) = overAPicture()
+        assertEquals(false, window.isDarkBehindStatusBar())
+        assertEquals(Rect(0f, 0f, 200f, 20f), window.unknownBehindStatusBar())
+        assertEquals(Rect(0f, 170f, 200f, 30f), window.unknownBehindButtons())
+        assertTrue(window.sawBehindStatusBar(rgb(0x102030)))
+        assertTrue(window.sawBehindButtons(rgb(0xE0E0E0)))
+        assertEquals(true, window.isDarkBehindStatusBar())
+        assertEquals(rgb(0x102030), window.statusBarGround())
+        assertEquals(false, window.isDarkBehindNavigationBar())
+        // Hardly another colour is no news, and a middling one leaves the signs as they are.
+        assertFalse(window.sawBehindStatusBar(rgb(0x122030)))
+        assertTrue(window.sawBehindStatusBar(rgb(0x909090)))
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // Where another window shows through, the page's word counts again.
+        assertTrue(window.sawBehindStatusBar(null))
+        assertEquals(false, window.isDarkBehindStatusBar())
+        // Without the picture there is nothing to look at, and what is there now is what counts.
+        window.sawBehindButtons(rgb(0x000000))
+        screen.flag = true
+        window.redraw()
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(null, window.unknownBehindButtons())
+        screen.flag = false
+        window.redraw()
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
+    fun aPictureThatMovesInLeavesTheSignsUntilTheHostLooked() {
+        var dark = false
+        val (window, screen) = overAPicture({ rgb(0x102030) }) { reportPageBehindBars(dark, color = page) }
+        screen.flag = true
+        window.redraw()
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // From a dark box to a picture on the same light page: no flash of dark signs.
+        screen.flag = false
+        window.redraw()
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // Another page, whose own word is the best guess about its picture.
+        window.sawBehindStatusBar(rgb(0xE0E0E0))
+        assertEquals(false, window.isDarkBehindStatusBar())
+        dark = true
+        screen.flag = true
+        window.redraw()
+        screen.flag = false
+        window.redraw()
+        assertEquals(true, window.isDarkBehindStatusBar())
+    }
+
+    @Test
+    fun nobodyLooksWhereTheContentSaysItItself() {
+        val (window, _) = overAPicture(report = { reportContentBehindBars(dark = true, color = head) })
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(null, window.unknownBehindButtons())
+        window.sawBehindStatusBar(foot)
+        assertEquals(true, window.isDarkBehindStatusBar())
+        assertEquals(head, window.statusBarGround())
+    }
+
+    @Test
+    fun aVeilOverPicturesTellsEnough() {
+        val (window, _) = window {
+            div {
+                sizeFull(); relative()
+                reportPageBehindBars(dark = true, color = head)
+                canvas({ sizeFull() }) {
+                    circle(100f, 100f, 200f, head)
+                    quad(Rect(0f, 0f, 200f, 200f), page.withAlpha(0.9f))
+                }
+            }
+        }
+        assertEquals(null, window.unknownBehindButtons())
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
+    fun theBarsAreLookedAtSeldomWhereNothingChangesAndAlwaysAtTheEnd() {
+        val glances = BarGlances()
+        var now = 1000L
+        assertEquals(100, glances.frame(now))
+        // One look for many frames.
+        repeat(5) { now += 8; assertEquals(-1, glances.frame(now)) }
+        glances.looking()
+        // Nothing came after it: that was the last frame, and nobody looks again.
+        assertEquals(-1, glances.looked(true))
+        now += 8
+        assertEquals(100, glances.frame(now))
+        glances.looking()
+        glances.frame(now + 8)
+        assertEquals(200, glances.looked(false))
+        // An animation elsewhere on the page: ever more seldom, up to a limit.
+        val waits = List(5) {
+            glances.looking()
+            now += 100
+            glances.frame(now)
+            glances.looked(false)
+        }
+        assertEquals(listOf(400L, 800L, 1600L, 1600L, 1600L), waits)
+        // As soon as something changes, as often as at first; and after a rest too.
+        glances.looking()
+        glances.frame(now)
+        assertEquals(100, glances.looked(true))
+        glances.looking()
+        assertEquals(-1, glances.looked(false))
+        assertEquals(100, glances.frame(now + 5000))
+    }
+
+    @Test
+    fun pixelsHaveAColourOnAverageWhereTheyAreOpaque() {
+        assertEquals(rgb(0x204060), averageOfPixels(intArrayOf(rgb(0x000000).argb, rgb(0x4080C0).argb, 0), 2))
+        assertEquals(null, averageOfPixels(intArrayOf(rgb(0x4080C0).argb, 0), 2))
     }
 
     @Test
