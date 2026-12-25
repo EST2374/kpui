@@ -39,8 +39,8 @@ new contributors.
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
-| The messenger on a real Matrix server instead of its samples (C2 and C3) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
-| The same on a phone with the development APK (no icon starts it; not to be given to anyone before C4) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
+| The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
+| The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
 | Its tests, without a server, and against real ones (`ServerSignInTest` says which) | `./gradlew :examples:messenger-matrix:desktopTest` / `:examples:messenger-matrix:serverTest` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |

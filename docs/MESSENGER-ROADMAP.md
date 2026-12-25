@@ -25,7 +25,7 @@ in the example.
 - [x] C1 A backend behind the chat
 - [ ] C2 Signing in to a homeserver · Depends on: C1
 - [x] C3 Rooms and the timeline · Depends on: C2
-- [ ] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
+- [x] C4 End-to-end encryption and verified devices · Depends on: C3, C5's store
 - [x] C5 Local store and offline use · Depends on: C3
 - [ ] C6 Replies, reactions, edits and deletion · Depends on: C3, A2
 - [ ] C7 Pictures and files · Depends on: C3, K5
@@ -46,8 +46,8 @@ for other people only once encryption, push and the privacy page are in.
 
 Drawn first and chosen by the maintainer on 2026-12-23, then built in `examples/apps` on sample
 data. Every screen the items below need is there, so an item puts something behind a screen
-instead of inventing one. The app is not to be given to anyone before C4: its pages already say
-that only the people in a chat can read it, which is only true from then on.
+instead of inventing one. Its pages say that only the people in a chat can read it, which is true
+on a server since C4.
 
 - **Messages** are drops, the suite's shape: the square corner is at the top, on the writer's
   side. The user's own are light green (dark green in the dark), everybody else's have the
@@ -175,7 +175,7 @@ Built in `examples/messenger-matrix`, for the desktop and the phone.
 - `MatrixChatsTest` has the servers in memory and checks who is asked what. `serverTest` does the
   same with a real kpui-backend and a real Tuwunel; `ServerSignInTest` says how to start them.
 - On the desktop: `./gradlew :examples:desktop:run --args="--app=chat --matrix"`. Without
-  `--matrix` the chats are made up, and nothing on the screen offers it before C4.
+  `--matrix` the chats are made up, and nothing on the screen offers a server yet.
 - Registration happens on the server's page, not in the app; with a kpui account by invite.
 - Left:
   - Servers that offer nothing but OAuth 2.0 (Trixnity has the flow; Tuwunel as set up here can't
@@ -201,8 +201,7 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 - Typing goes both ways if the user turns it on, and ends when the last key is a while ago. Read
   receipts are sent when a message is seen, private ones when the user doesn't want to tell.
   Nobody is told that the user is online.
-- A chat says "Not private", and the welcome that messages are not locked yet, until C4. An
-  encrypted room is listed, but can't be read or answered.
+- A chat that is not encrypted says "Not private". New ones are encrypted since C4.
 - Without a network the list says so once, messages wait and are sent in order. After a pause the
   chat goes on where it stopped, however much was written meanwhile. One room with odd content does
   not take the others with it.
@@ -221,14 +220,38 @@ server has them, `ChatLog` turns a room's events into messages and knows nothing
 
 ### C4 · End-to-end encryption and verified devices
 
-- New direct chats and groups are encrypted by default, and encrypted rooms are read and written
-  transparently.
-- Verifying a new device by comparing emoji (SAS) with another of the user's devices, and
-  cross-signing, so that other people see the device as trusted.
-- Key backup with a recovery key that the user writes down, so that a new device can read old
-  messages. Losing every device and the recovery key loses the history. The app says so plainly
-  when it shows the key.
-- A message that cannot be decrypted says why and offers to ask the other devices for the key.
+Built in `MatrixKeys` of `examples/messenger-matrix`, on Trixnity's client with vodozemac; the pages
+are `ChatStart.kt` and `ChatCompare.kt`.
+
+- New direct chats and groups are encrypted, and encrypted rooms are read and written like any other.
+  A chat from before stays what it is and says "Not private".
+- The first device of an account makes its keys by itself, right after the sign-in, and shows the
+  recovery key once: without it and without another device old messages are lost, and the page says
+  so. The key is kept in the vault (K7) before the server hears of it, so none is lost half way.
+- Every further device is locked at first: it gets no new messages' keys, and a row above the chats
+  and a word in each unreadable message lead to "Unlock". That works with the recovery key or by
+  comparing seven emoji with a device that is already in. Old messages then come from the backup on
+  the server.
+- Two people compare the same emoji from the page of the person (SAS); from then on that person
+  counts as checked on all their devices. "They differ" says what that may mean.
+- Whoever has lost everything makes a new key with their password. Old messages stay locked, and
+  other people have to compare again.
+- A device whose store is damaged has lost its keys and can't go on with the same session, so it signs
+  itself out and says why (see C5).
+- Signing out waits up to four seconds until the newest keys are in the backup.
+- `ServerKeysTest` runs all of it on a real server, also with a phone that hears everything five
+  seconds late. Played through by hand on an Android 11 emulator with a second device beside it.
+- Traps in Trixnity 5.13: whoever answers a question and begins the comparing before their own yes
+  has come back from the server ends it without a word to either side; a step must not be cancelled
+  while it is sent; a device that signs in while the list of its owner's devices is on its way is
+  forgotten, so `MatrixKeys` asks once more; `bootstrapCrossSigning` changes the secrets on the
+  server before the server may ask for a password.
+- Left:
+  - A new key on a server where people sign in on a page instead of with a password (a kpui account):
+    the server wants the proof on a page of its own (with C10). The app says so.
+  - What is written to somebody in the first moment after their very first sign-in, before their keys
+    are made (about 0.1 s), stays unreadable for them.
+  - Signing out another device (C10).
 - Check: verify the phone from the desktop. Sign in on a third device and restore the history
   from the backup.
 
@@ -239,7 +262,7 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
 
 - The rooms, the timeline as far as it was read, the messages that wait and the encryption keys are
   kept on the device in one SQLite file, through Trixnity's repositories for Room. A device keeps
-  its keys between two starts now, which C4 needs.
+  its keys between two starts, which C4 needs.
 - The file is encrypted as a whole: with SQLCipher on Android, with SQLite3 Multiple Ciphers
   (ChaCha20) on the desktop. Its key is random, made at the sign-in and kept with the session in the
   vault (K7). Without the key the file is worth nothing, so on the phone it stays out of backups.
@@ -248,13 +271,12 @@ Built: a `ChatStore` in `examples/messenger-matrix`, `FileChatStore` on the desk
   shown as "sending" until then, also when the app ended in between. What was read is told to the
   server once it can be reached.
 - One file belongs to one program: a second window waits and says so, until the first is closed.
-- A file that is gone or can't be read costs no sign-in: it is thrown away, and the server gives the
-  chats again. Signing out deletes it.
+- A file that is gone or can't be read is thrown away. The device's keys are gone with it, so since C4
+  it has to sign in again, as a new device; the chats come back from the server and the key backup.
+  Signing out deletes the file.
 - Left:
   - The file only grows. Trixnity has nothing that drops old messages, and pictures come with C7.
   - Signing out does not say that messages are still waiting to be sent; they are gone then.
-- Found for C4: a store that is begun again has new encryption keys, but the session is still that of
-  the old device. With encryption it has to sign in again instead, as a new device.
 - Check: airplane mode, write two messages, back online, both arrive in order (`ServerStoreTest`,
   and by hand on an Android 11 emulator).
 

@@ -19,6 +19,7 @@ import de.connect2x.trixnity.client.store.eventId
 import de.connect2x.trixnity.client.store.hasBeenReplaced
 import de.connect2x.trixnity.client.store.isEncrypted
 import de.connect2x.trixnity.client.store.isFirst
+import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.client.store.type
 import de.connect2x.trixnity.client.user
 import de.connect2x.trixnity.client.user.getAccountData
@@ -30,12 +31,15 @@ import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.ProfileField
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.InitialStateEvent
 import de.connect2x.trixnity.core.model.events.m.DirectEventContent
 import de.connect2x.trixnity.core.model.events.m.PushRulesEventContent
 import de.connect2x.trixnity.core.model.events.m.ReceiptType
 import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
+import de.connect2x.trixnity.core.model.events.m.room.EncryptionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import de.connect2x.trixnity.core.model.push.PushCondition
 import de.connect2x.trixnity.core.model.push.PushRuleKind
 import dev.kpui.examples.apps.chat.Chat
@@ -46,18 +50,24 @@ import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.Person
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -86,6 +96,16 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
     /** How far the user has read here, before the server says so too. */
     private val readHere = MutableStateFlow(emptyMap<RoomId, EventId>())
+
+    /** Everybody the user has a chat with. */
+    val members: Flow<Set<UserId>> = rooms.map { all -> all.values.flatMapTo(LinkedHashSet()) { row -> (row as? Row.Open)?.chat?.people.orEmpty().map { UserId(it.address) } } as Set<UserId> }.distinctUntilChanged()
+
+    /** Where somebody asks the user to compare emoji with them. */
+    val questions = MutableSharedFlow<Pair<RoomId, EventId>>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Who [user] is in the chats. */
+    fun somebody(user: UserId): Person =
+        rooms.value.values.firstNotNullOfOrNull { row -> (row as? Row.Open)?.chat?.people?.firstOrNull { it.address == user.full } } ?: Person(user.localpart, hueOf(user.full), user.full)
 
     /** What a room is to the user: a chat, somebody asking them into one, or nothing they see. */
     private sealed interface Row {
@@ -228,8 +248,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     id.full, name, hueOf(if (room.isDirect) others.firstOrNull()?.address ?: id.full else id.full), reading.messages,
                     unread = if (reading.unreadKnown) reading.unread else maxOf(reading.unread, unreadThere.value[id] ?: 0),
                     typing = now.typing, muted = now.muted, group = !room.isDirect, people = others, older = older,
-                    // Until C4 nothing here can open what is encrypted, and nobody could open what this device sends.
-                    private = room.encrypted, closed = if (room.encrypted) "This chat is encrypted. It can't be read or answered here yet." else null,
+                    private = room.encrypted,
                 ),
                 log.last, reading.at,
             )
@@ -254,8 +273,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             }
             if (new.isEmpty()) return
             if (!joins) log.clear()
-            for (event in new) {
+            for (event in opened(new)) {
                 log.addLast(event)
+                notice(event)
                 open(event)
                 if (event.event.content is MemberEventContent) membersOf = null
             }
@@ -268,18 +288,41 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             allowReplaceContent = false
         }.first()
 
-        /** Waits for what [event] says, if it is encrypted; the key can come after it. */
+        /** What [events] say, as far as this device can open them; without that they would come into the chat one by one. */
+        private suspend fun opened(events: List<TimelineEvent>): List<TimelineEvent> = coroutineScope {
+            events.map { event ->
+                if (!event.isEncrypted || event.content != null) return@map CompletableDeferred(event)
+                async { withTimeoutOrNull(SOON) { opening(event).first { it.content != null } } ?: event }
+            }.awaitAll()
+        }
+
+        private fun opening(event: TimelineEvent): Flow<TimelineEvent> = client.room.getTimelineEvent(id, event.eventId) {
+            fetchTimeout = Duration.ZERO
+            decryptionTimeout = Duration.INFINITE
+            allowReplaceContent = false
+        }.filterNotNull()
+
+        /**
+         * Waits for what [event] says, if it is encrypted and could not be opened yet. The key can come long after it, such as
+         * when the user lets this device in.
+         */
         private fun open(event: TimelineEvent) {
-            if (!event.isEncrypted || event.content != null) return
+            if (!event.isEncrypted || event.content?.isSuccess == true) return
             scope.launch {
-                val opened = client.room.getTimelineEvent(id, event.eventId) {
-                    fetchTimeout = Duration.ZERO
-                    decryptionTimeout = KEY_WAIT
-                    allowReplaceContent = false
-                }.first { it?.content != null } ?: return@launch
-                lock.withLock { log.update(opened) }
-                changes.update { it + 1 }
+                opening(event).first { now ->
+                    val content = now.content ?: return@first false
+                    lock.withLock { log.update(now) }
+                    changes.update { it + 1 }
+                    if (content.isSuccess) notice(now)
+                    content.isSuccess
+                }
             }
+        }
+
+        // Whoever wants to compare emoji asks in the chat; old questions are over.
+        private fun notice(event: TimelineEvent) {
+            val content = event.content?.getOrNull()
+            if (content is RoomMessageEventContent.VerificationRequest && content.to == me && event.sender != me) questions.tryEmit(id to event.eventId)
         }
 
         suspend fun loadOlder(members: Boolean = true) {
@@ -302,16 +345,18 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     if (log.first?.eventId != start.eventId) return@withLock -1
                     log.update(start)
                     var id = start.previousEventId
-                    var count = 0
-                    while (id != null && count < PAGE) {
+                    val found = ArrayList<TimelineEvent>()
+                    while (id != null && found.size < PAGE) {
                         val event = event(id) ?: break
-                        log.addFirst(event)
-                        open(event)
-                        count++
+                        found += event
                         if (event.gap?.hasGapBefore == true) break
                         id = event.previousEventId
                     }
-                    count
+                    for (event in opened(found)) {
+                        log.addFirst(event)
+                        open(event)
+                    }
+                    found.size
                 }
                 if (older < 0) break
                 found += older
@@ -503,13 +548,16 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     suspend fun chatWith(person: Person): String {
         val there = rooms.value.entries.firstOrNull { (_, row) -> row is Row.Open && !row.chat.group && row.chat.people.singleOrNull()?.address == person.address }
         if (there != null) return there.key.full
-        return arrived(
-            client.api.room.createRoom(invite = setOf(UserId(person.address)), isDirect = true, preset = CreateRoom.Request.Preset.TRUSTED_PRIVATE).getOrThrow(),
-        )
+        val user = UserId(person.address)
+        val id = client.api.room.createRoom(invite = setOf(user), isDirect = true, preset = CreateRoom.Request.Preset.TRUSTED_PRIVATE, initialState = LOCKED).getOrThrow()
+        // The client notes by itself whose chat this is, but not when the other one says yes before it has seen the invite.
+        val direct = client.user.getAccountData<DirectEventContent>().first()?.mappings.orEmpty()
+        client.api.user.setAccountData(DirectEventContent(direct + (user to direct[user].orEmpty() + id)), me)
+        return arrived(id)
     }
 
     suspend fun newGroup(name: String, people: List<Person>): String = arrived(
-        client.api.room.createRoom(name = name, invite = people.mapTo(LinkedHashSet()) { UserId(it.address) }, isDirect = false, preset = CreateRoom.Request.Preset.PRIVATE).getOrThrow(),
+        client.api.room.createRoom(name = name, invite = people.mapTo(LinkedHashSet()) { UserId(it.address) }, isDirect = false, preset = CreateRoom.Request.Preset.PRIVATE, initialState = LOCKED).getOrThrow(),
     )
 
     suspend fun accept(invite: Invite): String {
@@ -535,6 +583,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     class NotReached : ChatProblem("The server can't be reached. Check your connection.")
 
     private companion object {
+        /** A chat is encrypted from its first message, and can't be made anything else later. */
+        val LOCKED = listOf(InitialStateEvent(EncryptionEventContent(), stateKey = ""))
+
         /** How many events are asked for at once, and how many of them are enough for a screen or two. */
         const val PAGE = 60
         const val ENOUGH = 40
@@ -542,7 +593,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
         /** How long the user waits for an answer before the app says that there is none. */
         val ANSWER = 20.seconds
-        val KEY_WAIT = 60.seconds
         val TYPING = 30.seconds
+
+        /** How long new messages may take to be opened before the chat shows them without. */
+        val SOON = 5.seconds
     }
 }

@@ -162,7 +162,10 @@ internal class ChatLog {
                 deleted -> Message(id, "", mine, at, deleted = true)
                 else -> Message(id, words(edit ?: content, event.sender, person), mine, at, replyTo = content.relatesTo?.replyTo?.eventId?.full, edited = edit != null)
             }
-            content == null && event.isEncrypted && (raw as? MessageEventContent)?.relatesTo.let { it !is RelatesTo.Replace && it !is RelatesTo.Annotation } ->
+            // It says what it is about, but not what it is. Without a content nobody has tried to open
+            // it yet.
+            content == null && event.content != null && event.isEncrypted &&
+                (raw as? MessageEventContent)?.relatesTo.let { it !is RelatesTo.Replace && it !is RelatesTo.Annotation && it !is RelatesTo.Reference } ->
                 Message(id, "", mine, at, unreadable = true)
             else -> null
         }

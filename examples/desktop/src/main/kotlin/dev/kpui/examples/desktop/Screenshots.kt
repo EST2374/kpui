@@ -639,8 +639,8 @@ private fun appShots(shot: Shot) {
     val searching = ChatModel().apply { search = "ta" }
     shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
     // The rest of the messenger, on a phone: each page as the user first sees it.
-    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, act: (HeadlessWindow, ChatModel) -> Unit) {
-        val model = ChatModel(FakeChatBackend(signedIn))
+    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, locked: Boolean = false, act: (HeadlessWindow, ChatModel) -> Unit) {
+        val model = ChatModel(FakeChatBackend(signedIn, locked))
         shot(name, 390, 844, mode, { ChatView(model, chatThemes(it)) }) { window ->
             act(window, model)
             window.renderPng()
@@ -681,6 +681,13 @@ private fun appShots(shot: Shot) {
         window.window.textInput("anna")
     }
     phone("chat-phone-key", signedIn = false) { _, model -> model.signIn() }
+    // A second device: what opens the messages there, and the pictures that two devices or two people compare.
+    phone("chat-phone-unlock", signedIn = false, locked = true) { _, model -> model.signIn() }
+    phone("chat-phone-compare", ThemeMode.Dark) { _, model ->
+        model.select("3")
+        model.open(ChatPage.Info)
+        model.compare(model.selected!!.people.single())
+    }
     phone("chat-phone-import") { window, model ->
         model.open(ChatPage.Import)
         window.renderPng()

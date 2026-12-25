@@ -22,10 +22,10 @@ import kotlinx.coroutines.launch
  * three seconds after. That is real time in the app; tests and screenshots run on a
  * [dev.kpui.VirtualClock], which moves only when they say so.
  */
-class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
+class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatBackend {
     private val held = MutableStateFlow(
         ChatState(
-            signedIn = signedIn, me = SamplePeople.me, chats = sampleChats(), invites = listOf(Invite("nora", SamplePeople.nora)), people = SamplePeople.here, contacts = SamplePeople.contacts,
+            signedIn = signedIn, locked = if (locked) Locked(byKey = true, byDevice = true) else null, me = SamplePeople.me, chats = sampleChats(), invites = listOf(Invite("nora", SamplePeople.nora)), people = SamplePeople.here, contacts = SamplePeople.contacts,
             checked = setOf(SamplePeople.maya.address, SamplePeople.priya.address),
             devices = listOf(ChatDevice("computer", "Computer", "Last used yesterday")),
             recoveryKey = listOf("EsTb", "7cQd", "4mWx", "Kp2R", "9vHn", "uT6y", "Jf3L", "aZ8s", "Dq5G", "wN1e", "Xr7B", "tM4k"),
@@ -66,14 +66,19 @@ class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
         minuteTicker = null
     }
 
-    override suspend fun signIn() = held.update { it.copy(signedIn = true) }
+    override suspend fun signIn() = held.update { it.copy(signedIn = true, keyToKeep = it.locked == null) }
 
     /** Every server is found, and lets everybody in. */
     override suspend fun findServer(name: String) = ChatServer(name, "https://$name", password = true, browser = true)
 
-    override suspend fun signIn(server: ChatServer, username: String, password: String) = held.update { it.copy(signedIn = true, server = server.name) }
+    override suspend fun signIn(server: ChatServer, username: String, password: String) = signInTo(server)
 
-    override suspend fun signInWithBrowser(server: ChatServer) = held.update { it.copy(signedIn = true, server = server.name) }
+    override suspend fun signInWithBrowser(server: ChatServer) = signInTo(server)
+
+    private suspend fun signInTo(server: ChatServer) {
+        held.update { it.copy(server = server.name) }
+        signIn()
+    }
 
     override suspend fun signOut() = held.update { it.copy(signedIn = false) }
 
@@ -194,7 +199,36 @@ class FakeChatBackend(signedIn: Boolean = true) : ChatBackend {
 
     override suspend fun invite(person: Person) = Unit
 
-    override suspend fun confirm(person: Person) = held.update { it.copy(checked = it.checked + person.address) }
+    override suspend fun keyKept() = held.update { it.copy(keyToKeep = false) }
+
+    override suspend fun unlock(recoveryKey: String) {
+        if (recoveryKey.filterNot { it.isWhitespace() } != held.value.recoveryKey.joinToString("")) throw ChatProblem("This is not your recovery key. Look for a letter that is not right.")
+        held.update { it.copy(locked = null) }
+    }
+
+    override suspend fun newKey(password: String?) {
+        if (password == null) throw NeedsPassword()
+        held.update { it.copy(locked = null, keyToKeep = true) }
+    }
+
+    /** Somebody else begins it: [person], or another device of the user's. */
+    fun askToCompare(person: Person?) = held.update { it.copy(comparing = Comparing(person, Comparing.Step.Asked)) }
+
+    // The other side is always there, and sees the same.
+    override suspend fun compare(person: Person?) = held.update { it.copy(comparing = Comparing(person, Comparing.Step.Compare(COMPARED))) }
+
+    override suspend fun acceptComparing() = compare(held.value.comparing?.with)
+
+    override suspend fun emojiMatch(): Boolean {
+        val with = held.value.comparing?.with
+        held.update { if (with == null) it.copy(comparing = null, locked = null) else it.copy(comparing = null, checked = it.checked + with.address) }
+        return true
+    }
+
+    override suspend fun emojiDiffer() =
+        held.update { it.copy(comparing = it.comparing?.copy(step = Comparing.Step.Failed(NOT_THE_SAME))) }
+
+    override suspend fun stopComparing() = held.update { it.copy(comparing = null) }
 
     override suspend fun rename(name: String) = held.update { it.copy(me = it.me.copy(name = name)) }
 

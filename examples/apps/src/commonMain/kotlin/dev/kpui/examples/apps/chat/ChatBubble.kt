@@ -43,6 +43,11 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
             row(); itemsCenter(); gap(8.px); py(8.px); px(PAD.px)
             icon(if (message.deleted) AppIcons.Declined else AppIcons.Lock) { size(16.px); stroke(1.8f); flexNone(); color(meta) }
             text(message.summary) { size(15.px); color(meta); italic() }
+            if (message.unreadable && model.locked != null) {
+                cursorPointer(); role(Role.Button); focusable()
+                onClick { model.showUnlocking() }
+                text("Unlock") { size(15.px); weight(FontWeight.Medium); color(palette.accent); flexNone() }
+            }
             text(model.dates.time(message.at)) { size(11.px); color(meta); flexNone() }
         }
         return@div

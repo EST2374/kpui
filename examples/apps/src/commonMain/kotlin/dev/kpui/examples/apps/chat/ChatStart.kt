@@ -13,6 +13,10 @@ internal class StartView(private val model: ChatModel) : View() {
     private var password by state("")
     private var kept by state(false)
 
+    // The recovery key that opens the messages on this device, while it is typed.
+    private var key by state("")
+    private var losing by state(false)
+
     private enum class Question { Invite, Server, Login }
 
     override fun render(): Element = div {
@@ -23,11 +27,90 @@ internal class StartView(private val model: ChatModel) : View() {
                 topBar("Recovery key")
                 div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); recoveryKey(model, KeyStep(kept, keep = { kept = it }, done = { model.keyIsSafe() })) } }
             }
+            model.signedIn -> {
+                onBack { model.unlockLater() }
+                topBar("New device", onBack = { model.unlockLater() })
+                div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); unlock() } }
+                loseOldKey()
+            }
             account != null -> {
                 onBack { model.closeAccount() }
                 child(account)
             }
             else -> welcome()
+        }
+    }
+
+    /** What lets a new device in to the messages the user has already. */
+    private fun Div.unlock() {
+        val locked = model.locked ?: return
+        div { px(20.px); pb(10.px); flexNone(); text("Unlock your messages") { size(22.px); weight(FontWeight.Medium); lineHeight(1.25f); role(Role.Heading) } }
+        lead(
+            "Until you do, this device can't read them. " + when {
+                locked.byKey && locked.byDevice -> "Type in your recovery key, or use a device where you read them already."
+                locked.byKey -> "Type in the recovery key you wrote down when you started."
+                locked.byDevice -> "Use a device where you read them already."
+                else -> "There is no recovery key for them and no other device, so you need a new key."
+            },
+        )
+        val busy = model.entering && !losing
+        val wide: Div.() -> Unit = { h(50.px); mx(12.px); flexNone() }
+        if (locked.byKey) {
+            fun go() {
+                if (key.isNotBlank()) model.unlock(key)
+            }
+            div {
+                col(); px(12.px); pb(12.px); gap(8.px); flexNone()
+                textArea(key, placeholder = "Recovery key", minLines = 2, enabled = !busy, style = {
+                    id("unlock-key"); wFull(); px(16.px); py(12.px); fontFamily("monospace"); onSubmit { go() }
+                }) { key = it }
+                if (!losing) problem { px(10.px) }
+            }
+            button(if (busy) "Unlocking…" else "Unlock", ButtonVariant.Primary, enabled = key.isNotBlank() && !busy) { id("unlock-go"); wide(); onClick { go() } }
+        }
+        if (locked.byDevice) {
+            button("Use another device", if (locked.byKey) ButtonVariant.Default else ButtonVariant.Primary, enabled = !busy) {
+                id("unlock-device"); wide(); if (locked.byKey) mt(10.px); onClick { model.compare(null) }
+            }
+        }
+        div { flex1(); minH(24.px) }
+        button(if (locked.byKey || locked.byDevice) "I have neither" else "Make a new key", ButtonVariant.Ghost, enabled = !busy) {
+            id("unlock-lost"); wide()
+            onClick {
+                password = ""
+                model.cancelEntry()
+                losing = true
+            }
+        }
+    }
+
+    /** The way on for somebody who has lost the key and every device, and what it costs. */
+    private fun Div.loseOldKey() {
+        fun leave() {
+            losing = false
+            password = ""
+            model.cancelEntry()
+        }
+        dialog(losing, onClose = { leave() }, title = "Make a new key?", style = { w(340.px) }) {
+            id("new-key")
+            text("Messages from before now stay locked for good, unless you find your old device. People who compared emoji with you have to do it again.") {
+                size(15.px); lineHeight(1.4f); color(theme.palette.textMuted)
+            }
+            val asks = model.newKeyNeedsPassword
+            fun go() {
+                if (!asks || password.isNotEmpty()) model.newKey(password.takeIf { asks })
+            }
+            if (asks) {
+                textField(password, placeholder = "Password of your account", enabled = !model.entering, style = {
+                    id("new-key-password"); password(); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
+                }) { password = it }
+            }
+            problem()
+            div {
+                row(); justifyEnd(); gap(8.px)
+                button("Cancel") { id("new-key-cancel"); onClick { leave() } }
+                button(if (model.entering) "Working…" else "Make a new key", ButtonVariant.Danger, enabled = !model.entering && (!asks || password.isNotEmpty())) { id("new-key-go"); onClick { go() } }
+            }
         }
     }
 
@@ -110,8 +193,8 @@ internal class StartView(private val model: ChatModel) : View() {
         else actions(if (model.entering) "Waiting for the browser…" else "Open the browser", "start-go", server.browser) { model.signInWithBrowser(server) }
     }
 
-    private fun Div.problem() {
-        model.entryProblem?.let { text(it) { size(14.px); lineHeight(1.4f); color(theme.palette.danger) } }
+    private fun Div.problem(style: Text.() -> Unit = {}) {
+        model.entryProblem?.let { text(it) { size(14.px); lineHeight(1.4f); color(theme.palette.danger); style() } }
     }
 
     private fun Div.actions(label: String, key: String, ready: Boolean, go: () -> Unit) = div {

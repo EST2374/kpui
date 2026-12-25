@@ -35,30 +35,12 @@ class ServerChatsTest {
     @AfterTest
     fun close() = open.forEach { it.close() }
 
-    private fun chats(vault: MemoryVault = MemoryVault()) =
-        MatrixChats(FakeChatBackend().dates, Backend(SettingsStore.inMemory(), DeviceInfo("Test", "linux"), MemoryVault()), vault = vault).also { open += it }
-
-    private suspend fun signedIn(user: String, vault: MemoryVault = MemoryVault()): MatrixChats {
-        val chats = chats(vault)
+    private suspend fun signedIn(user: String): MatrixChats {
+        val chats = MatrixChats(FakeChatBackend().dates, Backend(SettingsStore.inMemory(), DeviceInfo("Test", "linux"), MemoryVault()), vault = MemoryVault()).also { open += it }
         chats.signIn(ChatServer("probe.test", address, password = true, browser = false), user, TEST_PASSWORD)
         chats.until("the chats") { it.chatsKnown }
+        chats.keyed()
         return chats
-    }
-
-    private suspend fun MatrixChats.until(what: String, condition: (ChatState) -> Boolean): ChatState =
-        withTimeoutOrNull(20_000) { state.first(condition) } ?: error("${state.value.me.address} never saw $what: ${state.value}")
-
-    private suspend fun MatrixChats.chat(id: String, what: String, condition: (Chat) -> Boolean): Chat =
-        until(what) { state -> state.chats.firstOrNull { it.id == id }?.let(condition) == true }.chats.first { it.id == id }
-
-    private suspend fun MatrixChats.message(chat: String, text: String): Message =
-        chat(chat, "“$text”") { it.messages.any { message -> message.text == text && message.isOut } }.messages.last { it.text == text }
-
-    /** A chat of [this] with [other], who said yes. */
-    private suspend fun MatrixChats.meet(other: MatrixChats): String {
-        val id = chatWith(other.state.value.me)
-        other.accept(other.until("the invite") { state -> state.invites.any { it.id == id } }.invites.first { it.id == id })
-        return id
     }
 
     @Test
@@ -80,7 +62,7 @@ class ServerChatsTest {
         val here = ben.chat(id, "the chat") { it.people.isNotEmpty() }
         assertEquals("Anna Berger", here.name)
         assertFalse(here.group)
-        assertFalse(here.private, "nothing is encrypted yet, and the app must not say so")
+        assertTrue(here.private)
         assertEquals(id, ben.chatWith(here.people.single()), "there is one already")
 
         // Written, on its way, there, counted, read.
@@ -140,17 +122,19 @@ class ServerChatsTest {
 
     @Test
     fun aLongChatComesFromItsEndAndOlderMessagesWhenAskedFor() = runBlocking {
-        val vault = MemoryVault()
         val anna = signedIn(account(address, "anna"))
         val name = account(address, "ben")
-        val ben = signedIn(name, vault)
+        val ben = signedIn(name)
+        val key = ben.until("a new key") { it.keyToKeep }.recoveryKey
         val id = anna.meet(ben)
         for (n in 1..150) anna.send(id, NewMessage("Message $n"))
         ben.message(id, "Message 150")
-        ben.close()
 
-        // The app starts again, with nothing but the session.
-        val again = chats(vault)
+        // Another device, with nothing but the key.
+        val again = signedIn(name)
+        again.until("that it is locked") { it.locked != null }
+        again.unlock(key.joinToString(" "))
+        again.message(id, "Message 150")
         val end = again.until("the chats") { state -> state.chatsKnown && state.chats.all { it.last != null } }.chats.single()
         assertEquals("Message 150", end.last?.text)
         assertTrue(end.older)

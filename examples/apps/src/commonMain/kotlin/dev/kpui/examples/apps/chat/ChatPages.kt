@@ -238,7 +238,6 @@ private fun Div.confirm(open: Boolean, title: String, line: String, yes: String,
 /** The page above the tabs, whichever [ChatModel.page] names. */
 internal class PageView(private val model: ChatModel) : View() {
     private var leaving by state(false)
-    private var comparing by state<Person?>(null)
 
     override fun render(): Element = div {
         col(); flex1(); minW(0.px); minH(0.px)
@@ -251,7 +250,6 @@ internal class PageView(private val model: ChatModel) : View() {
             ChatPage.Server -> page("Server") { server() }
             null -> Unit
         }
-        compareDialog()
     }
 
     private fun Div.page(title: String, content: Div.() -> Unit) {
@@ -295,7 +293,7 @@ internal class PageView(private val model: ChatModel) : View() {
                         !chat.private -> settingRow(ChatIcons.Server, "Not private", chat.readers.replace("this chat", "it"), "private")
                         person == null -> settingRow(AppIcons.Lock, "Private", chat.readers.replace("this chat", "it"), "private")
                         person.address in model.checked -> settingRow(AppIcons.Lock, "Private", "Checked in person", "private")
-                        else -> settingRow(AppIcons.Lock, "Private", "Make sure it is really ${person.firstName}", "private", onClick = { comparing = person }) { forth() }
+                        else -> settingRow(AppIcons.Lock, "Private", "Make sure it is really ${person.firstName}", "private", onClick = { model.compare(person) }) { forth() }
                     }
                 }
                 val pictures = chat.messages.mapNotNull { it.picture }
@@ -340,32 +338,6 @@ internal class PageView(private val model: ChatModel) : View() {
         ) { model.remove(chat.id) }
     }
 
-    /** Two people who hold the same emoji in hand are talking to each other and to nobody in between. */
-    private fun Div.compareDialog() {
-        val person = comparing
-        dialog(person != null, onClose = { comparing = null }, title = "Is this really ${person?.firstName}?", style = { w(360.px) }) {
-            id("compare"); if (person == null) return@dialog
-            text("Meet or call ${person.firstName} and compare. Their screen shows the same seven pictures.") { size(15.px); color(theme.palette.textMuted) }
-            div {
-                row(); wrap(); justifyCenter(); gap(10.px); py(8.px)
-                for ((emoji, word) in COMPARED) {
-                    div { col(); itemsCenter(); gap(4.px); w(64.px); text(emoji) { size(28.px) }; text(word) { size(12.px); color(theme.palette.textMuted) } }
-                }
-            }
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Not now") { id("compare-later"); onClick { comparing = null } }
-                button("They match", ButtonVariant.Primary) {
-                    id("compare-yes")
-                    onClick {
-                        comparing = null
-                        model.confirm(person)
-                    }
-                }
-            }
-        }
-    }
-
     // -----------------------------------------------------------------------------------------
     // The user's devices and their server
     // -----------------------------------------------------------------------------------------
@@ -394,10 +366,6 @@ internal class PageView(private val model: ChatModel) : View() {
     private companion object {
         /** As wide as a page of settings gets in a wide window. */
         const val PAGE = 620
-
-        val COMPARED = listOf(
-            "🐶" to "Dog", "🎩" to "Hat", "🌵" to "Cactus", "🚀" to "Rocket", "🎸" to "Guitar", "🍎" to "Apple", "⚓" to "Anchor",
-        )
     }
 }
 

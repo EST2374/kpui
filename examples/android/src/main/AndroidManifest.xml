@@ -167,8 +167,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- The same with the user's own chats on a server. No icon starts it: before they are
-             encrypted (MESSENGER-ROADMAP C4) it is only for trying it out, with
+        <!-- The same with the user's own chats on a server. No icon starts it: as long
+             as notifications are missing (MESSENGER-ROADMAP C8) it is only for trying it out, with
              adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity
              The address is where a server's page to sign in leads back to. -->
         <activity
