@@ -3250,8 +3250,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     fade, patterns, pictures inside a picture, movement.
   - [x] A PDF shows its pages (`PdfView`), sharp in any size, and stays at its page when another
     program makes it anew. poppler's `pdfinfo` and `pdftoppm` draw it on Linux, where they are
-    installed, and `PdfRenderer` on Android (`Pdfs`). Not done: the browser, searching and
-    selecting text, links, locked files.
+    installed, and `PdfRenderer` on Android (`Pdfs`). On Linux its text (`PdfText`, from poppler's
+    `pdftotext`) is selected with the mouse over lines and pages, copied and searched (Ctrl+F,
+    F3), also where a line's end divides a word, and web addresses in it open. Not done: the
+    browser, text on Android, links that only the file knows, locked files.
   - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
     Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
     other files change with it, what was seen without an import gets one, and what is in the

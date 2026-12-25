@@ -52,6 +52,27 @@ class PdfsTest {
     }
 
     @Test
+    fun theProgramTellsWhatPagesSay() = runTest {
+        val started = ArrayList<Started>()
+        val said = """
+            <page width="595.0" height="841.0">
+              <flow><block xMin="1.0" yMin="2.0" xMax="9.0" yMax="8.0">
+                <line xMin="1.0" yMin="2.0" xMax="9.0" yMax="8.0">
+                  <word xMin="1.0" yMin="2.0" xMax="9.0" yMax="8.0">Hello</word>
+                </line>
+            </page>
+        """
+        val document = poppler(started) { program -> if (program == "pdfinfo") Printed(true, info.encodeToByteArray()) else Printed(true, said.encodeToByteArray()) }.open(ByteArray(9))
+        assertTrue(document.tellsText)
+        // As many as asked for, whatever the program left out.
+        assertEquals(listOf("Hello", ""), document.text(1..2).map { it.text })
+        assertEquals("pdftotext", started.last().program)
+        assertEquals(listOf("-f", "2", "-l", "3", "-", "-"), started.last().arguments.dropWhile { it != "-f" })
+        document.close()
+        assertEquals(listOf(""), document.text(0..0).map { it.text })
+    }
+
+    @Test
     fun whatIsWrongIsSaidInWords() = runTest {
         suspend fun says(answer: Printed?): String = assertFailsWith<IllegalStateException> { poppler(ArrayList()) { answer }.open(ByteArray(9)) }.message!!
         assertTrue("not installed" in says(null))

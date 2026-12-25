@@ -2,9 +2,12 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.fileSize
 import dev.kpui.editor.pdf.PdfDocument
+import dev.kpui.editor.pdf.PdfText
 import dev.kpui.editor.pdf.Pdfs
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -12,6 +15,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -74,15 +78,313 @@ internal class PdfView : View() {
             chosen = null
             list.scrollToTop()
         }
+        val isAnew = this.name == name
         file?.document?.close()
+        forgetText()
         file = next
         this.name = name
+        if (findOpen && next.document.tellsText) search(jump = !isAnew) else findOpen = false
     }
 
     /** Lets go of the file. */
     fun letGo() {
         file?.document?.close()
+        forgetText()
+        findOpen = false
         file = null
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the pages say
+    // -----------------------------------------------------------------------------------------
+
+    /** Opens a web address in the text, or `null` where nothing can. */
+    var onOpenUrl: ((url: String) -> Unit)? = null
+
+    // The text of the pages that were asked for so far, and the reading of others, by the number
+    // of their dozen.
+    private val texts = HashMap<Int, PdfText>()
+    private val readings = HashMap<Int, Job>()
+
+    // How many pages were read, for what is marked on them.
+    private var known by state(0)
+
+    /** A place in the text: an offset in that of a page. */
+    private data class Spot(val page: Int, val offset: Int) : Comparable<Spot> {
+        override fun compareTo(other: Spot): Int = compareValuesBy(this, other, Spot::page, Spot::offset)
+    }
+
+    // What is selected, from where the button was pressed to where it is; a double click takes words.
+    private var anchor: Spot? by state(null)
+    private var head: Spot? by state(null)
+    private var pressed: Point? = null
+    private var selecting: Job? = null
+
+    private fun forgetText() {
+        searching?.cancel()
+        selecting?.cancel()
+        for (reading in readings.values) reading.cancel()
+        readings.clear()
+        texts.clear()
+        matches.clear()
+        current = -1
+        anchor = null
+        head = null
+    }
+
+    // The text of [page], which is read with that of the pages around it.
+    private suspend fun textOf(page: Int): PdfText? {
+        texts[page]?.let { return it }
+        val document = file?.document ?: return null
+        val dozen = page / DOZEN
+        readings.getOrPut(dozen) {
+            launch {
+                val pages = dozen * DOZEN..min(document.pages.size - 1, dozen * DOZEN + DOZEN - 1)
+                val read = withContext(Dispatchers.Default) { document.text(pages) }
+                if (file?.document === document) for ((i, text) in read.withIndex()) texts[pages.first + i] = text
+                known = texts.size
+            }
+        }.join()
+        return texts[page]
+    }
+
+    // Where on which page a point of the view is, the nearest page to it.
+    private fun pageAt(x: Float, y: Float): Pair<Int, Point>? {
+        val pages = file?.document?.pages ?: return null
+        val at = zoom
+        var page = list.firstVisibleIndex
+        var below = y + list.firstVisibleOffset
+        while (page > 0 && below < 0f) below += pages[--page].height * at + MARGIN
+        while (page < pages.size - 1 && below > pages[page].height * at + MARGIN) below -= pages[page++].height * at + MARGIN
+        val wide = max(width, pages.maxOf { it.width } * at + 2 * MARGIN)
+        val left = (wide - pages[page].width * at) / 2f - sideways.scrollX
+        return page to Point((x - left) / at, (below - MARGIN) / at)
+    }
+
+    private fun press(event: MouseEvent) {
+        val (page, point) = pageAt(event.position.x - event.bounds.x, event.position.y - event.bounds.y) ?: return
+        pressed = event.position
+        selecting?.cancel()
+        selecting = launch {
+            val text = textOf(page) ?: return@launch
+            if (event.clickCount >= 2) {
+                val word = text.wordAt(point.x, point.y) ?: return@launch
+                anchor = Spot(page, word.first)
+                head = Spot(page, word.last + 1)
+                return@launch
+            }
+            val offset = max(0, text.offsetAt(point.x, point.y))
+            if (!event.modifiers.shift || anchor == null) anchor = Spot(page, offset)
+            head = Spot(page, offset)
+        }
+    }
+
+    private fun drag(event: MouseEvent) {
+        val from = pressed ?: return
+        if (event.clickCount >= 2 || abs(event.position.x - from.x) + abs(event.position.y - from.y) < SLOP) return
+        val y = event.position.y - event.bounds.y
+        // Beyond the upper or the lower edge the pages come along.
+        if (y < 0f) scroll(y) else if (y > height) scroll(y - height)
+        val (page, point) = pageAt(event.position.x - event.bounds.x, y) ?: return
+        val before = selecting
+        selecting = launch {
+            // Where it began is known first.
+            before?.join()
+            val text = textOf(page) ?: return@launch
+            if (anchor != null) head = Spot(page, max(0, text.offsetAt(point.x, point.y)))
+        }
+    }
+
+    // A click that selected nothing opens the web address it is on.
+    private fun release(event: MouseEvent) {
+        val from = pressed ?: return
+        pressed = null
+        val open = onOpenUrl ?: return
+        if (event.clickCount != 1 || abs(event.position.x - from.x) + abs(event.position.y - from.y) >= SLOP) return
+        val (page, point) = pageAt(event.position.x - event.bounds.x, event.position.y - event.bounds.y) ?: return
+        launch {
+            val text = textOf(page) ?: return@launch
+            val word = text.wordAt(point.x, point.y) ?: return@launch
+            WebAddresses.find(text.text.substring(word)).firstOrNull()?.let { open(it.url) }
+        }
+    }
+
+    // What is selected, from the front to the back, or null.
+    private fun selected(): Pair<Spot, Spot>? {
+        val a = anchor ?: return null
+        val b = head ?: return null
+        return if (a == b) null else if (a < b) a to b else b to a
+    }
+
+    private fun copy(window: Window) {
+        val (from, to) = selected() ?: return
+        launch {
+            // Of the pages in between nobody may have read any.
+            val parts = (from.page..to.page).map { page ->
+                val text = textOf(page)?.text.orEmpty()
+                text.substring(if (page == from.page) min(from.offset, text.length) else 0, if (page == to.page) min(to.offset, text.length) else text.length)
+            }
+            window.clipboardText = parts.joinToString("\n\n")
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Finding
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the field to search in is open. */
+    var findOpen: Boolean by state(false)
+        private set
+
+    private var findText by state("")
+
+    private class Match(val page: Int, val range: IntRange)
+
+    // What was found, in the order of the pages, and the one that is shown.
+    private val matches = ArrayList<Match>()
+    private var current by state(-1)
+    private var found by state(0)
+    private var isSearching by state(false)
+    private var searching: Job? = null
+
+    /** Opens the field, with the selected text to look for. */
+    fun openFind() {
+        if (file?.document?.tellsText != true) return
+        val (from, to) = selected() ?: (null to null)
+        if (from != null && to != null && from.page == to.page) {
+            val text = texts[from.page]?.text?.substring(from.offset, to.offset).orEmpty()
+            if (text.length <= LONGEST_SEARCH) findText = text.replace('\n', ' ')
+        }
+        findOpen = true
+        search()
+    }
+
+    private fun closeFind() {
+        findOpen = false
+        searching?.cancel()
+        matches.clear()
+        found = 0
+        current = -1
+        focus.focus()
+    }
+
+    // Reads the pages from the one that is looked at, then those before it, and goes to the first
+    // place it finds unless [jump] is false.
+    private fun search(jump: Boolean = true) {
+        searching?.cancel()
+        matches.clear()
+        found = 0
+        current = -1
+        val asked = findText
+        val count = file?.document?.pages?.size ?: return
+        isSearching = asked.isNotBlank()
+        if (!isSearching) return
+        val first = list.firstVisibleIndex.coerceIn(0, count - 1)
+        searching = launch {
+            // The next letter is on its way.
+            delay(SEARCH_WAITS)
+            for (step in 0 until count) {
+                val page = (first + step) % count
+                val text = textOf(page) ?: break
+                val here = if (text.text.isEmpty()) emptyList() else withContext(Dispatchers.Default) { text.find(asked) }
+                if (here.isEmpty()) continue
+                // The pages before the first one go in front of the others.
+                val at = if (page >= first) matches.size else matches.indexOfFirst { it.page > page }.let { if (it < 0) matches.size else it }
+                matches.addAll(at, here.map { Match(page, it) })
+                if (current >= at) current += here.size
+                found = matches.size
+                if (current < 0) {
+                    current = at
+                    if (jump) reveal(matches[at])
+                }
+                if (found >= MOST_MATCHES) break
+            }
+            isSearching = false
+        }
+    }
+
+    private fun findNext(forward: Boolean) {
+        if (matches.isEmpty()) return
+        current = (current + if (forward) 1 else matches.size - 1) % matches.size
+        reveal(matches[current])
+    }
+
+    // Brings [match] into view, a third of the way down, unless it is there.
+    private fun reveal(match: Match) {
+        val pages = file?.document?.pages ?: return
+        val place = texts[match.page]?.places(match.range.first, match.range.last + 1)?.firstOrNull() ?: return
+        val at = zoom
+        var y = MARGIN + place.y * at - list.firstVisibleOffset
+        val firstPage = list.firstVisibleIndex
+        for (page in min(firstPage, match.page) until max(firstPage, match.page)) y += (pages[page].height * at + MARGIN) * if (match.page > firstPage) 1f else -1f
+        if (y < UNDER_FIND || y + place.height * at > height) {
+            var page = match.page
+            var offset = MARGIN + place.y * at - height / 3f
+            while (offset < 0f && page > 0) offset += pages[--page].height * at + MARGIN
+            list.scrollToItem(page, max(0f, offset))
+        }
+        val wide = max(width, pages.maxOf { it.width } * at + 2 * MARGIN)
+        val left = (wide - pages[match.page].width * at) / 2f + place.x * at
+        if (left < sideways.scrollX || left + place.width * at > sideways.scrollX + width) sideways.scrollTo(max(0f, left - width / 3f), 0f)
+    }
+
+    // Over the paper of a page: what is selected and what was found.
+    private fun marks(box: Div, page: Int, at: Float) {
+        val chosen = selected()?.takeIf { page in it.first.page..it.second.page }
+        val first = matches.binarySearchBy(page) { it.page }
+        if (chosen == null && first < 0) return
+        val text = texts[page]
+        if (text == null) {
+            // Between the two ends of what is selected; `known` changes when it is there.
+            if (known >= 0) launch { textOf(page) }
+            return
+        }
+        val places = ArrayList<Pair<Rect, Color>>()
+        if (first >= 0) {
+            var i = first
+            while (i > 0 && matches[i - 1].page == page) i--
+            while (i < matches.size && matches[i].page == page) {
+                val range = matches[i].range
+                for (place in text.places(range.first, range.last + 1)) places += place to if (i == current) CURRENT else MATCH
+                i++
+            }
+        }
+        if (chosen != null) {
+            val (from, to) = chosen
+            for (place in text.places(if (page == from.page) from.offset else 0, if (page == to.page) to.offset else text.text.length)) places += place to SELECTED
+        }
+        box.canvas({ absolute(); inset(0.px) }) {
+            for ((place, color) in places) quad(Rect(place.x * at - 1f, place.y * at - 1f, place.width * at + 2f, place.height * at + 2f), color, 2f)
+        }
+    }
+
+    private fun findBar(box: Div) {
+        val palette = theme.palette
+        box.apply {
+            id("pdfFind")
+            row(); itemsCenter(); gap(4.px); p(6.px); mr(12.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Escape -> closeFind()
+                    "f3" -> findNext(!event.modifiers.shift)
+                    else -> event.propagate()
+                }
+            }
+            textInput(findText, { findText = it; search() }) {
+                includeComposition(); id("pdf-find-text"); w(180.px); placeholder("Find")
+                onSubmit { findNext(forward = true) }
+            }
+            val count = when {
+                findText.isBlank() -> ""
+                found == 0 -> if (isSearching) "Searching…" else "No results"
+                else -> "${current + 1} of $found" + if (isSearching || found >= MOST_MATCHES) "+" else ""
+            }
+            text(count) { w(92.px); textCenter(); color(palette.textMuted) }
+            button("↑", ButtonVariant.Ghost) { h(26.px); label("Previous"); onClick { findNext(forward = false) } }
+            button("↓", ButtonVariant.Ghost) { h(26.px); label("Next"); onClick { findNext(forward = true) } }
+            button("×", ButtonVariant.Ghost) { h(26.px); label("Close"); onClick { closeFind() } }
+        }
     }
 
     /** How large a point is shown, 1 for a pixel of the window's. */
@@ -204,7 +506,7 @@ internal class PdfView : View() {
                     if (Kpui.images.cached(other.key) != null) placeholder(other)
                 }
             })
-            if (!isTiled) return@div
+            if (!isTiled) return@div marks(this, index, at)
             var y = 0f
             while (y < high) {
                 val tall = min(TILE, high - y)
@@ -219,6 +521,7 @@ internal class PdfView : View() {
                 }
                 y += TILE
             }
+            marks(this, index, at)
         }
     }
 
@@ -236,6 +539,13 @@ internal class PdfView : View() {
             onMouseDown { event -> focus.focus(); event.propagate() }
             onKeyDown { event ->
                 val m = event.modifiers
+                if (m.primary && event.key == "c" && selected() != null) return@onKeyDown copy(event.window)
+                if (event.key == "f3" && findOpen) return@onKeyDown findNext(!m.shift)
+                if (event.key == Keys.Escape && (findOpen || selected() != null)) {
+                    anchor = null
+                    if (findOpen) closeFind()
+                    return@onKeyDown
+                }
                 when (event.key.takeIf { !m.primary && !m.alt }) {
                     "+", "=" -> step(larger = true)
                     "-" -> step(larger = false)
@@ -259,6 +569,19 @@ internal class PdfView : View() {
                 trackScroll(sideways)
                 onPinch { event ->
                     if (event.phase == GesturePhase.Move) zoomTo(zoom * event.scale, event.position.x - event.bounds.x, event.position.y - event.bounds.y)
+                }
+                // A finger scrolls.
+                if (shown.document.tellsText) {
+                    cursor(Cursor.Text)
+                    onMouseDown { event ->
+                        if (event.button == MouseButton.Left && event.pointer != PointerKind.Touch) press(event)
+                        event.propagate()
+                    }
+                    onMouseMove { event -> if (event.isDragging && pressed != null) drag(event) else event.propagate() }
+                    onMouseUp { event ->
+                        release(event)
+                        event.propagate()
+                    }
                 }
                 // Its own width is not known before the first frame.
                 if (width <= 0f) return@div
@@ -314,10 +637,12 @@ internal class PdfView : View() {
                 if (on) bg(palette.selection)
                 onClick { press() }
             }
+            if (shown.document.tellsText) act("find", "Find", "Find in the pages (Ctrl+F)", on = findOpen) { if (findOpen) closeFind() else openFind() }
             act("smaller", "−", "Smaller") { step(larger = false) }
             text("${(zoom * 100f).roundToInt()}%") { w(44.px); shrink0(); textCenter() }
             act("larger", "+", "Larger") { step(larger = true) }
             act("whole", "Fit", "As wide as there is room", on = chosen == null) { fit() }
+            popover(findOpen, onClose = { closeFind() }, placement = Placement.BelowEnd, takesFocus = true, dismissible = false, gap = 4f) { findBar(this) }
         }
     }
 
@@ -341,6 +666,21 @@ internal class PdfView : View() {
 
         /** How far outside the view a page is drawn already. */
         const val NEAR = 300f
+
+        /** How many pages are read together. */
+        const val DOZEN = 12
+        const val SLOP = 4f
+        const val SEARCH_WAITS = 150L
+
+        /** How much of the pages the field to search in covers. */
+        const val UNDER_FIND = 48f
+        const val MOST_MATCHES = 5_000
+        const val LONGEST_SEARCH = 200
+
+        // On white paper in every theme.
+        val SELECTED = Color(0x553B82F6)
+        val MATCH = Color(0x66FACC15)
+        val CURRENT = Color(0x99FB923C.toInt())
         val STEPS = floatArrayOf(0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 6f, 8f)
 
         /** How much larger a pixel of the wheel's way makes the pages; a notch is about a fifth. */

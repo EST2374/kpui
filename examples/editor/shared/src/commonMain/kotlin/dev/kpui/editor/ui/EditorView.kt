@@ -892,6 +892,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     fun openFind(replace: Boolean = false) {
         // What is found is marked in the text.
         if (beside != null) textAsked = true
+        if (pdf != null) return pdfView.openFind()
         if (isNoText) return
         val selection = code.document.primary
         if (!selection.isEmpty) {
@@ -993,6 +994,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             } else if (picture != null) {
                 child(pictureView)
             } else if (pdf != null) {
+                pdfView.onOpenUrl = browser()
                 child(pdfView)
             } else {
                 if (code.inConflict) {

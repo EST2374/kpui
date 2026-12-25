@@ -5,6 +5,8 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.pdf.PdfDocument
 import dev.kpui.editor.pdf.PdfPage
+import dev.kpui.editor.pdf.PdfText
+import dev.kpui.editor.pdf.PdfWord
 import dev.kpui.editor.pdf.Pdfs
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -34,9 +36,11 @@ class PdfUiTest {
 
     private data class Drawn(val page: Int, val part: Rect, val width: Int, val height: Int)
 
-    // Reads what the tests write: a line with a page's size each.
+    // Reads what the tests write: a line with a page's size each, and the words on it. A word is
+    // 80 points wide, 100 from the one before it, and "/" begins another line.
     private class Paper : Pdfs {
         val drawn = java.util.Collections.synchronizedList(ArrayList<Drawn>())
+        val read = java.util.Collections.synchronizedList(ArrayList<IntRange>())
         var open = 0
 
         override suspend fun open(bytes: ByteArray): PdfDocument {
@@ -50,6 +54,25 @@ class PdfUiTest {
                     drawn += Drawn(page, part, width, height)
                     val picture = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
                     return decodeImage(ByteArrayOutputStream().also { ImageIO.write(picture, "png", it) }.toByteArray())
+                }
+
+                override val tellsText: Boolean get() = lines.any { it.count { c -> c == ' ' } > 1 }
+
+                override suspend fun text(pages: IntRange): List<PdfText> {
+                    read += pages
+                    return pages.map { page ->
+                        var x = 50f
+                        var y = 100f
+                        var starts = true
+                        PdfText(lines[page].split(" ").drop(2).mapNotNull { word ->
+                            if (word == "/") {
+                                x = 50f
+                                y += 40f
+                                starts = true
+                                null
+                            } else PdfWord(word, Rect(x, y, 80f, 20f), starts).also { x += 100f; starts = false }
+                        })
+                    }
                 }
 
                 override fun close() {
@@ -244,6 +267,128 @@ class PdfUiTest {
         editor.followDisk()
         pass(window, 1000)
         assertTrue(window.shows("5 pages"))
+    }
+
+    // Where the point (x, y) of a page is in the window.
+    private fun at(window: HeadlessWindow, page: Int, x: Float, y: Float): Point {
+        val shown = window.boundsOf("page:$page")
+        return Point(shown.x + x * shown.width / 600f, shown.y + y * shown.width / 600f)
+    }
+
+    private fun pull(window: HeadlessWindow, from: Point, to: Point) {
+        window.window.mouseDown(from.x, from.y)
+        window.window.mouseMove((from.x + to.x) / 2f, (from.y + to.y) / 2f)
+        window.window.mouseMove(to.x, to.y)
+        window.window.mouseUp(to.x, to.y)
+        pass(window)
+    }
+
+    private fun copied(window: HeadlessWindow): String? {
+        window.window.clipboardText = null
+        window.window.keyDown("c", Modifiers(control = true))
+        val end = System.currentTimeMillis() + 1000
+        while (window.window.clipboardText == null && System.currentTimeMillis() < end) pass(window)
+        return window.window.clipboardText
+    }
+
+    @Test
+    fun theTextIsSelectedAndCopied() {
+        val opened = ArrayList<String>()
+        val (ide, window) = window()
+        ide.onOpenUrl = { opened += it }
+        open(ide, window, put("report.pdf", "$a4 one two three / four five", "$a4 six seven / see https://kpui.dev/docs."))
+        val bare = window.renderPng()
+        // From the middle of "two" to the end of "four", as the lines are read.
+        pull(window, at(window, 0, 190f, 110f), at(window, 0, 131f, 150f))
+        until(window, "the selection") { copied(window) == "o three\nfour" }
+        assertFalse(bare.contentEquals(window.renderPng()), "what is selected is to be seen")
+        File("build/editor").mkdirs()
+        window.screenshot(File("build/editor/pdf-selected.png"))
+        // A word with two clicks, and more of it with Shift.
+        val five = at(window, 0, 170f, 150f)
+        window.window.mouseDown(five.x, five.y, clickCount = 2)
+        window.window.mouseUp(five.x, five.y, clickCount = 2)
+        pass(window)
+        assertEquals("five", copied(window))
+        val one = at(window, 0, 51f, 110f)
+        window.window.mouseDown(one.x, one.y, modifiers = Modifiers(shift = true))
+        window.window.mouseUp(one.x, one.y, modifiers = Modifiers(shift = true))
+        pass(window)
+        assertEquals("one two three\n", copied(window)?.take(14))
+        // A click lets go of it, and Ctrl+C leaves the clipboard alone.
+        window.click(five.x, five.y)
+        pass(window)
+        assertNull(copied(window))
+        // Over the end of the page, and beyond the view, where the pages come along.
+        val room = window.boundsOf("pdfPages")
+        val from = at(window, 0, 151f, 150f)
+        window.window.mouseDown(from.x, from.y)
+        repeat(20) {
+            window.window.mouseMove(from.x, room.y + room.height + 60f)
+            pass(window)
+        }
+        val end = at(window, 1, 600f, 110f)
+        window.window.mouseMove(end.x, end.y)
+        window.window.mouseUp(end.x, end.y)
+        pass(window)
+        assertEquals("five\n\nsix seven", copied(window))
+        // An address opens with a click, a word does not.
+        assertTrue(opened.isEmpty())
+        window.click(at(window, 1, 170f, 150f).x, at(window, 1, 170f, 150f).y)
+        until(window, "the address") { opened.isNotEmpty() }
+        assertEquals(listOf("https://kpui.dev/docs"), opened)
+    }
+
+    @Test
+    fun itFindsWhatThePagesSay() {
+        val (ide, window) = window()
+        val empty = "$a4 nothing here"
+        val pages = Array(40) { empty }
+        pages[3] = "$a4 The needle / and a Needle"
+        pages[38] = "$a4 a nee- / dle"
+        val editor = open(ide, window, put("report.pdf", *pages))
+        // Nothing is read before somebody asks.
+        assertTrue(paper.read.isEmpty())
+        val room = window.boundsOf("pdfPages")
+        editor.openFind()
+        pass(window)
+        window.window.textInput("needle")
+        until(window, "all of them") { window.shows("1 of 3") && !window.shows("1 of 3+") }
+        pass(window)
+        // The pages were read together, each once, and the first place is in view.
+        assertEquals(listOf(0..11, 12..23, 24..35, 36..39), paper.read.sortedBy { it.first })
+        fun isSeen(page: Int, y: Float) = room.contains(at(window, page, 200f, y))
+        assertTrue(isSeen(3, 110f))
+        window.renderPng()
+        window.screenshot(File("build/editor/pdf-find.png"))
+        window.window.keyDown("enter")
+        pass(window)
+        assertTrue(window.shows("2 of 3"))
+        window.window.keyDown("f3")
+        pass(window)
+        assertTrue(window.shows("3 of 3") && isSeen(38, 110f))
+        window.window.keyDown("f3")
+        pass(window)
+        assertTrue(window.shows("1 of 3") && isSeen(3, 110f))
+        window.window.keyDown("f3", Modifiers(shift = true))
+        pass(window)
+        assertTrue(window.shows("3 of 3"))
+        // From where one is: the pages before it come after the last.
+        window.window.textInput("s")
+        until(window, "no more") { window.shows("No results") }
+        window.window.keyDown(Keys.Escape)
+        pass(window)
+        assertFalse(window.shows("No results"))
+        // The keys are the pages' again.
+        window.window.keyDown("home")
+        pass(window)
+        assertTrue(window.shows("1 / 40"))
+        window.click("find")
+        pass(window)
+        assertTrue(window.shows("No results") || window.shows("Searching…"))
+        ide.close(0)
+        pass(window)
+        assertEquals(0, paper.open)
     }
 
     @Test

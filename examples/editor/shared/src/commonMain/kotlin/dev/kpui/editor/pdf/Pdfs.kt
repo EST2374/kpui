@@ -5,7 +5,9 @@ import dev.kpui.Rect
 import dev.kpui.decodeImage
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 /** The size of a page in points, of which an inch has 72. One that [isTurned] was written lying on its side. */
@@ -20,6 +22,12 @@ interface PdfDocument : AutoCloseable {
      * pixels. The part is in points from the page's upper left corner. `null` when it cannot be drawn.
      */
     suspend fun draw(page: Int, part: Rect, width: Int, height: Int): Image?
+
+    /** Whether [text] knows what the pages say, so that it can be searched and copied. */
+    val tellsText: Boolean get() = false
+
+    /** What the [pages] say, one after the other, a page without text as an empty one. */
+    suspend fun text(pages: IntRange): List<PdfText> = pages.map { PdfText(emptyList()) }
 
     override fun close() {}
 }
@@ -75,6 +83,25 @@ class PopplerPdfs(private val converters: Converters) : Pdfs {
 
         override fun close() {
             bytes = null
+        }
+
+        override val tellsText: Boolean get() = true
+
+        // One at a time: the pages somebody looks at are drawn beside it.
+        private val reading = Mutex()
+
+        override suspend fun text(pages: IntRange): List<PdfText> {
+            val printed = reading.withLock {
+                bytes?.let {
+                    converters.run(
+                        "pdftotext",
+                        listOf("-q", "-enc", "UTF-8", "-bbox-layout", "-cropbox", "-f", "${pages.first + 1}", "-l", "${pages.last + 1}", "-", "-"),
+                        it, complaints = false,
+                    )
+                }
+            }
+            val found = PdfText.pages(printed?.bytes?.decodeToString().orEmpty())
+            return pages.mapIndexed { i, _ -> found.getOrNull(i) ?: PdfText(emptyList()) }
         }
 
         override suspend fun draw(page: Int, part: Rect, width: Int, height: Int): Image? {

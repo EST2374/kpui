@@ -58,4 +58,31 @@ class InstalledPopplerTest {
             assertTrue(isDark(70, 70) && !isDark(90, 70) && !isDark(70, 90))
         }
     }
+
+    @Test
+    fun aPageTellsItsWordsAndTheirPlaces() = runBlocking {
+        if (!isInstalled()) return@runBlocking
+        poppler.open(file("BT /F 20 Tf 20 160 Td (Fish & <chips>) Tj ET BT /F 20 Tf 20 60 Td (divi-) Tj 0 -24 Td (ded) Tj ET")).use { document ->
+            val page = document.text(0..0).single()
+            assertEquals("Fish & <chips>\n\ndivi-\nded", page.text)
+            val found = page.find("divided").single()
+            val (first, second) = page.places(found.first, found.last + 1)
+            // Its line stands on 60 from below, so on 140 from above.
+            assertTrue(first.x in 19f..21f && first.y in 115f..130f && first.y + first.height in 140f..150f, "$first")
+            assertTrue(second.y > first.y && second.width < first.width, "$second")
+        }
+    }
+
+    @Test
+    fun theWordsOfATurnedPageLieWhereTheyAreDrawn() = runBlocking {
+        if (!isInstalled()) return@runBlocking
+        poppler.open(file("BT /F 40 Tf 20 60 Td (HHHH) Tj ET", turn = 90)).use { document ->
+            val page = document.text(0..0).single()
+            val place = page.places(0, page.text.length).single()
+            assertNotNull(document.draw(0, Rect(0f, 0f, 200f, 300f), 200, 300))
+            val ink = (0 until 300).flatMap { y -> (0 until 200).filter { x -> isDark(x, y) }.map { x -> x to y } }
+            assertTrue(ink.isNotEmpty() && place.height > place.width, "$place")
+            for ((x, y) in ink) assertTrue(x + 1f >= place.x && x <= place.x + place.width && y + 1f >= place.y && y <= place.y + place.height, "$x, $y in $place")
+        }
+    }
 }
