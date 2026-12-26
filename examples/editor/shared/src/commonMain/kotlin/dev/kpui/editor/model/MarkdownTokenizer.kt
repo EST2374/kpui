@@ -44,7 +44,7 @@ object MarkdownTokenizer : Tokenizer {
 
     // What a fence may call a language other than by the end of its files' names.
     private val NAMES = mapOf(
-        "kotlin" to "kt", "csharp" to "cs", "c#" to "cs", "c++" to "cpp", "javascript" to "js", "typescript" to "ts", "python" to "py",
+        "kotlin" to "kt", "csharp" to "cs", "c#" to "cs", "c++" to "cpp", "javascript" to "js", "typescript" to "ts", "python" to "py", "rust" to "rs", "golang" to "go",
         "python3" to "py", "shell" to "sh", "console" to "sh", "zsh" to "sh", "markup" to "html", "dotenv" to "env",
     )
 

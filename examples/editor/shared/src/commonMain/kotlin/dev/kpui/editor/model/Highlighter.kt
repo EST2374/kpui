@@ -78,6 +78,8 @@ interface Tokenizer {
                 "ts", "mts", "cts" -> ScriptTokenizer.TypeScript
                 "tsx" -> ScriptTokenizer.TypeScriptTags
                 "py", "pyw", "pyi" -> PythonTokenizer
+                "rs" -> RustTokenizer
+                "go" -> GoTokenizer
                 "sh", "bash", "zsh", "ksh", "bashrc", "bash_profile", "zshrc", "zshenv", "zprofile", "profile", "pkgbuild", "gradlew" -> ShellTokenizer.Posix
                 "fish" -> ShellTokenizer.Fish
                 "sql" -> SqlTokenizer

@@ -64,6 +64,53 @@ class MoreLanguagesUiTest {
         |
     """.trimMargin()
 
+    private val rust = """
+        |//! Boils the water, and waits.
+        |use std::{fmt, time::Duration};
+        |
+        |#[derive(Debug, Clone)]
+        |pub struct Cup<'a> {
+        |    name: &'a str,
+        |    minutes: u64,
+        |}
+        |
+        |impl fmt::Display for Cup<'_> {
+        |    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        |        write!(out, "{}\t{} min", self.name, self.minutes)
+        |    }
+        |}
+        |
+        |async fn brew(cups: &[Cup<'_>]) -> Option<Duration> {
+        |    let longest = cups.iter().map(|cup| cup.minutes).max()?;
+        |    Some(Duration::from_secs(60 * longest)) // four, mostly
+        |}
+        |
+    """.trimMargin()
+
+    private val go = """
+        |// Package tea boils the water, and waits.
+        |package tea
+        |
+        |import "fmt"
+        |
+        |type Cup struct {
+        |	Name    string `json:"name"`
+        |	Minutes int
+        |}
+        |
+        |func (c *Cup) String() string {
+        |	return fmt.Sprintf("%s\t%d min", c.Name, c.Minutes)
+        |}
+        |
+        |func Brew(cups ...Cup) (longest int, err error) {
+        |	for _, cup := range cups {
+        |		longest = max(longest, cup.Minutes)
+        |	}
+        |	return longest, nil // four, mostly
+        |}
+        |
+    """.trimMargin()
+
     @BeforeTest
     fun setUp() {
         Kpui.staleReadCheck = { staleReads.add(it) }
@@ -77,7 +124,7 @@ class MoreLanguagesUiTest {
     }
 
     private fun open(path: String, theme: Theme = Theme.light(), scale: Float = 1f): Pair<CodeView, HeadlessWindow> {
-        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.py" to "if tea:\nbrew()\n",
+        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.rs" to rust, "/work/tea/brew.go" to go, "/work/tea/brew.py" to "if tea:\nbrew()\n",
             "/work/tea/Cup.java" to "class Cup {\n\tint size;\n}\n", "/work/tea/new.yml" to "")
         val ide = IdeView(files, "/work/tea", emptyList())
         val window = HeadlessWindow(900, 560, scale = scale, clock = clock) { Themed(theme, ide) }
@@ -189,7 +236,7 @@ class MoreLanguagesUiTest {
     fun pictures() {
         val dir = File("build/editor").apply { mkdirs() }
         val dark = Theme.dark()
-        for (theme in listOf(Theme.light(), dark)) for (path in listOf("index.html", "README.md")) {
+        for (theme in listOf(Theme.light(), dark)) for (path in listOf("index.html", "README.md", "brew.rs", "brew.go")) {
             val (_, window) = open("/work/tea/$path", theme, scale = 2f)
             settle(window, 300)
             val name = "language-${path.substringAfterLast('.')}-${if (theme === dark) "dark" else "light"}.png"

@@ -114,6 +114,35 @@ class MoreLanguagesTest {
     }
 
     @Test
+    fun rust() {
+        val code = "#[derive(Debug)]\npub struct Cup<'a> { name: &'a str }\nfn fill(c: char) -> u8 {\n    println!(\"a\\n{}\", b'x'); // b\n    let n = r#type.0 != 1..2_u8 && 'a' == '\\'' && s.parse::<i32>().await; Vec::<u8>::new()\n}"
+        val read = read(RustTokenizer, code)
+        for (token in listOf(
+            "#" to Annotation, "derive" to Annotation, "pub" to Keyword, "Cup" to Type, "'a" to Annotation, "str" to Keyword, "fill" to Function, "u8" to Keyword, "println!" to Function,
+            "\\n" to Template, "b'x'" to String, "// b" to Comment, "r#type" to Identifier, "0" to Number, "2_u8" to Number, "'a'" to String, "\\'" to Template, "parse" to Function, "await" to Keyword, "Vec" to Type,
+        )) assertTrue(token in read, "$token in $read")
+        assertEquals(0, state(RustTokenizer, code))
+        // Comments are in each other, strings go on, and a raw one ends with as many # as it began.
+        assertEquals(0, state(RustTokenizer, "/* a /* b\n */ c\n*/"))
+        assertEquals("d" to Identifier, read(RustTokenizer, "/* a /* b\n */ c\n*/ d").last())
+        assertEquals(listOf("\"a" to String, "b\"" to String, ";" to Punctuation), read(RustTokenizer, "\"a\nb\";"))
+        assertEquals(listOf("br##\"a\"#" to String, "\\\"##" to String, ";" to Punctuation), read(RustTokenizer, "br##\"a\"#\n\\\"##;"))
+        assertEquals(listOf("'outer" to Annotation, ":" to Operator, "loop" to Keyword), read(RustTokenizer, "'outer: loop"))
+    }
+
+    @Test
+    fun go() {
+        val code = "//go:embed a.txt\npackage main\n\ntype Cup[T any] struct {\n\tName string `json:\"name\n\"`\n}\n\nfunc (c *Cup) Fill(n int) (rune, error) {\n\tc.type_ = len(c.Name) /* a\n*/\n\treturn '\\n', nil // b\n}"
+        val read = read(GoTokenizer, code)
+        for (token in listOf(
+            "//go:embed a.txt" to Annotation, "package" to Keyword, "Cup" to Type, "any" to Keyword, "string" to Keyword, "`json:\"name" to String, "\"`" to String, "Fill" to Function, "error" to Keyword,
+            "len" to Function, "/* a" to Comment, "*/" to Comment, "\\n" to Template, "nil" to Keyword, "// b" to Comment,
+        )) assertTrue(token in read, "$token in $read")
+        assertEquals(0, state(GoTokenizer, code))
+        assertEquals("\t", GoTokenizer.indentation)
+    }
+
+    @Test
     fun aNewLineGoesDeeperWhereABlockBegins() {
         for (line in listOf("if x:", "def f(a: int) -> str:  # why", "else:")) assertTrue(PythonTokenizer.opensBlock(line), line)
         for (line in listOf("x = {'a':", "x = 'a:'", "return x", "# a:")) assertFalse(PythonTokenizer.opensBlock(line), line)
@@ -284,7 +313,7 @@ class MoreLanguagesTest {
     @Test
     fun filesByTheirNames() {
         val expected = mapOf(
-            "a.JS" to js, "a.d.ts" to ts, "a.tsx" to ScriptTokenizer.TypeScriptTags, "x.py" to PythonTokenizer, ".bashrc" to ShellTokenizer.Posix,
+            "a.JS" to js, "a.d.ts" to ts, "a.tsx" to ScriptTokenizer.TypeScriptTags, "x.py" to PythonTokenizer, "main.rs" to RustTokenizer, "main.go" to GoTokenizer, ".bashrc" to ShellTokenizer.Posix,
             "PKGBUILD" to ShellTokenizer.Posix, "config.fish" to ShellTokenizer.Fish, "package.json" to JsonTokenizer, "ci.yml" to YamlTokenizer,
             "libs.versions.toml" to ConfigTokenizer.Toml, "gradle.properties" to ConfigTokenizer.Properties, ".env.local" to ConfigTokenizer.Lines,
             ".gitignore" to ConfigTokenizer.Lines, "Dockerfile" to DockerTokenizer, "Dockerfile.dev" to DockerTokenizer, "pom.xml" to MarkupTokenizer.Xml,
@@ -327,7 +356,7 @@ class MoreLanguagesTest {
     fun anyTextIsReadToItsEnd() {
         val pieces = listOf("\"", "'", "`", "\${", "}", "{", "<", ">", "</script>", "<script>", "<style>", "</style>", "/*", "*/", "<!--", "-->", "\"\"\"", "'''", "<<A", "A", "|", ":", "- ", "```", "~~~js", "```html", "\\", "\n", "\n", " ", "\t", "é", "=", "[", "]", "#", "&", ";", "a", "1.", "@", "$", "f'", "----", "[source,js]\n", "::")
         val random = kotlin.random.Random(7)
-        val names = listOf("a.js", "a.tsx", "a.css", "a.scss", "a.html", "a.xml", "a.py", "a.sh", "a.fish", "a.sql", "a.json", "a.yml", "a.toml", "a.properties", "a.env", "Dockerfile", "a.md", "a.adoc")
+        val names = listOf("a.js", "a.tsx", "a.css", "a.scss", "a.html", "a.xml", "a.py", "a.rs", "a.go", "a.sh", "a.fish", "a.sql", "a.json", "a.yml", "a.toml", "a.properties", "a.env", "Dockerfile", "a.md", "a.adoc")
         repeat(400) {
             val text = buildString { repeat(60) { append(pieces[random.nextInt(pieces.size)]) } }
             for (name in names) {

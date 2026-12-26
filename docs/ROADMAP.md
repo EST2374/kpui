@@ -3201,7 +3201,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     question goes on about it and the rest. Packages and imports change once for all. Pictures
     `tree-several-*`. Not done: a finger chooses one, so on a phone it is one at a time.
   - [x] Colours for what else lies in a project (`Tokenizer.forFile`): JavaScript and TypeScript
-    with tags, Python, HTML, XML, CSS, SCSS, JSON, YAML, TOML, settings files, SQL, shells,
+    with tags, Python, Rust, Go, HTML, XML, CSS, SCSS, JSON, YAML, TOML, settings files, SQL, shells,
     Dockerfiles and Markdown, whose fenced code is read in its own language as a page's script and
     style are. Ctrl+/ writes the comment of the language at the caret, `<!-- -->` where there is
     no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
