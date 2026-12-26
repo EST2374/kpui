@@ -428,7 +428,7 @@ class DesktopWindow internal constructor(
             override fun mousePressed(e: MouseEvent) {
                 val sideways = sidewaysNotches(e.button, isX11)
                 if (sideways != 0) {
-                    window.scroll(x(e), y(e), (sideways * WHEEL_STEP).toFloat(), 0f, modifiers(e))
+                    window.scrollInFrames(x(e), y(e), (sideways * WHEEL_STEP).toFloat(), 0f, modifiers(e))
                     return
                 }
                 layer.requestFocusInWindow()
@@ -454,8 +454,11 @@ class DesktopWindow internal constructor(
         })
         layer.addMouseWheelListener { e ->
             val amount = (e.preciseWheelRotation * WHEEL_STEP).toFloat()
-            if (e.isShiftDown) window.scroll(x(e), y(e), amount, 0f, modifiers(e))
-            else window.scroll(x(e), y(e), 0f, amount, modifiers(e))
+            val dx = if (e.isShiftDown) amount else 0f
+            val dy = if (e.isShiftDown) 0f else amount
+            // Whole notches are all that X11 tells of a touchpad too, also on Wayland (XWayland).
+            if (e.preciseWheelRotation == e.wheelRotation.toDouble()) window.scrollInFrames(x(e), y(e), dx, dy, modifiers(e))
+            else window.scroll(x(e), y(e), dx, dy, modifiers(e))
         }
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {

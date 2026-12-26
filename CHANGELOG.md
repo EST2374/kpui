@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on the desktop with the JVM: a notch of the mouse wheel scrolls its way over the next
+  frames, in about a seventh of a second, instead of jumping there. A touchpad on Linux, which AWT
+  only tells in whole notches, moves the page smoothly this way. A handler (`onScrollWheel`) still gets
+  the whole distance at once.
 - `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
   tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
   mouse's back button; that one works now.
