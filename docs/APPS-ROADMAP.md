@@ -946,8 +946,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the sound. `VideoEditTest`, the screenshots `photos-edit-video` and `photos-edit-video-filter`;
   on an Android 11 emulator checked against ffmpeg's own turn, crop and speed. Not tried on a
   phone: how long 4K takes, what it costs in battery, HDR.
-- Left for later: putting several videos together, music under one, text and drawing on one, and
-  saving while the app is in the background (Android puts it to sleep; the page says to keep it
+- Drawing and words on a video (2026-12-26): "Draw" (pen, marker, eraser) and "Text" (words on
+  a field or without, stickers) are the photo's panels on the picture the video stands at; what
+  is drawn stays on the video from its first picture to its last. There is no mosaic, which is
+  made of the pixels under it. Under "Trim" the marks lie over the playing video, which is drawn
+  in place. For the copy, `markLayer` paints them once into a clear picture of the video's
+  size, with the photo's own painter, and the shader lays that over each picture after the
+  colours, so that a filter leaves them theirs. `VideoEditTest` compares the layer over a
+  picture with the same edit of a photo; the screenshots `photos-edit-video-draw` and
+  `photos-edit-video-marks`.
+- Left for later: putting several videos together, music under one, marks that come and go at
+  a time of the video, and saving while the app is in the background (Android puts it to sleep; the page says to keep it
   open). For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
   instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 

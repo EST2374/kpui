@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.gallery
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -222,6 +223,23 @@ data class PhotoEdit(
     }
 
     /**
+     * The labels' words as pictures for [marked], as sharp as they are in a turned picture of
+     * [w] × [h] pixels: [write] makes one of a look, its lines so many pixels high
+     * ([MediaSource.write]).
+     */
+    internal fun written(w: Int, h: Int, write: (LabelLook, Int) -> Pixels?): Map<LabelLook, Pixels> {
+        val scale = Leaning(w.toFloat(), h.toFloat(), tilt).scale
+        val out = HashMap<LabelLook, Pixels>()
+        // Labels that look the same share a picture: the largest of them says how sharp it is.
+        for (label in labels.sortedByDescending { it.size }) {
+            if (label.text.isBlank() || label.look in out) continue
+            val line = (label.size * max(w, h) * scale).roundToInt().coerceIn(8, SHARPEST_LINE)
+            write(label.look, line)?.let { out[label.look] = it }
+        }
+        return out
+    }
+
+    /**
      * The colour matrix of the sliders that need no more than one, and of the filter: four rows
      * of five (red, green, blue, alpha, offset), offsets in 0..1. Warmth and tint come first,
      * then saturation around the pixel's luminance, brightness as an offset, contrast around the
@@ -246,6 +264,9 @@ data class PhotoEdit(
     }
 
     private companion object {
+        /** How high a line of a label is drawn at most. */
+        const val SHARPEST_LINE = 480
+
         fun turn(p: Pixels, quarters: Int): Pixels {
             val q = ((quarters % 4) + 4) % 4
             if (q == 0) return p

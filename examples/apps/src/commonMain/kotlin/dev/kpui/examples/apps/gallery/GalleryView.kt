@@ -1796,7 +1796,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id("draw-layer")
             absolute(); inset(0.px); cursorPointer()
-            role(Role.Image); label(if (editor.tool == EditTool.Remove) "The photo, to mark what should go" else "The photo, to draw on")
+            role(Role.Image); label(if (editor.tool == EditTool.Remove) "The photo, to mark what should go" else "The ${if (editor.item.video) "video" else "photo"}, to draw on")
             fun x(at: Float, stage: Float) = (at - (stage - w) / 2f) / w
             fun y(at: Float, stage: Float) = (at - (stage - h) / 2f) / h
             onDrag { drag ->
@@ -1938,7 +1938,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.drawPanel(editor: PhotoEditor) {
         div {
             row(); justifyCenter(); gap(2.px)
-            for (brush in Brush.entries) choice("brush-${brush.name}", GalleryIcons.of(brush), brush.label, editor.brush == brush, changed = false) { editor.brush = brush }
+            for (brush in editor.brushes) choice("brush-${brush.name}", GalleryIcons.of(brush), brush.label, editor.brush == brush, changed = false) { editor.brush = brush }
         }
         if (editor.brush == Brush.Pen || editor.brush == Brush.Marker) inks(editor.ink) { editor.ink = it }
         slider(editor.thickness, 0f..1f, step = 0.01f, style = { id("edit-thickness"); label("Thickness") }) { editor.thickness = it }
@@ -1948,7 +1948,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val chosen = editor.selectedLabel
         div {
             row(); itemsCenter(); gap(8.px)
-            textArea(chosen?.text ?: "", placeholder = "Write on the photo", minLines = 1, style = { id("label-text"); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
+            textArea(chosen?.text ?: "", placeholder = if (editor.item.video) "Write on the video" else "Write on the photo", minLines = 1, style = { id("label-text"); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
             val filled = chosen?.filled ?: editor.labelFilled
             smallSwitch("label-field", GalleryIcons.Field, "On a coloured field", filled) { editor.labelField(!filled) }
             if (chosen != null) smallSwitch("label-remove", GalleryIcons.Trash, "Remove", false) { editor.removeLabel() }

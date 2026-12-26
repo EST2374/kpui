@@ -77,6 +77,19 @@ fun PhotoEdit.videoSize(w: Int, h: Int, longest: Int = Int.MAX_VALUE): Pair<Int,
 }
 
 /**
+ * What is drawn and written on a video, as one picture to lay over each of its own: [w] × [h]
+ * pixels, the edited video's size, and clear wherever there is no mark. [write] makes a label's
+ * words ([MediaSource.write]). `null` where the edit has no marks.
+ */
+fun PhotoEdit.markLayer(w: Int, h: Int, write: (LabelLook, Int) -> Pixels?): Pixels? {
+    if (!hasMarks) return null
+    // The whole turned picture, as large as it is where its kept part has this size.
+    val fullW = max(1, (w / crop.width).roundToInt())
+    val fullH = max(1, (h / crop.height).roundToInt())
+    return marked(Pixels(w, h, IntArray(w * h)), fullW, fullH, cropped = true, mayChangeIt = true, written = written(fullW, fullH, write))
+}
+
+/**
  * The video in the editor (APPS-ROADMAP.md, G9): it plays the part that is kept, as fast as it
  * will play, and [strip] has a few of its pictures to find the ends by. The edit itself is
  * [editor]'s, with its steps: this only shows it.

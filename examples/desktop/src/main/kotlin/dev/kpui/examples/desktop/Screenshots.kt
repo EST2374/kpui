@@ -2626,6 +2626,32 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Film)
     }
+    // A video drawn and written on: at the picture it stands at, and under the cut while it plays.
+    fun markedVideo(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.advance(0)
+        window.renderFrame()
+        editor.write("First snow")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.moveLabel(-0.18f, 0.3f, last = true)
+        editor.select(-1)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        window.advance(0)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        editor.thickness = 0.35f
+        editor.drawFrom(0.9f, 0.28f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.18f * kotlin.math.cos(i * 0.157f), 0.28f + 0.2f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+        return editor
+    }
+    photo("photos-edit-video-draw") { model, window -> markedVideo(model, window) }
+    photo("photos-edit-video-marks") { model, window ->
+        val editor = markedVideo(model, window)
+        window.advance(0)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Trim)
+    }
     photo("photos-edit-draw") { model, window ->
         window.click("viewer-edit")
         window.advance(0)

@@ -372,7 +372,7 @@ class AndroidMedia(
                 try {
                     written = resolver.openFileDescriptor(target, "rw")?.use { file ->
                         val place = if (located) placeOf(item) else null
-                        VideoExport(context, uri(item), edit, file.fileDescriptor, place, stopped = { !isActive }) { done.value = it }.run()
+                        VideoExport(context, uri(item), edit, file.fileDescriptor, place, ::write, stopped = { !isActive }) { done.value = it }.run()
                         // Only its place in the library hangs on it; the copy itself is written.
                         runCatching { dateMp4(file.fileDescriptor, item.taken) }
                         true
