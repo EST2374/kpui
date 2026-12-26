@@ -29,6 +29,7 @@ import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspPosition
+import dev.kpui.editor.model.lsp.InlayHints
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
@@ -284,6 +285,13 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Whether the file is still being written. */
     val isSaving: Boolean get() = writes > 0
 
+    /** Whether the names of parameters and types that a language server adds show in the code. */
+    var hints: Boolean = false
+        set(value) {
+            field = value
+            language?.wantsHints = value
+        }
+
     /**
      * Whether changes are written back by themselves, [AUTO_SAVE_DELAY] after the last one. A
      * file that changed on disk meanwhile is left alone, see [changedOnDisk].
@@ -458,6 +466,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.language = null
         code.diagnostics = emptyList()
         code.semanticTokens = SemanticTokens.Empty
+        code.inlayHints = InlayHints.Empty
         val service = languages ?: return
         val lsp = service.attach(from ?: return, code.document) ?: return
         language = lsp
@@ -466,6 +475,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         lsp.onDiagnostics = { code.diagnostics = it }
         code.semanticTokens = lsp.semanticTokens
         lsp.onSemanticTokens = { code.semanticTokens = it }
+        lsp.onInlayHints = { code.inlayHints = it }
+        lsp.wantsHints = hints
     }
 
     /** Stops telling the language server about this file, as closing its tab does. */
@@ -474,6 +485,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         language = null
         code.language = null
         code.semanticTokens = SemanticTokens.Empty
+        code.inlayHints = InlayHints.Empty
     }
 
     /**

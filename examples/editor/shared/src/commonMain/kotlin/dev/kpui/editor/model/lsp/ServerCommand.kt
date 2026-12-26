@@ -56,7 +56,8 @@ class ServerCommand(
          */
         val defaults: List<ServerCommand> = listOf(
             ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"),
-                help = "Unpack the newest build from https://github.com/Kotlin/kotlin-lsp/releases and link its bin/intellij-server as ~/.local/bin/kotlin-lsp."),
+                help = "Unpack the newest build from https://github.com/Kotlin/kotlin-lsp/releases and link its bin/intellij-server as ~/.local/bin/kotlin-lsp.",
+                options = { _, _ -> ServerOptions(mapOf("jetbrains" to mapOf("kotlin" to mapOf("hints" to mapOf("parameters" to true))))) }),
             // csharp-ls is built for one .NET version; rolling forward lets it run on a newer one,
             // which is often the only one installed.
             ServerCommand("csharp-ls", mapOf(".cs" to "csharp", ".csx" to "csharp"), listOf("csharp-ls"), mapOf("DOTNET_ROLL_FORWARD" to "Major"),
@@ -75,17 +76,19 @@ class ServerCommand(
                 listOf("tsc", "--lsp", "--stdio"),
                 help = "Install TypeScript 7 or newer with: npm install --global typescript",
                 others = listOf(listOf("vtsls", "--stdio"), listOf("typescript-language-server", "--stdio")),
+                options = { _, _ -> ServerOptions(listOf("typescript", "javascript").associateWith { mapOf("inlayHints" to mapOf("parameterNames" to mapOf("enabled" to "literals"))) }) },
             ),
             ServerCommand(
                 "pyright", mapOf(".py" to "python", ".pyi" to "python", ".pyw" to "python"), listOf("basedpyright-langserver", "--stdio"),
                 help = "Install one from your system's packages, or with: npm install --global pyright",
                 others = listOf(listOf("pyright-langserver", "--stdio"), listOf("pylsp"), listOf("jedi-language-server")),
-                options = { root, namesIn -> ServerOptions(pythonSettings(root, namesIn)) },
+                options = { root, namesIn -> ServerOptions(pythonSettings(root, namesIn) + PYTHON_HINTS) },
             ),
             ServerCommand("rust-analyzer", mapOf(".rs" to "rust"), listOf("rust-analyzer"),
                 help = "Install it with: rustup component add rust-analyzer"),
             ServerCommand("gopls", mapOf(".go" to "go"), listOf("gopls"),
-                help = "Install it with: go install golang.org/x/tools/gopls@latest"),
+                help = "Install it with: go install golang.org/x/tools/gopls@latest",
+                options = { _, _ -> ServerOptions(mapOf("gopls" to mapOf("hints" to mapOf("parameterNames" to true)))) }),
             // Those of VS Code, each a program of its own (npm's vscode-langservers-extracted). They
             // format only when told to, and what is a comment in a JSON file with comments is no mistake.
             ServerCommand("HTML", mapOf(".html" to "html", ".htm" to "html"), listOf("vscode-html-language-server", "--stdio"),
@@ -104,6 +107,9 @@ class ServerCommand(
                 options = { _, _ -> ServerOptions(mapOf("yaml" to mapOf("schemaStore" to mapOf("enable" to false))), snippets = true, afterStart = listOf("yaml/registerContentRequest")) }),
             ServerCommand("bash-language-server", mapOf(".sh" to "shellscript", ".bash" to "shellscript"), listOf("bash-language-server", "start"), isExtra = true),
         )
+
+        // basedpyright would also write the type behind every variable.
+        private val PYTHON_HINTS = mapOf("basedpyright" to mapOf("analysis" to mapOf("inlayHints" to mapOf("variableTypes" to false, "functionReturnTypes" to false, "genericTypes" to false))))
 
         // Settings of theirs that are missing altogether make the first two stop looking for mistakes.
         private val WEB = ServerOptions(

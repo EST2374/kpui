@@ -136,7 +136,7 @@ class WorkspaceTest {
 
     @Test
     fun settingsAreReadBackAndWhatIsNotUnderstoodIsLeftOut() {
-        val settings = EditorSettings(fontSize = 17f, tabSize = 2, appearance = Appearance.Dark, autoSave = false)
+        val settings = EditorSettings(fontSize = 17f, tabSize = 2, appearance = Appearance.Dark, autoSave = false, hints = false)
         assertEquals(settings, EditorSettings.decode(settings.encode()))
         assertEquals(EditorSettings(), EditorSettings.decode(""), "the first start")
         // Written by hand, or by an editor that knows more: each setting stands for itself.

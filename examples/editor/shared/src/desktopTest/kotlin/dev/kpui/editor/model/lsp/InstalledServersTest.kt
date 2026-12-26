@@ -117,6 +117,23 @@ class InstalledServersTest {
     }
 
     @Test
+    fun namesOfParametersComeAsHints() {
+        // A variable says itself what it is, so only the literals have a name before them.
+        val go = "package main\n\nfunc add(a int, name string) int { return a }\n\nfunc main() {\n\tx := add(1, \"b\")\n\tadd(x, \"c\")\n}\n"
+        withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to go)) { lsp -> hasHints(lsp, "a:", "name:", "name:") }
+        val script = "function add(a: number, name: string) { return a }\nconst x = add(1, \"b\");\nadd(x, \"c\");\n"
+        withServer("TypeScript 7", "main.ts", mapOf("main.ts" to script, "tsconfig.json" to "{}")) { lsp -> hasHints(lsp, "a:", "name:", "name:") }
+        val python = "def add(a: int, name: str): return a\nx = add(1, \"b\")\nadd(x, \"c\")\n"
+        withServer("pyright", "main.py", mapOf("main.py" to python)) { lsp -> if (lsp.capabilities.inlayHints) hasHints(lsp, "a=", "name=", "name=") }
+    }
+
+    private suspend fun hasHints(lsp: LspDocument, vararg labels: String) {
+        lsp.wantsHints = true
+        withTimeout(60_000) { while (lsp.inlayHints.count < labels.size) delay(50) }
+        assertEquals(labels.toList(), (0 until lsp.inlayHints.count).map { lsp.inlayHints.label(it) })
+    }
+
+    @Test
     fun callsAreFound() {
         val go = "package main\n\nfunc low() int { return 1 }\n\nfunc mid() int { return low() + low() }\n\nfunc main() { mid() }\n"
         withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to go)) { lsp -> findsCalls(lsp, go) }

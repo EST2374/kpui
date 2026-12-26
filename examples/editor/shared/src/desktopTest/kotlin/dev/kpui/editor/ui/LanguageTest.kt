@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.Json
@@ -764,6 +765,57 @@ class LanguageTest {
         code.goToType(code.document.rope.toString().indexOf("unknown"))
         settle(window, 150)
         assertEquals(4, code.document.primary.head)
+    }
+
+    @Test
+    fun hintsStandBetweenTheCharacters() {
+        fun hint(line: Int, character: Int, label: String, kind: Int) = mapOf("position" to mapOf("line" to line, "character" to character), "label" to label, "kind" to kind)
+        val ide = ide()
+        val before = server.answer
+        server.answer = { method, params ->
+            // Before the 2 of `println(twice(2) + unknown)`, and a type after `main()`.
+            if (method == "textDocument/inlayHint") listOf(hint(1, 18, "x:", 2), hint(0, 10, ": Unit", 1), hint(1, 23, "y:", 2)) else before(method, params)
+        }
+        val window = open(ide)
+        settle(window, 150)
+        val code = ide.activeEditor!!.code
+        assertEquals("[10:: Unit, 31:x:]", code.inlayHints.toString())
+        assertTrue(window.shows("x:") && window.shows(": Unit"))
+        File("build/editor").mkdirs()
+        window.screenshot(File("build/editor/ide-hints.png"))
+        // A click on what is behind a hint is on what is drawn there, one on a hint where it stands.
+        val behind = window.pointIn("unknown", 0)
+        window.window.click(behind.x, behind.y)
+        assertEquals(code.document.rope.toString().indexOf("unknown"), code.document.primary.head)
+        val label = window.find { it.text == "x:" }.first().bounds
+        window.window.click(label.x + label.width / 2, label.y + label.height / 2)
+        assertEquals(31, code.document.primary.head)
+        // A selection begins behind a name and ends before the next one.
+        code.document.select(26, 32)
+        code.refresh()
+        settle(window)
+        window.screenshot(File("build/editor/ide-hints-selected.png"))
+        code.document.setCaret(31)
+        // They are not a part of the text, and move with it.
+        window.window.textInput("4")
+        assertEquals("    println(twice(42) + unknown)", code.document.rope.line(1))
+        assertEquals("[10:: Unit, 31:x:]", code.inlayHints.toString())
+        // What a fold hides has no hints; the rest of its row keeps them.
+        code.document.fold(Fold(12, code.document.rope.lineStart(2)))
+        code.refresh()
+        settle(window)
+        assertTrue(window.shows(": Unit") && !window.shows("x:"))
+        val brace = window.pointIn("}", 0)
+        window.window.click(brace.x, brace.y)
+        assertEquals(code.document.rope.lineStart(2), code.document.primary.head)
+        code.document.unfoldAll()
+        code.refresh()
+        ide.changeSettings(ide.settings.copy(hints = false))
+        settle(window, 150)
+        assertFalse(window.shows("x:"))
+        ide.changeSettings(ide.settings.copy(hints = true))
+        settle(window, 150)
+        assertTrue(window.shows("x:"))
     }
 
     @Test

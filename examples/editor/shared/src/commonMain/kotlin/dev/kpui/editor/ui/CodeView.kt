@@ -58,6 +58,7 @@ import dev.kpui.editor.model.mapThrough
 import dev.kpui.editor.model.lsp.CallItem
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
+import dev.kpui.editor.model.lsp.InlayHints
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspLocation
@@ -441,6 +442,9 @@ class CodeView : View() {
 
     /** The language server's colouring, laid over the tokenizer's where it says more. */
     var semanticTokens: SemanticTokens by state(SemanticTokens.Empty)
+
+    /** What the language server adds between the characters for the reader; see [InlayHints]. */
+    var inlayHints: InlayHints by state(InlayHints.Empty)
 
     /**
      * Shows the usages Alt+F7 found, as the IDE does in a tool window. Without a handler the
@@ -1099,6 +1103,7 @@ class CodeView : View() {
         val picking = picker
         val parameters = parameterInfo
         val semantic = semanticTokens
+        val hinted = inlayHints
         val overlaid = Tokens()
         val changed = lineChanges()
         val bookmarks = doc.bookmarks
@@ -1198,9 +1203,10 @@ class CodeView : View() {
                 }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(max(1f, rowWidth()).px); ml(gutterWidth.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
-                if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
+                val hints = if (hinted.count == 0) null else hintsIn(row)
+                if (!marks.isEmpty) code.add(marksCanvas(marks, shown, hints, colors, hasFocus, row == primaryRow))
                 if (segments == null) {
-                    addPieces(code, content, coloured, colors, tab, pieces)
+                    addPieces(code, content, coloured, colors, tab, pieces, hints = hints)
                 } else {
                     var column = 0
                     var i = 0
@@ -1208,7 +1214,7 @@ class CodeView : View() {
                         val at = text.lineOf(segments[i])
                         val start = text.lineStart(at)
                         val piece = if (at == line) content else lines.tokens(at, more)
-                        column = addPieces(code, piece, if (at == line) coloured else more, colors, tab, pieces, segments[i] - start, segments[i + 1] - start, column)
+                        column = addPieces(code, piece, if (at == line) coloured else more, colors, tab, pieces, segments[i] - start, segments[i + 1] - start, column, hints)
                         i += 2
                         if (i < segments.size) {
                             code.add(Text(Folding.PLACEHOLDER).also { it.singleLine(); it.shrink0(); it.color(colors.gutter) })
@@ -1216,6 +1222,7 @@ class CodeView : View() {
                         }
                     }
                 }
+                if (hints != null) while (hints.next < hints.columns.size) code.add(hintBox(hints, hints.next++, colors))
                 heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
                 add(gutter)
             }
@@ -1405,7 +1412,7 @@ class CodeView : View() {
         val row = doc.rowOf(at)
         val expanded = doc.rowText(row)
         val column = doc.rowColumn(at).coerceAtMost(expanded.length)
-        val x = bounds.x + gutterWidth + window.text.layout(expanded, codeStyle()).caretX(column) - scroll.scrollX
+        val x = bounds.x + gutterWidth + xIn(window, row, expanded, column) - scroll.scrollX
         val y = bounds.y + row * lineHeight - scroll.scrollY
         if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
         if (x < bounds.x + gutterWidth - 1f || x > bounds.x + bounds.width + 1f) return null
@@ -1469,7 +1476,7 @@ class CodeView : View() {
         val doc = document
         val row = ((y - areaY + scroll.scrollY) / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val inLine = x - areaX + scroll.scrollX - gutterWidth
-        val column = window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, inLine), 0f)
+        val column = columnAt(window, row, max(0f, inLine))
         return doc.offsetAtRowColumn(row, column)
     }
 
@@ -3303,9 +3310,7 @@ class CodeView : View() {
         val row = ((event.position.y - event.bounds.y + scroll.scrollY) / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
-        val layout = event.window.text.layout(doc.rowText(row), codeStyle())
-        if (x > layout.width) return null
-        val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
+        val column = characterIn(event.window, row, x) ?: return null
         return doc.foldAtRowColumn(row, column)
     }
 
@@ -3317,10 +3322,7 @@ class CodeView : View() {
         val row = (y / lineHeight).toInt()
         if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
-        val layout = event.window.text.layout(doc.rowText(row), codeStyle())
-        if (x > layout.width) return null
-        // The character the pointer is on, not the gap nearest to it.
-        val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
+        val column = characterIn(event.window, row, x) ?: return null
         if (doc.foldAtRowColumn(row, column) != null) return null
         return doc.offsetAtRowColumn(row, column)
     }
@@ -3333,7 +3335,7 @@ class CodeView : View() {
         val row = doc.rowOf(offset)
         val expanded = doc.rowText(row)
         val column = doc.rowColumn(offset).coerceAtMost(expanded.length)
-        val x = lastWindow?.text?.layout(expanded, codeStyle())?.caretX(column) ?: (column * fontSize * DIGIT_WIDTH)
+        val x = lastWindow?.let { xIn(it, row, expanded, column) } ?: (column * fontSize * DIGIT_WIDTH)
         return Spot(gutterWidth + x, row)
     }
 
@@ -3979,8 +3981,7 @@ class CodeView : View() {
         var y = scroll.scrollY
         if (top < y) y = top else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
         val expanded = doc.rowText(row)
-        val layout = cx.text.layout(expanded, codeStyle())
-        val caret = gutterWidth + layout.caretX(doc.rowColumn(head).coerceAtMost(expanded.length))
+        val caret = gutterWidth + xIn(cx, row, expanded, doc.rowColumn(head).coerceAtMost(expanded.length))
         var x = scroll.scrollX
         val margin = fontSize * 2
         if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
@@ -4028,7 +4029,11 @@ class CodeView : View() {
             val layout = window.text.layout(expanded, style)
             val left = gutterWidth - scroll.scrollX
             // A caret before each character, then one before the line break (or the end).
-            for (i in 0..content.length) xs[at++] = left + layout.caretX(columnIn(content, i, tab).coerceAtMost(expanded.length))
+            val hints = if (doc.folds.isEmpty()) hintsIn(line) else null
+            for (i in 0..content.length) {
+                val column = columnIn(content, i, tab).coerceAtMost(expanded.length)
+                xs[at++] = left + layout.caretX(column) + (hints?.shift(column) ?: 0f)
+            }
             text.append(content)
             if (line < last) text.append('\n')
         }
@@ -4076,21 +4081,59 @@ class CodeView : View() {
         // A press on a line's number means its start, not the text that is scrolled under the number.
         // A drag that came from the code goes on under it, and the code scrolls back for it.
         if (!dragging && wordStart < 0 && inGutter(event)) return doc.offsetAtRowColumn(row, 0)
-        val column = event.window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, x), 0f)
+        val column = columnAt(event.window, row, max(0f, x))
         return doc.offsetAtRowColumn(row, column)
+    }
+
+    // The hints between the characters of [row]; null for the many rows without one.
+    private fun hintsIn(row: Int): RowHints? {
+        val all = inlayHints
+        if (all.count == 0) return null
+        val doc = document
+        val segments = if (doc.folds.isEmpty()) null else doc.rowSegments(row)
+        val line = doc.lineAtRow(row)
+        val start = if (segments == null) doc.rope.lineStart(line) else segments[0]
+        val end = if (segments == null) doc.rope.lineEnd(line) else segments[segments.size - 1]
+        val first = all.indexFrom(start)
+        if (first == all.count || all.offset(first) > end) return null
+        var last = first
+        while (last < all.count && all.offset(last) <= end) last++
+        // What a fold hides has no hints either.
+        val shown = (first until last).filter { index -> segments == null || (0 until segments.size step 2).any { all.offset(index) in segments[it]..segments[it + 1] } }
+        if (shown.isEmpty()) return null
+        return RowHints(IntArray(shown.size) { doc.rowColumn(all.offset(shown[it])) }, shown.map { all.label(it) }, BooleanArray(shown.size) { all.isLeading(shown[it]) }, fontSize)
+    }
+
+    // Where the caret before [column] of [row] is, from the row's start; [expanded] is the row's text.
+    private fun xIn(window: Window, row: Int, expanded: String, column: Int): Float =
+        window.text.layout(expanded, codeStyle()).caretX(column) + (hintsIn(row)?.shift(column) ?: 0f)
+
+    // The column of [row] nearest to [x], from the row's start.
+    private fun columnAt(window: Window, row: Int, x: Float): Int {
+        val layout = window.text.layout(document.rowText(row), codeStyle())
+        return hintsIn(row)?.columnAt(layout, x) ?: layout.offsetAt(x, 0f)
+    }
+
+    // The column of the character of [row] that [x] is on, not the gap nearest to it; null past the row's end and on a hint.
+    private fun characterIn(window: Window, row: Int, x: Float): Int? {
+        val layout = window.text.layout(document.rowText(row), codeStyle())
+        val hints = hintsIn(row)
+        if (x > layout.width + (hints?.shift(Int.MAX_VALUE) ?: 0f) || hints?.covers(layout, x) == true) return null
+        val column = hints?.columnAt(layout, x) ?: layout.offsetAt(x, 0f)
+        return if (column > 0 && layout.caretX(column) + (hints?.shift(column) ?: 0f) > x) column - 1 else column
     }
 
     private fun codeStyle() = TextStyle(fontSize = fontSize, fontFamily = MONOSPACE)
 
     // Draws what lies under and over the text of one line: matches, selections, the bracket
     // pair, the composition's underline and the carets.
-    private fun marksCanvas(marks: LineMarks, expanded: String, colors: CodeColors, hasFocus: Boolean, isPrimaryLine: Boolean): Canvas {
+    private fun marksCanvas(marks: LineMarks, expanded: String, hints: RowHints?, colors: CodeColors, hasFocus: Boolean, isPrimaryLine: Boolean): Canvas {
         val canvas = Canvas {
             val space = layout(" ").width
             // Guides alone sit in the leading spaces, which a monospace font makes columns of
             // spaces wide; only the other marks need the line itself shaped.
             val layout = if (marks.onlyGuides) null else layout(expanded)
-            fun x(column: Int): Float = when {
+            fun x(column: Int, isEnd: Boolean = false): Float = (hints?.shift(column, isEnd) ?: 0f) + when {
                 layout == null -> column * space
                 column <= expanded.length -> layout.caretX(column)
                 else -> layout.width + (column - expanded.length) * space
@@ -4100,7 +4143,7 @@ class CodeView : View() {
                 var i = 0
                 while (i < columns.size) {
                     val left = x(columns[i])
-                    quad(Rect(left, top, max(1f, x(columns[i + 1]) - left), bottom - top), color, radius = 2f)
+                    quad(Rect(left, top, max(1f, x(columns[i + 1], isEnd = true) - left), bottom - top), color, radius = 2f)
                     i += 2
                 }
             }
@@ -4113,7 +4156,7 @@ class CodeView : View() {
             var p = 0
             while (p < marks.problems.size) {
                 val left = x(marks.problems[p])
-                val right = max(left + 4f, x(marks.problems[p + 1]))
+                val right = max(left + 4f, x(marks.problems[p + 1], isEnd = true))
                 val severity = SEVERITIES[marks.problems[p + 2]]
                 val color = colors.of(severity)
                 val base = height - 2.5f
@@ -4818,6 +4861,7 @@ internal fun addPieces(
     from: Int = 0,
     to: Int = line.length,
     startColumn: Int = 0,
+    hints: RowHints? = null,
 ): Int {
     var column = startColumn
     var index = 0
@@ -4830,6 +4874,7 @@ internal fun addPieces(
         }
         scratch.setLength(0)
         val kind = tokens.kind(index)
+        val before = column
         column = expand(line, start, end, column, tab, scratch)
         index++
         // Spaces before the first token are a piece of their own; after a token they join it.
@@ -4838,16 +4883,39 @@ internal fun addPieces(
             if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
             index++
         }
-        val piece = Text(scratch.toString())
-        // Exactly as wide as its characters: rounded up, every piece would push the rest of
-        // the line a little to the right of where the caret and the selection are drawn.
-        piece.singleLine()
-        piece.shrink0()
-        if (kind == TokenKind.Comment) piece.italic()
-        piece.color(colors.of(kind))
-        row.add(piece)
+        // A hint within the piece parts it in two.
+        var done = 0
+        while (hints != null && hints.next < hints.columns.size && hints.columns[hints.next] < column) {
+            val at = hints.columns[hints.next] - before
+            if (at > done) row.add(pieceOf(scratch.substring(done, at), kind, colors))
+            done = max(done, at)
+            row.add(hintBox(hints, hints.next++, colors))
+        }
+        row.add(pieceOf(if (done == 0) scratch.toString() else scratch.substring(done), kind, colors))
     }
     return column
+}
+
+private fun pieceOf(text: String, kind: TokenKind, colors: CodeColors): Text {
+    val piece = Text(text)
+    // Exactly as wide as its characters: rounded up, every piece would push the rest of
+    // the line a little to the right of where the caret and the selection are drawn.
+    piece.singleLine()
+    piece.shrink0()
+    if (kind == TokenKind.Comment) piece.italic()
+    piece.color(colors.of(kind))
+    return piece
+}
+
+// Exactly as wide as [RowHints] says, whatever its letters take.
+private fun hintBox(hints: RowHints, index: Int, colors: CodeColors): Div {
+    val box = Div()
+    box.shrink0(); box.w(hints.widths[index].px); box.px(RowHints.MARGIN.px)
+    box.div {
+        center(); rounded(4.px); bg(colors.fold); flex1(); minW(0.px); overflowHidden()
+        text(hints.labels[index]) { singleLine(); textSize(hints.textSize.px); color(colors.text.withAlpha(0.7f)) }
+    }
+    return box
 }
 
 /** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */

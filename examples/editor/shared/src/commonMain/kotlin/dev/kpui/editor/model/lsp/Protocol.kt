@@ -399,6 +399,7 @@ class ServerCapabilities internal constructor(json: Any?) {
     val references: Boolean = enabled(json["referencesProvider"])
     val implementation: Boolean = enabled(json["implementationProvider"])
     val typeDefinition: Boolean = enabled(json["typeDefinitionProvider"])
+    val inlayHints: Boolean = enabled(json["inlayHintProvider"])
     val callHierarchy: Boolean = enabled(json["callHierarchyProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 

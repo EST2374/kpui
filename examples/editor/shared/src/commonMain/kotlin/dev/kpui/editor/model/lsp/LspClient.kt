@@ -56,6 +56,9 @@ class LspClient(
     /** Called when the server asks for its semantic tokens to be fetched again (`workspace/semanticTokens/refresh`). */
     var onSemanticTokensRefresh: () -> Unit = {}
 
+    /** Called when the server asks for its hints to be fetched again (`workspace/inlayHint/refresh`). */
+    var onInlayHintsRefresh: () -> Unit = {}
+
     /** Called when the server asks for the problems of its files to be asked for again (`workspace/diagnostic/refresh`). */
     var onDiagnosticsRefresh: () -> Unit = {}
 
@@ -119,6 +122,10 @@ class LspClient(
                 }
                 "workspace/semanticTokens/refresh" -> {
                     onSemanticTokensRefresh()
+                    null
+                }
+                "workspace/inlayHint/refresh" -> {
+                    onInlayHintsRefresh()
                     null
                 }
                 "workspace/diagnostic/refresh" -> {
@@ -327,6 +334,10 @@ class LspClient(
         return SemanticTokens.decode(result["data"].asList() ?: emptyList(), types)
     }
 
+    /** The hints of [range] in the document at [uri], as the server sends them; see [InlayHints.from]. */
+    internal suspend fun inlayHints(uri: String, range: LspRange): Any? =
+        rpc.request("textDocument/inlayHint", mapOf("textDocument" to mapOf("uri" to uri), "range" to range.toJson()))
+
     /**
      * The problems of the document at [uri], for a server that is asked for them
      * ([ServerCapabilities.asksForDiagnostics]); `null` from one that is not. [previous] is the
@@ -380,6 +391,7 @@ class LspClient(
                 "workspaceEdit" to mapOf("documentChanges" to true),
                 "semanticTokens" to mapOf("refreshSupport" to true),
                 "diagnostics" to mapOf("refreshSupport" to true),
+                "inlayHint" to mapOf("refreshSupport" to true),
                 if (tellsFiles) "didChangeWatchedFiles" to mapOf("dynamicRegistration" to true, "relativePatternSupport" to true) else null,
             ),
             "textDocument" to mapOf(
@@ -388,6 +400,7 @@ class LspClient(
                 "definition" to mapOf("linkSupport" to true),
                 "implementation" to mapOf("linkSupport" to true),
                 "callHierarchy" to emptyMap<String, Any?>(),
+                "inlayHint" to emptyMap<String, Any?>(),
                 "typeDefinition" to mapOf("linkSupport" to true),
                 "references" to emptyMap<String, Any?>(),
                 "completion" to mapOf(

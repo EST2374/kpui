@@ -313,6 +313,7 @@ class LanguageService(
             }
             lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
             lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
+            lsp.onInlayHintsRefresh = { for (document in documents) document.hintSoon() }
             lsp.onWatchFiles = ::watchFiles
             lsp.onDiagnosticsRefresh = { for (document in documents) document.checkSoon() }
             lsp.onClose = {
@@ -448,6 +449,7 @@ class LspDocument internal constructor(
     private var attached = true
     private var colouring: Job? = null
     private var checking: Job? = null
+    private var hinting: Job? = null
 
     /** The server's last diagnostics for this file, from before any change made since. */
     var diagnostics: List<Diagnostic> = emptyList()
@@ -465,6 +467,25 @@ class LspDocument internal constructor(
 
     /** Called when [semanticTokens] changes: a new answer of the server, or an edit that moved them. */
     var onSemanticTokens: (SemanticTokens) -> Unit = {}
+
+    /** What the server adds to the code for the reader, moved along with the edits made since it came; empty unless [wantsHints]. */
+    var inlayHints: InlayHints = InlayHints.Empty
+        private set(value) {
+            if (field === value) return
+            field = value
+            onInlayHints(value)
+        }
+
+    /** Called when [inlayHints] changes. */
+    var onInlayHints: (InlayHints) -> Unit = {}
+
+    /** Whether the server is asked for [inlayHints]. */
+    var wantsHints: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            hintSoon()
+        }
 
     init {
         document.onEdit = { before, edits -> changed(before, edits) }
@@ -489,6 +510,8 @@ class LspDocument internal constructor(
         isOpen = false
         colouring?.cancel()
         checking?.cancel()
+        hinting?.cancel()
+        inlayHints = InlayHints.Empty
         if (semanticTokens.count > 0) {
             semanticTokens = SemanticTokens.Empty
             onSemanticTokens(semanticTokens)
@@ -503,6 +526,7 @@ class LspDocument internal constructor(
         server.client?.didOpen(uri, languageId, version, document.rope.toString())
         colourSoon()
         checkSoon()
+        hintSoon()
     }
 
     /** Asks the server for this file's problems after [LanguageService.colourDelayMillis], where it wants to be asked. */
@@ -537,6 +561,31 @@ class LspDocument internal constructor(
         }
     }
 
+    /** Asks the server for this file's hints after [LanguageService.colourDelayMillis], where they are wanted. */
+    internal fun hintSoon() {
+        hinting?.cancel()
+        hinting = null
+        if (!wantsHints || !isReady || !capabilities.inlayHints) {
+            inlayHints = InlayHints.Empty
+            return
+        }
+        hinting = server.scope?.launch {
+            val wait = server.colourDelayMillis
+            if (wait > 0) delay(wait)
+            val rope = document.rope
+            // Of a very long file only the beginning: some servers work each hint out one by one.
+            val end = if (rope.lineCount > HINTED_LINES) rope.lineStart(HINTED_LINES) else rope.length
+            val answer = try {
+                server.client?.inlayHints(uri, LspRange(LspPosition(0, 0), position(end)))
+            } catch (failure: LspException) {
+                // Changed meanwhile, or not ready: the next change or the server's own wish asks again.
+                return@launch
+            }
+            // An edit cancels this, so the answer is about the text as it is.
+            inlayHints = InlayHints.from(answer, rope)
+        }
+    }
+
     private fun changed(before: Rope, edits: List<Edit>?) {
         server.comeBack()
         val client = server.client ?: return
@@ -551,6 +600,7 @@ class LspDocument internal constructor(
             }
             onSemanticTokens(semanticTokens)
         }
+        if (inlayHints.count > 0) inlayHints = if (edits == null) InlayHints.Empty else inlayHints.shifted(edits)
         val changes = when {
             capabilities.sync == 0 -> return
             capabilities.sync == 1 || edits == null -> listOf(ContentChange(null, document.rope.toString()))
@@ -561,6 +611,7 @@ class LspDocument internal constructor(
         client.didChange(uri, ++version, changes)
         colourSoon()
         checkSoon()
+        hintSoon()
     }
 
     /** Tells the server that the file was written. */
@@ -580,6 +631,7 @@ class LspDocument internal constructor(
         if (document.onEdit != null) document.onEdit = null
         colouring?.cancel()
         checking?.cancel()
+        hinting?.cancel()
         server.remove(this)
         isOpen = false
     }
@@ -675,6 +727,10 @@ class LspDocument internal constructor(
             val range = rope.offsetsOf(it.range)
             offset in range.first..maxOf(range.first, range.last + 1)
         }
+    }
+
+    private companion object {
+        const val HINTED_LINES = 5000
     }
 }
 
