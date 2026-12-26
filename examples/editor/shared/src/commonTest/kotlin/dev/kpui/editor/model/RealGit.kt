@@ -164,6 +164,7 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     checkExchange(git, root, ::run)
     checkLog(git, root, ::run)
     checkMerges(git, root, ::run)
+    checkApplied(git, root, ::run)
     checkRebase(git, fs, root, ::run)
     checkRemoteBranches(git, root, ::run)
     checkStash(git, fs, root, ::run)
@@ -530,6 +531,65 @@ private suspend fun checkMerges(git: Git, root: String, run: (command: String) -
     assertEquals(0, git.onlyOn(root, GitBranch("feat/better")))
     assertNull(git.deleteBranch(root, GitBranch("feat/better")))
     assertEquals(false, "feat/better" in names())
+}
+
+// Takes commits back and brings them over from another branch, whose log can be read from here.
+private suspend fun checkApplied(git: Git, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    suspend fun last() = git.log(root, 1).single()
+    run("git checkout -q -f -B stem && git clean -q -f -d && echo base > Same.kt && git add . && git commit -q -m base")
+    run("git checkout -q -b feat/side && echo n > Side.kt && git add . && GIT_AUTHOR_NAME=Mina git commit -q -m 'Something new' -m 'With a reason'")
+    run("echo theirs > Same.kt && git commit -q -a -m 'Another line' && git checkout -q stem && echo ours > Same.kt && git commit -q -a -m 'Our line'")
+    val side = GitBranch("feat/side")
+    val there = git.log(root, 9, branch = side, onlyNew = true)
+    assertEquals(listOf("Another line", "Something new"), there.map { it.subject })
+    assertEquals(listOf("Another line", "Something new", "base"), git.log(root, 3, branch = side).map { it.subject })
+    assertEquals(listOf("Something new"), git.log(root, 9, path = "$root/Side.kt", branch = side).map { it.subject })
+    assertEquals(emptyList(), git.log(root, 9, branch = GitBranch("nowhere")))
+    val (line, new) = there
+    assertEquals(listOf(false, true), listOf(git.has(root, new), git.has(root, last())))
+
+    // With its message and who wrote it, and what is changed in other files stays.
+    run("echo mine > New.kt && git add New.kt && git commit -q -m new && echo more >> New.kt")
+    assertNull(git.apply(root, new, GitApply.CherryPick))
+    assertEquals(listOf("Something new", "With a reason", "Mina"), last().let { listOf(it.subject, it.body, it.author) })
+    assertEquals(mapOf("$root/New.kt" to GitChange.Modified), now().changes)
+    // It is another commit, but nothing new any more.
+    assertEquals(listOf(line.id), git.log(root, 9, branch = side, onlyNew = true).map { it.id })
+    assertEquals("All that ${new.shortId} changed is here already", git.apply(root, new, GitApply.CherryPick))
+    assertNull(now().waitsFor)
+    run("git checkout -q -- New.kt")
+
+    // Both changed the same line: the commit waits, and goes in as a whole with its author, or is given up.
+    assertEquals(true, git.apply(root, line, GitApply.CherryPick)?.contains("Same.kt"))
+    assertEquals(listOf(GitApply.CherryPick, false, "cherry-pick", GitChange.Conflicted), now().let { listOf(it.applying, it.merging, it.waitsFor, it.of("$root/Same.kt")) })
+    assertNull(git.abortApply(root, GitApply.CherryPick))
+    assertEquals(null to emptyMap(), now().let { it.applying to it.changes })
+    run("test \"$(cat Same.kt)\" = ours && git config user.name Jon")
+    git.apply(root, line, GitApply.CherryPick)
+    run("echo both > Same.kt && echo x > Untold.kt")
+    assertNull(git.commit(root, listOf("$root/Same.kt"), now(), "Both lines"))
+    assertEquals(listOf("Both lines", line.author), last().let { listOf(it.subject, it.author) })
+    assertEquals(null to mapOf("$root/Untold.kt" to GitChange.Untracked), now().let { it.waitsFor to it.changes })
+
+    // Taken back, and nothing is left of it then.
+    val both = last()
+    assertNull(git.apply(root, both, GitApply.Revert))
+    assertEquals("Revert \"Both lines\"", last().subject)
+    run("test \"$(cat Same.kt)\" = ours")
+    assertEquals("Nothing of ${both.shortId} is left to take back", git.apply(root, both, GitApply.Revert))
+    assertNull(now().waitsFor)
+    run("echo later > Same.kt")
+    assertEquals(true, git.apply(root, last(), GitApply.Revert)?.contains("Same.kt"), "what is not committed is not overwritten")
+    assertEquals(null to GitChange.Modified, now().let { it.waitsFor to it.of("$root/Same.kt") })
+    run("git commit -q -a -m later")
+    assertEquals(true, git.apply(root, both, GitApply.Revert)?.contains("Same.kt"))
+    assertEquals(GitApply.Revert, now().applying)
+    assertNull(git.abortApply(root, GitApply.Revert))
+    // Of a merge what it brought.
+    run("rm Untold.kt && git checkout -q -b sprig HEAD^ && echo t > Twig.kt && git add . && git commit -q -m twig && git checkout -q stem && git merge -q --no-ff -m merged sprig")
+    assertNull(git.apply(root, last(), GitApply.Revert))
+    run("test ! -e Twig.kt && test \"$(cat Same.kt)\" = later && git branch -q -D feat/side sprig")
 }
 
 // Commits a part of what changed in a file; leaves everything committed.

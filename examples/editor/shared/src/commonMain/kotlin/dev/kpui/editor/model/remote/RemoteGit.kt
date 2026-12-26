@@ -2,6 +2,7 @@ package dev.kpui.editor.model.remote
 
 import dev.kpui.editor.model.CommitFate
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
@@ -50,6 +51,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
                 // It takes in everything, which is not what was ticked if the phone does not know of it.
                 if (status.merging != (params["merging"].asBoolean() == true)) return "A merge was started or ended on the computer meanwhile. Look at the files again."
+                if (status.applying?.name != params["applying"].asString()) return "A ${(status.applying ?: GitApply.CherryPick).title} was started or ended on the computer meanwhile. Look at the files again."
                 if (status.rebasing != null) return "A rebase was started on the computer meanwhile. Look at the files again."
                 val parts = params["parts"].asObject().orEmpty().entries.associate { (file, text) -> below(file) to (text.asString() ?: throw invalid("No text")) }
                 // The parts were made from this commit's text, which need not be the last one any more.
@@ -82,6 +84,9 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 if (status.rebasing?.step != params["step"].asInt()) return "The rebase went on or ended on the computer meanwhile. Look at the files again."
                 git.continueRebase(root, paths, status)
             }
+            "gitHas" -> git.has(root, commit(params))
+            "gitApply" -> git.apply(root, commit(params), how(params))
+            "gitAbortApply" -> git.abortApply(root, how(params))
             "gitUnpushed" -> git.unpushed(root)
             "gitRewrite" -> {
                 val steps = params["steps"].asList().orEmpty().map { step ->
@@ -93,7 +98,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
             "gitStash" -> {
                 val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
-                if (status.merging || status.rebasing != null) return "A merge or a rebase was started on the computer meanwhile. Look at the files again."
+                status.waitsFor?.let { return "A $it was started on the computer meanwhile. Look at the files again." }
                 git.stash(root, paths, status, text(params, "message"))
             }
             "gitStashes" -> git.stashes(root).map { GitMessages.write(it) }
@@ -107,11 +112,13 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 val what = GitExchange.entries.firstOrNull { it.name == params["what"].asString() } ?: throw invalid("Unknown exchange")
                 git.exchange(root, what)
             }
-            "gitLog" -> {
+            "gitLog", "gitBranchLog" -> {
                 val count = (params["count"].asInt() ?: 0).coerceIn(1, MOST_COMMITS)
                 val skip = (params["skip"].asInt() ?: 0).coerceAtLeast(0)
                 val file = path.takeIf { params["file"].asBoolean() == true }?.let(below)
-                git.log(root, count, skip, params["search"].asString().orEmpty(), file).map { GitMessages.write(it) }
+                // One that was deleted meanwhile has no commits.
+                val branch = if (method == "gitLog") null else branch(git, params) ?: return emptyList<Any?>()
+                git.log(root, count, skip, params["search"].asString().orEmpty(), file, branch, params["onlyNew"].asBoolean() == true).map { GitMessages.write(it) }
             }
             "gitAnnotate" -> (last ?: ask(git))?.let { git.annotate(root, below(path), it) }?.let { lines ->
                 // A commit wrote many lines, and is sent once.
@@ -120,13 +127,17 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 for ((number, commit) in commits.withIndex()) numbers[commit] = number
                 mapOf("commits" to commits.map { GitMessages.write(it) }, "lines" to lines.map { numbers.getValue(it) })
             }
-            "gitChanges" -> git.changes(root, GitCommit(id(params["id"]), params["parents"].asList().orEmpty().map { id(it) })).map { GitMessages.write(it) }
+            "gitChanges" -> git.changes(root, commit(params)).map { GitMessages.write(it) }
             "gitTextAt" -> git.textAt(root, below(path), id(params["id"]))
             "gitBytesAt" -> git.bytesAt(root, below(path), id(params["id"]))?.let { Base64.encode(it) }
             "gitLastMessage" -> git.lastMessage(root)
             else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
         }
     }
+
+    private fun commit(params: Any?): GitCommit = GitCommit(id(params["id"]), params["parents"].asList().orEmpty().map { id(it) })
+
+    private fun how(params: Any?): GitApply = GitApply.entries.firstOrNull { it.name == params["how"].asString() } ?: throw invalid("Unknown command")
 
     // Only one that there is.
     private suspend fun branch(git: Git, params: Any?): GitBranch? {
@@ -180,7 +191,7 @@ internal class RemoteGit(
         root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
     ): String? = change(
         "gitCommit",
-        mapOf("path" to root, "paths" to paths, "message" to message, "amend" to amend, "merging" to status.merging, "parts" to parts, "commit" to status.commit),
+        mapOf("path" to root, "paths" to paths, "message" to message, "amend" to amend, "merging" to status.merging, "applying" to status.applying?.name, "parts" to parts, "commit" to status.commit),
     )
 
     override suspend fun rollback(root: String, path: String, status: GitStatus): String? = change("gitRollback", mapOf("path" to path))
@@ -202,6 +213,19 @@ internal class RemoteGit(
         change("gitContinueRebase", mapOf("path" to root, "paths" to paths, "step" to status.rebasing?.step))
 
     override suspend fun abortRebase(root: String): String? = change("gitAbortRebase", mapOf("path" to root))
+
+    override suspend fun has(root: String, commit: GitCommit): Boolean = try {
+        request("gitHas", named(root, commit)).asBoolean() == true
+    } catch (unknown: LspException) {
+        // An older editor on the computer shows no other branch's commits.
+        if (unknown.code == LspException.METHOD_NOT_FOUND) true else throw unknown
+    }
+
+    override suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? = change("gitApply", named(root, commit) + ("how" to how.name))
+
+    override suspend fun abortApply(root: String, how: GitApply): String? = change("gitAbortApply", mapOf("path" to root, "how" to how.name))
+
+    private fun named(root: String, commit: GitCommit): Map<String, Any?> = mapOf("path" to root, "id" to commit.id, "parents" to commit.parents)
 
     override suspend fun unpushed(root: String): Int = request("gitUnpushed", mapOf("path" to root)).asInt() ?: 0
 
@@ -233,9 +257,12 @@ internal class RemoteGit(
 
     override suspend fun exchange(root: String, what: GitExchange): String? = change("gitExchange", mapOf("path" to root, "what" to what.name))
 
-    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
-        request("gitLog", mapOf("path" to (path ?: root), "file" to (path != null), "count" to count, "skip" to skip, "search" to search))
-            .asList().orEmpty().mapNotNull { GitMessages.commit(it) }
+    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> {
+        val asked = mapOf("path" to (path ?: root), "file" to (path != null), "count" to count, "skip" to skip, "search" to search, "onlyNew" to onlyNew)
+        // By another name, since an older editor would answer with the commits of the branch it is on.
+        val answer = if (branch == null) request("gitLog", asked) else known("gitBranchLog", asked + mapOf("name" to branch.name, "remote" to branch.isRemote))
+        return answer.asList().orEmpty().mapNotNull { GitMessages.commit(it) }
+    }
 
     override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
         val answer = request("gitAnnotate", mapOf("path" to path)).asObject() ?: return null
@@ -244,14 +271,17 @@ internal class RemoteGit(
     }
 
     override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> =
-        request("gitChanges", mapOf("path" to root, "id" to commit.id, "parents" to commit.parents)).asList().orEmpty().mapNotNull { GitMessages.file(it) }
+        request("gitChanges", named(root, commit)).asList().orEmpty().mapNotNull { GitMessages.file(it) }
 
     override suspend fun textAt(root: String, path: String, id: String): String? = request("gitTextAt", mapOf("path" to path, "id" to id)).asString()
 
     override suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = bytes("gitBytesAt", mapOf("path" to path, "id" to id))
 
-    private suspend fun bytes(method: String, params: Map<String, Any?>): ByteArray? = try {
-        request(method, params).asString()?.let { Base64.decode(it) }
+    private suspend fun bytes(method: String, params: Map<String, Any?>): ByteArray? = known(method, params).asString()?.let { Base64.decode(it) }
+
+    // The answer to a question that an older editor does not know.
+    private suspend fun known(method: String, params: Map<String, Any?>): Any? = try {
+        request(method, params)
     } catch (failure: LspException) {
         throw if (failure.code == LspException.METHOD_NOT_FOUND) RemoteException(OLDER_HOST) else failure
     }
@@ -278,6 +308,7 @@ internal object GitMessages {
         "upstream" to status.upstream, "ahead" to status.ahead, "behind" to status.behind,
         "remote" to status.remote, "merging" to status.merging,
         "rebasing" to status.rebasing?.let { mapOf("onto" to it.onto, "step" to it.step, "count" to it.count) }, "replaces" to status.replaces,
+        "applying" to status.applying?.name,
     )
 
     fun status(message: Any?): GitStatus? {
@@ -291,7 +322,7 @@ internal object GitMessages {
             status["upstream"].asString(), status["ahead"].asInt() ?: 0, status["behind"].asInt() ?: 0,
             status["remote"].asString(), status["merging"].asBoolean() == true,
             status["rebasing"].asObject()?.let { GitRebase(it["onto"].asString().orEmpty(), it["step"].asInt() ?: 1, it["count"].asInt() ?: 1) },
-            status["replaces"].asBoolean() == true,
+            status["replaces"].asBoolean() == true, GitApply.entries.firstOrNull { it.name == status["applying"].asString() },
         )
     }
 

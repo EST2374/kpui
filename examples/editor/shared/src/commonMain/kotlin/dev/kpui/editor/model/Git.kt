@@ -116,6 +116,22 @@ interface Git {
     suspend fun abortRebase(root: String): String? =
         throw UnsupportedOperationException("Nothing can be rebased here")
 
+    /** Whether the current branch has [commit]. */
+    suspend fun has(root: String, commit: GitCommit): Boolean = true
+
+    /**
+     * Makes a commit on the current branch that does what [commit] did, or takes it back, as [how]
+     * says; of a merge, what it brought to the branch it went into. Returns what is against it, or
+     * `null`. Where the branch has other text in the same lines the files say so and the commit
+     * waits to be made ([GitStatus.applying]), or to be given up ([abortApply]).
+     */
+    suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? =
+        throw UnsupportedOperationException("Nothing can be committed here")
+
+    /** Gives up the commit that waits as [how] says: the files are as they were before it. Returns what Git said against it, or `null`. */
+    suspend fun abortApply(root: String, how: GitApply): String? =
+        throw UnsupportedOperationException("Nothing can be committed here")
+
     /** How many of the last commits are on no remote yet, as far as was fetched. */
     suspend fun unpushed(root: String): Int = 0
 
@@ -178,9 +194,12 @@ interface Git {
      * The commits that led to where the project at [root] is, the last one first: [count] of
      * them after the first [skip]. With a [search] only those with it in their message, and the
      * one whose id starts so; with a [path] only those that changed this file, under the names it
-     * had before, too.
+     * had before, too. With a [branch] they are those that led to that one, and with [onlyNew]
+     * none of them that the current branch has, itself or its change in a commit of its own.
      */
-    suspend fun log(root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null): List<GitCommit> = emptyList()
+    suspend fun log(
+        root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null, branch: GitBranch? = null, onlyNew: Boolean = false,
+    ): List<GitCommit> = emptyList()
 
     /**
      * Who wrote the file at [path] as the last commit of [status] has it: the commit of each of
@@ -200,6 +219,15 @@ interface Git {
 
     /** The message of the last commit of the project at [root], or `null` before the first. */
     suspend fun lastMessage(root: String): String? = null
+}
+
+/** What the current branch can do with a commit that is there already; [title] is what people call it. */
+enum class GitApply(val title: String) {
+    /** The same change once more, mostly from another branch, with its message and who wrote it. */
+    CherryPick("cherry-pick"),
+
+    /** The change taken back; the commit itself stays where it is. */
+    Revert("revert"),
 }
 
 /** What a repository can do with the one it came from. */
@@ -341,7 +369,12 @@ data class GitStatus(
      * [Git.files].
      */
     val replaces: Boolean = false,
+    /** What was done with a commit that does not fit here, and waits to be committed; only known from [Git.files]. */
+    val applying: GitApply? = null,
 ) {
+    /** What waits for a commit that takes in all that changed, as "merge", or `null`: Git does nothing else before. */
+    val waitsFor: String? get() = if (rebasing != null) "rebase" else if (merging) "merge" else applying?.title
+
     /** How the file or folder at [path] differs from the last commit, or `null` when it does not. */
     fun of(path: String): GitChange? {
         changes[path]?.let { return it }
@@ -514,12 +547,24 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     override suspend fun files(root: String): GitStatus? {
         val status = status(root, "all") ?: return null
         val remotes = remotes(root)
+        val waiting = waiting(root)
         return status.copy(
             remote = remotes.firstOrNull { it == "origin" } ?: remotes.firstOrNull(),
-            merging = git(root, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") != null,
+            merging = MERGE_HEAD in waiting,
             replaces = status.ahead > 0 && status.behind > 0 && wasHere(root, status.branch),
+            // A rebase has one of its own at each commit.
+            applying = if (status.rebasing != null) null else applying(waiting),
         )
     }
+
+    // Which of the names there are that Git gives to what waits for a commit.
+    private suspend fun waiting(root: String): Set<String> {
+        val names = listOf(MERGE_HEAD, CHERRY_PICK_HEAD, REVERT_HEAD)
+        val lines = git(root, "cat-file", "--batch-check=%(objecttype)", input = names.joinToString("\n", postfix = "\n")).orEmpty().lines()
+        return names.filterIndexedTo(HashSet()) { index, _ -> lines.getOrNull(index) == "commit" }
+    }
+
+    private fun applying(waiting: Set<String>): GitApply? = if (CHERRY_PICK_HEAD in waiting) GitApply.CherryPick else if (REVERT_HEAD in waiting) GitApply.Revert else null
 
     // Whether the branch was once where the one it is pushed to is now.
     private suspend fun wasHere(root: String, branch: String): Boolean {
@@ -533,12 +578,13 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         if (parts.isNotEmpty()) return commitParts(root, paths, status, message, amend, parts)
         // One that is in a conflict counts as solved once it is added, as on the command line.
         val untold = paths.filter { status.changes[it] == GitChange.Untracked || status.changes[it] == GitChange.Conflicted }
-        if (status.merging) refusal(root, "add", "--update")?.let { return it }
+        val whole = status.waitsFor != null
+        if (whole) refusal(root, "add", "--update")?.let { return it }
         if (untold.isNotEmpty()) refusal(root, "add", "--", *untold.map { spec(root, it) }.toTypedArray())?.let { return it }
         val arguments = ArrayList<String>()
         arguments += listOf("commit", "--quiet", "--message=$message")
         if (amend) arguments += "--amend"
-        if (!status.merging) {
+        if (!whole) {
             // Not what else was added to the index, on the command line or by an attempt that failed.
             arguments += "--only"
             arguments += "--"
@@ -556,7 +602,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     private suspend fun commitParts(
         root: String, paths: List<String>, status: GitStatus, message: String, amend: Boolean, parts: Map<String, String>,
     ): String? {
-        if (status.merging) return "A merge can only be committed as a whole"
+        status.waitsFor?.let { return "A $it can only be committed as a whole" }
         // The parts would take back what another commit did to the same files.
         if (git(root, "rev-parse", "--verify", "HEAD")?.trim() != status.commit) return "There is another commit since. Look at the files again."
         val (up, prefix) = git(root, "rev-parse", "--show-cdup", "--show-prefix")?.split('\n') ?: return "The project is in no Git repository"
@@ -659,6 +705,25 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     }
 
     override suspend fun abortRebase(root: String): String? = refusal(root, "rebase", "--abort")
+
+    override suspend fun has(root: String, commit: GitCommit): Boolean = git(root, "merge-base", "--is-ancestor", commit.id, "HEAD") != null
+
+    override suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? {
+        val arguments = ArrayList<String>()
+        arguments += listOf(if (how == GitApply.Revert) "revert" else "cherry-pick", "--no-edit")
+        // The side of a merge that stays: the branch it went into.
+        if (commit.parents.size > 1) arguments += "--mainline=1"
+        // In words that are known here, whatever language Git speaks otherwise.
+        val against = refusal(root, *arguments.toTypedArray(), commit.id, environment = NO_EDITOR + ("LC_ALL" to "C")) ?: return null
+        val waits = applying(waiting(root))
+        // Git stops too where nothing is left to change, and says so with all it has to say about the files.
+        val isDone = if (waits != null) waits == how else against.lineSequence().none { it.startsWith("error:") || it.startsWith("fatal:") }
+        if (!isDone || git(root, "diff", "--cached", "--name-only") != "") return against
+        if (waits != null) refusal(root, arguments[0], "--quit")?.let { return it }
+        return if (how == GitApply.Revert) "Nothing of ${commit.shortId} is left to take back" else "All that ${commit.shortId} changed is here already"
+    }
+
+    override suspend fun abortApply(root: String, how: GitApply): String? = refusal(root, if (how == GitApply.Revert) "revert" else "cherry-pick", "--abort")
 
     override suspend fun unpushed(root: String): Int = git(root, "rev-list", "--count", "HEAD", "--not", "--remotes")?.trim()?.toIntOrNull() ?: 0
 
@@ -800,12 +865,17 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         return said?.let { lockedOut(it) }
     }
 
-    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> {
+    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> {
         val arguments = ArrayList<String>()
         // A signature is printed in between where the user's settings ask for it.
         arguments += listOf("log", "-z", "--no-show-signature", "--max-count=$count", "--skip=$skip", LOG_FORMAT)
         if (search.isNotEmpty()) arguments += listOf("--regexp-ignore-case", "--fixed-strings", "--grep=$search")
-        if (path != null) arguments += listOf("--follow", "--name-only", "--relative", "--", spec(root, path))
+        if (path != null) arguments += listOf("--follow", "--name-only", "--relative")
+        val from = if (branch == null) "HEAD" else full(branch)
+        // Nor one whose change was brought over, which is another commit there.
+        arguments += if (onlyNew) listOf("--cherry-pick", "--right-only", "HEAD...$from") else listOf(from)
+        arguments += "--"
+        if (path != null) arguments += spec(root, path)
         val found = logged(root, git(root, *arguments.toTypedArray()).orEmpty())
         val byId = search.length >= SHORTEST_ID && search.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } && skip == 0 && path == null
         if (!byId) return found
@@ -937,6 +1007,10 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         private val LOCKED_OUT = listOf("Authentication failed", "Permission denied", "could not read Username", "could not read Password", "Host key verification failed")
 
         private const val GONE = "The stash is not there any more"
+
+        private const val MERGE_HEAD = "MERGE_HEAD"
+        private const val CHERRY_PICK_HEAD = "CHERRY_PICK_HEAD"
+        private const val REVERT_HEAD = "REVERT_HEAD"
 
         private const val HEADS = "refs/heads/"
         private const val REMOTES = "refs/remotes/"

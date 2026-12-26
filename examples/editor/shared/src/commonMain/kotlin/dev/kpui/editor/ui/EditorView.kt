@@ -1103,7 +1103,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 },
             ) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px); if (all.isNotEmpty()) textColor(colors.warning) }
             if (all.isEmpty()) {
-                if (done != null) act("commitMerge", if (code.inRebase) "Continue rebase…" else "Commit merge…", if (code.inRebase) "Show what the commit has now" else "Show what the merge commits") { done() }
+                if (done != null) act("commitMerge", if (code.inRebase) "Continue rebase…" else "Commit…", if (code.inRebase) "Show what the commit has now" else "Show what goes into the commit") { done() }
                 return@div
             }
             if (all.any { code.beforeConflict(it) != null }) act("beforeConflict", "Before", if (code.showsBefore) "Hide what stood here before" else "Show what stood here before both changed it", on = code.showsBefore) { code.showsBefore = !code.showsBefore }

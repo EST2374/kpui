@@ -7,6 +7,7 @@ import dev.kpui.editor.model.CommitFate
 import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
@@ -99,8 +100,37 @@ class GitCommandsTest {
             GitCommit("c1d2e3f4a5", listOf("d1"), "Jon", "3 days ago", listOf("main", "v1.2"), "Name the items of the cart"),
         ) + (1..220).map { GitCommit("d$it", listOf("d${it + 1}"), "Jon", "$it weeks ago", subject = "Step $it") }
 
-        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
-            story.filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
+        // Only the coupons' branch has commits of its own, until one of them is brought over.
+        var coupons = listOf(GitCommit("e1f2a3b4c5", listOf("e2f3a4b5c6"), "Mina", "6 days ago", subject = "Print the coupon"), GitCommit("e2f3a4b5c6", listOf("d1"), "Mina", "7 days ago", subject = "Add the coupon"))
+
+        override suspend fun has(root: String, commit: GitCommit): Boolean = !commit.id.startsWith("e")
+
+        // The first of them does not fit.
+        override suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? {
+            against?.let { return it }
+            asked += "${how.title} ${commit.id}"
+            if (commit == coupons.firstOrNull()) {
+                beforeMerge = disk.contents.getValue(cart)
+                disk.contents[cart] = "class Cart {\n<<<<<<< HEAD\n    val a = 1\n=======\n    val a = 2\n>>>>>>> e1f2a3b (Print the coupon)\n}\n"
+                disk.contents["$root/.git/MERGE_MSG"] = "Print the coupon\n"
+                status = status.copy(applying = how, changes = status.changes + (cart to GitChange.Conflicted))
+                return "error: could not apply e1f2a3b"
+            }
+            story = listOf(GitCommit("f${asked.size}", listOf(story.first().id), "Mina", "now", subject = if (how == GitApply.Revert) "Revert \"${commit.subject}\"" else commit.subject)) + story
+            coupons = coupons - commit
+            status = status.copy(commit = story.first().id)
+            return null
+        }
+
+        override suspend fun abortApply(root: String, how: GitApply): String? {
+            asked += "abort the ${how.title}"
+            disk.contents[cart] = beforeMerge
+            status = status.copy(applying = null, changes = status.changes + (cart to GitChange.Modified))
+            return null
+        }
+
+        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> =
+            (if (branch?.name == "origin/feat/coupons") if (onlyNew) coupons else coupons + story.drop(2) else if (onlyNew) emptyList() else story).filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
                 .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
 
         var own = 2
@@ -1149,6 +1179,89 @@ class GitCommandsTest {
     }
 
     @Test
+    fun takesACommitBackFromTheLog() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        log.select(log.commits[1])
+        window.renderFrame()
+        assertTrue(window.find { it.key == "cherryPick" }.isEmpty(), "it is here already")
+        window.click("revert")
+        until(window, "the new commit") { window.shows("Took back b1c2d3e4 in a new commit") && log.commits.first().subject == "Revert \"Take the discount off the total\"" }
+        assertEquals(listOf("revert b1c2d3e4f5"), git.asked)
+        // What Git has against it stays there to be read, until another commit is chosen.
+        git.against = "error: Your local changes would be overwritten"
+        window.click("revert")
+        until(window, "the refusal") { window.shows("error: Your local changes would be overwritten") }
+        assertNull(log.done)
+        log.select(log.commits.first())
+        window.renderFrame()
+        assertNull(log.refused)
+        // A merge can be taken back, but not made anew.
+        log.select(log.commits.first { it.parents.size == 2 })
+        window.renderFrame()
+        assertTrue(window.find { it.key == "editCommits" }.isEmpty() && window.find { it.key == "revert" }.isNotEmpty())
+    }
+
+    @Test
+    fun bringsCommitsOverFromAnotherBranch() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        until(window, "the branches") { ide.branches!!.branches.isNotEmpty() }
+        ide.branches!!.commands(ide.branches!!.branches.first { it.name == "origin/feat/coupons" })
+        window.renderFrame()
+        window.click("log")
+        val log = ide.log!!
+        until(window, "its commits") { log.commits.size > 2 && log.commits.first().subject == "Print the coupon" && log.branches.isNotEmpty() }
+        assertFalse(ide.branches!!.isOpen)
+        assertEquals("origin/feat/coupons", log.branch?.name)
+        window.click("onlyNew")
+        until(window, "what is only there") { log.commits.size == 2 }
+        window.clickText("Add the coupon")
+        until(window, "where it is") { log.isHere == false && log.files.isNotEmpty() }
+        assertTrue(window.find { it.key == "revert" || it.key == "editCommits" }.isEmpty())
+        window.click("cherryPick")
+        until(window, "the new commit") { window.shows("Brought e2f3a4b5 to feat/discount") && log.commits.size == 1 }
+
+        // The other one does not fit: it goes on where commits are made.
+        window.clickText("Print the coupon")
+        until(window, "where it is") { log.isHere == false }
+        window.click("cherryPick")
+        until(window, "the commit") { ide.commitOpen && ide.commits!!.message == "Print the coupon" }
+        until(window, "what to do") { window.shows("Commit cherry-pick") && window.shows("1 file is in conflict.") }
+        // Nothing else goes before it.
+        ide.branches!!.merge(GitBranch("main"))
+        until(window, "the refusal") { ide.branches!!.refused == "A cherry-pick waits to be committed already" }
+        log.apply(GitApply.CherryPick)
+        until(window, "the refusal here") { log.refused == "A cherry-pick waits to be committed already" }
+        window.click("abortMerge")
+        pass(window, 300)
+        assertTrue(window.shows("Give up the cherry-pick?"))
+        window.click("abortYes")
+        until(window, "the end") { window.shows("Gave up the cherry-pick") }
+        assertEquals("", ide.commits!!.message)
+        assertEquals("abort the cherry-pick", git.asked.last())
+
+        // The branch from the list in the log, and what happens to it.
+        ide.openLog()
+        window.renderFrame()
+        assertEquals("origin/feat/coupons", log.branch?.name, "it is as it was left")
+        window.click("logBranch")
+        pass(window, 300)
+        window.clickText("fix/cart-total")
+        until(window, "that branch") { log.branch?.name == "fix/cart-total" && log.commits.size == 200 }
+        log.choose(log.branch, new = true)
+        until(window, "nothing") { window.shows("All of them are in feat/discount") }
+        git.all = git.all.filter { it.name != "fix/cart-total" }
+        log.refresh()
+        until(window, "the current one again") { log.branch == null && log.commits.size == 200 }
+        // By its id a commit is found wherever it is.
+        ide.openLog(git.coupons.single())
+        assertNull(log.isHere)
+    }
+
+    @Test
     fun showsWhoWroteALine() {
         val (ide, window) = open(commit = false)
         ide.open(cart)
@@ -1707,6 +1820,15 @@ class GitCommandsTest {
             until(window, "the comparison") { window.shows("−1") }
             pass(window, 600)
             window.screenshot(File(out, "log-$name.png"))
+            ide.log!!.open(git.all.last(), ide.settings)
+            until(window, "the other branch") { ide.log!!.commits.first().subject == "Print the coupon" && ide.log!!.branches.isNotEmpty() }
+            ide.log!!.choose(git.all.last(), new = true)
+            until(window, "what is new there") { ide.log!!.commits.size == 2 }
+            ide.log!!.select(ide.log!!.commits[1])
+            until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            pass(window, 600)
+            window.screenshot(File(out, "log-branch-$name.png"))
+            ide.log!!.choose(null)
             window.click("closeBottom")
             window.window.dispatch(ToggleAuthors)
             until(window, "the authors") { ide.activeEditor!!.code.authors != null }

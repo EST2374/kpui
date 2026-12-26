@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitExchange
@@ -220,6 +221,23 @@ class RemoteProjectTest {
         assertNull(answer { far.rewrite(root, plan.onto, plan.steps) })
         assertEquals(listOf("b, said from the phone", last[1].subject), same("the new ones") { it.log(root, 2) }.map { it.subject })
         assertEquals("There are other commits now. Look at them again.", answer { far.rewrite(root, plan.onto, plan.steps) })
+        run("git reset -q --hard ${last[0].id}")
+        // What another branch has, a commit of it brought over, and one taken back.
+        val side = GitBranch("side")
+        val theirs = same("the other branch") { it.log(root, 9, branch = side, onlyNew = true) }
+        assertEquals(1, theirs.size)
+        assertEquals(theirs, same("all of it") { it.log(root, 9, branch = side) }.take(1))
+        assertEquals(false, same("whether it is here") { it.has(root, theirs[0]) })
+        val seen = answer { far.files(root) }!!
+        assertTrue(answer { far.apply(root, theirs[0], GitApply.CherryPick) }.orEmpty().contains("App.kt"))
+        assertEquals(GitApply.CherryPick, same("what waits") { it.files(root) }!!.applying)
+        assertTrue(answer { far.commit(root, listOf(app), seen, "no commit") }.orEmpty().startsWith("A cherry-pick was started"))
+        assertTrue(answer { far.stash(root, listOf(app), seen, "") }.orEmpty().startsWith("A cherry-pick was started"))
+        assertNull(answer { far.abortApply(root, GitApply.CherryPick) })
+        assertNull(answer { far.apply(root, last[0], GitApply.Revert) })
+        assertEquals("Revert \"${last[0].subject}\"", same("the new one") { it.log(root, 1) }.single().subject)
+        assertFailsWith<LspException> { answer { far.apply(root, last[0].copy(id = "--all"), GitApply.Revert) } }
+        assertEquals(emptyList(), same("no branch") { it.log(root, 9, branch = GitBranch("--all")) })
         run("git reset -q --hard ${last[0].id}")
         // A rebase the same way, commit by commit.
         assertEquals(3, same("replaced commits") { it.replacedBy(root, GitBranch("side")) })

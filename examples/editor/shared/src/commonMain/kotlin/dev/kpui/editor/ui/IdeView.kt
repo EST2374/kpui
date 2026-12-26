@@ -702,6 +702,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             it.onClose = { hideLog() }
             it.onRewrite = { commit -> editCommits(commit) }
+            it.save = { saved(editors.keys.toList()) }
+            it.onChanged = { otherFiles() }
+            it.onConflict = { openCommit() }
             log = it
         }
         if (onPhone) closeCommit()
@@ -739,6 +742,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.save = { saved(editors.keys.toList()) }
             it.onChanged = { otherFiles() }
             it.onConflict = { openCommit() }
+            it.onLog = { branch -> logTool()?.open(branch, settings) }
             branches = it
         }
         paletteOpen = false

@@ -52,6 +52,9 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     /** Called when a merge or a rebase stopped at files that both branches changed. */
     internal var onConflict: () -> Unit = {}
 
+    /** Called to show the commits of a branch. */
+    internal var onLog: (GitBranch) -> Unit = {}
+
     // The new name for [chosen] while it is typed, and what has to be answered before a command is done.
     private var newBranchName: String? by state(null)
     private var question: Question? by state(null)
@@ -152,11 +155,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         listAgain(if (now?.commit == before?.commit) "${branch.name} has nothing new" else "Merged ${branch.name} into ${now?.branch}")
     }
 
-    private fun waiting(status: GitStatus?): String? = when {
-        status?.merging == true -> "A merge waits to be committed already"
-        status?.rebasing != null -> "A rebase waits for its next commit already"
-        else -> null
-    }
+    private fun waiting(status: GitStatus?): String? = status?.waitsFor?.let { if (status.rebasing != null) "A rebase waits for its next commit already" else "A $it waits to be committed already" }
 
     /**
      * Puts the commits of the current branch on top of [branch]; asks first where some of them are
@@ -356,7 +355,11 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
             command("merge", "Merge into ${current ?: "the current commit"}") { merge(branch) }
             if (current != null) command("rebase", "Rebase $current onto ${branch.name}") { rebase(branch) }
         }
-        if (!branch.isRemote) command("rename", "Rename…", first = branch.isCurrent) { newBranchName = branch.name }
+        command("log", "Show its commits", first = branch.isCurrent) {
+            close()
+            onLog(branch)
+        }
+        if (!branch.isRemote) command("rename", "Rename…") { newBranchName = branch.name }
         if (!branch.isRemote && !branch.isCurrent) command("delete", "Delete") { delete(branch) }
         // The list has no line for a branch of a remote that one here follows. A new branch that was
         // started at "origin/main" follows that one too, but it is not its own.
@@ -381,7 +384,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                 pr(if (phone) 0.px else 4.px)
                 onKeyDown { event -> if (event.key == Keys.Right) more() else event.propagate() }
                 button("⋯", ButtonVariant.Ghost) {
-                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rebase, rename, delete")
+                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rebase, commits, rename, delete")
                     if (phone) size(44.px) else { w(28.px); h(24.px) }
                     shrink0(); enabled(enabled); onClick { more() }
                     // The arrow keys go from branch to branch; the one to the right does the same as this.

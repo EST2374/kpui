@@ -55,8 +55,7 @@ class CommitRewriter internal constructor(private val git: Git, private val root
         isOpen = true
         work {
             val status = git.files(root)
-            if (status?.merging == true) return@work "A merge waits to be committed"
-            if (status?.rebasing != null) return@work "A rebase waits for its next commit"
+            status?.waitsFor?.let { return@work if (status.rebasing != null) "A rebase waits for its next commit" else "A $it waits to be committed" }
             val all = git.log(root, MOST).associateBy { it.id }
             own = git.unpushed(root)
             val line = ArrayList<GitCommit>()

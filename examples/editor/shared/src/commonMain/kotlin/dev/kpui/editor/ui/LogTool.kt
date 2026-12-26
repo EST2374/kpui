@@ -3,6 +3,8 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
+import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
@@ -40,6 +42,34 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     var file: String? by state(null)
         private set
 
+    /** The branches whose commits can show, the current one with them. */
+    var branches: List<GitBranch> by state(emptyList())
+        private set
+
+    /** The branch whose commits show, or `null` for the current one. */
+    var branch: GitBranch? by state(null)
+        private set
+
+    /** Whether of [branch] only the commits show that the current branch does not have. */
+    var onlyNew: Boolean by state(false)
+        private set
+
+    /** Whether the current branch has [selected], or `null` until that is known. */
+    var isHere: Boolean? by state(null)
+        private set
+
+    /** What the last command did, until the next one. */
+    var done: String? by state(null)
+        private set
+
+    /** Why the last command did not work, or `null`. */
+    var refused: String? by state(null)
+        private set
+
+    /** Whether Git is at work on a command from here. */
+    var busy: Boolean by state(false)
+        private set
+
     /** What is looked for in the messages. */
     var query: String by state("")
         private set
@@ -65,6 +95,15 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     /** Called to change the commits from the given one up to the last. */
     internal var onRewrite: (GitCommit) -> Unit = {}
 
+    /** Writes what is unsaved; says why it cannot, or `null`. */
+    internal var save: suspend () -> String? = { null }
+
+    /** Called when the branch has another commit, and with it maybe other files. */
+    internal var onChanged: () -> Unit = {}
+
+    /** Called when a commit stopped at lines that the branch has otherwise. */
+    internal var onConflict: () -> Unit = {}
+
     /** Called to close the log. */
     internal var onClose: () -> Unit = {}
 
@@ -76,6 +115,9 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     // The one to select as soon as it is read.
     private var wanted: GitCommit? = null
     private var asking: Job? = null
+    private var listing: Job? = null
+    private var placing: Job? = null
+    private var choosing: Boolean by state(false)
     private var looking: Job? = null
     private var comparing: Job? = null
     private val list = FocusHandle()
@@ -85,8 +127,11 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         fontSize = settings.fontSize
         tabSize = settings.tabSize
         wanted = null
+        done = null
+        readBranches()
         if (path != file || commits.isEmpty()) {
             file = path
+            branch = null
             query = ""
             select(null)
             read(0)
@@ -94,12 +139,58 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         list.focus()
     }
 
+    /** Shows the commits of [other]. */
+    fun open(other: GitBranch, settings: EditorSettings) {
+        fontSize = settings.fontSize
+        tabSize = settings.tabSize
+        wanted = null
+        done = null
+        file = null
+        query = ""
+        readBranches()
+        choose(other)
+        list.focus()
+    }
+
+    /** Shows the commits of [other], the current branch for `null`; with [new] only those that the current branch does not have. */
+    fun choose(other: GitBranch?, new: Boolean = false) {
+        branch = other?.takeIf { !it.isCurrent }
+        onlyNew = new && branch != null
+        wanted = null
+        select(null)
+        read(0)
+    }
+
+    private fun readBranches() {
+        listing?.cancel()
+        listing = launch {
+            try {
+                val all = git.branches(root)
+                // Those of the repository first, in Git's order: the last one that was committed to in front.
+                branches = all.filter { !it.isRemote } + all.filter { it.isRemote }
+                // One that is gone, or that the project is on by now.
+                val now = branch
+                if (now != null && all.none { it.isSame(now) && !it.isCurrent }) choose(null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                problem = failure.message ?: "Git could not be asked"
+            }
+        }
+    }
+
+    // How long ago it was committed to changes by itself.
+    private fun GitBranch.isSame(other: GitBranch): Boolean = name == other.name && isRemote == other.isRemote
+
     /** Finds [commit] and shows it, with what it changed in the file its [GitCommit.path] names. */
     fun reveal(commit: GitCommit, settings: EditorSettings) {
         fontSize = settings.fontSize
         tabSize = settings.tabSize
         file = null
+        branch = null
+        done = null
         query = commit.shortId
+        readBranches()
         select(null)
         wanted = commit
         read(0)
@@ -107,7 +198,11 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     }
 
     /** Reads the commits again, after one was made or the branch is another. */
-    internal fun refresh() = read(0, atLeast = commits.size)
+    internal fun refresh() {
+        readBranches()
+        read(0, atLeast = commits.size)
+        selected?.let { place(it) }
+    }
 
     /** Looks for [text] in the messages, once it is typed. */
     fun search(text: String) {
@@ -125,7 +220,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             try {
                 val count = maxOf(PAGE, atLeast)
                 // One more than shows says whether there are more.
-                val found = git.log(root, count + 1, skip, query.trim(), file)
+                val found = git.log(root, count + 1, skip, query.trim(), file, branch, onlyNew)
                 problem = null
                 commits = commits.take(skip) + found.take(count)
                 more = found.size > count
@@ -151,10 +246,15 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
         selected = commit
         files = emptyList()
+        isHere = null
+        refused = null
+        if (commit != null) done = null
         looking?.cancel()
+        placing?.cancel()
         // In a file's history its changes show for each commit; else they were another commit's.
         if (commit == null || file == null) show(null)
         if (commit == null) return
+        place(commit)
         looking = launch {
             try {
                 files = git.changes(root, commit)
@@ -165,6 +265,58 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 problem = failure.message ?: "Git could not be asked"
             }
         }
+    }
+
+    // Asks whether the current branch has [commit], where the list does not say so.
+    private fun place(commit: GitCommit) {
+        placing?.cancel()
+        val typed = query.trim()
+        // One that is found by its id may be from anywhere.
+        if (branch == null && (typed.isEmpty() || !commit.id.startsWith(typed, ignoreCase = true))) isHere = true
+        else placing = launch {
+            try {
+                isHere = git.has(root, commit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                problem = failure.message ?: "Git could not be asked"
+            }
+        }
+    }
+
+    /**
+     * Makes a commit on the current branch that does what [selected] did, or takes it back, as
+     * [how] says. Where it does not fit it goes on where commits are made.
+     */
+    fun apply(how: GitApply) {
+        val commit = selected
+        if (busy || commit == null) return
+        refused = null
+        done = null
+        busy = true
+        launch {
+            try {
+                // Git would say the same in more words, and what waits is not this one.
+                val waits = git.files(root)?.waitsFor
+                refused = if (waits != null) "A $waits waits to be committed already" else save() ?: made(commit, how)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused = failure.message ?: "Git could not be asked"
+            } finally {
+                busy = false
+            }
+            onChanged()
+        }
+    }
+
+    private suspend fun made(commit: GitCommit, how: GitApply): String? {
+        val against = git.apply(root, commit, how)
+        val now = git.files(root)
+        if (against != null && now?.applying == null) return against
+        if (against != null) onConflict()
+        else done = if (how == GitApply.Revert) "Took back ${commit.shortId} in a new commit" else "Brought ${commit.shortId} to ${now?.branch}"
+        return null
     }
 
     /** Shows what [selected] changed in [changed], over the editors; `null` shows the editors again. */
@@ -213,15 +365,16 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 col(); flex1(); minW(0.px); minH(0.px)
                 div {
                     row(); itemsCenter(); gap(8.px); px(8.px); pb(6.px); shrink0()
-                    textField(query, "Find in the messages, or a commit by its id", style = { id("logQuery"); w(300.px); h(26.px); textSize(12.px) }) { search(it) }
+                    textField(query, "Find in the messages, or a commit by its id", style = { id("logQuery"); flex1(); minW(120.px); maxW(300.px); h(26.px); textSize(12.px) }) { search(it) }
+                    if (of == null) branchChoice(this)
                     if (of != null) {
                         text("History of ${PathText.name(of)}") { maxLines(1); ellipsis(); minW(0.px) }
                         button("Show all", ButtonVariant.Ghost) { id("logAll"); h(24.px); shrink0(); onClick { file = null; select(null); read(0) } }
                     }
-                    if (said != null) text(said) { textColor(palette.danger); maxLines(1); ellipsis(); minW(0.px) }
                 }
+                if (said != null) text(said) { px(12.px); pb(6.px); shrink0(); maxLines(1); ellipsis(); textColor(palette.danger) }
                 if (commits.isEmpty()) {
-                    text(if (reading) "Asking Git…" else if (query.isBlank()) "No commits yet" else "No commit says that") { px(12.px); py(6.px); textColor(palette.textMuted) }
+                    text(nothing()) { px(12.px); py(6.px); textColor(palette.textMuted) }
                 } else {
                     commitList(this)
                 }
@@ -248,18 +401,45 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 button("×", ButtonVariant.Ghost) { id("closeLog"); label(if (commit != null) "Back to the commits" else "Close"); size(44.px); textSize(20.px); shrink0(); onClick { back() } }
             }
             if (said != null) text(said) { px(12.px); pb(6.px); textSize(12.px); textColor(palette.danger) }
+            val told = done
+            if (told != null) text(told) { px(12.px); pb(6.px); textSize(12.px); textColor(palette.textMuted) }
             if (commit != null) return@div details(this, phone = true)
+            if (of == null && branches.size > 1) div {
+                row(); itemsCenter(); gap(8.px); px(12.px); pb(6.px); shrink0()
+                branchChoice(this, phone = true)
+            }
             if (of != null) div {
                 row(); itemsCenter(); gap(8.px); pl(12.px); pr(6.px); shrink0(); textSize(12.px)
                 text("History of ${PathText.name(of)}") { maxLines(1); ellipsis(); flex1(); minW(0.px) }
                 button("Show all", ButtonVariant.Ghost) { id("logAll"); h(40.px); shrink0(); onClick { file = null; read(0) } }
             }
             if (commits.isEmpty()) {
-                text(if (reading) "Asking Git…" else if (query.isBlank()) "No commits yet" else "No commit says that") { px(12.px); py(6.px); textColor(palette.textMuted) }
+                text(nothing()) { px(12.px); py(6.px); textColor(palette.textMuted) }
             } else {
                 commitList(this, phone = true)
             }
         }
+    }
+
+    private fun nothing(): String =
+        if (reading) "Asking Git…" else if (query.isNotBlank()) "No commit says that" else if (onlyNew) "All of them are in ${here()}" else "No commits yet"
+
+    // What the project is on.
+    private fun here(): String = branches.firstOrNull { it.isCurrent }?.name ?: "the current commit"
+
+    // Whose commits show, and whether all of them.
+    private fun branchChoice(box: Div, phone: Boolean = false) {
+        val all = branches
+        if (all.size < 2) return
+        val now = branch
+        val shown = if (now == null) all.firstOrNull { it.isCurrent } else all.firstOrNull { it.isSame(now) } ?: now
+        // Not every branch of a large project becomes elements; the list of the branches finds the others.
+        val first = all.take(MOST_BRANCHES).let { if (shown == null || shown in it) it else it + shown }
+        box.select(
+            first, shown, choosing, { choosing = it }, label = { it.name }, placeholder = "The current commit", name = "Commits of",
+            style = { id("logBranch"); if (phone) { flex1(); minW(0.px) } else { w(180.px); h(26.px); shrink0(); textSize(12.px) } },
+        ) { choose(it) }
+        if (now != null) box.checkbox(onlyNew, "Not in ${here()}", style = { id("onlyNew"); shrink0(); maxW(240.px); if (phone) h(44.px) }) { choose(now, it) }
     }
 
     private fun commitList(box: Div, phone: Boolean = false) {
@@ -315,24 +495,37 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         box.div {
             id("commitDetails")
             col(); minH(0.px)
-            if (phone) flex1() else { w(340.px); shrink0() }
+            if (phone) flex1() else { w(400.px); shrink0() }
+            val told = done?.takeIf { !phone }
             if (commit == null) {
-                text("Select a commit to see what it changed") { px(12.px); py(6.px); textColor(palette.textMuted) }
+                text(told ?: "Select a commit to see what it changed") { px(12.px); py(6.px); textColor(palette.textMuted) }
                 return@div
             }
             div {
                 col(); gap(4.px); px(12.px); pb(6.px); shrink0(); maxH(if (phone) 260.px else 130.px); overflowYScroll()
                 selectableText(if (commit.body.isEmpty()) commit.subject else commit.subject + "\n\n" + commit.body.replace("\t", "    ")) { wFull() }
-                div {
-                    row(); itemsCenter(); gap(6.px); textColor(palette.textMuted)
-                    text("${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); minW(0.px) }
-                    // Not a merge, whose two sides Git would have to put together once more.
-                    if (commit.parents.size < 2) button("Edit…", ButtonVariant.Ghost) {
-                        id("editCommits"); h(if (phone) 40.px else 22.px); textSize(12.px); shrink0(); keepFocus()
-                        tooltip("Change the message, join, move or leave out the commits from this one to the last"); onClick { onRewrite(commit) }
-                    }
-                    button("Copy id", ButtonVariant.Ghost) { id("copyId"); h(if (phone) 40.px else 22.px); textSize(12.px); shrink0(); keepFocus(); onClick { it.window.clipboardText = commit.id } }
+            }
+            div {
+                row(); itemsCenter(); gap(2.px); pl(12.px); pr(6.px); pb(6.px); shrink0()
+                text("${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); flex1(); minW(0.px); textColor(palette.textMuted) }
+                fun command(key: String, name: String, says: String?, press: (ClickEvent) -> Unit) = button(name, ButtonVariant.Ghost) {
+                    id(key); h(if (phone) 40.px else 22.px); px(6.px); textSize(12.px); shrink0(); keepFocus(); enabled(!busy)
+                    if (says != null) tooltip(says)
+                    onClick { press(it) }
                 }
+                // Not a merge, whose two sides Git would have to put together once more.
+                if (isHere == true && commit.parents.size < 2) {
+                    command("editCommits", "Edit…", "Change the message, join, move or leave out the commits from this one to the last") { onRewrite(commit) }
+                }
+                if (isHere == true) command("revert", "Revert", "Take back what it changed, in a new commit") { apply(GitApply.Revert) }
+                if (isHere == false && commit.parents.size < 2) command("cherryPick", "Cherry-pick", "Make the same change on ${here()}, in a new commit") { apply(GitApply.CherryPick) }
+                command("copyId", "Copy id", null) { it.window.clipboardText = commit.id }
+            }
+            if (told != null) text(told) { px(12.px); pb(6.px); shrink0(); textColor(palette.textMuted) }
+            val against = refused
+            if (against != null) div {
+                id("logProblem"); px(12.px); pb(6.px); maxH(if (phone) 160.px else 90.px); shrink0(); overflowYScroll()
+                selectableText(against) { textColor(palette.danger); wFull() }
             }
             tree(
                 changed.map { TreeRow(it, "", 0) }, shown,
@@ -359,6 +552,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         const val PAGE = 200
         const val MOST_NAMES = 4
         const val TYPING_MILLIS = 250L
+        const val MOST_BRANCHES = 200
 
         // The key of the row under the commits, which is no commit's id.
         const val MORE = "more"
