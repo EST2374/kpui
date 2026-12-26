@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: screen readers in native Windows windows (roadmap M8): AccessKit's Windows
+  adapter answers UI Automation, which NVDA and Narrator read, through the same tree as AT-SPI
+  on Linux. `accesskit.dll` is loaded at run time; without it a program runs as before.
+- `kpui-native`: on Windows fonts are found with DirectWrite, as Skia finds them for the JVM
+  there, instead of fontconfig: Windows programs no longer link or ship fontconfig, start sooner
+  and build no font cache on their first start. Linux keeps fontconfig. A variable font's bold
+  (Cascadia Mono's, which `monospace` is there) is drawn and shaped as that instance, and a
+  fallback font gets the bold or oblique the system makes of it.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

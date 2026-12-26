@@ -130,8 +130,8 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
    machines without Vulkan draw with (with `--rerun` for the tests, which Gradle otherwise
    takes as done). On macOS `KPUI_RENDERER=gpu` still says it cannot draw there and falls
    back to Skia.
-7. **Not expected to work yet:** the native editor (M6 part 6), and on macOS `examples:native`
-   (`kpui-native` has no macOS target yet). On Windows `examples:native` works: see
+7. **Not expected to work yet:** on macOS `examples:native` and the native editor
+   (`kpui-native` has no macOS target yet). On Windows both work: see
    [below](#kotlinnative-on-windows).
 
 Whatever goes wrong becomes an issue with the OS, its version, the screen's scale and a
@@ -148,7 +148,7 @@ winget install --id MSYS2.MSYS2 -e
 ```
 
 ```powershell
-C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-fontconfig mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
+C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
 ```
 
 They are the `mingw64` environment's, which link against msvcrt as Kotlin/Native's own MinGW
@@ -165,8 +165,44 @@ otherwise):
 ```
 
 The tests and the run task put `C:\msys64\mingw64\bin` and wgpu-native's directory on `PATH`;
-a program started by hand needs them there too. The first start takes about a minute while
-fontconfig builds its cache of `C:\Windows\Fonts`; later ones about a second. The gallery test
+a program started by hand needs them there too. To hand the gallery to a machine without MSYS2, pack it:
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:windowsZip
+```
+
+`examples\native\build\dist\kpui-gallery-windows-x86_64.zip` holds `kpui-gallery.exe`,
+`wgpu_native.dll` and the MSYS2 DLLs the program imports (read from its PE headers, and theirs
+in turn), with their licences in `licenses\`: MSYS2's package database says which package each
+DLL is from and which of its files are licence texts, and `licenses\README.txt` lists them with
+where each package's sources are. The `native-windows` job of [the workflow](../.github/workflows/windows-macos.yml)
+builds it, runs the tests of `kpui-native`, and starts the unpacked gallery with `--bench` and
+only Windows' own directories on `PATH`. Fonts are found with DirectWrite, as Skia finds them
+for the JVM on the same machine, so nothing reads `C:\Windows\Fonts` at the start: the gallery
+shows its first frame in under a second. The gallery test
 holds the native pictures to the JVM's screenshots of the same machine, which on Windows have
 DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean of 0.6 per
-channel and checks no single pixel. No screen reader yet (AccessKit's Windows adapter is open).
+channel and checks no single pixel. Screen readers reach the native windows through AccessKit's
+Windows adapter (UI Automation): `accesskit.dll` goes into the zip and on the tests' `PATH`; see
+[ACCESSIBILITY.md](ACCESSIBILITY.md).
+
+The native editor is built the same way, and packed as the gallery is, into
+`examples\editor\native\build\dist\kpui-editor-windows-x86_64.zip`:
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:editor:shared:mingwX64Test :examples:editor:native:windowsZip
+```
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:editor:native:runReleaseExecutableMingwX64 "-PrunArgs=C:\path\to\project"
+```
+
+Its Windows parts are in `examples/editor/shared/src/mingwMain`: files through Win32 (a deleted
+file goes to the recycle bin; a folder is watched with `ReadDirectoryChangesW`), language
+servers and Git as programs over pipes, and the terminal's PowerShell (`pwsh` where it is
+installed) at a pseudo-console, which Windows 10 has since 1809; without one the terminal
+says it has no shell. Programs start through `winproc.def`, which hands each child only its
+own handles. `mingwTest` checks them against the real system: junctions, read-only files,
+names that differ only in case, Git for Windows' own `sh` for the shared Git tests, a console of
+the size asked for that is typed at, resized and hung up on. The `native-windows` job runs them
+and packs the editor too.

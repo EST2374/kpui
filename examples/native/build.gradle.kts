@@ -68,7 +68,7 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
-tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
 tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
     dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
 }
@@ -81,9 +81,12 @@ tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
     )
 }
 
-// On Windows the same through PATH: MSYS2's libraries and wgpu-native's.
+// On Windows the same through PATH: MSYS2's libraries, wgpu-native's and AccessKit's.
 tasks.matching { it.name.startsWith("run") && it.name.endsWith("ExecutableMingwX64") }.configureEach {
-    val path = listOf(mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, System.getenv("PATH").orEmpty())
+    val path = listOf(
+        mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, accessKitDirectory.resolve("lib").path,
+        System.getenv("PATH").orEmpty(),
+    )
     (this as AbstractExecTask<*>).environment("PATH", path.joinToString(File.pathSeparator))
 }
 
@@ -135,3 +138,9 @@ tasks.register<Tar>("linuxTarball") {
     archiveFileName.set("kpui-gallery-linux-x86_64.tar.gz")
     destinationDirectory.set(layout.buildDirectory.dir("dist"))
 }
+
+
+// The gallery to run on another Windows machine, without MSYS2 (roadmap M6 part 6):
+// :examples:native:windowsZip (gradle/windows-zip.gradle.kts).
+extra["windowsProgram"] = "kpui-gallery"
+apply(from = rootProject.file("gradle/windows-zip.gradle.kts"))

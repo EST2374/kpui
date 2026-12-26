@@ -62,7 +62,7 @@ class SdlWindow internal constructor(
     /** The platform-independent window; it receives this window's input. */
     val window: Window
 
-    private val sdl: CPointer<cnames.structs.SDL_Window>
+    internal val sdl: CPointer<cnames.structs.SDL_Window>
 
     /** The window's place in the desktop, for one that is a layer of it; null for an ordinary window. */
     private val layer: LayerSurface?
