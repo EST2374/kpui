@@ -299,7 +299,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         listing = launch {
             try {
                 stashes = git.stashes(root)
-                if (openStash !in stashes) open(null)
+                // The same one says another age after a while.
+                val still = stashes.firstOrNull { it.id == openStash?.id }
+                if (still == null) open(null) else openStash = still
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

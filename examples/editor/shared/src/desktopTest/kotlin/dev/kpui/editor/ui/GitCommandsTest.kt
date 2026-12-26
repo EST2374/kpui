@@ -1298,6 +1298,14 @@ class GitCommandsTest {
         until(window, "what changed") { window.shows("+4") && window.shows("put away") }
         assertEquals(cart, tool.shownStashed?.path)
         assertFalse(window.shows("Rollback…"))
+
+        // It stays open when it is older, as Git says it with every look at the project.
+        git.away = git.away.map { it.copy(age = "3 minutes ago") }
+        ide.followGit()
+        until(window, "the other age") { tool.stashes.single().age == "3 minutes ago" }
+        assertEquals(tool.stashes.single(), tool.openStash)
+        assertEquals(cart to 2, tool.shownStashed?.path to tool.stashedFiles.size)
+        assertTrue(window.shows("+4"))
         tool.show(gone)
         assertEquals(null, tool.shownStashed)
         window.clickText("todo.md")
