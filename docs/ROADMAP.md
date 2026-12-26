@@ -1117,7 +1117,13 @@ host.
   screenshots exactly as closely as with fontconfig (means 0.448, 0.448, 0.458: the same files),
   and its first frame comes after 0.87 s with 167 MB instead of 0.97 s with 196 MB, with no
   cache to build on the first start. AccessKit's Windows adapter tells screen readers about the
-  windows (M8, part 2e). Open on Windows: IME with a real input method (M7).
+  windows (M8, part 2e). After the review on 2026-12-26: DirectWrite lists each named instance
+  of a variable font (Windows' Cascadia Mono, which `monospace` maps to, Segoe UI Variable) as
+  a font of its own in one file, so its values on the axes are read from `IDWriteFontFace5`
+  and set on FreeType's face and HarfBuzz's font; bold code text was drawn regular before
+  (`WindowsFontsTest`). A fallback font gets the bold or oblique the system makes of it, as a
+  family's face does. The zip carries the licences of all it ships in `licenses/`, MSYS2's
+  read from its package database. Open on Windows: IME with a real input method (M7).
 
 ### M7 · IME
 

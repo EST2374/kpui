@@ -26,6 +26,13 @@ typedef struct kpui_dw_font {
     int italic;
     /* DWRITE_FONT_SIMULATIONS: a bold (1) or an oblique (2) DirectWrite makes from another face. */
     int simulations;
+    /* A variable font's instance: DirectWrite lists each named instance as a font of its own, all
+       in one file with the same index, so FreeType and HarfBuzz need its values on the axes.
+       Tags are FreeType's and HarfBuzz's (the first letter in the highest byte); none for a
+       static font. */
+    int axes;
+    uint32_t axisTags[16];
+    float axisValues[16];
 } kpui_dw_font;
 
 /* The method at [slot] of a COM object's table, as a function of [type]. */
@@ -48,6 +55,7 @@ static const GUID kpui_IID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 
 static const GUID kpui_IID_IDWriteFactory = {0xb859ee5a, 0xd838, 0x4b5b, {0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48}};
 static const GUID kpui_IID_IDWriteFactory2 = {0x0439fc60, 0xca44, 0x4994, {0x8d, 0xee, 0x3a, 0x9a, 0xf7, 0xb7, 0x32, 0xec}};
 static const GUID kpui_IID_IDWriteLocalFontFileLoader = {0xb2d9f3ec, 0xc9fe, 0x4a11, {0xa2, 0xec, 0xd8, 0x62, 0x08, 0xf7, 0xc0, 0xa2}};
+static const GUID kpui_IID_IDWriteFontFace5 = {0x98eff3a5, 0xb667, 0x479a, {0xb1, 0x45, 0xe2, 0xfa, 0x5b, 0x9f, 0xdc, 0x29}};
 static const GUID kpui_IID_IDWriteTextAnalysisSource = {0x688e1a58, 0x5094, 0x47c8, {0xad, 0xc8, 0xfb, 0xce, 0xa6, 0x0a, 0xe9, 0x2b}};
 
 static void *kpui_dw_collection = NULL;      /* IDWriteFontCollection */
@@ -82,6 +90,36 @@ static int kpui_dw_init(void) {
     KPUI_DW_RELEASE(factory);
     if (!GetUserDefaultLocaleName(kpui_dw_locale, LOCALE_NAME_MAX_LENGTH)) lstrcpyW(kpui_dw_locale, L"en-US");
     return kpui_dw_collection != NULL;
+}
+
+/* DWRITE_FONT_AXIS_VALUE */
+typedef struct kpui_dw_axis_value {
+    uint32_t tag;
+    float value;
+} kpui_dw_axis_value;
+
+/* The axis values of face (an IDWriteFontFace) where it is an instance of a variable font
+   (Windows 10 1709 on): IDWriteFontFace5::HasVariations (55), GetFontAxisValueCount (53),
+   GetFontAxisValues (54). */
+static void kpui_dw_axes(void *face, kpui_dw_font *out) {
+    void *face5 = NULL;
+    kpui_dw_axis_value values[16];
+    out->axes = 0;
+    if (FAILED(KPUI_DW_QUERY(face, &kpui_IID_IDWriteFontFace5, &face5))) return;
+    if (KPUI_DW_METHOD(face5, 55, BOOL (STDMETHODCALLTYPE *)(void *))(face5)) {
+        UINT32 count = KPUI_DW_METHOD(face5, 53, UINT32 (STDMETHODCALLTYPE *)(void *))(face5);
+        if (count > 16) count = 16;
+        if (SUCCEEDED(KPUI_DW_METHOD(face5, 54, HRESULT (STDMETHODCALLTYPE *)(void *, kpui_dw_axis_value *, UINT32))(face5, values, count))) {
+            for (UINT32 i = 0; i < count; i++) {
+                /* DirectWrite's tags have the first letter in the lowest byte. */
+                uint32_t t = values[i].tag;
+                out->axisTags[i] = (t >> 24) | ((t >> 8) & 0xff00) | ((t << 8) & 0xff0000) | (t << 24);
+                out->axisValues[i] = values[i].value;
+            }
+            out->axes = (int) count;
+        }
+    }
+    KPUI_DW_RELEASE(face5);
 }
 
 /* Fills out with the file of font (an IDWriteFont) and what the font is. Returns 0 for a font that is no local file. */
@@ -122,6 +160,7 @@ static int kpui_dw_describe(void *font, kpui_dw_font *out) {
     out->weight = KPUI_DW_METHOD(font, 4, int (STDMETHODCALLTYPE *)(void *))(font);
     out->italic = KPUI_DW_METHOD(font, 6, int (STDMETHODCALLTYPE *)(void *))(font) != KPUI_DW_STYLE_NORMAL;
     out->simulations = KPUI_DW_METHOD(font, 10, int (STDMETHODCALLTYPE *)(void *))(font);
+    kpui_dw_axes(face, out);
     ok = 1;
 done:
     if (local) KPUI_DW_RELEASE(local);

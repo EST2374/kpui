@@ -22,7 +22,10 @@ fontconfig) and `mingwMain` (the `HWND` surface and AccessKit's adapter on it, D
   (`fontconfig.def`, `SystemFonts.linux.kt`) and DirectWrite on Windows (`dwrite.def`,
   `SystemFonts.mingw.kt`); `FreeTypeFonts` opens the files they name. DirectWrite is COM: its C
   glue calls methods by their slots in the interfaces' tables, since Kotlin/Native's MinGW
-  `dwrite.h` does not compile as C. Windows programs link no fontconfig.
+  `dwrite.h` does not compile as C. Windows programs link no fontconfig. DirectWrite names an
+  instance of a variable font by its axis values, not by the face index as fontconfig does:
+  `FoundFont.variations` carries them, and `FreeTypeFonts` sets them on both FreeType and
+  HarfBuzz (and keys the face by them).
 - `kpui-native` links the system's FreeType, HarfBuzz, fontconfig (Linux), ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
   from the headers on the build machine, so code must not depend on a field's signedness that

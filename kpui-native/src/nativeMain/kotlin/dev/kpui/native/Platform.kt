@@ -45,6 +45,12 @@ internal class FoundFont(
     val embolden: Boolean = false,
     /** An oblique the system makes from this upright face. */
     val slant: Boolean = false,
+    /**
+     * The values on the axes of a variable font, by OpenType tag, for an instance the system
+     * names by them rather than by [index] (DirectWrite); empty for a static font, or where the
+     * index says the instance (fontconfig).
+     */
+    val variations: Map<Int, Float> = emptyMap(),
 )
 
 /**

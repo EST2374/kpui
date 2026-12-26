@@ -173,7 +173,9 @@ a program started by hand needs them there too. To hand the gallery to a machine
 
 `examples\native\build\dist\kpui-gallery-windows-x86_64.zip` holds `kpui-gallery.exe`,
 `wgpu_native.dll` and the MSYS2 DLLs the program imports (read from its PE headers, and theirs
-in turn). The `native-windows` job of [the workflow](../.github/workflows/windows-macos.yml)
+in turn), with their licences in `licenses\`: MSYS2's package database says which package each
+DLL is from and which of its files are licence texts, and `licenses\README.txt` lists them with
+where each package's sources are. The `native-windows` job of [the workflow](../.github/workflows/windows-macos.yml)
 builds it, runs the tests of `kpui-native`, and starts the unpacked gallery with `--bench` and
 only Windows' own directories on `PATH`. Fonts are found with DirectWrite, as Skia finds them
 for the JVM on the same machine, so nothing reads `C:\Windows\Fonts` at the start: the gallery

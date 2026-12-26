@@ -4,6 +4,7 @@ import dev.kpui.native.dwrite.kpui_dw_fallback
 import dev.kpui.native.dwrite.kpui_dw_font
 import dev.kpui.native.dwrite.kpui_dw_match
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
@@ -39,5 +40,6 @@ private fun found(font: kpui_dw_font): FoundFont {
         italic = font.italic != 0 && !oblique,
         embolden = simulations and SIMULATED_BOLD != 0,
         slant = oblique,
+        variations = (0 until font.axes).associate { font.axisTags[it].toInt() to font.axisValues[it] },
     )
 }

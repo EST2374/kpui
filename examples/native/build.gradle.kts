@@ -151,6 +151,8 @@ tasks.register<Tar>("linuxTarball") {
 abstract class CollectWindowsDlls : DefaultTask() {
     @get:InputFile abstract val program: RegularFileProperty
     @get:Internal abstract val searchDirectory: DirectoryProperty
+    /** MSYS2's package database (var/lib/pacman/local): which package each DLL is from, and its licence. */
+    @get:Internal abstract val packageDatabase: DirectoryProperty
     @get:OutputDirectory abstract val destination: DirectoryProperty
 
     @TaskAction
@@ -173,6 +175,53 @@ abstract class CollectWindowsDlls : DefaultTask() {
         check(out.list().orEmpty().any { it.startsWith("SDL3", ignoreCase = true) }) {
             "No SDL3 DLL found in ${searchDirectory.get().asFile} for ${program.get().asFile.name}"
         }
+        collectLicenses(out)
+    }
+
+    /**
+     * Puts the licence texts of the MSYS2 packages the DLLs come from into licenses/<package>/,
+     * and a list of what is from where into licenses/README.txt. A package's files say which are
+     * its licences (share/licenses/, or ICU's LICENSE in share/icu/). The build fails for a DLL of
+     * no package or a package without a licence text.
+     */
+    private fun collectLicenses(out: File) {
+        val root = searchDirectory.get().asFile.parentFile.parentFile
+        val bin = searchDirectory.get().asFile.relativeTo(root).invariantSeparatorsPath
+        val dlls = out.list().orEmpty().filter { it.endsWith(".dll", ignoreCase = true) }.map { it.lowercase() }.toSet()
+        val licenses = out.resolve("licenses")
+        val lines = ArrayList<String>()
+        for (dir in packageDatabase.get().asFile.listFiles().orEmpty().sortedBy { it.name }) {
+            val files = dir.resolve("files").takeIf { it.isFile }?.readLines() ?: continue
+            val shipped = files.filter { it.startsWith("$bin/") && it.substringAfterLast('/').lowercase() in dlls }
+            if (shipped.isEmpty()) continue
+            val desc = dir.resolve("desc").readLines()
+            fun field(name: String) = desc.dropWhile { it != "%$name%" }.drop(1).takeWhile { it.isNotEmpty() }.joinToString(" ")
+            val name = field("NAME")
+            val texts = files.filter {
+                !it.endsWith("/") && (it.contains("/share/licenses/") ||
+                    it.substringAfterLast('/').let { f -> f.startsWith("LICENSE") || f.startsWith("COPYING") } && it.contains("/share/"))
+            }
+            check(texts.isNotEmpty()) { "MSYS2's $name has no licence text among its files" }
+            for (text in texts) {
+                val source = root.resolve(text)
+                if (source.isFile) source.copyTo(licenses.resolve("$name/${source.name}"), overwrite = true)
+            }
+            // MSYS2 keeps each package's sources, as the LGPL's libraries ask, under its base's page.
+            lines += "${shipped.joinToString(", ") { it.substringAfterLast('/') }}: $name ${field("VERSION")}, " +
+                "licence ${field("LICENSE").replace("spdx:", "")}, texts in $name/, " +
+                "sources at https://packages.msys2.org/base/${field("BASE")}"
+        }
+        val missing = dlls.filter { dll -> lines.none { it.lowercase().contains(dll) } }
+        check(missing.isEmpty()) { "No MSYS2 package found for $missing in ${packageDatabase.get().asFile}" }
+        licenses.mkdirs()
+        licenses.resolve("README.txt").writeText(
+            "The DLLs beside kpui-gallery.exe, and the packages they are from, unchanged:\n\n" +
+                "kpui-gallery.exe: kpui, licence in LICENSE (https://github.com/EST2374/kpui)\n" +
+                "wgpu_native.dll: wgpu-native (https://github.com/gfx-rs/wgpu-native), licence Apache-2.0 OR MIT, texts in wgpu-native/\n" +
+                "accesskit.dll: AccessKit (https://github.com/AccessKit/accesskit-c), licence MIT OR Apache-2.0, texts in accesskit/\n" +
+                "MSYS2's packages (https://packages.msys2.org):\n" +
+                lines.joinToString("") { "$it\n" },
+        )
     }
 
     /** The names of the DLLs a PE file (a program or a DLL) imports, delay-loaded ones too. */
@@ -230,6 +279,7 @@ if (windowsTarget) {
         dependsOn("linkReleaseExecutableMingwX64")
         program.set(layout.buildDirectory.file("bin/mingwX64/releaseExecutable/kpui-gallery.exe"))
         searchDirectory.set(mingwPrefix.resolve("bin"))
+        packageDatabase.set(mingwPrefix.resolve("../var/lib/pacman/local"))
         destination.set(layout.buildDirectory.dir("dist/dlls"))
         // MSYS2's bin is too large to hash as an input, and pacman can change it under the build:
         // copying a few DLLs again is cheaper than packing stale ones.
@@ -244,6 +294,13 @@ if (windowsTarget) {
         from(collectWindowsDlls)
         from(wgpuNativeDirectory.resolve("lib")) { include("wgpu_native.dll") }
         from(accessKitDirectory.resolve("lib")) { include("accesskit.dll") }
+        // The licences of what the zip ships; MSYS2's come with the DLLs (collectWindowsDlls).
+        from(rootProject.file("LICENSE"))
+        from(rootProject.file("kpui-wgpu/src/main/resources/META-INF/licenses/wgpu-native")) {
+            include("LICENSE.*")
+            into("licenses/wgpu-native")
+        }
+        from(accessKitDirectory.resolve("licenses")) { into("licenses/accesskit") }
         into("kpui-gallery")
         archiveFileName.set("kpui-gallery-windows-x86_64.zip")
         destinationDirectory.set(layout.buildDirectory.dir("dist"))

@@ -6,6 +6,7 @@ import dev.kpui.FontSystem
 import dev.kpui.FontWeight
 import dev.kpui.native.c.*
 import kotlinx.cinterop.*
+import kotlin.math.roundToLong
 
 /**
  * The fonts of the system, found as Skia finds them there (fontconfig on Linux, DirectWrite on
@@ -84,11 +85,14 @@ object FreeTypeFonts : FontSystem {
         // As Skia does: a family without a bold or an italic gets one made from what it has.
         val embolden = found.embolden || (weight >= 600 && weight - found.weight >= 200)
         val slant = found.slant || (italic && !found.italic)
-        return openFile(found.path, found.index, found.weight, found.italic, embolden, slant)
+        return openFile(found, found.italic, embolden, slant)
     }
 
-    private fun openFile(path: String, index: Int, weight: Int, italic: Boolean, embolden: Boolean, slant: Boolean): FontId? {
-        val key = "$path#$index#$embolden#$slant"
+    private fun openFile(found: FoundFont, italic: Boolean, embolden: Boolean, slant: Boolean): FontId? {
+        val path = found.path
+        val index = found.index
+        val variations = found.variations
+        val key = "$path#$index#$embolden#$slant#${variations.entries.joinToString(",") { "${it.key}=${it.value}" }}"
         byFile[key]?.let { return it }
         val face = memScoped {
             val out = alloc<FT_FaceVar>()
@@ -100,6 +104,8 @@ object FreeTypeFonts : FontSystem {
         hb_blob_destroy(blob)
         val hbFont = hb_font_create(hbFace)!!
         hb_face_destroy(hbFace)
+        if (variations.isNotEmpty()) setVariations(face, hbFont, variations)
+        val weight = found.weight
         val color = FT_HAS_COLOR(face)
         faces.add(Face(path, index, face, hbFont, weight, italic, embolden, slant, color))
         val id = FontId(faces.size - 1)
@@ -136,8 +142,14 @@ object FreeTypeFonts : FontSystem {
      * manager looks for one. An emoji is asked for in colour.
      */
     private fun findFallback(wanted: Face, codePoint: Int): FontId? {
-        for (found in findFallbackFonts(codePoint, wanted.weight, wanted.italic, isEmoji(codePoint))) {
-            val id = openFile(found.path, found.index, found.weight, wanted.italic, wanted.embolden, wanted.slant) ?: continue
+        // What the face stands for, with what is made up of it: a bold or an italic its family lacks.
+        val weight = if (wanted.embolden) maxOf(wanted.weight, 700) else wanted.weight
+        val italic = wanted.italic || wanted.slant
+        for (found in findFallbackFonts(codePoint, weight, italic, isEmoji(codePoint))) {
+            // As in match: what the system makes from the fallback's face, and what that face lacks.
+            val embolden = found.embolden || (weight >= 600 && weight - found.weight >= 200)
+            val slant = found.slant || (italic && !found.italic)
+            val id = openFile(found, found.italic, embolden, slant) ?: continue
             if (FT_Get_Char_Index(faces[id.value].face, codePoint.convert()) != 0u) return id
         }
         return null
@@ -176,5 +188,31 @@ object FreeTypeFonts : FontSystem {
     private fun key(font: FontId, number: Int): Long = (font.value.toLong() shl 32) or (number.toLong() and 0xFFFFFFFFL)
 
     @Suppress("FunctionName")
+    /**
+     * Puts a variable font's face on the instance [variations] name, in FreeType for the glyphs
+     * and in HarfBuzz for the advances. Axes it does not name keep their defaults.
+     */
+    private fun setVariations(face: FT_Face, hbFont: CPointer<cnames.structs.hb_font_t>, variations: Map<Int, Float>) = memScoped {
+        if (face.pointed.face_flags.toLong() and FT_FACE_FLAG_MULTIPLE_MASTERS.toLong() == 0L) return@memScoped
+        val mm = alloc<CPointerVar<FT_MM_Var>>()
+        if (FT_Get_MM_Var(face, mm.ptr) != 0) return@memScoped
+        val master = mm.value!!.pointed
+        val count = master.num_axis.toInt()
+        val coords = allocArray<FT_FixedVar>(count)
+        for (i in 0 until count) {
+            val axis = master.axis!![i]
+            val value = variations[axis.tag.toInt()]
+            coords[i] = if (value != null) (value * 65536f).roundToLong().convert() else axis.def
+        }
+        FT_Set_Var_Design_Coordinates(face, count.convert(), coords)
+        FT_Done_MM_Var(library, mm.value)
+        val hb = allocArray<hb_variation_t>(variations.size)
+        variations.entries.forEachIndexed { i, (tag, value) ->
+            hb[i].tag = tag.toUInt()
+            hb[i].value = value
+        }
+        hb_font_set_variations(hbFont, hb, variations.size.convert())
+    }
+
     private fun FT_HAS_COLOR(face: FT_Face): Boolean = (face.pointed.face_flags.toLong() and FT_FACE_FLAG_COLOR.toLong()) != 0L
 }

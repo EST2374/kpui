@@ -2,7 +2,7 @@
 # line breaks, libpng reads and writes PNG. Fonts are found by fontconfig on Linux
 # (fontconfig.def) and by DirectWrite on Windows (dwrite.def).
 headers = ft2build.h freetype/freetype.h freetype/ftoutln.h freetype/ftstroke.h freetype/ftbitmap.h \
-    freetype/ftsynth.h freetype/tttables.h freetype/ftmodapi.h freetype/ftlcdfil.h \
+    freetype/ftsynth.h freetype/tttables.h freetype/ftmodapi.h freetype/ftlcdfil.h freetype/ftmm.h \
     hb.h hb-ft.h hb-ot.h png.h
 headerFilter = ft2build.h freetype/** hb.h hb-*.h png.h pngconf.h pnglibconf.h
 # On Windows MSYS2's (kpui-native/build.gradle.kts names its lib directory).

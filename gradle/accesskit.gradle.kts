@@ -33,6 +33,10 @@ abstract class FetchAccessKit : DefaultTask() {
             "include/accesskit.h" to "include/accesskit.h",
             "lib/linux/x86_64/shared/libaccesskit.so" to "lib/libaccesskit.so",
             "lib/windows/x86_64/mingw/shared/accesskit.dll" to "lib/accesskit.dll",
+            // Its licences, which go along wherever a package ships the library.
+            "LICENSE-MIT" to "licenses/LICENSE-MIT",
+            "LICENSE-APACHE" to "licenses/LICENSE-APACHE",
+            "LICENSE.chromium" to "licenses/LICENSE.chromium",
         )
         ZipInputStream(bytes.inputStream()).use { zip ->
             while (true) {
