@@ -2088,11 +2088,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // A video is as long being saved as it plays, or nearly: how far it is, and the way out.
     private fun Div.savingPanel(editor: PhotoEditor) = div {
         flex1(); col(); center(); gap(14.px)
-        // With the screen off, the phone would put the app and its work to sleep.
-        keepScreenOn()
+        // With the screen off, the phone would put the app and its work to sleep, where nothing keeps it at it.
+        if (!editor.savesInBackground) keepScreenOn()
         text("Saving the video  ${(editor.saved * 100).toInt()} %") { size(15.px); color(White); tabularNums() }
         div { row(); w(260.px); progressBar(editor.saved) { flex1() } }
-        text("Keep the app open until it is done.") { size(13.px); color(Dim) }
+        text(if (editor.savesInBackground) "It goes on when you leave the app." else "Keep the app open until it is done.") { size(13.px); color(Dim) }
         pill("save-stop", "Cancel", White.withAlpha(0.12f), White) { editor.stopSaving() }
     }
 

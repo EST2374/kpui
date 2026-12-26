@@ -326,6 +326,8 @@ class AndroidMedia(
     // As for photos: below Android 10 an app writes no copy into the library without asking for all of the storage.
     override val canEditVideos: Boolean get() = Build.VERSION.SDK_INT >= 29
 
+    override val savesVideosInBackground: Boolean by lazy { Build.VERSION.SDK_INT >= 29 && VideoSaveService.declared(context) }
+
     override suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {
         if (Build.VERSION.SDK_INT < 29) return
         val video = MediaMetadataRetriever()
@@ -365,32 +367,47 @@ class AndroidMedia(
         val located = mayReadLocation()
         return coroutineScope {
             val done = MutableStateFlow(0f)
-            val shown = launch { done.collect { progress(it) } }
-            val id = withContext(Dispatchers.IO) {
-                val target = newCopy(item, video = true) ?: return@withContext null
-                var written = false
-                try {
-                    written = resolver.openFileDescriptor(target, "rw")?.use { file ->
-                        val place = if (located) placeOf(item) else null
-                        VideoExport(context, uri(item), edit, file.fileDescriptor, place, ::write, stopped = { !isActive }) { done.value = it }.run()
-                        // Only its place in the library hangs on it; the copy itself is written.
-                        runCatching { dateMp4(file.fileDescriptor, item.taken) }
-                        true
-                    } == true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("kpui-video", "The video could not be saved", e)
-                } finally {
-                    if (!written) resolver.delete(target, null, null)
+            val standsBy = savesVideosInBackground
+            val shown = launch {
+                done.collect {
+                    progress(it)
+                    if (standsBy) VideoSaveService.show(context, it)
                 }
-                if (!written) return@withContext null
-                publish(target)
+            }
+            if (standsBy) VideoSaveService.begin(context)
+            val id = try {
+                export(item, edit, located, done)
+            } finally {
+                // Saved, failed or cancelled: nothing keeps the phone awake any longer.
+                if (standsBy) VideoSaveService.end(context)
             }
             shown.cancel()
             id
         }
     }
+
+    private suspend fun export(item: MediaItem, edit: PhotoEdit, located: Boolean, done: MutableStateFlow<Float>): Long? =
+        withContext(Dispatchers.IO) {
+            val target = newCopy(item, video = true) ?: return@withContext null
+            var written = false
+            try {
+                written = resolver.openFileDescriptor(target, "rw")?.use { file ->
+                    val place = if (located) placeOf(item) else null
+                    VideoExport(context, uri(item), edit, file.fileDescriptor, place, ::write, stopped = { !isActive }) { done.value = it }.run()
+                    // Only its place in the library hangs on it; the copy itself is written.
+                    runCatching { dateMp4(file.fileDescriptor, item.taken) }
+                    true
+                } == true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("kpui-video", "The video could not be saved", e)
+            } finally {
+                if (!written) resolver.delete(target, null, null)
+            }
+            if (!written) return@withContext null
+            publish(target)
+        }
 
     override suspend fun lacksRoom(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         android.os.Environment.getExternalStorageDirectory().usableSpace < item.bytes + SPARE_ROOM
