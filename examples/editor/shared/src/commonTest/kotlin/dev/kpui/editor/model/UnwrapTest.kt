@@ -229,4 +229,10 @@ class UnwrapTest {
         assertEquals(emptyList(), ways("a|\n"))
         assertEquals(emptyList(), ways("if (a) {\n    b()|\n"))
     }
+
+    @Test
+    fun aFileMadeForABrowserIsNotGoneThrough() {
+        val rope = Rope.of("function f(a) { if (a) { b() } }".repeat(3_000))
+        assertEquals(emptyList(), Unwrap.at(Highlighter(rope, Tokenizer.forFile("a.js")), 25).map { it.name })
+    }
 }

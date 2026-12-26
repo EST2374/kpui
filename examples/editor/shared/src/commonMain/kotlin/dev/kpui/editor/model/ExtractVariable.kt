@@ -43,7 +43,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
                 val segment = segment(at) ?: break
                 addAround(segment, at, exact = false, found)
                 at = code.around(at)
-                if (at < 0 || code.text(at) == "{") break
+                if (at < 0 || code.text(at) == "{" || found.size >= MOST) break
             }
             return found.values.sortedBy { it.until - it.from }
         }
@@ -198,6 +198,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
             val operand = operands[k]
             if (at >= operand.core && !operand.isMade) for (end in operand.ends) {
                 if (end < at) continue
+                if (!exact && found.size >= MOST) break
                 val alone = operand.core == end
                 // A name is a variable already, and what is in parentheses comes by itself.
                 if (alone && (!exact && code.kind(end) == PieceKind.Name || code.kind(end) == PieceKind.Word && code.text(end) != "true" && code.text(end) != "false")) continue
@@ -259,6 +260,8 @@ class ExtractVariable(private val highlighter: Highlighter) {
                 if (text in CodeBefore.CHAINS || text == "->" && language == CTokenizer) {
                     if (text != "::") ends += i - 1
                     i++
+                    // `a.` that is still to be written.
+                    if (i > last) return false
                     if (code.isSign(i)) {
                         i = if (code.text(i) == "<") skipTypes(i, last) else if (code.opens(i)) code.partner(i) + 1 else return false
                         if (i <= 0) return false
@@ -722,6 +725,8 @@ class ExtractVariable(private val highlighter: Highlighter) {
         private const val LINE = "Give this statement lines of its own first"
         private const val LOOP = "The loop works this out again each time"
         private const val PLACE = "No variable can be declared here"
+        // More of them around one caret are no help in a list.
+        private const val MOST = 40
 
         private val CONTROLS = setOf("if", "while", "for", "foreach", "using", "lock", "switch", "when", "catch", "synchronized", "with")
         private val HEADERS = setOf("if", "while", "for", "match", "switch")

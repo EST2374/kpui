@@ -136,7 +136,7 @@ internal class CodePieces(highlighter: Highlighter) {
     fun closes(at: Int): Boolean = isSign(at) && texts[at] in OPENED_BY
 
     /** Whether nothing stands between piece [at] and the one after it. */
-    fun touchesNext(at: Int): Boolean = at + 1 < size && untils[at] == froms[at + 1]
+    fun touchesNext(at: Int): Boolean = at >= 0 && at + 1 < size && untils[at] == froms[at + 1]
 
     /** The piece at [offset] of the text, or the one that ends there; -1 for none. */
     fun at(offset: Int): Int {

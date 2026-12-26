@@ -191,6 +191,8 @@ object Tags {
 
     // From the end of the tag, or of its first line where it has several, to what closes the element.
     private fun fold(rope: Rope, start: Tag, end: Tag): Fold? {
+        // While it is written, a tag may have no `>` yet where its element ends already.
+        if (start.end < 0 || end.end < 0) return null
         val line = rope.lineOf(start.start)
         val from = if (rope.lineOf(start.end - 1) == line) start.end else rope.lineEnd(line)
         val to = if (start !== end) end.start else if (end.isWhole) end.end - 2 else end.end - 1

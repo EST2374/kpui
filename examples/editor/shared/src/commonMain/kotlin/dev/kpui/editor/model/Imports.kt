@@ -765,7 +765,7 @@ object Imports {
     )
 
     // A C or C++ variable, parameter or function of a built-in type.
-    private val C_VARIABLE = Regex("""\b(?:int|char|float|double|long|short|unsigned|signed|bool|void|size_t|auto|FILE)\s*[*&]*\s+([A-Za-z_]\w*)""")
+    private val C_VARIABLE = Regex("""\b(?:int|char|float|double|long|short|unsigned|signed|bool|void|size_t|auto|FILE)(?:\s+|\s*[*&][\s*&]*)([A-Za-z_]\w*)""")
 
     private val TYPE_PARAMETERS = Regex("""\b(?:class|interface|struct|record|fun)\s+(?:\w+\s*)?<([\w\s,:]+)>""")
 

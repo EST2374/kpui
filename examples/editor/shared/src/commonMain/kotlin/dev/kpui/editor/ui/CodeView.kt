@@ -1482,10 +1482,9 @@ class CodeView : View() {
         val tokens = Tokens()
         val overlaid = Tokens()
         val pieces = StringBuilder()
-        val scrollbar = if (scroll.maxScrollY > 0f) SCROLLBAR_WIDTH else 0f
         box.div {
             id("sticky-lines")
-            absolute(); left(0.px); top(0.px); right(scrollbar.px); col(); overflowHidden()
+            absolute(); left(0.px); top(0.px); right(SCROLLBAR_WIDTH.px); col(); overflowHidden()
             bg(theme.palette.window); borderB(1.px); borderColor(theme.palette.border)
             // The code's caret and focus stay as they are, and the wheel scrolls the code behind.
             keepFocus()

@@ -498,4 +498,11 @@ class DocumentTest {
         // A tab is as wide as it shows.
         check("|\tab\n    cd", "\t«ab|\n    «cd|") { selectColumns(0, 4, 1, 6) }
     }
+
+    @Test
+    fun aKeyboardThatDeletesHalvesGetsTheWhole() {
+        check("a😀|b", "a|b") { deleteAround(1, 0) }
+        check("a|😀b", "a|b") { deleteAround(0, 1) }
+        check("a\r\n|b", "a|b") { deleteAround(1, 0) }
+    }
 }

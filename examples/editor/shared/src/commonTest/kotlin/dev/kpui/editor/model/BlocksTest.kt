@@ -218,4 +218,11 @@ class BlocksTest {
         assertNull(file.at(5))
         assertEquals(listOf(0, 2, 4, 8), file.opening())
     }
+
+    @Test
+    fun aTagWithoutItsEndFoldsNothing() {
+        val rope = Rope.of("<a\n<a>\n</a>\n</a>\n<b\n</b>")
+        val lines = Highlighter(rope, Tokenizer.forFile("a.xml"))
+        for (line in 0 until rope.lineCount) Blocks.at(rope, lines, line)?.let { assertTrue(it.start in 0..it.end && it.end <= rope.length) }
+    }
 }

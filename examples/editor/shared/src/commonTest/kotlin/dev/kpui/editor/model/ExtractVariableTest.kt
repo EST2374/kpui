@@ -172,4 +172,12 @@ class ExtractVariableTest {
             }
         }
     }
+
+    @Test
+    fun whatIsStillToBeWrittenIsNoExpression() {
+        assertEquals(emptyList(), kotlin("fun f() = shop(1)|.").texts)
+        assertEquals(emptyList(), Code("a.go", "{|").texts)
+        // `a.b.c...` around one caret: no more of them than a list can show.
+        assertEquals(true, kotlin("val x = |a" + ".b".repeat(5_000)).texts.size in 10..100)
+    }
 }

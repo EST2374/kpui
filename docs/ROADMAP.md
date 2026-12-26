@@ -3529,6 +3529,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     are what the view, the carets, Home and End, the folds and a screen reader count with. After an
     edit only the lines that changed are counted again: 0.2 ms in a text of half a megabyte. Texts of more
     than 2 million characters and lines of more than 100,000 are not wrapped. Pictures `wrap-*`.
+  - [x] What random input finds: `RandomInputTest` does whatever comes to a document and checks after each step that
+    the selections, the rows, the marks, the colours and the history are whole. It found that joining lines did nothing
+    in files from Windows and left two words without a space over a blank line, that cutting from carets on the last lines
+    failed, and that a keyboard could delete half of an emoji. Damaged files of twenty languages, given to everything that
+    reads code, found two failures and two stretches of seconds, which are gone.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

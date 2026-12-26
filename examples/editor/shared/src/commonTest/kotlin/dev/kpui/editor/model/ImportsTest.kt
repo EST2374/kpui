@@ -3,6 +3,8 @@ package dev.kpui.editor.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.measureTime
 
 /** Reading, adding, finding and tidying imports in Kotlin, C#, C and C++. */
 class ImportsTest {
@@ -133,6 +135,15 @@ class ImportsTest {
         assertEquals("using System;\nusing Xunit;\n\nnamespace T;\n", apply(csharp, listOfNotNull(Imports.optimize(csharp, ImportLanguage.CSharp))))
         val unused = Rope.of("import java.io.File\n\nfun main() {}\n")
         assertEquals("fun main() {}\n", apply(unused, listOfNotNull(Imports.optimize(unused, ImportLanguage.Kotlin))))
+    }
+
+    @Test
+    fun aLongBlankStretchTakesNoTime() {
+        // What a comment says is blank here, and one that is still open goes to the end of the file.
+        val source = Rope.of("int /*" + "x".repeat(60_000) + "*/; char *name;")
+        val took = measureTime { Imports.uses(source, ImportLanguage.Cpp) }
+        assertTrue(took.inWholeMilliseconds < 1_000, "$took")
+        assertEquals(false, Imports.uses(source, ImportLanguage.Cpp).has("name", member = false), "declared behind a star")
     }
 
     @Test

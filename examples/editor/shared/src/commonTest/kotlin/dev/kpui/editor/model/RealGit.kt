@@ -555,7 +555,8 @@ private suspend fun checkApplied(git: Git, root: String, run: (command: String) 
     assertEquals(listOf("Another line", "Something new", "base"), git.log(root, 3, branch = side).map { it.subject })
     assertEquals(listOf("Something new"), git.log(root, 9, path = "$root/Side.kt", branch = side).map { it.subject })
     assertEquals(emptyList(), git.log(root, 9, branch = GitBranch("nowhere")))
-    assertEquals(setOf("Our line", "Another line", "Something new", "base"), git.log(root, 4, everywhere = true).map { it.subject }.toSet())
+    // All of them, since commits of the same second come in any order.
+    assertEquals(setOf("Our line", "Another line", "Something new", "base"), git.log(root, 1_000, everywhere = true).map { it.subject }.toSet() intersect setOf("Our line", "Another line", "Something new", "base"))
     val (line, new) = there
     assertEquals(listOf(false, true), listOf(git.has(root, new), git.has(root, last())))
 

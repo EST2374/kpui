@@ -13,6 +13,7 @@ object Unwrap {
     private const val LEVELS = 8
     private const val LONGEST_NAME = 48
     private const val LONGEST_COMMENT = 4000
+    private const val LONGEST_LINE = 5000
 
     private val WITH_CONDITION = setOf("if", "for", "while", "foreach", "synchronized", "using", "lock", "fixed", "with")
     private val WITHOUT = setOf("do", "try", "unsafe", "checked", "unchecked")
@@ -36,6 +37,8 @@ object Unwrap {
         var place = offset
         // On the line that opens a block, the caret means this one.
         val line = rope.lineOf(offset)
+        // A file made for a browser has all of its blocks on one line, and each is looked for along it.
+        if (rope.lineEnd(line) - rope.lineStart(line) > LONGEST_LINE) return out
         val opening = reader.lastOpening(line)
         if (opening >= offset) place = opening + 1
         repeat(LEVELS) {
