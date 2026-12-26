@@ -519,6 +519,37 @@ class GitCommandsTest {
     }
 
     @Test
+    fun commitsAPartOfANewFile() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        disk.contents[notes] = "# Todo\n\nMilk\nBread\nTea\n"
+        tool.show(notes)
+        until(window, "the comparison") { window.shows("+5") }
+        assertFalse(tool.isTicked(notes), "a new file goes in when it is asked for")
+        assertTrue(tool.comparison.diff!!.changeStarts.single().let { ChangedLine(it, 2) in LeftOut(setOf(it)) })
+        // Its lines are chosen as those of a change are, and a first one takes the file along.
+        fun lines() = window.find { it.key == "line" }.sortedBy { it.bounds.y }
+        window.click(lines()[0])
+        window.click(lines()[3])
+        window.renderFrame()
+        assertTrue(tool.isParted(notes) && window.shows("2 of 5 lines"))
+        window.screenshot(File("build/editor/commit-new-file.png"))
+        tool.refresh(git.status)
+        until(window, "the comparison again") { window.shows("2 of 5 lines") }
+        tool.message = "Bread first"
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        assertEquals(mapOf(notes to "# Todo\nBread\n"), git.made.single().parts)
+        // All of it again is the file as a whole.
+        tool.show(notes)
+        until(window, "the comparison") { window.shows("+5") }
+        tool.tickChange(0)
+        assertTrue(tool.isTicked(notes) && !tool.isParted(notes))
+        tool.tickChange(0)
+        assertFalse(tool.isTicked(notes))
+    }
+
+    @Test
     fun aChoiceAmongChangesFollowsTheFile() {
         val (ide, window) = open()
         val tool = ide.commits!!

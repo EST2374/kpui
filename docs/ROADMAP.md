@@ -3397,7 +3397,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     is no longer clear what was left out, the commit asks to look again. A click on the numbers of
     a line does the same for this line alone, with Shift for all from the last one on; on a phone
     a long press. A line that is gone and stays out is in the commit, a new one is not, each in
-    its place. Not done: a part of a new file. Pictures `commit-lines-*`.
+    its place. Of a new file some lines can go in too. Pictures `commit-lines-*`, `commit-new-file`.
   - [x] Stash: a button beside the commit puts the ticked files away as a whole, new ones too, with
     the message as their name; the list under the files shows what is in each and what was changed
     in it, brings it back or deletes it after a question. What would be written over keeps it

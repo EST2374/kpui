@@ -562,6 +562,21 @@ private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (Stri
     assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
     assertEquals(emptyList(), fs.list(after.folder).map { it.name }.filter { it.startsWith("kpui-commit") })
 
+    // Of a new file a part too, whether it was added already or not, and it can be run if the file can.
+    fs.write("$app/Fresh.sh", "one\ntwo\n")
+    fs.write("$app/Told.kt", "one\ntwo\n")
+    run("chmod +x app/Fresh.sh && git add app/Told.kt && ln -s One.kt app/Link.kt")
+    val fresh = listOf("$app/Fresh.sh", "$app/Told.kt")
+    assertEquals("Link.kt can only be committed as a whole", git.commit(app, listOf("$app/Link.kt"), status(), "Link", parts = mapOf("$app/Link.kt" to "x")))
+    assertNull(git.commit(app, fresh, status(), "Fresh", parts = mapOf(fresh[0] to "one\n", fresh[1] to "two\n")))
+    assertEquals("A\tapp/Fresh.sh\nA\tapp/Told.kt\n", said("show --format= --name-status"))
+    assertEquals("one\ntwo\n", said("cat-file blob HEAD:app/Fresh.sh") + said("cat-file blob HEAD:app/Told.kt"))
+    assertEquals("100755", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
+    assertEquals(listOf(GitChange.Modified, GitChange.Modified), fresh.map { status().changes[it] }, "the rest waits")
+    assertEquals("one\ntwo\n", fs.read(fresh[0]))
+    assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
+    run("git reset -q --soft HEAD^ && git reset -q -- app/Fresh.sh app/Told.kt && rm app/Fresh.sh app/Told.kt app/Link.kt")
+
     // Into the last commit; and not onto one that nobody has seen.
     assertNull(git.commit(root, listOf("$app/Is.kt"), after, "Parts, more", amend = true, parts = mapOf("$app/Is.kt" to "// Was.kt\n${lines.replace("8\n", "eight\n")}")))
     assertEquals("// Was.kt\n${lines.replace("8\n", "eight\n")}", said("cat-file blob HEAD:app/Is.kt"))

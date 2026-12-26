@@ -531,21 +531,21 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         val index = mapOf("GIT_INDEX_FILE" to file)
         try {
             refusal(root, "read-tree", "HEAD", environment = index)?.let { return it }
-            val modes = parts.keys.associateWith { path ->
-                val was = status.renamedFrom[path]?.let { TOP + it } ?: spec(root, path)
-                val mode = git(root, "ls-files", "--stage", "-z", "--", was, environment = index)?.substringBefore(' ')
-                // A link's text is where it leads, and a repository in this one has none.
-                if (mode != "100644" && mode != "100755") return "${PathText.name(path)} can only be committed as a whole"
-                mode
-            }
+            suspend fun mode(spec: String): String? = git(root, "ls-files", "--stage", "-z", "--", spec, environment = index)?.substringBefore(' ')?.ifEmpty { null }
+            // Whether a file can be run stays as it was; that change is none of its text.
+            val was = parts.keys.associateWith { path -> mode(status.renamedFrom[path]?.let { TOP + it } ?: spec(root, path)) }
             // Whether a file is there or gone, new or known: each as it is on the disk.
             val names = paths.flatMap { path -> listOfNotNull(relative(root, path), status.renamedFrom[path]?.let { up + it }) }
             refusal(root, "update-index", "--add", "--remove", "--", *names.toTypedArray(), environment = index)?.let { return it }
             for ((path, text) in parts) {
                 val name = relative(root, path)
+                // A new file is there only now, as it is on the disk.
+                val mode = was[path] ?: mode(spec(root, path))
+                // A link's text is where it leads, and a repository in this one has none.
+                if (mode != "100644" && mode != "100755") return "${PathText.name(path)} can only be committed as a whole"
                 val blob = git(root, "hash-object", "-w", "--stdin", "--path=$name", input = text)?.trim() ?: return "Git could not keep the text of ${PathText.name(path)}"
                 // Of all of Git's names this one counts from the repository's top, wherever it runs.
-                refusal(root, "update-index", "--add", "--cacheinfo", modes.getValue(path), blob, prefix + name, environment = index)?.let { return it }
+                refusal(root, "update-index", "--add", "--cacheinfo", mode, blob, prefix + name, environment = index)?.let { return it }
             }
             val arguments = listOfNotNull("commit", "--quiet", "--message=$message", if (amend) "--amend" else null)
             refusal(root, *arguments.toTypedArray(), environment = index)?.let { return it }

@@ -40,8 +40,8 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             get() {
                 val path = shown ?: return null
                 val now = status ?: return null
-                // A file that is new or gone is so as a whole, and so is a merge.
-                if (!git.splits || now.merging || now.changes[path] != GitChange.Modified) return null
+                // A file that is gone is so as a whole, and so is a merge.
+                if (!git.splits || now.merging || now.changes[path] !in PARTED) return null
                 if (!isTicked(path)) return comparison.diff?.let { LeftOut(it.changeStarts.toSet()) }
                 return parted[path]?.out ?: LeftOut()
             }
@@ -230,7 +230,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         status = now
         val paths = now?.changes?.keys.orEmpty()
         chosen = chosen.filterKeys { it in paths }
-        parted = if (now?.waits == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) == GitChange.Modified }
+        parted = if (now?.waits == true) emptyMap() else parted.filterKeys { now?.changes?.get(it) in PARTED }
         val path = shown
         if (path != null) show(path.takeIf { it in paths })
         if (now != null) readStashes()
@@ -276,12 +276,16 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             val change = now.changes[path]
             comparison.compare(
                 PathText.name(path), keepOpened = same,
-                old = { if (change == GitChange.Untracked || change == GitChange.Added) "" else git.committed(path, now).orEmpty() },
+                old = { committed(path, now) },
                 new = { if (change == GitChange.Deleted) "" else fs.read(path) },
             )
             if (shown == path) chooseAgain(path)
         }
     }
+
+    // What the last commit has of the file: nothing of a new one, also where another of its name was there.
+    private suspend fun committed(path: String, now: GitStatus): String =
+        if (now.changes[path] == GitChange.Untracked || now.changes[path] == GitChange.Added) "" else git.committed(path, now).orEmpty()
 
     /** Shows the editors again in the place of what changed in a file. */
     fun closeComparison() {
@@ -435,7 +439,7 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             val parts = HashMap<String, String>()
             for (path in paths) {
                 val choice = parted[path] ?: continue
-                val diff = FileDiff(git.committed(path, now).orEmpty(), fs.read(path))
+                val diff = FileDiff(committed(path, now), fs.read(path))
                 if (!choice.fits(diff)) {
                     show(path)
                     return@work "${PathText.name(path)} changed since you chose what goes in. Look at its ticks again."
@@ -887,5 +891,10 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         // The same row whatever is in it: a selection stays through a change of the files.
         override fun equals(other: Any?): Boolean = other is Group && other.new == new
         override fun hashCode(): Int = new.hashCode()
+    }
+
+    private companion object {
+        // Of these a part can go into a commit: there is a text of the file to put it into, or none yet.
+        val PARTED = setOf(GitChange.Modified, GitChange.Added, GitChange.Untracked)
     }
 }
