@@ -9,6 +9,7 @@ import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Fold
+import dev.kpui.editor.model.Excerpts
 import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
@@ -275,6 +276,29 @@ class CodeView : View() {
     /** How lines are split into tokens; [PlainTokenizer] colours nothing. */
     var tokenizer: Tokenizer by state(PlainTokenizer)
 
+    /**
+     * What [showExcerpts] shows: places of several files, whose line numbers are those of their
+     * files. `null` for the text of one file.
+     */
+    var excerpts: Excerpts? by state(null)
+        private set
+
+    /** Opens the file [path] at an offset of its text: the place of the [excerpts] that was asked for. */
+    var onOpenPlace: ((path: String, offset: Int) -> Unit)? = null
+
+    /** Shows the places in [shown] in place of the text, as a new document; `null` shows nothing. */
+    fun showExcerpts(shown: Excerpts?) {
+        document.fixed = null
+        excerpts = shown
+        tokenizer = shown?.tokenizer ?: PlainTokenizer
+        rope = shown?.text ?: Rope.Empty
+        documentKey = shown ?: 0
+        document.fixed = shown
+        if (shown != null) shown.history = document::textsKept
+        if (shown != null) document.setCaret(shown.first)
+        refresh()
+    }
+
     /** The font size of the code, in logical pixels. */
     var fontSize: Float by state(13f)
 
@@ -303,6 +327,9 @@ class CodeView : View() {
     var documentKey: Any by state(0)
 
     private var focused by state(false)
+
+    /** Whether keys go to the code. */
+    val isFocused: Boolean get() = focused
 
     /**
      * The file as a language server sees it (stage E3): hover asks it what the code under the
@@ -920,6 +947,7 @@ class CodeView : View() {
         if (readOnly && !command.readsOnly) return
         closeCompletion()
         val doc = document
+        if (excerpts != null && command in WHOLE_FILE) return note("This needs the whole file, which ${DECLARATION_KEYS} opens", doc.primary.head)
         when (command) {
             EditCommand.Duplicate -> doc.duplicate()
             EditCommand.DeleteLines -> doc.deleteLines()
@@ -1141,7 +1169,8 @@ class CodeView : View() {
         val key = documentKey
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
-        val digits = text.lineCount.toString().length
+        val places = excerpts
+        val digits = (if (places == null) text.lineCount else places.lastSourceLine() + 1).toString().length
         val numbers = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP
         val authors = lineAuthors()
         val authorsWidth = if (authors.isEmpty()) 0f else ceil(authorsLength(authors) * size * AUTHOR_SIZE * DIGIT_WIDTH) + GUTTER_PADDING
@@ -1228,7 +1257,9 @@ class CodeView : View() {
                 )
                 // The caret's line stays in its side's colour: whose it is matters more there.
                 val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
+                val isLabel = places != null && places.isLabel(line)
                 val behind = when {
+                    isLabel -> if (places.namesFile(line)) theme.palette.surface else null
                     heldAt != null && line == heldAt.line -> colors.held
                     fight != null -> conflictColor(fight, line, fight === here, colors)
                     // All of a line, in however many rows.
@@ -1255,7 +1286,7 @@ class CodeView : View() {
                 val last = if (folded) doc.lastLineAtRow(row) else line
                 val isPrimary = hasFocus && line == lineOfPrimaryRow
                 val stop = if (breakpoints.isEmpty() || !begins) -1 else breakpoints.firstOrNull { it in line..last } ?: -1
-                if (place != null) runMarker(gutter, place, numbers, colors) else if (stopping && begins) stopMarker(gutter, line, stop, bound, numbers, worst, isPrimary, colors) else gutter.text(if (begins) "${line + 1}" else "") {
+                if (place != null) runMarker(gutter, place, numbers, colors) else if (stopping && begins) stopMarker(gutter, line, stop, bound, numbers, worst, isPrimary, colors) else gutter.text(if (!begins || isLabel) "" else "${(places?.sourceLine(line) ?: line) + 1}") {
                     w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
@@ -1274,7 +1305,7 @@ class CodeView : View() {
                 if (begins && bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
                 // The arrow that folds the block opening on the line, or opens the row's folds.
                 val hides = begins && doc.foldedSegments(line) != null
-                val foldable = hides || begins && Blocks.opens(text, lines, line, content, tokens)
+                val foldable = hides || begins && places == null && Blocks.opens(text, lines, line, content, tokens)
                 val marker = foldMarker(gutter, line, foldable, hides, colors)
                 if (changed.isNotEmpty()) {
                     changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
@@ -2240,14 +2271,19 @@ class CodeView : View() {
      * [Document.takeOver]: the first line in sight stays where it is, however many lines came
      * or went above it.
      */
-    internal fun takeOver(edits: List<Edit>) {
+    internal fun takeOver(edits: List<Edit>) = besideTheText(edits) { document.takeOver(edits) }
+
+    /** Likewise for [edits] the user made where the text is shown as well, see [Document.editFromElsewhere]. */
+    internal fun editFromElsewhere(edits: List<Edit>) = besideTheText(edits) { document.editFromElsewhere(edits) }
+
+    private inline fun besideTheText(edits: List<Edit>, make: () -> Unit) {
         val doc = document
         val row = (scroll.scrollY / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val top = doc.rowStart(row)
         // Their places in the text are not worth following into another program's text.
         completion = null
         snippet = null
-        doc.takeOver(edits)
+        make()
         val rows = doc.rowOf(mapThrough(top, edits)) - row
         if (row > 0 && rows != 0) {
             scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
@@ -3572,11 +3608,19 @@ class CodeView : View() {
         }
     }
 
+    private fun openPlace(offset: Int) {
+        val (path, at) = excerpts?.sourceAt(offset) ?: return
+        hideHover()
+        onOpenPlace?.invoke(path, at)
+    }
+
     /**
      * Goes to where the code at [offset] is declared, as Ctrl+B and Ctrl+click do: in this
      * file the caret moves there, another file goes to [onNavigate].
      */
     fun goToDeclaration(offset: Int = document.primary.head) {
+        // From here the way leads into the file first.
+        if (excerpts != null) return openPlace(offset)
         val lsp = language ?: return goToOwnDeclaration(offset)
         hideHover()
         launch {
@@ -3840,9 +3884,10 @@ class CodeView : View() {
             return
         }
         val offset = offsetAt(event)
+        if (excerpts?.isLabel(document.rope.lineOf(offset)) == true && !event.modifiers.shift && !event.modifiers.alt) return openPlace(offset)
         columnsRow = -1
         columnsMoved = false
-        if (event.modifiers.primary && event.clickCount == 1 && (language != null || declared != null)) {
+        if (event.modifiers.primary && event.clickCount == 1 && (language != null || declared != null || excerpts != null)) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
             document.setCaret(offset)
             refresh()
@@ -4065,6 +4110,7 @@ class CodeView : View() {
             return
         }
         val offset = offsetAt(event)
+        if (excerpts?.isLabel(document.rope.lineOf(offset)) == true) return openPlace(offset)
         val again = touchHandles && document.primary.isEmpty && document.selections.size == 1 && offset == document.primary.head
         document.setCaret(offset)
         touchHandles = true
@@ -4336,7 +4382,7 @@ class CodeView : View() {
                 return
             }
             // F12 alone: Ctrl+F12 is the file structure.
-            (m.primary && event.key == "b" && !shift && !m.alt || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null) -> {
+            (m.primary && event.key == "b" && !shift && !m.alt || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null || excerpts != null) -> {
                 goToDeclaration()
                 return
             }
@@ -4943,6 +4989,12 @@ class CodeView : View() {
         val CUT_KEYS = KeySequence.parse("primary-x").label()
         val COPY_KEYS = KeySequence.parse("primary-c").label()
         val PASTE_KEYS = KeySequence.parse("primary-v").label()
+        /** What reads or changes more than the lines that are shown of a file in [excerpts]. */
+        val WHOLE_FILE = setOf(
+            EditCommand.Generate, EditCommand.SurroundWith, EditCommand.Unwrap, EditCommand.ExtractVariable, EditCommand.InlineVariable,
+            EditCommand.OptimizeImports, EditCommand.Fold, EditCommand.FoldAll, EditCommand.Reformat, EditCommand.ShowActions,
+            EditCommand.RollbackLines, EditCommand.ToggleBookmark, EditCommand.ToggleBreakpoint, EditCommand.EditBreakpoint,
+        )
         val DECLARATION_KEYS = KeySequence.parse("primary-b").label()
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f

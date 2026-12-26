@@ -70,12 +70,30 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     var onEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
 
+    /** Called with each change of the text as [onEdit] is, for who shows the same text in another place ([Excerpts]). */
+    var alsoOnEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
+
+    private fun tellEdit(before: Rope, edits: List<Edit>?) {
+        onEdit?.invoke(before, edits)
+        alsoOnEdit?.invoke(before, edits)
+    }
+
     /**
      * What else is to change when the one selection makes [edit], somewhere beside it, or `null`
      * for nothing: the name in an element's end when the one in its start does. Both are one
      * step to undo.
      */
     var goesWith: ((edit: Edit) -> Edit?)? = null
+
+    /** What of the text no edit changes, or `null` for nothing; see [Excerpts]. */
+    var fixed: FixedText? = null
+
+    /** Every text that undo and redo may bring back. */
+    internal fun textsKept(): List<Rope> = buildList {
+        for (step in undoStack) { add(step.before); add(step.after) }
+        for (step in redoStack) { add(step.before); add(step.after) }
+        if (composing != null) add(composeBefore)
+    }
 
     private var saved: Rope = text
     private val undoStack = ArrayList<Transaction>()
@@ -115,7 +133,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         undoStack.clear()
         redoStack.clear()
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, 0)
     }
 
@@ -486,6 +504,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             fun map(offset: Int) = if (offset > rope.lineEnd(blocks[block].second)) ends[block] else offset + shifts[block]
             Selection(map(sel.anchor), map(sel.head), sel.goalColumn)
         }
+        if (reachesFixed(edits)) return
         commit(edits, after, primaryIndex, Group.None)
     }
 
@@ -526,6 +545,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             val glue = if (start == from || next == nextEnd || rope[start - 1] in "([{" || rope[next] in ")]}.,;") "" else " "
             edits.add(Edit(start, next, glue))
         }
+        if (reachesFixed(edits)) return
         val after = selections.map { sel ->
             if (!sel.isEmpty) {
                 Selection(mapThrough(sel.anchor, edits), mapThrough(sel.head, edits))
@@ -1015,14 +1035,25 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      * the text around them. It is no edit of the user's: [lastEditOffset] stays where it was.
      */
     fun takeOver(edits: List<Edit>) {
-        finishComposition()
         val place = lastEditOffset
         val time = lastEditTime
-        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
-        commit(edits, after, primaryIndex, Group.None)
+        editBeside(edits, Group.None)
         lastEditOffset = if (place < 0) place else mapThrough(place, edits)
         lastEditTime = time
         markSaved()
+    }
+
+    /**
+     * Makes [edits] (sorted, not overlapping) that the user made to this text in another place
+     * where it is shown ([Excerpts]): the selections move with the text around them, and what is
+     * typed there without a pause is one step of undo here as well.
+     */
+    fun editFromElsewhere(edits: List<Edit>) = editBeside(edits, Group.Elsewhere)
+
+    private fun editBeside(edits: List<Edit>, group: Group) {
+        finishComposition()
+        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
+        commit(edits, after, primaryIndex, group)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1053,7 +1084,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         primaryIndex = primary
         openFoldsAtSelections()
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(fromOffset, rope.length)))
     }
 
@@ -1244,6 +1275,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      * in [text].
      */
     fun setComposition(text: String, cursor: Int = text.length) {
+        if (composing == null && reachesFixed(selections.map { Edit(it.start, it.end, "x") })) {
+            // What is selected goes as far as it may, and the word is composed there.
+            commit(selections.map { Edit(it.start, it.end, "") }, selections, primaryIndex, Group.None)
+            if (reachesFixed(selections.map { Edit(it.start, it.end, "x") })) return
+        }
         val ranges = composing ?: run {
             composeBefore = rope
             composeBeforeSelections = selections
@@ -1272,7 +1308,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         composing = next
         moveMarks(before, edits)
         version++
-        onEdit?.invoke(before, edits)
+        tellEdit(before, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
     }
 
@@ -1292,7 +1328,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         primaryIndex = composeBeforePrimary
         moveMarks(before, null)
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
     }
 
@@ -1341,6 +1377,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             if (to > end) edits.add(Edit(end, to, ""))
             lastEnd = max(end, to)
         }
+        fixed?.allowed(rope, edits)?.let { allowed ->
+            if (allowed !== edits) {
+                edits.clear()
+                edits.addAll(allowed)
+            }
+        }
         if (edits.isEmpty()) return
         val moved = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
         if (ranges == null) {
@@ -1353,7 +1395,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         selections = moved
         moveMarks(beforeRope, edits)
         version++
-        onEdit?.invoke(beforeRope, edits)
+        tellEdit(beforeRope, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
     }
 
@@ -1853,7 +1895,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     // Applies [edits] (sorted, not overlapping, in the current text), puts [after] in place
     // (offsets in the new text) and records the step.
     private fun commit(edits: List<Edit>, after: List<Selection>, primary: Int, group: Group) {
-        val changes = edits.filter { it.start != it.end || it.text.isNotEmpty() }
+        val wanted = edits.filter { it.start != it.end || it.text.isNotEmpty() }
+        val changes = fixed?.allowed(rope, wanted) ?: wanted
+        if (changes !== wanted) {
+            if (changes.isEmpty()) return
+            commit(changes, selections.map { caretAfter(it, changes) }, primary, group)
+            return
+        }
         if (changes.isEmpty()) {
             putSelections(after, primary)
             return
@@ -1867,8 +1915,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         lastEditOffset = selections[primaryIndex].head
         lastEditTime = clock()
         record(before, beforeSelections, beforePrimary, group, changes[0].start)
-        onEdit?.invoke(before, changes)
+        tellEdit(before, changes)
         onTextChange?.invoke(rope, rope.lineOf(changes[0].start))
+    }
+
+    private fun reachesFixed(edits: List<Edit>): Boolean = fixed?.let { it.allowed(rope, edits) !== edits } ?: false
+
+    // Where a selection is after [edits], which are not all that was to be done to it: a caret behind what was written there.
+    private fun caretAfter(selection: Selection, edits: List<Edit>): Selection {
+        val first = edits.firstOrNull { it.end >= selection.start && it.start <= selection.end }
+            ?: return Selection(mapThrough(selection.anchor, edits), mapThrough(selection.head, edits))
+        return Selection(mapThrough(first.start, edits, stickLeft = true) + first.text.length)
     }
 
     private fun record(before: Rope, beforeSelections: List<Selection>, beforePrimary: Int, group: Group, from: Int) {
@@ -1917,7 +1974,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         version++
     }
 
-    private enum class Group { None, Typing, Deleting }
+    private enum class Group { None, Typing, Deleting, Elsewhere }
 
     private class Transaction(
         val before: Rope,

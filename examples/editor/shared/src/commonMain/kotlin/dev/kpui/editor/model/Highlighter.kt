@@ -8,6 +8,9 @@ interface Tokenizer {
     /** Tokenizes [line], which starts in [state], into [out]; returns the state it ends in. */
     fun tokenize(line: CharSequence, state: Int, out: Tokens): Int
 
+    /** The state in which [line] of the text starts whatever is above it, or -1 where the line above says so. */
+    fun startOf(line: Int): Int = -1
+
     /** Whether a line hands nothing on to the next, so that each one starts in state 0 and the lines before it need not be read. */
     val readsLinesAlone: Boolean get() = false
 
@@ -154,9 +157,11 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
     fun stateAt(line: Int): Int {
         require(line in 0 until rope.lineCount) { "Line $line outside 0..<${rope.lineCount}" }
         if (tokenizer.readsLinesAlone) return 0
+        if (line == 0) return maxOf(0, tokenizer.startOf(0))
         while (known <= line) {
             val previous = known - 1
-            startNext(tokenizer.tokenize(rope.line(previous), starts[previous], scratch))
+            val own = tokenizer.startOf(known)
+            startNext(if (own >= 0) own else tokenizer.tokenize(rope.line(previous), if (previous == 0) stateAt(0) else starts[previous], scratch))
         }
         return starts[line]
     }
@@ -177,7 +182,7 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
         val text = rope.line(line)
         val end = tokenizer.tokenize(text, stateAt(line), out)
         // Who reads line by line has each one tokenized once.
-        if (known == line + 1 && known < rope.lineCount) startNext(end)
+        if (known == line + 1 && known < rope.lineCount) startNext(tokenizer.startOf(known).let { if (it >= 0) it else end })
         return text
     }
 

@@ -11,6 +11,7 @@ import dev.kpui.editor.model.ImportLine
 import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.JavaCode
 import dev.kpui.editor.model.CsClass
+import dev.kpui.editor.model.Excerpts
 import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.OutputPlace
 import dev.kpui.editor.model.OutputPlaces
@@ -356,6 +357,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** What Find in Files found for [findQuery], or `null` before it has looked. */
     var findResult: ProjectSearchResult? by state(null)
+        private set
+
+    /** Whether the Find tool window shows the matches with the lines around them, to be edited there, in place of their list. */
+    var findEdits: Boolean by state(false)
+        private set
+
+    /** The matches of [findResult] as one text to edit, while [findEdits] is on; `null` until they are read. */
+    internal var findPlaces: PlacesEditor? by state(null)
         private set
 
     /** Whether Find in Files is still looking. */
@@ -1115,6 +1124,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             return files.activePath?.let { editors[it] }
         }
 
+    // Where the commands that edit go: the places found while the focus is there.
+    private val editedCode: CodeView? get() = findPlaces?.code?.takeIf { it.isFocused } ?: activeEditor?.code
+
     /** The editor of the open file at [path], or `null`. */
     fun editorOf(path: String): EditorView? = editors[path]
 
@@ -1143,40 +1155,45 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         } else {
             files.open(path)
         }
-        editors.getOrPut(path) {
-            EditorView(fs, languages).also { editor ->
-                editor.showsBar = false
-                editor.pdfs = pdfs
-                editor.onNavigate = { navigate(it) }
-                editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
-                editor.browser = { onOpenUrl }
-                editor.onStyleSaved = { for (each in editors.values) each.readStyle() }
-                editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
-                editor.code.onUsages = { name, found -> showUsages(name, found) }
-                editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
-                editor.code.onHierarchy = { item, side, ask ->
-                    // The side that was looked at last, if that was of functions or types too.
-                    showHierarchy(item, hierarchy?.side?.takeIf { it.isOfTypes == side.isOfTypes } ?: side, ask)
-                }
-                editor.code.onCompareClipboard = { compareWithClipboard(it) }
-                editor.code.onWorkspaceEdit = { applyEdit(it) }
-                editor.code.written = { name -> writtenIn(name) }
-                editor.code.projectTypes = projectTypes
-                editor.code.otherFiles = { otherTexts(editor) }
-                editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
-                tell(editor, path)
-                apply(settings, editor, path)
-                editor.open(path)
-                closedBookmarks.remove(path)?.let { editor.restoreBookmarks(it) }
-                closedBreakpoints.remove(path)?.let { editor.restoreBreakpoints(it) }
-            }
-        }
+        // One that the places found had asked for goes on with its changes.
+        editors[path]?.let { if (holder < 0) apply(settings, it, path) }
+        editors.getOrPut(path) { makeEditor(path) }
         watchOpenFiles()
         val git = fs.git
         if (git != null) launch { reachingGit { compare(path, git, gitStatus) } }
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.focus()
+    }
+
+    // An editor that reads the file at [path], with all that it asks the project.
+    private fun makeEditor(path: String): EditorView = EditorView(fs, languages).also { editor ->
+        editor.showsBar = false
+        editor.pdfs = pdfs
+        editor.onNavigate = { navigate(it) }
+        editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
+        editor.browser = { onOpenUrl }
+        editor.onStyleSaved = { for (each in editors.values) each.readStyle() }
+        editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
+        editor.code.onUsages = { name, found -> showUsages(name, found) }
+        editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
+        editor.code.onHierarchy = { item, side, ask ->
+            // The side that was looked at last, if that was of functions or types too.
+            showHierarchy(item, hierarchy?.side?.takeIf { it.isOfTypes == side.isOfTypes } ?: side, ask)
+        }
+        editor.code.onCompareClipboard = { compareWithClipboard(it) }
+        editor.code.onWorkspaceEdit = { applyEdit(it) }
+        editor.code.written = { name -> writtenIn(name) }
+        editor.code.projectTypes = projectTypes
+        editor.code.otherFiles = { otherTexts(editor) }
+        editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
+        tell(editor, path)
+        apply(settings, editor, path)
+        editor.open(path)
+        closedBookmarks.remove(path)?.let { editor.restoreBookmarks(it) }
+        closedBreakpoints.remove(path)?.let { editor.restoreBreakpoints(it) }
+        editor.caretsElsewhere = { findPlaces?.caretsIn(editor.path ?: path).orEmpty() }
+        editor.code.document.alsoOnEdit = { before, edits -> findPlaces?.changed(editor.path ?: path, before, editor.code.document.rope, edits) }
     }
 
     // Opens what a link on a page leads to, if it is a file of the project; a folder is shown in the tree.
@@ -1398,6 +1415,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun drop(index: Int, group: Int) {
         val files = groupList.getOrNull(group) ?: return
         val path = files.close(index) ?: return
+        dropEditor(path)
+        // An empty group beside another one goes away.
+        if (files.paths.isEmpty() && groupList.size > 1) {
+            groupList.removeAt(group)
+            activeGroup = 0
+        }
+        tabsChanged++
+    }
+
+    private fun dropEditor(path: String) {
         val editor = editors.remove(path)
         editor?.bookmarks()?.takeIf { it.isNotEmpty() }?.let { closedBookmarks[path] = it }
         editor?.breakpoints()?.takeIf { it.isNotEmpty() }?.let { closedBreakpoints[path] = it }
@@ -1406,12 +1433,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         watchOpenFiles()
         // What was read from its editor is on disk now, where the next listing finds it.
         if (liveSymbols.remove(path) != null) symbolsStale = true
-        // An empty group beside another one goes away.
-        if (files.paths.isEmpty() && groupList.size > 1) {
-            groupList.removeAt(group)
-            activeGroup = 0
-        }
-        tabsChanged++
     }
 
     /** Brings the tab at [index] of [group] to the front; another file is a jump that Back returns from. */
@@ -1946,6 +1967,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         findJob?.cancel()
         if (query.text.isEmpty()) {
             findResult = null
+            leaveFindPlaces()
             finding = false
             return
         }
@@ -1959,7 +1981,72 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) })
             }
             findResult = result
+            if (findEdits) showFindPlaces(result)
             finding = false
+        }
+    }
+
+    /** Has the Find tool window show the matches as text to edit, or as a list again. */
+    fun toggleFindEdits() {
+        findEdits = !findEdits
+        if (!findEdits) return leaveFindPlaces()
+        val result = findResult ?: return
+        launch {
+            showFindPlaces(result)
+            findPlaces?.code?.focus?.focus()
+        }
+    }
+
+    // Reads the places of [result] and shows them in the one editor there is for them.
+    private suspend fun showFindPlaces(result: ProjectSearchResult) {
+        val open = openTexts()
+        val places = withContext(Dispatchers.Default) {
+            val texts = HashMap<String, Rope>()
+            for (file in result.files.take(Excerpts.MOST)) {
+                val path = file.file.path
+                (open[path] ?: fs.readIfText(path)?.let { Rope.of(it) })?.let { texts[path] = it }
+            }
+            Excerpts.of(result.files) { texts[it] }
+        }
+        // Another search, or the list, was asked for meanwhile.
+        if (!findEdits || findResult !== result) return
+        val editor = findPlaces ?: PlacesEditor(
+            editorOf = { path -> editors[path]?.takeIf { it.path == path || it.loading } },
+            borrow = { path ->
+                makeEditor(path).also {
+                    // There is no tab to save it from.
+                    it.autoSave = true
+                    editors[path] = it
+                    watchOpenFiles()
+                }
+            },
+            giveBack = { paths -> for (path in paths) giveBack(path) },
+            say = { note(it) },
+        ).also {
+            it.code.onOpenPlace = { path, offset -> openAt(path, offset, 0); focusCode() }
+            findPlaces = it
+        }
+        editor.code.fontSize = settings.fontSize
+        editor.code.search = result.query
+        editor.show(places)
+    }
+
+    private fun leaveFindPlaces() {
+        findPlaces?.show(null)
+        findPlaces = null
+    }
+
+    // Closes the editor of a file that has no tab once its changes are written.
+    private fun giveBack(path: String) {
+        val editor = editors[path] ?: return
+        launch {
+            while (editor.loading) delay(FILES_WAIT_MILLIS)
+            editor.saveUnasked()
+            while (editor.isSaving) delay(FILES_WAIT_MILLIS)
+            val isUsed = editors[path] !== editor || groupList.any { path in it.paths } || findPlaces?.places?.paths?.contains(path) == true
+            if (isUsed) return@launch
+            // What could not be written is not lost: its tab says why.
+            if (editor.isModified) open(path) else dropEditor(path)
         }
     }
 
@@ -2474,8 +2561,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<GoToClass> { openGoToSymbol(classes = true) }
             onAction<GoToSymbol> { openGoToSymbol() }
             onAction<FileStructure> { openStructure() }
-            onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
-            onAction<EditAction> { activeEditor?.code?.edit(it.command) }
+            onAction<GoToBracket> { editedCode?.jumpToBracket() }
+            onAction<EditAction> { editedCode?.edit(it.command) }
             onAction<GoToLine> { openGoToLine() }
             onAction<RecentFilesAction> { openRecent() }
             onAction<ShowBookmarks> { openBookmarks() }
@@ -4132,13 +4219,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         box.div {
             row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
             textField(query.text, "Text to find", style = {
-                id("findInFiles"); trackFocus(findField); autoFocus(); selectAllOnFocus(); includeComposition(); w(320.px); fontFamily("monospace")
+                id("findInFiles"); trackFocus(findField); autoFocus(); selectAllOnFocus(); includeComposition(); w(320.px); minW(80.px); fontFamily("monospace")
                 // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
                 onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
             }) { findInFiles(findQuery.copy(text = it)) }
             findToggle(this, ".*", "Regular expression", query.regex) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
             findToggle(this, "Aa", "Match case", query.matchCase) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
             findToggle(this, "W", "Words", query.wholeWord) { findInFiles(findQuery.copy(wholeWord = !findQuery.wholeWord)) }
+            val edits = findEdits
+            button("Edit in place", if (edits) ButtonVariant.Primary else ButtonVariant.Ghost) {
+                id("findEdits"); h(26.px); keepFocus()
+                enabled(result != null && result.files.isNotEmpty())
+                onClick { toggleFindEdits() }
+            }
             if (query.text.isNotEmpty() && query.pattern == null) text("Not a valid regular expression") { textColor(palette.danger); textSize(12.px) }
         }
         val replacement = replaceWith
@@ -4164,6 +4257,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 else -> "Nothing found"
             }
             box.div { px(12.px); py(8.px); text(empty) { textColor(palette.textMuted) } }
+            return
+        }
+        val places = findPlaces
+        if (places != null) {
+            if (places.places?.isTruncated == true) box.div {
+                px(12.px); pb(4.px); shrink0()
+                text("There are more places than are shown here. Look for something longer to see them.") { textColor(palette.textMuted); textSize(12.px) }
+            }
+            box.child(places)
             return
         }
         val rows = ArrayList<TreeRow>()

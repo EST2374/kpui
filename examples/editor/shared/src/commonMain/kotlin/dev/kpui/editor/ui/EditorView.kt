@@ -771,13 +771,18 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
     }
 
+    /** Where in the text somebody types who has it open in another place ([PlacesEditor]). */
+    internal var caretsElsewhere: () -> List<Int> = { emptyList() }
+
     // What the project wants of every file that is saved. A save that nobody asked for comes while
     // somebody types: the lines with a caret keep the spaces in front of what is typed next.
     private suspend fun tidy(document: Document, asked: Boolean) {
         val style = style
         if (!style.tidies || document.isComposing) return
         val rope = document.rope
-        val spared = if (asked) emptySet() else document.selections.mapTo(HashSet()) { rope.lineOf(it.head) }
+        val spared = if (asked) emptySet() else {
+            document.selections.mapTo(HashSet()) { rope.lineOf(it.head) }.also { lines -> caretsElsewhere().mapTo(lines) { rope.lineOf(minOf(it, rope.length)) } }
+        }
         val edits = withContext(Dispatchers.Default) { style.tidy(rope, spared) }
         if (edits.isEmpty() || document.rope !== rope || document !== code.document) return
         document.tidy(edits)

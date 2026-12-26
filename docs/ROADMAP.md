@@ -3541,6 +3541,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
   - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
     Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
+  - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the
+    lines around them, file under file, in one text (`Excerpts`, `PlacesEditor`). Several carets,
+    undo and the rest go across the files; each change goes to the file's own editor, which saves
+    it, and what changes there comes back. The files' names cannot be changed; a click on one, or
+    Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them
