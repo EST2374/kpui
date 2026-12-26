@@ -56,6 +56,20 @@ object ProjectSearch {
         limit: Int = 2000,
     ): ProjectSearchResult {
         if (query.pattern == null) return ProjectSearchResult(query, emptyList(), truncated = false)
+        val (found, truncated) = find(files, read, limit) { _, text, most -> hitsIn(text, query, most) }
+        return ProjectSearchResult(query, found, truncated)
+    }
+
+    /**
+     * What [hitsIn] finds in the texts of [files], at most [limit] in all, and whether there is
+     * more; read several at a time and in the order of their paths, as [search] does.
+     */
+    internal suspend fun find(
+        files: List<FileIndex.File>,
+        read: suspend (String) -> String?,
+        limit: Int,
+        hitsIn: (file: FileIndex.File, text: String, limit: Int) -> List<ProjectHit>,
+    ): Pair<List<ProjectFileHits>, Boolean> {
         val sorted = files.map { it.relative.lowercase() to it }.sortedBy { it.first }.map { it.second }
         // One more than are wanted says that there are more.
         val most = if (limit == Int.MAX_VALUE) limit else limit + 1
@@ -73,7 +87,7 @@ object ProjectSearch {
                     while (true) {
                         val at = lock.withLock { if (before >= most || next == sorted.size) -1 else next++ }
                         if (at < 0) break
-                        val hits = hitsIn(sorted[at], query, read, most)
+                        val hits = textOf(sorted[at], read)?.let { hitsIn(sorted[at], it, most) }.orEmpty()
                         lock.withLock {
                             searched[at] = hits
                             while (done < sorted.size) {
@@ -90,15 +104,15 @@ object ProjectSearch {
         for (at in 0 until done) {
             val hits = searched[at].orEmpty()
             if (hits.isEmpty()) continue
-            if (total == limit) return ProjectSearchResult(query, found, truncated = true)
+            if (total == limit) return found to true
             found.add(ProjectFileHits(sorted[at], hits.take(limit - total)))
-            if (hits.size > limit - total) return ProjectSearchResult(query, found, truncated = true)
+            if (hits.size > limit - total) return found to true
             total += hits.size
         }
-        return ProjectSearchResult(query, found, truncated = false)
+        return found to false
     }
 
-    private suspend fun hitsIn(file: FileIndex.File, query: SearchQuery, read: suspend (String) -> String?, limit: Int): List<ProjectHit> {
+    private suspend fun textOf(file: FileIndex.File, read: suspend (String) -> String?): String? {
         currentCoroutineContext().ensureActive()
         val text = try {
             read(file.path)
@@ -106,8 +120,11 @@ object ProjectSearch {
             throw cancelled
         } catch (failure: Exception) {
             null
-        } ?: return emptyList()
-        if (looksBinary(text)) return emptyList()
+        }
+        return text?.takeIf { !looksBinary(it) }
+    }
+
+    private fun hitsIn(text: String, query: SearchQuery, limit: Int): List<ProjectHit> {
         val ranges = query.findAll(text, limit)
         if (ranges.isEmpty()) return emptyList()
         val hits = ArrayList<ProjectHit>(ranges.size)

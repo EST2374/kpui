@@ -54,6 +54,7 @@ import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.ThreeSides
+import dev.kpui.editor.model.Todos
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.TypeHeaders
 import dev.kpui.editor.model.Tokens
@@ -149,6 +150,8 @@ class CodeColors(
     val breakpoint: Color = rgb(0xD1453B),
     /** Behind the line at which it is held. */
     val held: Color = Color(0x4C3B7FC4),
+    /** What a comment says is still to be done, from its `TODO` on. */
+    val todo: Color = rgb(0x2568B0),
 ) {
     /** The colour of the name of a file that differs from the last commit by [change]. */
     fun of(change: GitChange): Color = when (change) {
@@ -203,7 +206,7 @@ class CodeColors(
             fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
             added = rgb(0x4E8F64), changed = rgb(0x4B7DB5), removed = rgb(0x7D838C),
             changedName = rgb(0x7CB0E8), addedName = rgb(0x6CC894), untrackedName = rgb(0xE0946E),
-            bookmark = rgb(0xA3B4E8), breakpoint = rgb(0xE0655B), held = Color(0x664B7DB5),
+            bookmark = rgb(0xA3B4E8), breakpoint = rgb(0xE0655B), held = Color(0x664B7DB5), todo = rgb(0x8AB4F0),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -5042,7 +5045,13 @@ internal fun addPieces(
             done = max(done, at)
             row.add(hintBox(hints, hints.next++, colors))
         }
-        row.add(pieceOf(if (done == 0) scratch.toString() else scratch.substring(done), kind, colors))
+        val rest = if (done == 0) scratch.toString() else scratch.substring(done)
+        // From its TODO on a comment stands out.
+        val mark = if (kind == TokenKind.Comment) Todos.markIn(rest) else -1
+        if (mark > 0) row.add(pieceOf(rest.substring(0, mark), kind, colors))
+        val piece = pieceOf(if (mark > 0) rest.substring(mark) else rest, kind, colors)
+        if (mark >= 0) piece.color(colors.todo)
+        row.add(piece)
     }
     return column
 }

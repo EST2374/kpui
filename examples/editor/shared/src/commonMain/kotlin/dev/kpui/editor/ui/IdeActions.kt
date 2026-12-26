@@ -282,6 +282,11 @@ object EarlierTexts : Action {
     override val label: String get() = "Local history of the file"
 }
 
+/** Lists what is marked with `TODO` and `FIXME` in the project's files, or hides that again (IntelliJ's TODO). */
+object ShowTodos : Action {
+    override val label: String get() = "TODO"
+}
+
 /** Lists the files that were deleted from the editor, to bring one back. */
 object DeletedFiles : Action {
     override val label: String get() = "Deleted files"

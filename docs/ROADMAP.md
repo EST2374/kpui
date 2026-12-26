@@ -3493,6 +3493,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     For Kotlin, Java, C#, C and C++, JavaScript and TypeScript, Go, Rust and Python; those that
     make a statement are offered only where the value is one. What stands before the dot is read
     from the tokens, no types are known: `count.for` is offered as well. Picture `postfix-dark`.
+  - [x] What is still to be done, IntelliJ's TODO ("TODO" in the View menu; `Todos`, `TodoTool`):
+    the comments of the project's files that say `TODO` or `FIXME`, and Kotlin's `TODO()`, file by
+    file in the tool window. The list follows the files while it is open, and in the code such a
+    comment has a colour of its own from its mark on. Not done: marks of one's own choice.
+    Pictures `todo-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

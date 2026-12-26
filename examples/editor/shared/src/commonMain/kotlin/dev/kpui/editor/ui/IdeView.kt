@@ -495,6 +495,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tree.onFolderChange = { folder ->
             indexStale = true
             symbolsStale = true
+            if (bottomTool == BottomTool.Todos) todos?.follow(folder)
             launch {
                 followGit()
                 reloadFolder(folder)
@@ -733,6 +734,37 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tool.open(path, settings)
     }
 
+    /** What is marked with `TODO` in the project's files, from the first time it is asked for. */
+    var todos: TodoTool? by state(null)
+        private set
+
+    /** Lists what is marked with `TODO` and `FIXME` in the project's files in the tool window under the editors, or hides that again. */
+    fun toggleTodos() {
+        if (bottomTool == BottomTool.Todos) return hideTodos()
+        val tool = todos ?: TodoTool(fs).also {
+            it.files = { indexedFiles() }
+            it.onOpenTexts = { openTexts() }
+            it.onOpen = { path, hit ->
+                if (onPhone) bottomTool = null
+                openAt(path, hit.offset, hit.length)
+                focusCode()
+            }
+            it.onClose = { hideTodos() }
+            todos = it
+        }
+        if (onPhone) closeCommit()
+        log?.show(null)
+        past?.select(null)
+        drawerOpen = false
+        bottomTool = BottomTool.Todos
+        tool.open()
+    }
+
+    private fun hideTodos() {
+        bottomTool = null
+        if (!onPhone) focusCode()
+    }
+
     private fun hideHistory() {
         past?.select(null)
         bottomTool = null
@@ -765,6 +797,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         closeCommit()
         if (bottomTool == BottomTool.Log) hideLog()
         if (bottomTool == BottomTool.History) hideHistory()
+        if (bottomTool == BottomTool.Todos) hideTodos()
     }
 
     // A file that is new to Git has none yet.
@@ -1855,24 +1888,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             return
         }
         finding = true
-        // The texts of the open files as they are now, taken on the UI thread.
-        val open = HashMap<String, Rope>()
-        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        val open = openTexts()
         findJob = launch {
             // Typing goes on: look once it rests.
             delay(FIND_DELAY_MILLIS)
-            if (indexStale || index.files.isEmpty()) {
-                indexStale = false
-                try {
-                    index.scan()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    problem = failure.message ?: "Could not list $root"
-                }
-                indexed++
-            }
-            val files = index.files
+            val files = indexedFiles()
             val result = withContext(Dispatchers.Default) {
                 ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) })
             }
@@ -1924,6 +1944,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             findInFiles(query)
             replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}"
         }
+    }
+
+    // The texts of the open files as they are now, for a search on another thread.
+    private fun openTexts(): Map<String, Rope> {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        return open
+    }
+
+    // The files of the project, listed again where something changed since the last time.
+    private suspend fun indexedFiles(): List<FileIndex.File> {
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            try {
+                index.scan()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                problem = failure.message ?: "Could not list $root"
+            }
+            indexed++
+        }
+        return index.files
     }
 
     /** Opens the file at [path] with the [length] characters at [offset] selected, as a jump that Back returns from. */
@@ -2382,6 +2425,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<OpenSettings> { settingsOpen = true }
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
+            onAction<ShowTodos> { toggleTodos() }
             onAction<FindInFile> { activeEditor?.openFind() }
             onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
             onAction<ReloadProject> {
@@ -2474,7 +2518,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val committing = commits?.takeIf { commitOpen }
             val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
             val earlier = past?.takeIf { committing == null && bottomTool == BottomTool.History }
-            if (committing != null || history != null || earlier != null) div {
+            val toDo = todos?.takeIf { committing == null && bottomTool == BottomTool.Todos }
+            if (committing != null || history != null || earlier != null || toDo != null) div {
                 id("phoneGit")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (committing != null) {
@@ -2486,9 +2531,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 } else if (earlier != null) {
                     onBack { earlier.back() }
                     child(if (earlier.selected != null) earlier.comparison else earlier)
+                } else if (toDo != null) {
+                    onBack { hideTodos() }
+                    child(toDo)
                 }
             } else phoneBar(this, editor, path)
-            if (committing == null && history == null && earlier == null) div {
+            if (committing == null && history == null && earlier == null && toDo == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -2887,6 +2935,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             menu("View", mnemonic = 'v') {
                 action(ToggleProjectTool, mnemonic = 'p')
                 action(ToggleProblems, mnemonic = 'b')
+                action(ShowTodos, mnemonic = 'o')
                 if (hasShells) action(ToggleTerminal, mnemonic = 't')
                 separator()
                 action(SplitRight, mnemonic = 's')
@@ -3245,6 +3294,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (found != null) bottomTab(this, "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
                 if (tree != null) bottomTab(this, (if (tree.side.isOfTypes) "Types around " else "Calls of ") + tree.root.name, tool == BottomTool.Hierarchy) { bottomTool = BottomTool.Hierarchy }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
+                if (todos != null) bottomTab(this, "TODO", tool == BottomTool.Todos) { if (tool != BottomTool.Todos) toggleTodos() }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (past != null) bottomTab(this, "Local history", tool == BottomTool.History) { bottomTool = BottomTool.History }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
@@ -3254,6 +3304,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 spacer()
                 val summary = when (tool) {
                     BottomTool.Terminal, BottomTool.Log, BottomTool.History, BottomTool.Debug -> ""
+                    BottomTool.Todos -> todos?.summary().orEmpty()
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -3282,6 +3333,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 BottomTool.Terminal -> terminals?.let { child(it) }
                 BottomTool.Log -> log?.let { child(it) }
                 BottomTool.History -> past?.let { child(it) }
+                BottomTool.Todos -> todos?.let { child(it) }
                 BottomTool.Debug -> debug?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
@@ -5204,7 +5256,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Hierarchy, Find, Log, History, Terminal, Debug }
+enum class BottomTool { Problems, Usages, Hierarchy, Find, Todos, Log, History, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
