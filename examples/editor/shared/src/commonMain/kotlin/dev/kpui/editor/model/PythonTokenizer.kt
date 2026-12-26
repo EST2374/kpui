@@ -88,21 +88,27 @@ object PythonTokenizer : Tokenizer {
 
     // The inside of a string from [from] on, its token from [opened]; past its [close], or -1 if not on this line.
     private fun string(line: CharSequence, from: Int, opened: Int, close: String, flags: Int, out: Tokens): Int {
-        if (flags and FORMAT == 0) return Scan.string(line, from, close, out, opened, escapes = flags and RAW == 0)
+        if (flags and (FORMAT or RAW) == 0) return Scan.string(line, from, close, out, opened, escapes = true)
+        val hasValues = flags and FORMAT != 0
         var i = from
         var start = opened
         // No `}` on the rest of the line: not looked for again.
         var noEnd = false
         while (i < line.length) {
             val c = line[i]
+            // In a raw string a backslash stands for itself, and still keeps the quote behind it from ending the string.
+            if (c == '\\' && flags and RAW != 0) {
+                i = minOf(line.length, i + 2)
+                continue
+            }
             val end = when {
                 line.startsWith(close, i) -> {
                     out.add(start, i + close.length, TokenKind.String)
                     return i + close.length
                 }
-                c == '\\' && flags and RAW == 0 -> minOf(line.length, i + 2)
-                (c == '{' || c == '}') && i + 1 < line.length && line[i + 1] == c -> i + 2
-                c == '{' && !noEnd -> line.indexOf('}', i) + 1
+                c == '\\' -> minOf(line.length, i + 2)
+                hasValues && (c == '{' || c == '}') && i + 1 < line.length && line[i + 1] == c -> i + 2
+                hasValues && c == '{' && !noEnd -> line.indexOf('}', i) + 1
                 else -> 0
             }
             if (end > 0) {

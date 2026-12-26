@@ -107,6 +107,8 @@ class MoreLanguagesTest {
         assertEquals(Keyword, kind(PythonTokenizer, "match x:", "match"))
         assertEquals(Identifier, kind(PythonTokenizer, "match = 1", "match"))
         assertEquals(Function, kind(PythonTokenizer, "match(a)", "match"))
+        // A raw string shows no escapes, but `\'` is no end of it either.
+        assertEquals(listOf("r'[^\\'\"{]'" to String, "+" to Operator, "rf'\\'" to String, "{n}" to Template, "'" to String), read(PythonTokenizer, "r'[^\\'\"{]' + rf'\\'{n}'"))
         val doc = "x = \"\"\"a\nb ' \" \"\"\" + c"
         assertEquals("c" to Identifier, read(PythonTokenizer, doc).last())
         assertEquals(0, state(PythonTokenizer, doc))
