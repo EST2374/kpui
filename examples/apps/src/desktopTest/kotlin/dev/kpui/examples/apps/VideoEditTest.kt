@@ -3,19 +3,24 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.gallery.Adjustment
+import dev.kpui.examples.apps.gallery.Brush
 import dev.kpui.examples.apps.gallery.Clip
 import dev.kpui.examples.apps.gallery.ClipEnd
 import dev.kpui.examples.apps.gallery.CropBox
 import dev.kpui.examples.apps.gallery.EditTool
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.GalleryView
+import dev.kpui.examples.apps.gallery.Label
+import dev.kpui.examples.apps.gallery.LabelLook
 import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.PhotoEditor
 import dev.kpui.examples.apps.gallery.PhotoFilter
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.gallery.Stroke
 import dev.kpui.examples.apps.gallery.Tempo
 import dev.kpui.examples.apps.gallery.cameFrom
+import dev.kpui.examples.apps.gallery.markLayer
 import dev.kpui.examples.apps.gallery.videoSize
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.PI
@@ -36,7 +41,13 @@ import kotlinx.coroutines.runBlocking
 class VideoEditTest {
     private var host: HeadlessWindow? = null
     private val clock = VirtualClock()
-    private val source = SampleMedia(picture = { _, w, h -> skia(Pixels(w, h, IntArray(w * h) { 0xFF6699CC.toInt() })) }, toImage = ::skia, clock = { clock.nowMillis })
+    private val source = SampleMedia(picture = { _, w, h -> skia(Pixels(w, h, IntArray(w * h) { 0xFF6699CC.toInt() })) }, toImage = ::skia, writer = ::block, clock = { clock.nowMillis })
+
+    // A word is a block of its ink half as wide as high for every letter.
+    private fun block(look: LabelLook, line: Int): Pixels {
+        val w = maxOf(1, look.text.length * line / 2)
+        return Pixels(w, line, IntArray(w * line) { look.ink })
+    }
 
     private fun skia(pixels: Pixels): Image {
         val bitmap = org.jetbrains.skia.Bitmap()
@@ -78,6 +89,8 @@ class VideoEditTest {
         return Triple(window, model, model.editor!!)
     }
 
+    private fun HeadlessWindow.has(key: String) = find { it.key == key }.isNotEmpty()
+
     private fun PhotoEditor.player() = film!!.video.player as SampleMedia.SamplePlayer
 
     /** Pulls from one x to another on the strip. */
@@ -93,7 +106,7 @@ class VideoEditTest {
         val (window, model, editor) = openEditor()
         assertNull(model.video, "one decoder at a time")
         assertEquals(EditTool.Trim, editor.tool)
-        assertEquals(listOf(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust), editor.tools)
+        assertEquals(listOf(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust, EditTool.Draw, EditTool.Text), editor.tools)
         assertFalse(editor.film!!.video.playing)
         assertEquals(10, editor.film!!.strip.filterNotNull().size)
         val player = editor.player()
@@ -209,6 +222,87 @@ class VideoEditTest {
         assertTrue(copy.video && copy.id != item.id)
         assertEquals(6000, copy.durationMillis)
         assertEquals(Clip(to = 3000, speed = 0.5f), source.savedVideos[copy.id]!!.clip)
+    }
+
+    @Test
+    fun aVideoIsDrawnAndWrittenOnAndPlaysUnderIt() {
+        val (window, model, editor) = openEditor()
+        window.click("edit-tab-draw")
+        window.settle()
+        assertTrue(window.has("brush-Pen") && window.has("brush-Marker") && window.has("brush-Eraser"))
+        assertFalse(window.has("brush-Mosaic"), "a mosaic is of the pixels under it, and those change")
+        // The picture is in the middle of its stage.
+        val stage = window.boundsOf("draw-layer")
+        window.drag(stage.center.x - 60f, stage.center.y, stage.center.x + 60f, stage.center.y)
+        window.settle()
+        assertEquals(1, editor.edit.strokes.size)
+        assertTrue(editor.strokesOver.isEmpty(), "the still has it")
+
+        window.click("edit-tab-text")
+        window.settle()
+        window.click("label-text")
+        for (letter in "Hi") window.window.textInput(letter.toString())
+        window.settle()
+        assertEquals("Hi", editor.edit.labels.single().text)
+
+        // The player's picture lies over the still: the marks lie over the player's.
+        window.click("edit-tab-trim")
+        window.settle()
+        assertEquals(editor.edit.strokes, editor.strokesOver)
+        assertTrue(window.has("edit-video"))
+        editor.film!!.video.toggle()
+        window.advance(500)
+        assertTrue(editor.film!!.video.playing)
+        // Painted after the player's picture, which is drawn in place: the stroke is seen on it.
+        val shot = org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(window.renderPng()))
+        // Beside the word, which lies over the stroke's middle.
+        val drawn = shot.getColor(stage.center.x.roundToInt() - 50, stage.center.y.roundToInt())
+        assertEquals(editor.ink and 0xFFFFFF, drawn and 0xFFFFFF, "the stroke's colour on the playing video")
+        assertEquals(0xFFFFFF, shot.getColor(stage.center.x.roundToInt(), stage.center.y.roundToInt()) and 0xFFFFFF, "and the word's over it")
+        editor.film!!.video.toggle()
+
+        window.click("edit-undo")
+        window.settle()
+        assertTrue(editor.edit.labels.isEmpty(), "words are a step to take back like the others")
+        window.click("edit-save")
+        window.settle()
+        val saved = source.savedVideos[model.viewing!!.id]!!
+        assertEquals(1, saved.strokes.size)
+    }
+
+    @Test
+    fun whatIsDrawnOnAVideoIsOnePictureToLayOverAllOfIts() {
+        val grey = 0xFF808080.toInt()
+        val red = 0xFFFF0000.toInt()
+        val across = Stroke(Brush.Pen, red, 0.05f, floatArrayOf(0.1f, 0.5f, 0.9f, 0.5f))
+        val marker = Stroke(Brush.Marker, 0xFF00FF00.toInt(), 0.1f, floatArrayOf(0.5f, 0.1f, 0.5f, 0.9f))
+        val label = Label("Hi", color = 0xFF0000FF.toInt(), x = 0.25f, y = 0.25f, size = 0.1f)
+        assertNull(PhotoEdit(filter = PhotoFilter.Mono, clip = Clip(to = 2000)).markLayer(64, 36, ::block))
+
+        for (crop in listOf(CropBox(), CropBox(0f, 0f, 0.75f, 0.75f))) {
+            val edit = PhotoEdit(strokes = listOf(across, marker), labels = listOf(label), crop = crop, tilt = 5f)
+            val (w, h) = edit.videoSize(320, 180)
+            val layer = edit.markLayer(w, h, ::block)!!
+            assertEquals(w to h, layer.width to layer.height)
+            assertEquals(0, layer[w - 1, h - 1] ushr 24, "clear where nothing is")
+            // Laid over a picture, it is what the same edit makes of a photo.
+            val whole = Pixels(320, 180, IntArray(320 * 180) { grey })
+            val photo = edit.apply(whole, written = edit.written(320, 180, ::block))
+            var differing = 0
+            var inked = 0
+            for (y in 0 until h) for (x in 0 until w) {
+                val over = layer[x, y]
+                val share = over ushr 24
+                if (share != 0) inked++
+                fun channel(shift: Int) = ((over shr shift and 0xFF) * share + 0x80 * (255 - share) + 127) / 255
+                // The photo's part may be a pixel larger or smaller than the video's even sides.
+                val there = photo[minOf(photo.width - 1, x * photo.width / w), minOf(photo.height - 1, y * photo.height / h)]
+                if (listOf(16, 8, 0).any { abs(channel(it) - (there shr it and 0xFF)) > 2 }) differing++
+            }
+            assertTrue(inked > w * h / 20, "$inked pixels with ink")
+            // Only along the marks' edges, where a pixel's share is another by the rounding of the sizes.
+            assertTrue(differing < inked / 8, "$differing of $inked pixels differ from the photo's with $crop")
+        }
     }
 
     // The colours say where each pixel was, so any place of the edited picture can be looked up.

@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.annotation.TargetApi
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -15,14 +16,18 @@ import android.opengl.EGLConfig
 import android.opengl.EGLExt
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import dev.kpui.examples.apps.gallery.Clip
+import dev.kpui.examples.apps.gallery.LabelLook
 import dev.kpui.examples.apps.gallery.PhotoEdit
+import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.Tempo
 import dev.kpui.examples.apps.gallery.cameFrom
+import dev.kpui.examples.apps.gallery.markLayer
 import dev.kpui.examples.apps.gallery.videoSize
 import java.io.FileDescriptor
 import java.io.FileInputStream
@@ -35,8 +40,9 @@ import kotlinx.coroutines.CancellationException
 /**
  * Writes the video at [source] into [target] as [edit] says (APPS-ROADMAP.md, G9), with the
  * platform's own codecs and no dependency: the decoder draws each picture into a texture, OpenGL
- * draws that turned, cropped and coloured into the encoder's surface, and the sound is copied, or
- * made faster ([Tempo]) and encoded again.
+ * draws that turned, cropped and coloured into the encoder's surface with what is drawn and
+ * written on the video over it ([markLayer]), and the sound is copied, or made faster ([Tempo])
+ * and encoded again.
  *
  * Where only the ends, the quarter turn or the sound change and the piece begins with a picture
  * that stands for itself, nothing is encoded: the samples are copied, which takes moments and
@@ -51,6 +57,7 @@ internal class VideoExport(
     private val edit: PhotoEdit,
     private val target: FileDescriptor,
     private val place: Pair<Float, Float>?,
+    private val write: (LabelLook, Int) -> Pixels?,
     private val stopped: () -> Boolean,
     private val progress: (Float) -> Unit,
 ) {
@@ -164,7 +171,9 @@ internal class VideoExport(
         }
         encoder.configure(out, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val into = encoder.createInputSurface().closedBy { release() }
-        val painter = Painter(into, corners(shape, w, h, rotation), edit.colourMatrix()).closedBy { release() }
+        // What is drawn and written on it, once for all its pictures and as large as they are.
+        val marks = if (shape.turned) edit.markLayer(shape.height, shape.width, write) else edit.markLayer(shape.width, shape.height, write)
+        val painter = Painter(into, corners(shape, w, h, rotation), edit.colourMatrix(), marks, shape.turned).closedBy { release() }
 
         // The decoder would turn the pictures itself, but not every phone's does: [corners] has the turn.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
@@ -475,9 +484,10 @@ internal class VideoExport(
 
     /**
      * Draws the decoder's pictures, which come to [surface], into the encoder's: the [corners]
-     * of the texture stretched over all of it, its colours through the matrix [colours].
+     * of the texture stretched over all of it, its colours through the matrix [colours], and
+     * [marks] over each, which lies on its side as the pictures do when [turned].
      */
-    private class Painter(into: Surface, private val corners: FloatArray, colours: FloatArray) {
+    private class Painter(into: Surface, private val corners: FloatArray, colours: FloatArray, marks: Pixels?, turned: Boolean) {
         private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         private val context: android.opengl.EGLContext
         private val window: android.opengl.EGLSurface
@@ -488,6 +498,17 @@ internal class VideoExport(
         private val place = FloatArray(16)
         private val placeAt: Int
         private val size = IntArray(2)
+
+        // The program that draws the video's picture, and the one that lays the marks over it. Two:
+        // one shader that read the decoder's texture and a plain one drew the video black in an
+        // emulator, and without marks the second costs nothing.
+        private val video: Int
+        private val over: Int
+        private val picture: Int
+        private val drawn: Int
+
+        // What the corners' numbers are read from at every draw: kept, or they would be collected.
+        private val arrays = ArrayList<java.nio.Buffer>()
 
         val surface: Surface
 
@@ -507,35 +528,30 @@ internal class VideoExport(
             EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, size, 0)
             EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, size, 1)
 
-            val program = GLES20.glCreateProgram()
-            for ((kind, code) in listOf(GLES20.GL_VERTEX_SHADER to VERTEX, GLES20.GL_FRAGMENT_SHADER to FRAGMENT)) {
-                val shader = GLES20.glCreateShader(kind)
-                GLES20.glShaderSource(shader, code)
-                GLES20.glCompileShader(shader)
-                GLES20.glAttachShader(program, shader)
-            }
-            GLES20.glLinkProgram(program)
-            val linked = IntArray(1)
-            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
-            check(linked[0] == GLES20.GL_TRUE) { GLES20.glGetProgramInfoLog(program) }
-            GLES20.glUseProgram(program)
-            attribute(program, "at", floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-            attribute(program, "corner", corners)
+            video = program(VERTEX, FRAGMENT)
+            GLES20.glUseProgram(video)
             // OpenGL has its matrices column by column.
             val matrix = FloatArray(9) { colours[it % 3 * 5 + it / 3] }
-            GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(program, "colours"), 1, false, matrix, 0)
-            GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "lift"), colours[4], colours[9], colours[14])
-            placeAt = GLES20.glGetUniformLocation(program, "place")
+            GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(video, "colours"), 1, false, matrix, 0)
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(video, "lift"), colours[4], colours[9], colours[14])
+            placeAt = GLES20.glGetUniformLocation(video, "place")
+            attribute(AT, floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+            attribute(CORNER, corners)
 
-            val names = IntArray(1)
-            GLES20.glGenTextures(1, names, 0)
-            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, names[0])
-            for (side in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T)) {
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, side, GLES20.GL_CLAMP_TO_EDGE)
+            val names = IntArray(2)
+            GLES20.glGenTextures(2, names, 0)
+            if (marks == null) {
+                over = 0
+            } else {
+                over = program(VERTEX_OVER, FRAGMENT_OVER)
+                // The same four corners in the marks' picture, whose first row is its top.
+                attribute(MARK, if (turned) floatArrayOf(0f, 0f, 0f, 1f, 1f, 0f, 1f, 1f) else floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+                smooth(GLES20.GL_TEXTURE_2D, names[1])
+                upload(marks)
             }
-            for (filter in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) {
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, filter, GLES20.GL_LINEAR)
-            }
+            drawn = names[1]
+            picture = names[0]
+            smooth(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, picture)
             texture = SurfaceTexture(names[0])
             // Told on a thread of its own: this one waits for it.
             texture.setOnFrameAvailableListener({
@@ -547,10 +563,54 @@ internal class VideoExport(
             surface = Surface(texture)
         }
 
-        private fun attribute(program: Int, name: String, values: FloatArray) {
+        private fun program(vertex: String, fragment: String): Int {
+            val program = GLES20.glCreateProgram()
+            for ((kind, code) in listOf(GLES20.GL_VERTEX_SHADER to vertex, GLES20.GL_FRAGMENT_SHADER to fragment)) {
+                val shader = GLES20.glCreateShader(kind)
+                GLES20.glShaderSource(shader, code)
+                GLES20.glCompileShader(shader)
+                GLES20.glAttachShader(program, shader)
+            }
+            // The same places in both programs: the corners are set once.
+            for ((at, name) in listOf(AT to "at", CORNER to "corner", MARK to "mark")) GLES20.glBindAttribLocation(program, at, name)
+            GLES20.glLinkProgram(program)
+            val linked = IntArray(1)
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
+            check(linked[0] == GLES20.GL_TRUE) { GLES20.glGetProgramInfoLog(program) }
+            return program
+        }
+
+        private fun smooth(kind: Int, name: Int) {
+            GLES20.glBindTexture(kind, name)
+            for (side in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T)) {
+                GLES20.glTexParameteri(kind, side, GLES20.GL_CLAMP_TO_EDGE)
+            }
+            for (filter in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) {
+                GLES20.glTexParameteri(kind, filter, GLES20.GL_LINEAR)
+            }
+        }
+
+        // The marks into the texture that is bound. A bitmap has its colours times their opacity,
+        // which is how they are laid over the video.
+        private fun upload(marks: Pixels) {
+            var bitmap = Bitmap.createBitmap(marks.argb, marks.width, marks.height, Bitmap.Config.ARGB_8888)
+            val largest = IntArray(1)
+            GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, largest, 0)
+            val longest = maxOf(bitmap.width, bitmap.height)
+            if (largest[0] in 1 until longest) {
+                // More than this phone's textures hold: smaller, and stretched over the picture again.
+                val small = Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width * largest[0] / longest), maxOf(1, bitmap.height * largest[0] / longest), true)
+                bitmap.recycle()
+                bitmap = small
+            }
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            bitmap.recycle()
+        }
+
+        private fun attribute(at: Int, values: FloatArray) {
             val buffer = ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values)
             buffer.position(0)
-            val at = GLES20.glGetAttribLocation(program, name)
+            arrays += buffer
             GLES20.glEnableVertexAttribArray(at)
             GLES20.glVertexAttribPointer(at, 2, GLES20.GL_FLOAT, false, 0, buffer)
         }
@@ -568,9 +628,20 @@ internal class VideoExport(
             }
             texture.updateTexImage()
             texture.getTransformMatrix(place)
+            GLES20.glUseProgram(video)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, picture)
             GLES20.glUniformMatrix4fv(placeAt, 1, false, place, 0)
             GLES20.glViewport(0, 0, size[0], size[1])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (over != 0) {
+                // After the colours: a filter leaves the marks theirs.
+                GLES20.glUseProgram(over)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, drawn)
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
             EGLExt.eglPresentationTimeANDROID(display, window, nanos)
             check(EGL14.eglSwapBuffers(display, window)) { "the encoder took no picture" }
         }
@@ -608,6 +679,11 @@ internal class VideoExport(
         /** The least time between two pictures, in microseconds: a little less than at 60 a second. */
         const val SMALLEST_GAP = 15_000L
 
+        // Where the corners' numbers go in both programs.
+        const val AT = 0
+        const val CORNER = 1
+        const val MARK = 2
+
         const val VERTEX = """
             attribute vec2 at;
             attribute vec2 corner;
@@ -628,6 +704,25 @@ internal class VideoExport(
             varying highp vec2 from;
             void main() {
                 gl_FragColor = vec4(clamp(colours * texture2D(picture, from).rgb + lift, 0.0, 1.0), 1.0);
+            }
+        """
+
+        const val VERTEX_OVER = """
+            attribute vec2 at;
+            attribute vec2 mark;
+            varying highp vec2 from;
+            void main() {
+                gl_Position = vec4(at, 0.0, 1.0);
+                from = mark;
+            }
+        """
+
+        const val FRAGMENT_OVER = """
+            precision mediump float;
+            uniform sampler2D marks;
+            varying highp vec2 from;
+            void main() {
+                gl_FragColor = texture2D(marks, from);
             }
         """
     }

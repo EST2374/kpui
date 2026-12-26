@@ -330,8 +330,19 @@ internal class MarkPainter(
         /** How many squares of a mosaic fit along the longest side. */
         const val MOSAIC_SQUARES = 48
 
-        /** [share] 255ths of [color] over [under]. */
+        /** [share] 255ths of [color] over [under], which may be clear: a layer that only holds the marks. */
         fun over(under: Int, color: Int, share: Int): Int {
+            val below = under ushr 24
+            if (below != 255) {
+                // What shows of each, the ink first; the layer's colour is not darkened by what is clear under it.
+                val kept = below * (255 - share)
+                val all = share * 255 + kept
+                if (all == 0) return 0
+                val r = ((color shr 16 and 0xFF) * share * 255 + (under shr 16 and 0xFF) * kept + all / 2) / all
+                val g = ((color shr 8 and 0xFF) * share * 255 + (under shr 8 and 0xFF) * kept + all / 2) / all
+                val b = ((color and 0xFF) * share * 255 + (under and 0xFF) * kept + all / 2) / all
+                return ((all + 127) / 255 shl 24) or (r shl 16) or (g shl 8) or b
+            }
             val rest = 255 - share
             val r = ((under shr 16 and 0xFF) * rest + (color shr 16 and 0xFF) * share + 127) / 255
             val g = ((under shr 8 and 0xFF) * rest + (color shr 8 and 0xFF) * share + 127) / 255

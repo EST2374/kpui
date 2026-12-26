@@ -55,7 +55,8 @@ class PhotoEditor(
 
     /** The panels there are for [item]. */
     val tools: List<EditTool> = when {
-        item.video -> listOf(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust)
+        // What is drawn or written lies over every picture of a video; taking a thing out of each is another matter.
+        item.video -> listOfNotNull(EditTool.Trim, EditTool.Crop, EditTool.Filters, EditTool.Adjust, EditTool.Draw, EditTool.Text.takeIf { source.canWrite })
         source.canWrite -> EditTool.entries - EditTool.Trim
         else -> EditTool.entries - EditTool.Trim - EditTool.Text
     }
@@ -464,6 +465,9 @@ class PhotoEditor(
 
     // Drawing.
 
+    /** What there is to draw with: no mosaic on a video, where other pixels lie under it in every picture. */
+    val brushes: List<Brush> = if (item.video) Brush.entries - Brush.Mosaic else Brush.entries
+
     /** What a finger draws with, how thick (0 to 1), and its colour. */
     var brush: Brush by state(Brush.Pen)
     var thickness: Float by state(0.3f)
@@ -476,10 +480,17 @@ class PhotoEditor(
     /** The strokes that [preview] shows. */
     private var previewStrokes: List<Stroke> by state(emptyList())
 
-    /** The strokes to draw over the preview: the finger's, and the last ones until the preview has them. */
+    // A playing video lies over the preview: what is drawn on it has to lie over the video.
+    private val overVideo: Boolean get() = film != null && tool == EditTool.Trim
+
+    /** The strokes to draw over the preview: the finger's, the last ones until the preview has them, and all of them over a playing video. */
     val strokesOver: List<Stroke>
         get() {
-            val waiting = if (comparing) emptyList() else edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } } + marked + leaving
+            val waiting = when {
+                comparing -> emptyList()
+                overVideo -> edit.strokes
+                else -> edit.strokes.filter { stroke -> previewStrokes.none { it === stroke } } + marked + leaving
+            }
             return drawing?.let { waiting + it } ?: waiting
         }
 
@@ -738,14 +749,7 @@ class PhotoEditor(
     // The labels for a picture to be saved, as sharp as they will be in it.
     private fun written(edit: PhotoEdit, full: Pixels): Map<LabelLook, Pixels> {
         val (w, h) = edit.turnedSize(full.width, full.height)
-        val scale = Leaning(w.toFloat(), h.toFloat(), edit.tilt).scale
-        val out = HashMap<LabelLook, Pixels>()
-        for (label in edit.labels.sortedByDescending { it.size }) {
-            if (label.text.isBlank() || label.look in out) continue
-            val line = (label.size * max(w, h) * scale).roundToInt().coerceIn(8, SHARPEST_LINE)
-            source.write(label.look, line)?.let { out[label.look] = it }
-        }
-        return out
+        return edit.written(w, h, source::write)
     }
 
     /** Undoes the last step. */
@@ -932,10 +936,10 @@ class PhotoEditor(
                         colouredCropped = cropped
                         val (w, h) = wanted.turnedSize(b.width, b.height)
                         // The labels lie over the preview as pictures of their own, to be moved.
-                        wanted.marked(under, w, h, cropped, mayChangeIt = false, written = emptyMap())
+                        if (overVideo) under else wanted.marked(under, w, h, cropped, mayChangeIt = false, written = emptyMap())
                     }
                     preview = source.image(out)
-                    previewStrokes = wanted.strokes
+                    previewStrokes = if (overVideo) emptyList() else wanted.strokes
                     if (wanted.removed == edit.removed) leaving = emptyList()
                     previewWidth = out.width
                     previewHeight = out.height
@@ -972,9 +976,8 @@ class PhotoEditor(
         /** The longest side of [small]. */
         const val SMALL = 192
 
-        /** How high a line of a label is drawn for the preview, and at most for a saved picture. */
+        /** How high a line of a label is drawn for the preview. */
         const val LINE = 120
-        const val SHARPEST_LINE = 480
 
         /** How high new words are, as a fraction of the longest side. */
         const val WORDS = 0.08f
