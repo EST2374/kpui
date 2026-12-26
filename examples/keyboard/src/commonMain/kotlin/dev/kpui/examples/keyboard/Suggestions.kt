@@ -177,6 +177,28 @@ class WordList private constructor(
         return best
     }
 
+    /**
+     * [typed] with the "ß" it has "ss" for, where the list has that word and uses it far more
+     * than [typed] itself, which it knows as the Swiss write it ("gross" for "groß", "Strasse").
+     * Not "Masse" for "Maße" or "floss" for "Floß": those are words of their own.
+     */
+    fun withSharpS(typed: String): String? {
+        val small = typed.lowercase()
+        var from = small.indexOf("ss")
+        if (from < 0) return null
+        var best: String? = null
+        var most = frequency(typed) + SHARP_S_MARGIN - 1
+        while (from >= 0) {
+            val index = find(small.substring(0, from) + "ß" + small.substring(from + 2))
+            if (index >= 0 && frequencyAt(index) > most) {
+                most = frequencyAt(index)
+                best = wordAt(index)
+            }
+            from = small.indexOf("ss", from + 1)
+        }
+        return best
+    }
+
     /** Where the list has [word] written exactly so, or -1. */
     private fun written(word: String): Int {
         val small = word.lowercase()
@@ -749,6 +771,10 @@ class WordList private constructor(
         // without one: "can't" (160) for "cant" (70), not "I'll" (164) for "ill" (112).
         private const val APOSTROPHE_MARGIN = 60
 
+        // And the word with an "ß" to replace one the list knows with "ss": "groß" (150) for
+        // "gross" (88), "außer" (137) for "ausser" (89), not "Maße" (111) for "Masse" (114).
+        private const val SHARP_S_MARGIN = 40
+
         // And how much more usual a word with its capital, to replace one that is known small:
         // "American" (153) for "american" (72), not "Apple" (109) for "apple" (107).
         private const val CAPITAL_MARGIN = 46
@@ -1151,6 +1177,7 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
         private const val EXTRA = 1f
         internal const val DOUBLED = 0.5f
         internal const val APOSTROPHE = 0.2f
+        internal const val SHARP_S = 0.2f
         internal const val SWAP = 0.6f
         private val UMLAUTS = mapOf('ä' to 'a', 'ö' to 'o', 'ü' to 'u', 'ß' to 's')
 
@@ -1232,6 +1259,8 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
             if (i >= 2 && index >= 1 && typed[i - 1] == word[index - 1] && typed[i - 2] == char && typed[i - 1] != char) {
                 value = min(value, rows[index - 1][i - 2] + KeyNeighbours.SWAP)
             }
+            // Two letters for one: who is in a hurry, or writes as the Swiss do, types "ss" for the "ß".
+            if (char == 'ß' && i >= 2 && typed[i - 1] == 's' && typed[i - 2] == 's') value = min(value, above[i - 2] + KeyNeighbours.SHARP_S)
             row[i] = value
             if (value < best) best = value
         }
