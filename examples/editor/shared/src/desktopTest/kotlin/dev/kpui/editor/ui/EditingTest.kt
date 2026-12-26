@@ -262,6 +262,36 @@ class EditingTest {
     }
 
     @Test
+    fun draggingWithAltSelectsColumns() {
+        val alt = Modifiers(alt = true)
+        val editor = EditorView()
+        editor.show("Main.kt", "val one = 1\nval two = 2\nx\nval six = 6\n")
+        val window = open(editor)
+        val doc = editor.code.document
+        val start = window.pointIn("val one", 4)
+        val end = window.pointIn("val six", 7)
+        window.window.mouseDown(start.x, start.y, modifiers = alt)
+        window.window.mouseMove((start.x + end.x) / 2, (start.y + end.y) / 2, modifiers = alt)
+        window.window.mouseMove(end.x, end.y, modifiers = alt)
+        window.window.mouseUp(end.x, end.y, modifiers = alt)
+        window.renderFrame()
+        // The line that ends before them is not in it.
+        assertEquals(listOf("one", "two", "six"), doc.selections.map { doc.textOf(it) })
+        assertEquals(doc.selections.size - 1, doc.primaryIndex)
+        File("build/editor").apply { mkdirs() }.resolve("columns-light.png").writeBytes(window.renderPng())
+        window.type("n")
+        assertEquals("val n = 1\nval n = 2\nx\nval n = 6\n", editor.text())
+        // Behind the ends of the lines columns go on; straight down there are carets alone.
+        val behind = window.pointIn("val n = 1", 9)
+        window.window.mouseDown(behind.x + 40f, behind.y, modifiers = alt)
+        window.window.mouseMove(behind.x, behind.y + editor.code.lineHeight, modifiers = alt)
+        window.window.mouseUp(behind.x, behind.y + editor.code.lineHeight, modifiers = alt)
+        window.renderFrame()
+        window.type(";")
+        assertEquals("val n = 1;\nval n = 2;\nx\nval n = 6\n", editor.text())
+    }
+
+    @Test
     fun aClickPastTheEndOfALineGoesToItsEnd() {
         val editor = EditorView()
         editor.show("Main.kt", "ab\nabcdef")

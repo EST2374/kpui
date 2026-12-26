@@ -92,6 +92,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** The colours of code, per [TokenKind], and of what the editor draws around it; [forTheme] picks the light or the dark set. */
 class CodeColors(
@@ -799,6 +800,11 @@ class CodeView : View() {
     private var dragStart = 0
     private var dragEnd = 0
     private var dragging = false
+
+    // The row and the column at which a drag with Alt began, or -1 for one that selects text.
+    private var columnsRow = -1
+    private var columnsFrom = 0
+    private var columnsMoved = false
 
     // The matches of [search] in the text they were found in.
     private var matchesFor: Pair<Rope, SearchQuery>? = null
@@ -3598,6 +3604,8 @@ class CodeView : View() {
             return
         }
         val offset = offsetAt(event)
+        columnsRow = -1
+        columnsMoved = false
         if (event.modifiers.primary && event.clickCount == 1 && (language != null || declared != null)) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
             document.setCaret(offset)
@@ -3617,6 +3625,11 @@ class CodeView : View() {
             event.modifiers.alt -> {
                 document.addSelection(offset)
                 dragUnit = CHARACTER
+                // With Shift the drag goes on from the caret that was added, as in IntelliJ.
+                if (!event.modifiers.shift) {
+                    columnsRow = rowAt(event)
+                    columnsFrom = freeColumnAt(event)
+                }
             }
             event.modifiers.shift -> {
                 document.setCaret(offset, extend = true)
@@ -3644,6 +3657,17 @@ class CodeView : View() {
             return
         }
         remember(event)
+        if (columnsRow >= 0) {
+            val row = rowAt(event)
+            val column = freeColumnAt(event)
+            // A hand that trembles in the click adds a caret all the same.
+            if (row != columnsRow || column != columnsFrom) columnsMoved = true
+            if (columnsMoved) {
+                document.selectColumns(columnsRow, columnsFrom, row, column)
+                refresh(reveal = true)
+            }
+            return
+        }
         val offset = offsetAt(event)
         val (from, to) = when (dragUnit) {
             WORD -> document.wordAt(offset)
@@ -4239,6 +4263,19 @@ class CodeView : View() {
         if (!dragging && wordStart < 0 && inGutter(event)) return doc.offsetAtRowColumn(row, 0)
         val column = columnAt(event.window, row, max(0f, x))
         return doc.offsetAtRowColumn(row, column)
+    }
+
+    private fun rowAt(event: MouseEvent): Int =
+        ((event.position.y - event.bounds.y + scroll.scrollY) / lineHeight).toInt().coerceIn(0, document.rowCount - 1)
+
+    // The column under the pointer, also behind the end of its row, where columns are as wide as a space.
+    private fun freeColumnAt(event: MouseEvent): Int {
+        val row = rowAt(event)
+        val x = max(0f, event.position.x - event.bounds.x + scroll.scrollX - gutterWidth)
+        val text = document.rowText(row)
+        val width = xIn(event.window, row, text, text.length)
+        if (x <= width) return columnAt(event.window, row, x)
+        return text.length + ((x - width) / event.window.text.layout(" ", codeStyle()).width).roundToInt()
     }
 
     // The hints between the characters of [row]; null for the many rows without one.

@@ -735,6 +735,26 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         putSelections(list, primaryIndex)
     }
 
+    /**
+     * Selects the rectangle between two corners, in each row that reaches into it the columns
+     * ([rowText]) from the left edge to the right one, as dragging with Alt held does. The keys
+     * then work in all of them. The one in [toRow] is the primary, or that of the row nearest to it.
+     */
+    fun selectColumns(fromRow: Int, fromColumn: Int, toRow: Int, toColumn: Int) {
+        finishComposition()
+        val left = min(fromColumn, toColumn)
+        val rows = min(fromRow, toRow).coerceAtLeast(0)..max(fromRow, toRow).coerceAtMost(rowCount - 1)
+        val list = ArrayList<Selection>()
+        for (row in rows) {
+            // A line that ends before the rectangle has nothing in it.
+            if (rowColumn(offsetAtRowColumn(row, Int.MAX_VALUE)) < left) continue
+            list += Selection(offsetAtRowColumn(row, fromColumn), offsetAtRowColumn(row, toColumn))
+        }
+        // All of them end before it: then the caret is where the pointer is.
+        if (list.isEmpty()) list += offsetAtRowColumn(toRow, toColumn).let { Selection(it, it) }
+        putSelections(list, if (toRow < fromRow) 0 else list.size - 1)
+    }
+
     /** Selects everything. */
     fun selectAll() {
         finishComposition()

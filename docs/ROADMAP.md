@@ -3502,6 +3502,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     is selected in the file in front or all of it ("Compare with clipboard" in the Edit menu and
     the code's), two files chosen in the tree, or the one there and the file in front. Not done:
     taking single changes over. Pictures `compare-*`.
+  - [x] Columns: dragging with Alt held selects a rectangle over the lines (`Document.selectColumns`),
+    each line a selection of its own that the keys work in; straight down it is a caret in each.
+    Lines that end before the rectangle stay out. Alt+click still adds a caret, and with Shift as
+    well the drag selects from that caret on. Picture `columns-light`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them
