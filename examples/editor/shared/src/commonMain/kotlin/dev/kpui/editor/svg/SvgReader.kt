@@ -25,9 +25,8 @@ import kotlin.math.sqrt
  *
  * What a file can ask for is bounded: a few lines of `use` in `use` name millions of shapes.
  */
-internal class SvgReader(private val text: String) {
+internal class SvgReader(private val root: SvgNode, private val leftOut: MutableSet<String> = LinkedHashSet()) {
     private val marks = ArrayList<VectorPicture.Mark>()
-    private val leftOut = LinkedHashSet<String>()
     private val ids = HashMap<String, SvgNode>()
     private var visited = 0
     private var work = 0L
@@ -66,7 +65,6 @@ internal class SvgReader(private val text: String) {
     )
 
     fun read(): VectorPicture? {
-        val root = SvgNode.read(text) ?: return null
         val sheets = ArrayList<String>()
         gather(root, sheets)
         SvgStyles(sheets).apply(root)

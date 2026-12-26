@@ -25,8 +25,8 @@ internal class SvgNode(val name: String, val attributes: Map<String, String>, va
     fun text(): String = buildString { for (part in inside) append(if (part is SvgNode) part.text() else part as String) }
 
     companion object {
-        /** The outermost `svg` element of [xml] with all in it, or `null`; what comes behind a mistake is not there. */
-        fun read(xml: String): SvgNode? {
+        /** The outermost element of [xml], one of [roots], with all in it, or `null`; what comes behind a mistake is not there. */
+        fun read(xml: String, roots: Set<String> = setOf("svg")): SvgNode? {
             var root: SvgNode? = null
             val open = ArrayList<SvgNode>()
             var texts = 0
@@ -39,7 +39,7 @@ internal class SvgNode(val name: String, val attributes: Map<String, String>, va
                     if (skipped > 0 || open.size >= DEEPEST) { skipped++; return }
                     val plain = name.substringAfter(':')
                     val parent = open.lastOrNull()
-                    if (parent == null && plain != "svg") { skipped++; return }
+                    if (parent == null && plain !in roots) { skipped++; return }
                     val node = SvgNode(plain, attributes, parent)
                     if (parent == null) root = node else parent.inside.add(node)
                     open.add(node)

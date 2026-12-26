@@ -25,6 +25,9 @@ internal class Picture private constructor(
 
     private val drawing = drawn?.let(::VectorDrawing)
 
+    /** Whether hardly anything of it would be seen on [ground], as of a white icon on white. */
+    fun hidesOn(ground: Color): Boolean = drawn?.hidesOn(ground) == true
+
     /** Its size in pixels. */
     val size: String get() = "${plain(width)} × ${plain(height)}"
 
@@ -79,7 +82,13 @@ internal class Picture private constructor(
         }
 
         /** The picture that the text of an SVG file describes, or `null` when it is none. */
-        fun of(svg: String): Picture? = VectorPicture.read(svg)?.let { Picture(null, null, it, svg.encodeToByteArray().size, svg.hashCode()) }
+        fun of(svg: String): Picture? = drawn(VectorPicture.read(svg), svg, svg.hashCode())
+
+        /** The same for one of Android's vector drawables, with the [colors] that its project has names for. */
+        fun ofDrawable(xml: String, colors: Map<String, String>): Picture? = drawn(VectorPicture.readDrawable(xml, colors), xml, 31 * xml.hashCode() + colors.hashCode())
+
+        private fun drawn(drawing: VectorPicture?, text: String, mark: Int): Picture? =
+            drawing?.let { Picture(null, null, it, text.encodeToByteArray().size, mark) }
 
         private fun of(header: PictureHeader, bytes: ByteArray): Picture {
             val moves = if (header.moves) AnimatedImage.read(bytes) else null
@@ -225,11 +234,12 @@ internal class PictureView : View() {
                 val seenHeight = min(height, size.height)
                 val left = (size.width - seenWidth) / 2f
                 val top = (size.height - seenHeight) / 2f
+                val hides = picture?.hidesOn(palette.surface) == true
                 div {
-                    absolute(); left(left.px); top(top.px); w(seenWidth.px); h(seenHeight.px); overflowHidden(); bg(palette.surface)
+                    absolute(); left(left.px); top(top.px); w(seenWidth.px); h(seenHeight.px); overflowHidden(); bg(if (hides) palette.text else palette.surface)
                     canvas({ absolute(); left((floor(left) - left).px); top((floor(top) - top).px); w((size.width + 1f).px); h((size.height + 1f).px) }) {
                         going = null
-                        path(squares(size.width + 1f, size.height + 1f), fill = palette.text.withAlpha(0.1f))
+                        path(squares(size.width + 1f, size.height + 1f), fill = (if (hides) palette.surface else palette.text).withAlpha(0.1f))
                     }
                 }
                 div {

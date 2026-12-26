@@ -237,6 +237,25 @@ class PageUiTest {
     }
 
     @Test
+    fun anAndroidDrawableShowsAsAPictureToo() {
+        File(root, "res/values").mkdirs()
+        File(root, "res/drawable-night").mkdirs()
+        put("res/values/colors.xml", "<resources>\n    <color name=\"tea\">#0000FF</color>\n</resources>\n")
+        fun vector(color: String) = "<!-- Ours -->\n<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:width=\"24dp\" android:height=\"12dp\"\n" +
+            "    android:viewportWidth=\"2\" android:viewportHeight=\"1\">\n    <path android:pathData=\"M0,0h2v1h-2z\" android:fillColor=\"$color\" />\n</vector>\n"
+        val (ide, window) = window()
+        val editor = open(ide, window, put("res/drawable-night/ic_tea.xml", vector("@color/tea")))
+        until(window, "the picture") { window.shows("24 × 12") }
+        fun middle() = window.boundsOf("pictureArea").let { Color(window.pixels().getRGB((it.x + it.width / 2f).toInt(), (it.y + it.height / 2f).toInt())) }
+        assertEquals(Color.BLUE, middle())
+        editor.code.document.replaceRanges(listOf(editor.text().indexOf("@color/tea").let { it..it + 9 }), listOf("#F00"))
+        editor.code.refresh()
+        until(window, "the other colour") { middle() == Color.RED }
+        // Other files of Android's stay the text they are.
+        assertNull(open(ide, window, "$root/res/values/colors.xml").drawing)
+    }
+
+    @Test
     fun aFileWithoutAPictureSaysSo() {
         val (ide, window) = window()
         val editor = open(ide, window, put("new.svg", ""))
@@ -271,8 +290,9 @@ class PageUiTest {
         File(repo, "docs/images").copyRecursively(File(root, "docs/images"))
         File(repo, "docs/images/diagrams/frame-layers.svg").copyTo(File(root, "layers.svg"))
         File(repo, "examples/editor/desktop/src/main/desktop/kpui-editor.svg").copyTo(File(root, "icon.svg"))
+        File(repo, "examples/android/src/main/res/drawable/ic_weather_foreground.xml").copyTo(File(root, "ic_weather.xml"))
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
-            for (file in listOf("sample.md", "sample.adoc", "README.md", "layers.svg", "icon.svg")) {
+            for (file in listOf("sample.md", "sample.adoc", "README.md", "layers.svg", "icon.svg", "ic_weather.xml")) {
                 val (ide, window) = window(theme, scale = 2f, width = 1500, height = 1000)
                 ide.onOpenUrl = {}
                 open(ide, window, File(root, file).path)

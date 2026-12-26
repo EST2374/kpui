@@ -35,6 +35,7 @@ import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
 import dev.kpui.editor.pdf.Pdfs
+import dev.kpui.editor.svg.DrawableReader
 import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -374,7 +375,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private fun showPage(name: String, from: String?, rope: Rope) {
         reading?.cancel()
         textAsked = false
-        if (!isNoText && VectorPicture.canRead(name)) {
+        if (!isNoText && (VectorPicture.canRead(name) || VectorPicture.isDrawable(name, rope))) {
             val view = drawing ?: PictureView().also { made -> made.onFocus = { code.onFocus?.invoke() } }
             drawing = view
             readDrawing(view, name, rope, edited = false)
@@ -420,10 +421,28 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         reading = launch {
             if (edited) delay(PAGE_DELAY)
             val tooLarge = rope.length > VectorPicture.MAX_BYTES
-            val read = if (tooLarge) null else withContext(Dispatchers.Default) { Picture.of(rope.toString()) }
+            val read = if (tooLarge) null else withContext(Dispatchers.Default) { picture(name, rope.toString()) }
             if (read != null) view.show(read, name)
             else if (!edited) view.showProblem(if (tooLarge) "The picture is too large to be shown" else "There is no picture in this file yet")
         }
+    }
+
+    private suspend fun picture(name: String, text: String): Picture? {
+        if (VectorPicture.canRead(name)) return Picture.of(text)
+        return Picture.ofDrawable(text, if ("@color/" in text) namedColors() else emptyMap())
+    }
+
+    // The colours that the resources around a drawable have names for: `res/values/colors.xml` for `res/drawable-night/a.xml`.
+    private suspend fun namedColors(): Map<String, String> {
+        val resources = PathText.parent(PathText.parent(filePath ?: return emptyMap()) ?: return emptyMap()) ?: return emptyMap()
+        val said = try {
+            fs?.read(PathText.child(PathText.child(resources, "values"), "colors.xml"))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (none: Exception) {
+            null
+        }
+        return said?.let { DrawableReader.colors(it) }.orEmpty()
     }
 
     // Where the text is not to be seen, the page goes to what somebody jumped to.

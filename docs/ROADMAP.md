@@ -3277,6 +3277,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lines with their ends, corners and dashes, gradients, groups, symbols, style rules, clips,
     arrowheads and text. What it leaves out stands over the picture. Not done: filters, masks that
     fade, patterns, pictures inside a picture, movement.
+  - [x] So does one of Android's vector drawables, a `res/drawable` file that begins with `<vector>`
+    (`DrawableReader` says the same as an SVG file would). Its colours come from `values/colors.xml`
+    beside it; one of a theme is grey, and the line over the picture says so. A picture that would
+    not be seen on the editor's ground, such as a white icon, gets the other one. Not done: other
+    drawables (`<shape>`, `<layer-list>`), `trimPath`, colours that go around a point.
+    Pictures `page-ic_weather.xml-*`.
   - [x] A PDF shows its pages (`PdfView`), sharp in any size, and stays at its page when another
     program makes it anew. poppler's `pdfinfo` and `pdftoppm` draw it on Linux, where they are
     installed, and `PdfRenderer` on Android (`Pdfs`). On Linux its text (`PdfText`, from poppler's
