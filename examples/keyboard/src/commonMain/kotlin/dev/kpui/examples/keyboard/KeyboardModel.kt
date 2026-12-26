@@ -1940,7 +1940,9 @@ class KeyboardModel(
             val own = if (learnsSlips && !open) slips.meant(typed) else null
             val slip = own?.takeIf { it.sure && !list.isUsual(typed) }
             val home = if (elsewhere > list.frequency(typed)) spoken.other ?: list else list
-            val better = slip?.meant ?: if (known && !open) home.capitalFor(typed) ?: home.withApostrophe(typed) else null
+            // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
+            val told = if (open || !field.learns) null else wordBefore(typed)?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
+            val better = slip?.meant ?: told ?: if (known && !open) home.capitalFor(typed) ?: home.withApostrophe(typed) else null
             var corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
             // The first word of a message, or one between the others, may be the other language's with a slip in it.
             val strange = if (known || typed.length < 2) null else spoken.other?.corrections(typed, neighbours, 2, landings)
@@ -1978,7 +1980,7 @@ class KeyboardModel(
         }
         // What the user wrote before after the same word is likelier than any other, unless the field
         // asked not to learn, where it would show their history.
-        val previous = target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) }
+        val previous = wordBefore(typed)
         if (previous != null) {
             if (field.learns) for (word in nextWords.completions(previous, typed, 2)) offer(word)
             for (word in usualNext { UsualNext.completions(previous, typed, it) }.take(2)) offer(word)
@@ -1991,6 +1993,10 @@ class KeyboardModel(
         for ((word) in likely) offer(word)
         suggestionsShown = offered
     }
+
+    /** The word before [typed], which ends right before the caret, and the space between the two. */
+    private fun wordBefore(typed: String): String? =
+        target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) }
 
     /** What [words] has for the language that is written, or for the other one where it has nothing for that. */
     private inline fun usualNext(words: (KeyboardLanguage) -> List<String>): List<String> {
@@ -2132,8 +2138,12 @@ class KeyboardModel(
             // Also a word the list knows otherwise ("haus" kept against "Haus").
             if (field.learns && field.corrects) {
                 learned.record(undone.first, 2)
-                // The one it was changed into was not written.
+                // The one it was changed into was not written, nor after the word before it.
                 frequencies.doubt(undone.second, 1)
+                wordBefore(undone.first)?.let {
+                    nextWords.takeBack(it, undone.second)
+                    nextWords.record(it, undone.first)
+                }
             }
         } else {
             // Further back than the word: what is typed now is not that word again.

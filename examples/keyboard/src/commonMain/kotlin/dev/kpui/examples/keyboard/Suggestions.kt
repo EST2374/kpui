@@ -121,6 +121,9 @@ class WordList private constructor(
         return if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
     }
 
+    /** Whether [word] is one of the few hundred words that make up half of all that is written. */
+    fun isEverywhere(word: String): Boolean = frequency(word) >= EVERYWHERE
+
     /** Whether [word] is one of the most usual, which are never taken for a slip. */
     fun isUsual(word: String): Boolean {
         val index = find(word.lowercase())
@@ -1483,6 +1486,47 @@ class NextWords(private val settings: SettingsStore) {
     fun after(previous: String, limit: Int): List<String> =
         pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
 
+    /**
+     * The word [typed] was meant as after [previous]: one the user wrote there many times as
+     * often as [typed], which has a letter of it beside its key and the finger near that key
+     * ("hast di" for "hast du"). Both may be usual words, which nothing else tells apart. So
+     * the nearer the finger was to its own key's middle, the more often the other must have
+     * been written there; the more still where [typed] is one of the words [everywhere], of
+     * which each follows nearly any word some day ("und wie", "und wir"). `null` where it is
+     * not known where the finger was, and for dots left out: a "schon" is hit like a "schön".
+     */
+    fun meant(previous: String, typed: String, everywhere: Boolean, keys: KeyNeighbours, landings: List<Landing?>): String? {
+        if (landings.size != typed.length) return null
+        val after = pairs[previous.lowercase()] ?: return null
+        var own = 0
+        for ((word, times) in after) if (word.equals(typed, ignoreCase = true)) own += times
+        val unseen = own + if (everywhere) UNSEEN_EVERYWHERE else UNSEEN
+        val small = typed.lowercase()
+        var best: String? = null
+        var least = Float.MAX_VALUE
+        for ((word, times) in after) {
+            if (word.length != small.length || times <= unseen || word.equals(small, ignoreCase = true)) continue
+            val likelier = ln(times / unseen) - SURE
+            if (likelier <= 0f) continue
+            val most = min(KeyNeighbours.AT_EDGE + likelier * PER_LIKELIER, MOST)
+            val cost = keys.distance(small, word.lowercase(), most, landings)
+            if (cost > KeyNeighbours.MARK_ONLY && cost <= most && cost < least) {
+                least = cost
+                best = word
+            }
+        }
+        return best
+    }
+
+    /** [next] was not what was typed after [previous] after all: a correction that was taken back. */
+    fun takeBack(previous: String, next: String) {
+        val after = pairs[previous.lowercase()] ?: return
+        val times = after[next] ?: return
+        if (times > 1) after[next] = times - 1 else after.remove(next)
+        if (after.isEmpty()) pairs.remove(previous.lowercase())
+        unsaved++
+    }
+
     /** The words typed after [previous] that begin with [prefix] and are longer, most often first. */
     fun completions(previous: String, prefix: String, limit: Int): List<String> {
         val after = pairs[previous.lowercase()] ?: return emptyList()
@@ -1525,6 +1569,20 @@ class NextWords(private val settings: SettingsStore) {
         const val KEY = "keyboard.next"
         const val LIMIT = 5000
         const val UNSAVED = 50
+
+        // A word written after another, and one never written there: that counts as written
+        // half a time, and once where it is a word that is written everywhere.
+        const val UNSEEN = 0.5f
+        const val UNSEEN_EVERYWHERE = 1f
+
+        // How many times as often (as a logarithm) the other word must have been written there
+        // for a finger on the edge between the two keys: a right word made wrong is worse
+        // than a slip that stays. Then what each step more lets the finger be nearer its own
+        // key's middle, as in [KeyNeighbours], and the furthest: never where it is not known
+        // where the finger was (0.45 for a neighbour).
+        const val SURE = 2f
+        const val PER_LIKELIER = 0.044f
+        const val MOST = 0.4f
     }
 }
 

@@ -3029,6 +3029,21 @@ among what replaces Samsung's apps; this builds it.
   "Tisch"): a word with an adjective's or a participle's ending gets none. Measured on the list itself: of 221 compounds from
   messages that it lacks 184 get their capital (of the other 37, twelve are no nouns), and of its 27,752 usual small words
   131 would, were they not in it (0.5 %).
+- **A usual word for another** (2026-12-26, sprint 8). "hast di" for "hast du", "mit mit" for "mit mir": the key beside,
+  and a word again, often as usual as the one that was meant. No list tells the two apart, so they stayed, and they are
+  most of what scattering thumbs still get wrong in everyday messages. What the user wrote after the word before tells
+  (`NextWords.meant`): the pairs kept for the words offered after a space say how often each word followed, and one that
+  was written there many times as often as what was typed is meant, where the finger landed near its key. How near goes
+  by how often: after ten "hast du" within 3 logical pixels of the edge between the two keys (a key is 35 wide), after a
+  hundred within 8, never from the key's middle, and not where the place of the finger is not known. A right word made
+  wrong is worse than a slip that stays: on the very edge the other word must have been written seven times as often
+  (`SURE`), a word written everywhere ("wir", "dem") counts as written there once though it never was, and dots left out or
+  two letters the wrong way round are not told this way. Taken back with the backspace, what was typed is kept from then
+  on and counted as written there. Nothing of it in a field that asks not to learn. Simulated with thumbs that scatter
+  9 logical pixels, after other messages typed three times: 70 wrong words of 2,792 where there were 77 in German, 60 of
+  2,936 for 70 in English, 46 of 1,472 for 50 in mixed ones; after the same messages typed twenty times 58, 57 and 39. No
+  right word was made wrong in any of them. By the numbers alone, who writes "mit Tim" for the first time after ten "mit
+  Tom" has it changed three times in a hundred, after fifty eleven times (`PairSlipsTest`).
 
 ### W11 · Log viewer and database client
 
