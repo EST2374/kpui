@@ -12,8 +12,8 @@ import kotlin.test.assertTrue
 
 /**
  * W10 of APPS-ROADMAP.md: German writes words together, and no list has them all. One that the
- * list lacks stays as it was typed where it reads as its words, and a slip in one of them is
- * put right as it is in a word by itself.
+ * list lacks stays as it was typed where it reads as its words, with the capital of a noun where
+ * its last word is one, and a slip in one of them is put right as it is in a word by itself.
  */
 class CompoundSlipsTest {
     private val clock = VirtualClock()
@@ -33,6 +33,7 @@ class CompoundSlipsTest {
             "Hausaufgaben" to 120, "Heft" to 99, "Winter" to 124, "Wolter" to 75, "Jacke" to 79, "Tee" to 110, "Tasse" to 100, "Terrasse" to 120,
             "Wolle" to 90, "Mütze" to 85, "Schnee" to 130, "Hose" to 96, "Hofe" to 86, "Fahrrad" to 150, "Helm" to 80, "hell" to 113,
             "Post" to 87, "Kasten" to 89, "Karten" to 130, "Postkarten" to 100, "das" to 215, "ist" to 220, "url" to 86, "alt" to 120,
+            "die" to 225, "regen" to 105, "auf" to 200, "ein" to 210, "Ende" to 120, "folgen" to 150, "Tisch" to 110,
         ),
     )
     private val keys = KeyNeighbours.of(KeyboardLanguage.German)
@@ -67,13 +68,40 @@ class CompoundSlipsTest {
     }
 
     @Test
-    fun aCompoundThatIsRightStaysAsItWasTyped() {
+    fun aCompoundThatIsRightIsNoSlip() {
         for (right in listOf("winterjacke", "wollmütze", "teetasse", "postkasten", "schneehose", "fahrradhelm", "hausaufgabenheft")) {
             assertNull(words.compound(right, keys), right)
-            assertEquals("$right ", typed("$right "), "nor is it taken for a word of the list")
+            assertEquals("$right ", typed("$right ").lowercase(), "nor is it taken for a word of the list")
         }
         assertEquals("Terrasse ", typed("terrassr "), "a word of the list is still put right")
         assertEquals("Postkarten ", typed("postkarzen "))
+    }
+
+    @Test
+    fun aCompoundThatEndsInANounGetsItsCapital() {
+        assertEquals("Winterjacke", words.joinedNoun("winterjacke"))
+        assertEquals("das ist die Winterjacke ", typed("das ist die winterjacke "))
+        assertEquals("Wollmütze ", typed("wollmütze "), "the first word without its ending")
+        typed("teetasse")
+        assertEquals(listOf("Teetasse"), offered().take(1), "shown before the space writes it")
+        // The list has "Regen" small, for the verb: after a noun it is the noun.
+        assertEquals("Schneeregen ", typed("schneeregen "))
+        assertNull(words.joinedNoun("Winterjacke"), "written with it already")
+        assertNull(words.joinedNoun("postkarten"), "a word of the list has the list's spelling")
+    }
+
+    @Test
+    fun whatIsNoNounStaysSmall() {
+        assertEquals("schneehell ", typed("schneehell "), "an adjective")
+        assertEquals("winteralt ", typed("winteralt "))
+        // "Ende" and "Tisch" are nouns, but so no noun ends.
+        assertEquals("folgende ", typed("folgende "))
+        assertEquals("schneeisch ", typed("schneeisch "))
+        // "auf" begins verbs, and "regen" is one after it.
+        assertEquals("aufregen ", typed("aufregen "))
+        assertNull(words.joinedNoun("eintee"), "a word of three letters before it is a noun or nothing")
+        assertNull(words.joinedNoun("winter"))
+        assertNull(words.joinedNoun("winter-jacke"))
     }
 
     @Test
@@ -146,11 +174,16 @@ class CompoundSlipsTest {
             assertTrue(list.frequency(meant) < 0, "$meant is in the list now: take another")
             assertEquals("$meant ", typed("$slip ", real))
         }
-        // Words the list lacks, some with a part it lacks too.
+        // Words the list lacks, some with a part it lacks too: none is taken for another.
         val right = listOf(
-            "teetasse", "schneehose", "osternest", "postkasten", "wollmütze", "steinalt", "brandneu", "regenjacke", "kinoabend",
+            "Teetasse", "Schneehose", "Osternest", "Postkasten", "Wollmütze", "Regenjacke", "Kinoabend", "Schneeregen", "Lieblingsessen",
+            "Parkplatzsuche", "Kuscheldecke", "Verlängerungskabel", "Zahnarzttermin", "Trinkflasche", "Hustensaft",
+            "steinalt", "brandneu", "stockdunkel", "hundemüde", "weiterschlafen", "zusammenpacken", "megacool",
             "federpennal", "jausenbox", "schnellhefter", "frittatensuppe", "topfengolatsche", "katzenklo", "geodreieck", "netflixabo",
         )
-        for (word in right) assertEquals("$word ", typed("$word ", real))
+        // Nouns get their capital where their last word is known as one; the others stay as they were typed.
+        for (word in right) assertEquals("$word ", typed("${word.lowercase()} ", real))
+        // Words the list has are not looked at: these read as a word and a noun, and are neither.
+        for (word in listOf("folgende", "politisch", "mehrfach", "bestehen", "vereinbart")) assertEquals("$word ", typed("$word ", real))
     }
 }

@@ -1952,7 +1952,9 @@ class KeyboardModel(
             val two = split != null && (correction == null || split.score < correction.score)
             // Or a German compound the list lacks, with a slip in one of its words.
             val joined = if (known || open || correction != null || split?.sure == true || spoken.language != KeyboardLanguage.German) null else list.compound(typed, neighbours, landings)
-            val best = better ?: (if (two) split.words.takeIf { split.sure } else correction?.word) ?: joined?.takeIf { it.sure }?.word
+            // Or one that is right, and a noun: German writes it with a capital, as it does those the list has.
+            val noun = if (known || open || spoken.language != KeyboardLanguage.German) null else list.joinedNoun(typed)
+            val best = better ?: (if (two) split.words.takeIf { split.sure } else correction?.word) ?: joined?.takeIf { it.sure }?.word ?: noun
             // A word that stood there before is changed only by who picks another.
             if (best != null && autoCorrect && !untouched) offer(best, corrects = true)
             if (best != null || !known || own != null) offer(typed, isTyped = true)

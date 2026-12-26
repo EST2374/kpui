@@ -61,7 +61,7 @@ class MissedSpaceTest {
         assertEquals("aufgeben ", typed("aufgeben ").value)
         typed("aufgeben")
         assertTrue(model.suggestions.any { it.word == "auf geben" && !it.corrects }, "${model.suggestions}")
-        assertEquals("haustür ", typed("haustür ").value)
+        assertEquals("Haustür ", typed("haustür ").value, "one word, and a noun")
     }
 
     @Test
