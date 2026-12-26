@@ -30,7 +30,7 @@ class PairSlipsTest {
     private val words = WordList(
         listOf(
             "hast" to 175, "du" to 200, "di" to 137, "und" to 213, "wie" to 178, "wir" to 200, "mit" to 198, "Tom" to 120, "Tim" to 120,
-            "sehr" to 180, "schon" to 190, "schön" to 170, "das" to 215, "ist" to 220,
+            "sehr" to 180, "schon" to 190, "schön" to 170, "das" to 215, "ist" to 220, "mir" to 175, "nur" to 190,
         ),
     )
     private val keys = KeyNeighbours.of(KeyboardLanguage.German)
@@ -82,6 +82,33 @@ class PairSlipsTest {
         typed("hast di", slip = 6, x = -16f)
         assertEquals(listOf("du", "di"), model.suggestions.take(2).map { it.word })
         assertTrue(model.suggestions[0].corrects)
+    }
+
+    @Test
+    fun whereItIsNotPutInItIsOffered() {
+        repeat(10) { typed("hast du ") }
+        typed("hast di", slip = 6, x = 0f)
+        assertEquals(listOf("di", "du"), model.suggestions.take(2).map { it.word }, "typed in the key's middle: it stays, the other is a tap away")
+        assertFalse(model.suggestions.any { it.corrects })
+        val next = pairs("du" to 4, "di" to 2, after = "hast")
+        assertNull(next.near("hast", "di", keys, emptyList()), "not where what was typed is written there half as often")
+        assertEquals("du", pairs("du" to 5, "di" to 2, after = "hast").near("hast", "di", keys, emptyList()))
+        assertEquals("du", pairs("du" to 3, after = "hast").near("hast", "ud", keys, emptyList()), "two letters the other way round")
+        assertNull(pairs("du" to 3, after = "hast").near("hast", "da", keys, emptyList()), "the a is nowhere near the u")
+    }
+
+    @Test
+    fun aWordThatIsNoneIsTheOneWrittenThereBefore() {
+        // "mur" is a key beside away from "nur" and from "mir" alike.
+        assertEquals("mit nur ", typed("mit mur "), "the list's more usual word")
+        repeat(10) { assertEquals("mit mir ", typed("mit mir ")) }
+        assertEquals("mit mir ", typed("mit mur "), "after \"mit\" this user writes \"mir\"")
+        assertEquals("und nur ", typed("und mur "), "and after another word the list's again")
+        val near = listOf(Correction("nur", 0.55f, 190), Correction("mir", 0.55f, 175))
+        val next = pairs("mir" to 10, "nur" to 2, after = "mit")
+        assertEquals(listOf("mir", "nur"), next.likelier("mit", near).map { it.word })
+        assertEquals(near, next.likelier("und", near), "nothing is known after \"und\"")
+        assertEquals(near, pairs("mir" to 2, after = "mit").likelier("mit", near), "twice may be chance")
     }
 
     @Test

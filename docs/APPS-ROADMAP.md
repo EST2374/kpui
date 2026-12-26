@@ -2934,7 +2934,11 @@ among what replaces Samsung's apps; this builds it.
   9 logical pixels, after other messages typed three times: 70 wrong words of 2,792 where there were 77 in German, 60 of
   2,936 for 70 in English, 46 of 1,472 for 50 in mixed ones; after the same messages typed twenty times 58, 57 and 39. No
   right word was made wrong in any of them. By the numbers alone, who writes "mit Tim" for the first time after ten "mit
-  Tom" has it changed three times in a hundred, after fifty eleven times (`PairSlipsTest`).
+  Tom" has it changed three times in a hundred, after fifty eleven times (`PairSlipsTest`). The pairs serve twice more.
+  Where the word is not put in, it is offered in the strip (`NextWords.near`). And of the words a word that is none may
+  be, the one written there before counts as likelier by how often (`NextWords.likelier`): "mit mur" is "mit mir" to who
+  writes that, whatever "nur" is to the list. In the same simulation that is up to 6 wrong words fewer in a run, and 3 to
+  20 with thumbs that scatter 12 pixels, where more words have two slips; one word came out wrong that was right before.
 
 ### W11 · Log viewer and database client
 
