@@ -904,7 +904,8 @@ class KeyboardTest {
         typeInto("kpui rocks. kpui rocks. kpui ")
         assertEquals(listOf("rocks"), keyboard.suggestions.map { it.word })
         var closed = false
-        val host = HeadlessWindow(390, 1700, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
+        // High enough for the whole page in a wide font too, whose texts take more lines.
+        val host = HeadlessWindow(390, 2400, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
         host.renderFrame()
         val before = host.boundsOf("keyboard-preview").height
         keyboard.rowHeight = 60f
@@ -1352,7 +1353,8 @@ class KeyboardTest {
         val keyboard = KeyboardModel(settings)
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         val played = ArrayList<KeyTick>()
-        val host = HeadlessWindow(390, 1400, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
+        // High enough for the whole page in a wide font too, whose texts take more lines.
+        val host = HeadlessWindow(390, 2400, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
         host.renderFrame()
         assertEquals(5, keyboard.rows.size)
         host.click("keyboard-digits")
