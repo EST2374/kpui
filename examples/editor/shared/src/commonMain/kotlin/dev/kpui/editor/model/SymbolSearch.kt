@@ -1,8 +1,5 @@
 package dev.kpui.editor.model
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /**
  * A declaration somewhere in the project: its [name] and [kind], the [file] it is in, the
@@ -60,26 +57,13 @@ object ProjectSymbols {
 
     /**
      * The declarations of [files], file by file. The texts come from [read], which gives an
-     * open file's text as it is in its editor; a file that cannot be read is left out. Checks
-     * for cancellation between files.
+     * open file's text as it is in its editor, for several files at a time; a file that cannot
+     * be read is left out. Checks for cancellation between files.
      */
-    suspend fun scan(files: List<FileIndex.File>, read: suspend (String) -> Rope?): List<ProjectSymbol> {
-        val out = ArrayList<ProjectSymbol>()
-        for (file in files) {
-            if (!reads(file.name)) continue
-            currentCoroutineContext().ensureActive()
-            val rope = try {
-                read(file.path)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                null
-            } ?: continue
-            if (rope.length > MAX_FILE_CHARS) continue
-            out.addAll(of(file, rope))
-        }
-        return out
-    }
+    suspend fun scan(files: List<FileIndex.File>, read: suspend (String) -> Rope?): List<ProjectSymbol> =
+        files.filter { reads(it.name) }.readAtOnce { file ->
+            read(file.path)?.takeIf { it.length <= MAX_FILE_CHARS }?.let { of(file, it) }
+        }.flatMap { it.orEmpty() }
 
     /**
      * The best [limit] matches of [query] among [symbols], best first; with [classes], only

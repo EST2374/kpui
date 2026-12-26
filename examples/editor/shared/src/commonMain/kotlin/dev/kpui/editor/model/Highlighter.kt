@@ -150,11 +150,14 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
         require(line in 0 until rope.lineCount) { "Line $line outside 0..<${rope.lineCount}" }
         while (known <= line) {
             val previous = known - 1
-            val end = tokenizer.tokenize(rope.line(previous), starts[previous], scratch)
-            if (known == starts.size) starts = starts.copyOf(starts.size * 2)
-            starts[known++] = end
+            startNext(tokenizer.tokenize(rope.line(previous), starts[previous], scratch))
         }
         return starts[line]
+    }
+
+    private fun startNext(state: Int) {
+        if (known == starts.size) starts = starts.copyOf(starts.size * 2)
+        starts[known++] = state
     }
 
     /** Whether line [line] starts inside a comment or a string of the lines before it. */
@@ -166,7 +169,9 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
     /** Tokenizes line [line] into [out] and returns its text. */
     fun tokens(line: Int, out: Tokens): String {
         val text = rope.line(line)
-        tokenizer.tokenize(text, stateAt(line), out)
+        val end = tokenizer.tokenize(text, stateAt(line), out)
+        // Who reads line by line has each one tokenized once.
+        if (known == line + 1 && known < rope.lineCount) startNext(end)
         return text
     }
 

@@ -1,10 +1,11 @@
 package dev.kpui.editor.model
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -43,10 +44,6 @@ object ProjectSearch {
     /** The longest a [ProjectHit.preview] gets, in characters. */
     const val PREVIEW = 160
 
-    // How many files are read and searched at a time: a disk answers several at once, and so does
-    // a computer that a phone asks.
-    private const val AT_ONCE = 8
-
     /**
      * Searches [files] for [query], at most [limit] matches: several files at a time, so [read] is
      * called from several threads where the caller's dispatcher has them. The matches come in the
@@ -70,8 +67,9 @@ object ProjectSearch {
         var done = 0
         var before = 0L
         coroutineScope {
-            repeat(minOf(AT_ONCE, sorted.size)) {
-                launch {
+            // Awaited, so that a read that was cancelled by itself cancels the whole.
+            List(minOf(FILES_AT_ONCE, sorted.size)) {
+                async {
                     while (true) {
                         val at = lock.withLock { if (before >= most || next == sorted.size) -1 else next++ }
                         if (at < 0) break
@@ -85,7 +83,7 @@ object ProjectSearch {
                         }
                     }
                 }
-            }
+            }.awaitAll()
         }
         val found = ArrayList<ProjectFileHits>()
         var total = 0

@@ -5,10 +5,8 @@ import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.TypeHeader
 import dev.kpui.editor.model.TypeHeaders
-import kotlinx.coroutines.CancellationException
+import dev.kpui.editor.model.readAtOnce
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -82,24 +80,22 @@ class ProjectTypes(internal val uriOf: (path: String) -> String, private val sou
     }
 
     private suspend fun naming(words: Set<String>, tokenizer: Tokenizer, now: Sources): List<Found> {
-        val found = ArrayList<Found>()
-        for (file in now.files) {
-            val own = Tokenizer.forFile(file.name)
-            if (!TypeHeaders.reads(own) || !TypeHeaders.mix(own, tokenizer)) continue
-            currentCoroutineContext().ensureActive()
-            val rope = try {
-                now.read(file.path)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (gone: Exception) {
-                null
-            } ?: continue
-            if (rope.length > MAX_FILE_CHARS) continue
+        val files = now.files.filter { file -> Tokenizer.forFile(file.name).let { TypeHeaders.reads(it) && TypeHeaders.mix(it, tokenizer) } }
+        // Only read from while the files are: what is new is written down after that.
+        val before = known.toMap()
+        val saying = files.readAtOnce { file ->
+            val rope = now.read(file.path)?.takeIf { it.length <= MAX_FILE_CHARS } ?: return@readAtOnce null
             val text = rope.toString()
-            if (words.none { it in text }) continue
+            if (words.none { it in text }) return@readAtOnce null
             val hash = text.hashCode()
-            val read = known[file.path]?.takeIf { it.length == text.length && it.hash == hash }
-                ?: Read(text.length, hash, TypeHeaders.of(rope, own)).also { known[file.path] = it }
+            val read = before[file.path]?.takeIf { it.length == text.length && it.hash == hash }
+                ?: Read(text.length, hash, TypeHeaders.of(rope, Tokenizer.forFile(file.name)))
+            rope to read
+        }
+        val found = ArrayList<Found>()
+        for ((i, file) in files.withIndex()) {
+            val (rope, read) = saying[i] ?: continue
+            known[file.path] = read
             for (type in read.types) found += Found(file, rope, type)
         }
         return found

@@ -1,5 +1,7 @@
 package dev.kpui.editor.model
 
+import kotlin.concurrent.Volatile
+
 /** The languages whose files say at the top what they take from elsewhere. */
 enum class ImportLanguage {
     /** `import java.io.File`; a target is the whole name, `java.io.File`. */
@@ -498,6 +500,8 @@ object Imports {
     // The last header read: completion asks for it once per proposal of the same text.
     private class Cached(val rope: Rope, val language: ImportLanguage, val header: Header)
 
+    // From several threads: the files of a project are read at a time.
+    @Volatile
     private var cached: Cached? = null
 
     private fun header(rope: Rope, language: ImportLanguage): Header {
@@ -662,18 +666,17 @@ object Imports {
     internal fun blank(rope: Rope, tokenizer: Tokenizer, drop: (TokenKind) -> Boolean): String {
         val highlighter = Highlighter(rope, tokenizer)
         val tokens = Tokens()
-        val out = StringBuilder(rope.length)
+        val text = rope.toString()
+        val chars = text.toCharArray()
+        var start = 0
         for (line in 0 until rope.lineCount) {
-            val content = highlighter.tokens(line, tokens)
-            val chars = content.toCharArray()
+            highlighter.tokens(line, tokens)
             for (i in 0 until tokens.count) {
-                if (drop(tokens.kind(i))) for (at in tokens.start(i) until tokens.end(i)) chars[at] = ' '
+                if (drop(tokens.kind(i))) chars.fill(' ', start + tokens.start(i), start + tokens.end(i))
             }
-            out.append(chars)
-            val end = rope.lineEnd(line)
-            if (line + 1 < rope.lineCount) out.append(rope.substring(end, rope.lineStart(line + 1)))
+            start = text.indexOf('\n', start) + 1
         }
-        return out.toString()
+        return chars.concatToString()
     }
 
     // The names the file declares itself: its types, functions, properties and variables.

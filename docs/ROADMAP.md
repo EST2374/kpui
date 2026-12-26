@@ -2987,6 +2987,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`TextScan`), and no more than the start of a picture is read (`ProjectFs.readIfText`): this
     repository's 1,900 files take 0.05 s on the JVM and 0.2 s in the native program on 4 cores,
     after 1.4 s and 2.1 s. Picture `ide-find-in-files`.
+  - [x] What reads the whole project the first time reads several files at a time (`readAtOnce`):
+    Go to Class and Go to Symbol, the names for imports, the hierarchy of types, what follows a
+    move, the classes for Generate. Reading a file from top to bottom tokenizes each line once
+    (`Highlighter`), not twice. For this repository (1,000 Kotlin files, 4 cores) the symbols
+    take 0.2 s on the JVM and 0.5 s in the native program, after 0.9 s and 1.2 s; the imports
+    0.25 s and 0.65 s, after 1.7 s and 2.7 s.
   - [x] The JVM program starts faster from its second run on: `bin/kpui-editor`, which the menu
     entry starts, has Java 25 keep the classes that the first window loaded (an AOT cache) and
     hands them to the next ones. 0.65 s instead of 1.12 s until a file is painted and 34 MB less,

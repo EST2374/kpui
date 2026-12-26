@@ -169,19 +169,22 @@ object ImportSymbols {
         return out.map { ImportSymbol(it, path, language) }
     }
 
-    // Calls [each] with every line that starts outside any braces and parentheses: a class may
-    // have its properties in lines of their own there.
+    // Calls [each] with every line that starts outside any braces and parentheses, blank ones left
+    // out, as comments are by now: a class may have its properties in lines of their own there.
     private fun forTopLevelLines(code: String, each: (String) -> Unit) {
         var depth = 0
         var lineStart = 0
         var startDepth = 0
+        var isBlank = true
         for (i in 0..code.length) {
             if (i == code.length || code[i] == '\n') {
-                if (startDepth == 0) each(code.substring(lineStart, i))
+                if (startDepth == 0 && !isBlank) each(code.substring(lineStart, i))
                 lineStart = i + 1
+                isBlank = true
                 startDepth = depth
                 continue
             }
+            if (isBlank && !code[i].isWhitespace()) isBlank = false
             when (code[i]) {
                 '{', '(' -> depth++
                 '}', ')' -> depth = maxOf(0, depth - 1)

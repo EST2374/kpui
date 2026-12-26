@@ -79,6 +79,7 @@ import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
+import dev.kpui.editor.model.readAtOnce
 import dev.kpui.editor.model.lsp.Call
 import dev.kpui.editor.model.lsp.HierarchyItem
 import dev.kpui.editor.model.lsp.HierarchySide
@@ -1566,9 +1567,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         fun before(path: String): String = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(path, to, from) } ?: path
         fun open(path: String): EditorView? = editors[path]?.takeIf { it.path == path && !it.loading && !it.isNoText }
         val sources = index.files.filter { MovedCode.reads(it.name) }
-        val texts = sources.mapNotNull { file ->
-            textOf(file.path)?.let { CodeFile(before(file.path), it) }
-        }
+        // Here on the window's thread, which the editors belong to; the files are read off it.
+        val texts = sources.readAtOnce { file -> textOf(file.path)?.let { CodeFile(before(file.path), it) } }.filterNotNull()
         val moved = withContext(Dispatchers.Default) { MovedCode.of(texts, moves) }
         if (moved.isEmpty) {
             codeNote = null
@@ -4496,16 +4496,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         val sources = index.files.filter { it.path.endsWith(if (java) ".java" else ".cs") }.take(MAX_GENERATE_FILES)
         val out = ArrayList<CsClass>()
-        for (file in sources) {
-            val rope = open[file.path] ?: try {
-                Rope.of(fs.read(file.path))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                continue
+        val read = withContext(Dispatchers.Default) {
+            sources.readAtOnce { file ->
+                val rope = open[file.path] ?: Rope.of(fs.read(file.path))
+                if (java) JavaCode.classes(rope) else CSharpCode.classes(rope)
             }
-            out += withContext(Dispatchers.Default) { if (java) JavaCode.classes(rope) else CSharpCode.classes(rope) }
         }
+        for (classes in read) out += classes.orEmpty()
         return out
     }
 
@@ -4533,31 +4530,26 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val projects = sources.filter { it.name.endsWith(".csproj") }.map { it.path.substringBeforeLast('/') + "/" }
         fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
         val own = projectOf(forPath)
+        val missing = sources.filter { it.path in open || it.path !in scannedFiles }
+        val read = withContext(Dispatchers.Default) { missing.readAtOnce { scan(it.path, open[it.path] ?: Rope.of(fs.read(it.path))) } }
+        val now = HashMap<String, Scanned>()
+        for ((i, file) in missing.withIndex()) {
+            val scanned = read[i] ?: continue
+            now[file.path] = scanned
+            if (file.path !in open) scannedFiles[file.path] = scanned
+        }
         for (file in sources) {
-            val rope = open[file.path]
-            val scanned = if (rope != null) scan(file.path, rope) else scannedFiles[file.path] ?: run {
-                val text = try {
-                    fs.read(file.path)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    return@run null
-                }
-                scan(file.path, Rope.of(text)).also { scannedFiles[file.path] = it }
-            }
-            if (scanned == null) continue
+            val scanned = now[file.path] ?: scannedFiles[file.path]?.takeIf { file.path !in open } ?: continue
             symbols += scanned.symbols
             if (scanned.implicit.isNotEmpty() && projectOf(file.path) == own) implicit += scanned.implicit
         }
         return ProjectImports(symbols, implicit)
     }
 
-    private suspend fun scan(path: String, rope: Rope): Scanned = withContext(Dispatchers.Default) {
-        when {
-            path.endsWith(".csproj") -> Scanned(emptyList(), ImportSymbols.implicitUsings(rope.toString()))
-            path.endsWith(".cs") -> Scanned(ImportSymbols.scan(path, rope), ImportSymbols.globalUsings(rope))
-            else -> Scanned(ImportSymbols.scan(path, rope), emptySet())
-        }
+    private fun scan(path: String, rope: Rope): Scanned = when {
+        path.endsWith(".csproj") -> Scanned(emptyList(), ImportSymbols.implicitUsings(rope.toString()))
+        path.endsWith(".cs") -> Scanned(ImportSymbols.scan(path, rope), ImportSymbols.globalUsings(rope))
+        else -> Scanned(ImportSymbols.scan(path, rope), emptySet())
     }
 
     // The texts of the open files but [editor]'s, whose names its completion proposes.
