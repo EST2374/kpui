@@ -101,6 +101,9 @@ interface MediaSource {
     /** Whether [frames] and [saveVideo] work: a video has an editor only then. */
     val canEditVideos: Boolean get() = false
 
+    /** Whether [saveVideo] goes on when the app is left or the screen turns off; if not, the editor keeps the screen on and says to stay. */
+    val savesVideosInBackground: Boolean get() = false
+
     /**
      * Whether the storage has too little room for an edited copy of [item]: asked after a save
      * failed, to say so only where it is so.
@@ -453,6 +456,9 @@ class SampleMedia(
     }
 
     override val canEditVideos: Boolean get() = true
+
+    /** What a test makes of [MediaSource.savesVideosInBackground]. */
+    override var savesVideosInBackground: Boolean = false
 
     // The item's made-up picture, darker towards the video's end.
     override suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {

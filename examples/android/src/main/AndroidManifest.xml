@@ -66,6 +66,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Saving an edited video goes on after the user left the photos (G9). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The calendar (W12): the events every calendar app and account on the phone shares; asked
          for when the calendar is first opened. -->
@@ -950,6 +953,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Keeps the app at work while it saves a video (G9), in the process the photos are in. -->
+        <service
+            android:name=".VideoSaveService"
+            android:process=":media"
+            android:foregroundServiceType="dataSync|mediaProcessing"
+            android:exported="false" />
 
         <!-- The editor of roadmap track E: the phone shell of stage EM2, a folder from the system picker. -->
         <activity

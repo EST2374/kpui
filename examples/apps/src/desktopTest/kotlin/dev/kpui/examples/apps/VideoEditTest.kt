@@ -204,6 +204,7 @@ class VideoEditTest {
         assertTrue(editor.saving)
         window.renderFrame()
         assertTrue(window.shows("Saving the video  0 %"))
+        assertTrue(window.shows("Keep the app open until it is done."))
         runBlocking { source.favorite(listOf(item), on = true) }
         window.settle()
         assertNull(model.video, "a change in the library starts no second player")
@@ -214,8 +215,14 @@ class VideoEditTest {
         assertEquals(count, model.media.size)
         assertEquals(3000, editor.edit.clip.to, "what was changed is still there")
 
-        step = CompletableDeferred(Unit)
+        // Where the library keeps at it by itself, the page says so.
+        step = CompletableDeferred()
+        source.savesVideosInBackground = true
         window.click("edit-save")
+        window.renderFrame()
+        assertTrue(window.shows("It goes on when you leave the app."))
+        assertFalse(window.shows("Keep the app open until it is done."))
+        step.complete(Unit)
         window.settle()
         assertNull(model.editor)
         val copy = model.viewing!!

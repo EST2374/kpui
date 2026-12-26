@@ -955,9 +955,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   colours, so that a filter leaves them theirs. `VideoEditTest` compares the layer over a
   picture with the same edit of a photo; the screenshots `photos-edit-video-draw` and
   `photos-edit-video-marks`.
-- Left for later: putting several videos together, music under one, marks that come and go at
-  a time of the video, and saving while the app is in the background (Android puts it to sleep; the page says to keep it
-  open). For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
+- Saving in the background (2026-12-26): while a video is saved, a foreground service
+  (`VideoSaveService`, "media processing", "data sync" before Android 15) and a wake lock keep the
+  app at it after the user left it or the screen went off, with the progress in a notification
+  that brings the editor back. The export stays in the gallery's coroutine; the service only
+  stands by and ends with it, also when it is cancelled. The page then says "It goes on when you
+  leave the app." and no longer keeps the screen on. Photos' own app asks for the three
+  permissions of such a service and for the wake lock, none of which the user is asked about;
+  without the permission for notifications the service runs all the same and only its
+  notification is not shown. A host without the service in its manifest saves as before.
+- Left for later: putting several videos together, music under one, and marks that come and go at
+  a time of the video. For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
   instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages

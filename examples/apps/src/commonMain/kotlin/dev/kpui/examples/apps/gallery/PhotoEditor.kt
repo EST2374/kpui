@@ -790,6 +790,9 @@ class PhotoEditor(
 
     private var savingJob: Job? = null
 
+    /** Whether saving goes on when the app is left. */
+    val savesInBackground: Boolean get() = item.video && source.savesVideosInBackground
+
     /** Stops saving a video, which can take as long as it plays; nothing of it is left. */
     fun stopSaving() {
         if (item.video) savingJob?.cancel()
