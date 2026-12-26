@@ -3506,6 +3506,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     each line a selection of its own that the keys work in; straight down it is a caret in each.
     Lines that end before the rectangle stay out. Alt+click still adds a caret, and with Shift as
     well the drag selects from that caret on. Picture `columns-light`.
+  - [x] Sticky lines: the lines that begin the class, the function and the other blocks in view stay
+    at the top while the code scrolls (`StickyLines`, from the blocks that fold, so in every language
+    and for a page's headings). At most five and no more than a quarter of the rows, the outermost
+    first; a click goes there, and the caret never hides behind them. A box in the settings turns
+    them off. Pictures `sticky-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

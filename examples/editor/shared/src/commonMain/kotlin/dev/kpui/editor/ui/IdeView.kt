@@ -1900,6 +1900,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.autoSave = settings.autoSave
         editor.pageSide = settings.pageSide
         editor.hints = settings.hints
+        editor.code.stickyLines = settings.stickyLines
     }
 
     /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */
@@ -5151,6 +5152,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
             checkbox(now.autoSave, "Save files automatically") { changeSettings(now.copy(autoSave = it)) }
             checkbox(now.hints, "Show names of parameters and types in the code") { changeSettings(now.copy(hints = it)) }
+            checkbox(now.stickyLines, "Keep the lines of the class and function in view at the top") { changeSettings(now.copy(stickyLines = it)) }
             text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
         }
     }

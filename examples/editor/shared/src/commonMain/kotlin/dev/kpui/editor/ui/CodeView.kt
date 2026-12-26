@@ -38,6 +38,7 @@ import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.StickyLines
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Tags
@@ -86,8 +87,10 @@ import dev.kpui.editor.model.lsp.offsetsOf
 import dev.kpui.editor.model.lsp.positionOf
 import dev.kpui.editor.model.lsp.rangesOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -277,6 +280,9 @@ class CodeView : View() {
 
     /** One level of indentation as the file shown has it, a tab or some spaces; `null` for [tabSize] spaces. */
     var indentation: String? by state(null)
+
+    /** Whether the lines that begin the blocks around the code in view stay at the top of it; see [StickyLines]. */
+    var stickyLines: Boolean by state(false)
 
     /** Whether keys and the clipboard leave the text alone; carets still move and text can be copied. */
     var readOnly: Boolean by state(false)
@@ -791,6 +797,7 @@ class CodeView : View() {
 
     // How wide the code was painted, and with which document and font size it was rendered last.
     private var listWidth = 0f
+    private var listHeight = 0f
     private var renderedKey: Any? = null
     private var renderedSize = 0f
     private var primaryCaretX = 0f
@@ -1170,6 +1177,8 @@ class CodeView : View() {
         val here = conflictAtCaret()
         val runs = onRun
         val shownChange = changeCard
+        findBlocks(text)
+        val above = if (blocks.count == 0) emptyList() else stuck
 
         val box = Div()
         box.apply {
@@ -1281,6 +1290,7 @@ class CodeView : View() {
                 heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
                 add(gutter)
             }
+            if (above.isNotEmpty()) stickyBox(document, above, authorsWidth, numbers, colors)
             // After the list, which knows where it is scrolled to once it was painted.
             document.add(ScrollWatch().also { it.absolute(); it.left(0.px); it.top(0.px); it.size(1.px) })
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
@@ -1343,6 +1353,7 @@ class CodeView : View() {
     private inner class ScrollWatch : Div() {
         override fun paint(origin: Point, cx: Window) {
             super.paint(origin, cx)
+            keepAbove()
             val now = scroll.scrollY
             if (now == scrolledTo) return
             scrolledTo = now
@@ -1351,6 +1362,111 @@ class CodeView : View() {
             val line = if (now > 0f && scroll.isAtBottom) null else doc.lineAtRow((now / lineHeight).toInt().coerceIn(0, doc.rowCount - 1))
             // Not while painting: whoever hears of it scrolls something else.
             this@CodeView.launch { tell(line) }
+        }
+    }
+
+    // The blocks of [blocksOf], which is the document's text or, for a moment, the one before the last edit.
+    // An edit is in view and the lines that stay are above it, so what is known goes on being right.
+    private var blocks = StickyLines.None
+    private var blocksOf: Rope? = null
+    private var blocksBy: Tokenizer? = null
+    private var blocksJob: Job? = null
+
+    // The lines that stay at the top now, the block furthest out first.
+    private var stuck: List<Int> by state(emptyList())
+    private val stuckNow = IntArray(STICKY_LINES)
+
+    // Reads the blocks of [text] anew once nothing was typed for a moment.
+    private fun findBlocks(text: Rope) {
+        val wanted = stickyLines && text.length <= STICKY_LENGTH
+        if (!wanted || blocksBy !== tokenizer || blocksKey != documentKey) {
+            blocks = StickyLines.None
+            blocksKey = documentKey
+            if (!wanted) blocksOf = null
+        }
+        if (!wanted || blocksOf === text && blocksBy === tokenizer) return
+        val isFirst = blocks === StickyLines.None
+        val by = tokenizer
+        blocksOf = text
+        blocksBy = by
+        blocksJob?.cancel()
+        blocksJob = launch {
+            if (!isFirst) delay(STICKY_MILLIS)
+            val read = withContext(Dispatchers.Default) { StickyLines.of(text, Highlighter(text, by)) }
+            if (blocksOf !== text) return@launch
+            blocks = read
+            showAbove(linesAbove())
+        }
+    }
+
+    private var blocksKey: Any? = null
+
+    // How many lines may stay: on a phone with its keyboard open there is little room for the code itself.
+    private fun roomAbove(): Int = min(STICKY_LINES, (listHeight / lineHeight / STICKY_SHARE).toInt())
+
+    // Writes the lines that belong at the top into [stuckNow]; returns how many.
+    private fun linesAbove(): Int {
+        val doc = document
+        val rows = doc.rowCount
+        val folded = doc.folds.isNotEmpty()
+        val room = roomAbove()
+        if (room == 0 || blocks.count == 0 || !stickyLines) return 0
+        return min(room, blocks.at(scroll.scrollY / lineHeight, stuckNow) { row -> if (row >= rows) doc.rope.lineCount else if (folded) doc.lineAtRow(row) else row })
+    }
+
+    // Scrolling paints the code again without rendering it, so what stays above it is looked up while painting.
+    private fun keepAbove() {
+        val count = linesAbove()
+        if (isShownAbove(count)) return
+        launch { showAbove(linesAbove()) }
+    }
+
+    private fun isShownAbove(count: Int): Boolean {
+        val shown = stuck
+        if (shown.size != count) return false
+        for (i in 0 until count) if (shown[i] != stuckNow[i]) return false
+        return true
+    }
+
+    private fun showAbove(count: Int) {
+        if (!isShownAbove(count)) stuck = List(count) { stuckNow[it] }
+    }
+
+    // The lines that stay, over the first rows of the code. They show their beginning also where the code is
+    // scrolled sideways, and a click on one goes there. The list's scrollbar stays free.
+    private fun stickyBox(box: Div, above: List<Int>, authorsWidth: Float, numbers: Float, colors: CodeColors) {
+        val rope = document.rope
+        val tokens = Tokens()
+        val overlaid = Tokens()
+        val pieces = StringBuilder()
+        val scrollbar = if (scroll.maxScrollY > 0f) SCROLLBAR_WIDTH else 0f
+        box.div {
+            id("sticky-lines")
+            absolute(); left(0.px); top(0.px); right(scrollbar.px); col(); overflowHidden()
+            bg(theme.palette.window); borderB(1.px); borderColor(theme.palette.border)
+            // The code's caret and focus stay as they are, and the wheel scrolls the code behind.
+            keepFocus()
+            onMouseDown { }
+            onScrollWheel { event ->
+                val x = scroll.scrollX
+                val y = scroll.scrollY
+                scroll.scrollTo(x + event.deltaX, y + event.deltaY)
+                if (scroll.scrollX == x && scroll.scrollY == y) event.propagate()
+            }
+            for (line in above) {
+                if (line >= rope.lineCount) break
+                div {
+                    id("sticky-$line")
+                    row(); itemsCenter(); h(lineHeight.px); cursorPointer()
+                    hover { bg(colors.currentLine) }
+                    onClick { goToLine(line, rope.line(line).let { text -> text.length - text.trimStart().length }) }
+                    text("${line + 1}") { ml(authorsWidth.px); w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd(); color(colors.gutter) }
+                    val code = div { row(); itemsCenter(); hFull(); shrink0(); ml(FOLD_WIDTH.px) }
+                    val content = highlighter.tokens(line, tokens)
+                    val coloured = if (semanticTokens.count == 0) tokens else overlaid.also { semanticTokens.overlay(line, tokens, it) }
+                    addPieces(code, content, coloured, colors, tabSize, pieces)
+                }
+            }
         }
     }
 
@@ -3520,7 +3636,10 @@ class CodeView : View() {
         list.apply {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
-            onSizeChange { listWidth = it.width }
+            onSizeChange {
+                listWidth = it.width
+                listHeight = it.height
+            }
             trackFocus(focus)
             onFocusChange {
                 focused = it
@@ -3907,7 +4026,7 @@ class CodeView : View() {
         val shift = m.shift
         val word = m.primary
         val doc = document
-        val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
+        val page = max(1, (viewportHeight / lineHeight).toInt() - 1 - stuck.size)
         val editable = !readOnly
         hideHover()
         // Generate's menu takes every key while open; typing does not reach the code. The keys of
@@ -4159,7 +4278,9 @@ class CodeView : View() {
         }
         val top = row * lineHeight
         var y = scroll.scrollY
-        if (top < y) y = top else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
+        // Above it stay the lines of the blocks it is in, which must not cover it.
+        val covered = if (y > 0f) stuck.size * lineHeight else 0f
+        if (top < y + covered) y = max(0f, top - blocks.around(doc.rope.lineOf(head), roomAbove()) * lineHeight) else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
         val expanded = doc.rowText(row)
         val caret = gutterWidth + xIn(cx, row, expanded, doc.rowColumn(head).coerceAtMost(expanded.length))
         var x = scroll.scrollX
@@ -4727,6 +4848,17 @@ class CodeView : View() {
         const val MAX_COMPARED = 500_000
         const val BRACKET_SCAN = 20_000
         const val HOVER_MILLIS = 500L
+
+        // At most this many lines stay at the top, over no more than this share of the rows.
+        const val STICKY_LINES = 5
+        const val STICKY_SHARE = 4
+
+        // Blocks are read again this long after the last edit, and not at all in a very long file.
+        const val STICKY_MILLIS = 300L
+        const val STICKY_LENGTH = 4_000_000
+
+        // The strip along the edge in which the list's scrollbar takes the pointer.
+        const val SCROLLBAR_WIDTH = 10f
         const val LEAVE_MILLIS = 300L
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200

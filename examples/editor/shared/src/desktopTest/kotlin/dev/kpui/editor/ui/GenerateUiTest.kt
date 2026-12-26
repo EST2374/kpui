@@ -463,6 +463,8 @@ class GenerateUiTest {
     @Test
     fun javaClassesGetTheirConstructorAccessorsAndEquality() {
         val (ide, window) = open("/work/plf/java/Student.java")
+        // The constructor's line would stay at the top with a "number" in it, which has no menu.
+        ide.changeSettings(ide.settings.copy(stickyLines = false))
         val doc = ide.activeEditor!!.code.document
         fun generate(what: String) {
             rightClick(window, "number")
