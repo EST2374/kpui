@@ -69,7 +69,9 @@ data class FileStyle(
  * the nearer one comes first.
  */
 class EditorConfig private constructor(private val isRoot: Boolean, private val sections: List<Section>) {
-    private class Section(val pattern: PathPattern, val values: Map<String, String>)
+    private class Section(val pattern: PathPattern) {
+        val values = HashMap<String, String>()
+    }
 
     // Adds what is said of the file at [path], from this file's folder on, to [values].
     private fun addTo(values: MutableMap<String, String>, path: String) {
@@ -112,15 +114,13 @@ class EditorConfig private constructor(private val isRoot: Boolean, private val 
         internal fun parse(text: String): EditorConfig {
             var isRoot = false
             val sections = ArrayList<Section>()
-            var values: MutableMap<String, String>? = null
             for (raw in text.removePrefix("\uFEFF").lineSequence()) {
                 val line = raw.trim()
                 if (line.isEmpty() || line[0] == '#' || line[0] == ';') continue
                 if (line[0] == '[') {
                     val end = line.lastIndexOf(']')
                     if (end < 0) continue
-                    values = HashMap()
-                    sections += Section(PathPattern.of(line.substring(1, end)), values)
+                    sections += Section(PathPattern.of(line.substring(1, end)))
                     continue
                 }
                 val equals = line.indexOf('=')
@@ -128,7 +128,11 @@ class EditorConfig private constructor(private val isRoot: Boolean, private val 
                 val key = line.substring(0, equals).trim().lowercase()
                 // Many write a comment behind the value, which older readers took for one.
                 val value = line.substring(equals + 1).substringBefore(" #").substringBefore(" ;").trim().lowercase()
-                if (values != null) values[key] = value else if (key == "root") isRoot = value == "true"
+                // Taken from the list and not from a variable that is null before the first section: the
+                // compiler of Kotlin/Native (2.4.20) lost what such a one holds in an optimized build, and
+                // no file of a project with an .editorconfig could be opened there.
+                val section = sections.lastOrNull()
+                if (section != null) section.values[key] = value else if (key == "root") isRoot = value == "true"
             }
             return EditorConfig(isRoot, sections)
         }
