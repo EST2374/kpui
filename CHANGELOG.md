@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `opacity(...)` and `rotate(...)` work on a `text`, an `img`, an `icon` and a
+  `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
+  into a layer now, as a `div` does, turned around the middle of its box; text or an icon that
+  is only meant fainter is cheaper with a colour that has the alpha.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

@@ -674,7 +674,7 @@ private fun ParentElement.block(view: CalendarView, event: CalendarEvent, minute
         }
         if (!compact && minutes >= 45) {
             val time = CalendarWords.hours(event, model.is24Hour)
-            text(if (event.location.isBlank()) time else "$time · ${event.location}") { size(12.px); color(palette.text); opacity(0.8f); ellipsis() }
+            text(if (event.location.isBlank()) time else "$time · ${event.location}") { size(12.px); color(palette.text.withAlpha(0.8f)); ellipsis() }
         }
     }
 }

@@ -471,6 +471,20 @@ fun <S : Styled> S.shadowLg(): S = apply {
 }
 fun <S : Styled> S.shadowNone(): S = apply { style.shadows = emptyList() }
 
+/**
+ * Draws the element and what is in it as one picture that lets [value] of itself through, from
+ * 0 (nothing to see) to 1: boxes that overlap inside it do not show through each other. It
+ * works on every element, a `text`, an `img`, an `icon` and a `canvas` too.
+ *
+ * ```
+ * div { opacity(0.4f); bg(palette.surface); text("Out of stock") }
+ * ```
+ *
+ * The picture is a layer, which costs a renderer more than what is in it alone. Text or an
+ * icon that is only meant fainter is cheaper with a colour that has the alpha,
+ * `color(palette.text.withAlpha(0.6f))`. What has faded to 0 is still there and takes the
+ * pointer; see [Div.animate] for fading something in and out.
+ */
 fun <S : Styled> S.opacity(value: Float): S = apply { style.opacity = value.coerceIn(0f, 1f) }
 
 /**
