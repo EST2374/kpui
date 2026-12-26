@@ -9,15 +9,20 @@ import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.SemanticsTree
 import dev.kpui.View
 import dev.kpui.VirtualClock
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.boundsOf
 import dev.kpui.click
+import dev.kpui.dragFiles
+import dev.kpui.dropFiles
 import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
+import dev.kpui.kpuiTest
+import dev.kpui.settleFrames
 import dev.kpui.shows
 import java.io.File
 import org.jetbrains.skia.EncodedImageFormat
@@ -52,9 +57,10 @@ class HeadlessWindow(
     private val background: Color = Color.White,
     /**
      * Time for the coroutines of the views and models: installed as [Kpui.uiDispatcher], run
-     * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
+     * before every frame and moved by [advance]. The clock of the [kpuiTest] around it, if there
+     * is one; `null` leaves the dispatcher alone.
      */
-    val clock: VirtualClock? = null,
+    val clock: VirtualClock? = VirtualClock.current,
     root: () -> View,
 ) : WindowHost {
     init {
@@ -118,6 +124,18 @@ class HeadlessWindow(
 
     override fun performHaptic(kind: Haptic) {
         haptics.add(kind)
+    }
+
+    /**
+     * Whether a view closed the window ([Window.close]), for a test to check: after
+     * `window.closeRequested()` was kept open and the view's question was answered, for
+     * instance. The window itself goes on working.
+     */
+    var isClosed = false
+        private set
+
+    override fun closeWindow() {
+        isClosed = true
     }
 
     /** What the window last asked of the screen ([Window.keepsScreenOn]), for a test to check. */
@@ -191,6 +209,27 @@ class HeadlessWindow(
     }
 
     /**
+     * Draws frames until nothing moves any more: animations have come to their end, and what
+     * the coroutines had to do is done, also what they left to other dispatchers
+     * ([VirtualClock.awaitBackground]). The clock goes on by 16 ms a frame; a coroutine in a
+     * `delay` longer than the motion stays in it, [advance] is for that.
+     *
+     * A window that still moves after [maxMillis] of its time is an error: a spinner
+     * never settles. [background] `false` does not wait for other dispatchers, for a model
+     * that has one at work for as long as it lives.
+     */
+    fun settle(maxMillis: Long = 10_000, background: Boolean = true) =
+        settleFrames(clock, maxMillis, background, { frameRequested }, { drawFrame() }, { advance(it) })
+
+    // A frame's scene without its pixels.
+    private fun drawFrame(): Scene {
+        // What was launched or resumed since the last frame runs first, as on a UI thread.
+        clock?.runCurrent()
+        frameRequested = false
+        return window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+    }
+
+    /**
      * Draws exactly one frame into the window's off-screen surface, whether or not one was
      * requested, and returns its scene. Unlike [renderPng] it neither advances the clock nor
      * encodes an image, which makes it the building block for frame loops and benchmarks.
@@ -200,13 +239,10 @@ class HeadlessWindow(
             ?: Surface.makeRasterN32Premul((width * scale).toInt(), (height * scale).toInt()).also { surface = it }
         val canvas = target.canvas
         val sceneRenderer = renderer ?: SkiaSceneRenderer(canvas).also { renderer = it }
-        // What was launched or resumed since the last frame runs first, as on a UI thread.
-        clock?.runCurrent()
-        frameRequested = false
+        val scene = drawFrame()
         canvas.clear(background.argb)
         canvas.save()
         canvas.scale(scale, scale)
-        val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
         sceneRenderer.render(scene)
         canvas.restore()
         return scene
@@ -244,6 +280,9 @@ class HeadlessWindow(
     /** What the window shows that [predicate] accepts; see [Window.find]. */
     fun find(predicate: (Found) -> Boolean = { true }): List<Found> = current().find(predicate)
 
+    /** What [find] finds inside the element that was given `id(within)`; see [Window.find]. */
+    fun find(within: Any, predicate: (Found) -> Boolean = { true }): List<Found> = current().find(within, predicate)
+
     /** Where the element that was given `id(key)` is; see [Window.boundsOf]. */
     fun boundsOf(key: Any): Rect = current().boundsOf(key)
 
@@ -253,11 +292,17 @@ class HeadlessWindow(
     /** Clicks the middle of what [found] is. */
     fun click(found: Found) = input { current().click(found) }
 
-    /** Clicks the line of text that reads [text], and what is under it; see [Window.clickText]. */
-    fun clickText(text: String) = input { current().clickText(text) }
+    /** Clicks the text that reads [text], [within] an element if given, and what is under it; see [Window.clickText]. */
+    fun clickText(text: String, within: Any? = null) = input { current().clickText(text, within) }
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
+
+    /** Drags files over the element that was given `id(key)` without letting go; see [Window.dragFiles]. */
+    fun dragFiles(key: Any) = input { current().dragFiles(key) }
+
+    /** Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles]. */
+    fun dropFiles(key: Any, vararg paths: String) = input { current().dropFiles(key, *paths) }
 
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }
@@ -308,7 +353,7 @@ class HeadlessWindow(
     // no double tap with an imagined one at time 0.
     private fun touchMillis(): Long = TOUCH_EPOCH_MILLIS + timeNanos / 1_000_000L
 
-    /** Whether a visible line of text contains [text]. */
+    /** Whether a visible text contains [text], across the lines it wraps into; see [Window.shows]. */
     fun shows(text: String): Boolean = current().shows(text)
 
     /**
@@ -316,6 +361,38 @@ class HeadlessWindow(
      * A headless window has no native views; what the elements paint in their place is drawn.
      */
     val platformViews: List<PlatformViewBox> get() = current().platformViews
+
+    /**
+     * What a screen reader is told about what the window shows ([Window.semantics]). Like
+     * [shows] and [find] it draws the pending frame first, so it knows of a change just made.
+     */
+    fun semantics(): SemanticsTree = current().semantics()
+
+    /**
+     * Waits until [condition] is true, for work that is really done elsewhere: a file read on
+     * `Dispatchers.IO`, a picture decoded by another thread. [advance] cannot wait for those,
+     * since they do not follow the window's clock, which stands still meanwhile.
+     *
+     * ```
+     * window.awaitUntil { model.loaded }
+     * window.awaitUntil { shows("12 files") }
+     * ```
+     *
+     * Fails after [timeoutMillis] of real time, naming the texts the window shows. Call it on the
+     * thread that made the window.
+     */
+    fun awaitUntil(timeoutMillis: Long = 10_000, condition: HeadlessWindow.() -> Boolean) {
+        val end = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (true) {
+            // What came back from the other threads runs first, so that the condition sees it.
+            clock?.runCurrent()
+            if (condition()) return
+            if (System.nanoTime() >= end) break
+            Thread.sleep(2)
+        }
+        val texts = find { it.text != null && it.isVisible }.joinToString(", ") { "\"${it.text}\"" }
+        throw AssertionError("Still waiting after $timeoutMillis ms. The window shows ${texts.ifEmpty { "no text" }.take(600)}")
+    }
 
     private fun current(): Window {
         if (frameRequested) renderFrame()

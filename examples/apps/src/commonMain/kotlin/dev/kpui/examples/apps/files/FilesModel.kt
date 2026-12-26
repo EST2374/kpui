@@ -7,6 +7,9 @@ import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.readingMillis
+import dev.kpui.examples.apps.reasonOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -77,6 +80,10 @@ class FilesModel(
 
     /** The folders read so far, by path; a folder not in it is being read. */
     var listings: Map<String, List<FileItem>> by state(emptyMap())
+        private set
+
+    /** Why folders could not be read, by their paths; in [listings] such a folder is empty. */
+    var unreadable: Map<String, String> by state(emptyMap())
         private set
 
     /** The order of the lists, kept between runs. */
@@ -180,13 +187,16 @@ class FilesModel(
 
     private fun read(path: String) {
         launch {
-            val items = try {
-                source.list(path)
+            try {
+                val items = source.list(path)
+                unreadable = unreadable - path
+                listings = listings + (path to items)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                show(e.message ?: "Cannot read this folder")
-                emptyList()
+                unreadable = unreadable + (path to reasonOf(e))
+                listings = listings + (path to emptyList())
             }
-            listings = listings + (path to items)
         }
     }
 
@@ -292,7 +302,9 @@ class FilesModel(
             return
         }
         if (item.folder) openFolder(item.path)
-        else if (!platform.open(item)) show("No app opens ${item.kind.label.lowercase()} like this")
+        // Not even asked: a made-up file has a name and a size and nothing in it.
+        else if (source.madeUp) show("A made-up file, with nothing in it to open")
+        else if (!platform.open(item)) show("No app on this device can open \"${item.name}\"")
     }
 
     // -----------------------------------------------------------------------------------------
@@ -546,7 +558,7 @@ class FilesModel(
             try {
                 change()
             } catch (e: Exception) {
-                show(e.message ?: "That did not work")
+                show(reasonOf(e))
             }
             busy = false
             // Files longer in the trash than its days go for good.
@@ -565,7 +577,7 @@ class FilesModel(
         undoable = undo
         messageJob?.cancel()
         messageJob = launch {
-            delay(MESSAGE_MILLIS)
+            delay(readingMillis(text, MESSAGE_MILLIS))
             message = null
             undoable = false
             lastTrashed = emptyList()
@@ -593,7 +605,7 @@ class FilesModel(
         /** How many days a file stays in the trash. */
         const val TRASH_DAYS = 30
 
-        /** How long a message stays, with its undo. */
+        /** How long, at least, a message stays, with its undo. */
         const val MESSAGE_MILLIS = 5_000L
 
         /** How many recent files the start shows in full. */

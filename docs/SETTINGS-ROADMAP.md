@@ -1,11 +1,12 @@
 # Settings roadmap
 
 kpui Settings (W9 in [APPS-ROADMAP.md](APPS-ROADMAP.md)) lists the phone's settings with their
-state, but a tap on almost any of them leaves kpui: `AndroidPhoneSettings.open` starts the
-system's page, which on the S24 is Samsung's settings app. Only the kpui apps' own switches
-(U2) are changed inside kpui. The maintainer wants this to end (2026-12-20): a setting should
-be changed where it is shown, and a jump into Samsung's settings should become the exception
-that the row announces, not the rule.
+state. When this was planned (2026-12-20), a tap on almost any of them left kpui for the system's
+page, which on the S24 is Samsung's settings app. The maintainer wanted that to end: a setting
+should be changed where it is shown, and a jump into Samsung's settings should be the exception
+that the row announces, not the rule. That is how it is now for everything the tiers A and B
+below allow (SE1 to SE4, SE6); left are the check of every page on the S24 (SE0) and the
+decision about Shizuku (SE5).
 
 An app cannot simply become Android's settings: most switches of the system are guarded by
 permissions that only the system's own apps hold. This roadmap therefore sorts every page that
@@ -110,16 +111,16 @@ leaves kpui. Today 21 of 21.
 
 ## Steps
 
-- [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
+- [ ] SE0 Measure on the S24 · Depends on: — · the pages, SIM cards and ten keys measured on the S24; the entries the script does not write are open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
-- [ ] SE2 Everything tier A allows · Depends on: SE1 · all but the storage breakdown and the ringtone list done
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS`, DND and usage access done; font size and schedules open
+- [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
+- [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
-- [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
-- [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
+- [x] SE5 A shell: Shizuku (B2) · Depends on: SE4 · decided and built 2026-12-23, checked on the S24 2026-12-24; the rest of its list open
+- [x] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow, "More in Android's settings", the narrowest pages and the rows of what stays Android's
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
-SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in with SE2.
+SE4. SE5 waited for the maintainer's decision on Shizuku (below). SE6 can go in with SE2.
 
 ### SE0 · Measure on the S24
 
@@ -132,6 +133,37 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   quick settings).
 - Each write changes the maintainer's phone: ask first, note the old value, put it back after.
 - Record the results in a table here; a key that One UI ignores moves to C (or to SE5).
+- **The script (2026-12-23):** `examples/android/scripts/settings_measure.py --serial <phone>`
+  asks the phone which activity answers each page kpui opens (AOSP's, Google's or Samsung's)
+  and notes every key kpui reads or writes, without changing anything. With `--write` it
+  writes each key once from the shell, reads it back, compares it with what the system shows
+  (the display's brightness, rotation, font scale, the timeout, location, battery saver, the
+  night mode) and puts the old value back, asking before each key. The report is a set of
+  tables for this section, in `examples/android/build/settings-measure/`. On the emulator
+  (Android 17) all 33 pages answer, and every key the system shows follows the write, except
+  `ui_night_mode`, as found below; everything was put back.
+- **On the S24 (SM-S928B, Android 17, One UI 9.0, 2026-12-23), reading only:** all 33 pages
+  answer, each with the first intent kpui tries, so no row falls back. All but three are
+  activities of the settings app, which on Samsung keeps AOSP's package name
+  (`com.android.settings`) and is Samsung's own: the panels for Wi-Fi, internet, NFC and the
+  volume, the four pages where an access is granted for kpui alone, a kind of notification,
+  and the rest of the rows. The software update is Google's (`gms/.update.SystemUpdateActivity`),
+  the default apps the permission controller's. SIM cards is the one to look at: One UI answers
+  `MANAGE_ALL_SIM_PROFILES_SETTINGS` with `telephonyui/.netsettings.NoPermissionSimCardMgrActivity`,
+  whose name says it may refuse an app; if it does, SIM cards should try the operator's page
+  first on Samsung. The keys read as expected (brightness 42 in adaptive mode, the night mode
+  on, location on).
+- **On the S24, writing (2026-12-24, with the maintainer's yes for the run):** ten keys written
+  once and put back; adaptive brightness was left out. The system follows six at once:
+  `screen_brightness` (the display went from 0.16 to 0.66), `screen_off_timeout`,
+  `accelerometer_rotation`, `font_scale`, `location_mode` and `low_power`. `time_12_24`,
+  `auto_time` and `auto_time_zone` keep the value; the script has nothing to watch for them.
+  `ui_night_mode` is kept but not followed, as on the emulator, so dark mode needs the shell on
+  One UI too. Two keys changed along with the written ones and did not go back by themselves:
+  `screen_auto_brightness_adj` (a brightness set in adaptive mode moves the adaptive curve) and
+  `low_power_sticky`. They were put back by hand, and the script does it now. SIM cards,
+  tapped in kpui Settings the same day, opens Samsung's SIM manager with everything on it: the
+  page refuses nobody, whatever its name says, so the row stays as it is.
 - **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
   SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
   settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
@@ -249,6 +281,55 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   shows the sizes now). On the emulator only the way to it was tried (the storage page's note
   and the grant's page): another session was using the emulator. Left: per-app battery and
   mobile data, font size, and kpui's own schedules.
+- **Sounds, the storage's parts and the font size built (2026-12-22).** The sound page lists
+  the ringtone, the notification sound and the alarm sound with the one set; each opens the
+  phone's own list (`RingtoneManager`, "Silent" first), which opens on the one set. A tap
+  plays the sound on the stream it rings on and sets it, as the system's list does
+  (`setActualDefaultRingtoneUri`, "Modify system settings"); without the grant it still plays
+  and says what is missing. Leaving the list stops it. With usage access the storage page
+  shows what takes the space as a bar and a row per part: apps (what the listed apps take
+  with their data), pictures, videos, audio, other files (`queryExternalStatsForUser`) and
+  the system, the rest of what is used. Font size is a choice of the system's five sizes
+  (`FONT_SCALE`, "Modify system settings"); AOSP takes the write and every app gets the new
+  size at once. Five new cases in `PhoneSettingsTest`, two new screenshots (`settings-sound`,
+  `settings-tones-dark`; `settings-storage` shows the parts). On an emulator of its own
+  (Android 17): the ringtone set, played on `USAGE_NOTIFICATION_RINGTONE` and stopped on the
+  way back; the storage's parts (536 MB apps, 1.5 GB system of 2.1 GB used); the font size
+  written as 1.15 and drawn larger; all set back afterwards. One UI's font sizes and its own
+  sounds are still to be checked on the S24 (SE0). Left: per-app battery and mobile data,
+  kpui's own schedules.
+- **Data per app, the battery's apps, the network's details and the cache dialog built
+  (2026-12-22).** With usage access each app's page shows what it sent and received in the
+  last 30 days over mobile data and over Wi-Fi (`NetworkStatsManager.querySummary` by uid,
+  every SIM at once), and the mobile data page lists the five apps that used the most of it.
+  Android tells only itself how much battery each app drew (`BatteryStats` needs a system
+  permission), so the battery page lists the five apps longest on the screen today and says
+  why it is not the drain. The Wi-Fi page starts with the network the phone is on: name
+  (with location, as Android asks), signal, speed, band, security (Android 12), IP address,
+  router and DNS (`WifiInfo` and the Wi-Fi network's `LinkProperties`). The storage page leads
+  to Android's dialog that empties the apps' caches (`ACTION_CLEAR_APP_CACHE`); it needs "All
+  files access" (`Grant.AllFiles`, its page opened for kpui), and Android lets it empty only
+  the caches in shared storage, so the row counts those (`externalCacheBytes`, Android 12) and
+  not an app's own, which only Android's page of the app empties. Five new cases in
+  `PhoneSettingsTest`, two new screenshots (`settings-mobile-data-dark`, `settings-battery`;
+  `settings-wifi` shows the details). On an emulator of its own (Android 17): the details
+  (AndroidWifi, 2.4 GHz, 10.0.2.16, router 10.0.2.2), 164 MB over Wi-Fi for the Play Store,
+  the battery's list, the mobile data page's note that no app used any, and the cache dialog
+  after granting all files access; all set back afterwards. Left: kpui's own schedules.
+- **kpui's own Do not disturb schedules built (2026-12-23).** The Do not disturb page lists
+  kpui's schedules, each with its days, times and what it lets through, switched on and off in
+  place, and "Add a schedule". A schedule has a screen of its own: its name, its days, the start
+  and the end on one dial (an end before the start is on the next day) and priority only,
+  alarms only or total silence. Android keeps each as an automatic rule of kpui's
+  (`addAutomaticZenRule`, `TYPE_SCHEDULE_TIME` from Android 15) that names kpui's settings as
+  the page to change it, so Android's own list of modes shows it and opens kpui for it. An app
+  may not hand its rule to the system's schedule provider: Android 17 drops it as the owner
+  (tried on the emulator), so nothing would switch it. kpui switches it itself
+  (`setAutomaticZenRuleState`) and wakes at the next start or end with an exact alarm, on the
+  clock app's `USE_EXACT_ALARM`, set again after a restart, an update and a change of the
+  clock (`QuietScheduleReceiver`). The times are worked out in common code
+  (`QuietSchedule.activeAt`, `minutesToChange`). Eight new cases in `PhoneSettingsTest`, two
+  new screenshots (`settings-dnd`, `settings-schedule-dark`).
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 
@@ -269,7 +350,7 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 
 - Shizuku runs a process with the shell's rights, started on the phone itself through
   wireless debugging (no computer after the first pairing). kpui would call it through the
-  Shizuku API (a library, Apache 2.0: a new dependency, stated in the PR) and offer it only
+  Shizuku API (a library, MIT: a new dependency, stated in the PR) and offer it only
   when Shizuku is installed and running.
 - It unlocks the rest: Wi-Fi on and off and joining networks, Bluetooth off, mobile data,
   airplane mode, NFC, dark mode, the system's languages, roles for other apps, force stop,
@@ -278,8 +359,35 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   does not survive one), wireless debugging switched on for that, and the shell's rights in
   one app. The alternative without Shizuku is kpui speaking the adb protocol to the phone's
   own wireless debugging itself, as Shizuku's starter does: no extra app, but much more work.
-- **Open question for the maintainer:** Shizuku yes or no. Without it, Wi-Fi, mobile data,
-  airplane mode, NFC and the system's language stay jumps (Wi-Fi and NFC as sheets).
+- **Decided (2026-12-23):** the maintainer said yes to Shizuku.
+- **Built (2026-12-23).** `Grant.Shell` and five knobs that need it: Wi-Fi, mobile data, airplane
+  mode, NFC and dark mode, each a switch in its row and on its page. With the shell Bluetooth
+  also turns off here, and on without the system's dialog. The rows change only where the
+  Shizuku app is installed; without it they stay the jumps they were, and nothing advertises
+  it. Installed but stopped, or not allowed yet, the page says "Needs Shizuku, running" and
+  leads to Shizuku's own question or to its app. Location, power saving and the automatic time
+  no longer need a computer: with Shizuku running, "Unlock with Shizuku" on their page has the
+  shell run the same `pm grant`, which then stays without Shizuku.
+- **How:** the libraries `dev.rikka.shizuku:api` and `:provider` 13.1.5 (MIT, Maven Central) in
+  the Android example only. Shizuku starts `ShellService` in a process with the shell's rights;
+  it takes one call, a command with its arguments and no `sh` in between, and ends with kpui.
+  The commands are Android's own: `svc wifi|data|nfc|bluetooth enable|disable`,
+  `cmd connectivity airplane-mode` (Android 11), `cmd uimode night` (Android 10).
+- **Checked on the emulator (Android 17) with Shizuku 13.6.0:** it starts, asks, and kpui follows
+  at once; Wi-Fi, mobile data, airplane mode, Bluetooth and dark mode went off and on from
+  their rows, and the unlock without a computer went through. Stopping Shizuku while kpui shows
+  takes the switches away; after starting it again they are back when kpui next comes to the
+  front. Shizuku was started over adb there and on the S24, not over wireless debugging.
+- **Checked on the S24 (Android 17, One UI 9.0, 2026-12-24):** Shizuku's question, then Wi-Fi,
+  mobile data, airplane mode, Bluetooth, NFC and dark mode on and off from their rows, each
+  followed by the system at once. `svc nfc` does not work there: it calls itself the package
+  "android", and the NFC service refuses that of the shell with a SecurityException. kpui then
+  uses `cmd nfc enable-nfc` and `disable-nfc persist`.
+- **Expect one question of Android's:** while wireless debugging is on, which Shizuku starts
+  through, Android asks "Allow wireless debugging on this network?" when Wi-Fi comes back, also
+  after kpui's own switch. "Always allow on this network" should end it (untried).
+- **Left of the list above:** joining networks, the system's languages, roles for other apps,
+  force stop, clearing and disabling apps, the display size.
 
 ### SE6 · What stays a jump, shown honestly
 
@@ -290,6 +398,19 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 - C rows stay jumps for good: the lock screen and biometrics, accounts, the software update,
   SIM management, setting the time by hand, Samsung's own features, and "All settings" as
   the way out.
+
+Built (2026-12-23). The list has rows for what stays Android's, each with the arrow out of a
+box and its own words for the search: SIM cards under Connections, accessibility and the
+software update under Phone, and a group "Security and privacy" with the lock screen and
+biometrics, privacy and accounts. Each opens the narrowest page Android answers: the list of
+SIMs (`ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS`, the operator's page before Android 12), the
+system update (`android.settings.SYSTEM_UPDATE_SETTINGS`, the page about the phone where no
+one answers it), security, privacy and the accounts. Do not disturb access opens kpui's own
+page of it (`android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS` with kpui's package,
+which AOSP answers) instead of the list of every app, as the other accesses already did, and
+each access page is tried, not looked up, since Android 11 hides the settings' activities from
+apps. All checked on the emulator (Android 17): every row lands on its page. Samsung's own
+features stay behind "All settings" until SE0 measures the S24.
 
 ## Risks
 

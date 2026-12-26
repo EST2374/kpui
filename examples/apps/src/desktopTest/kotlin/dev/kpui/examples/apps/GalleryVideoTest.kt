@@ -68,12 +68,6 @@ class GalleryVideoTest {
         return item
     }
 
-    private fun HeadlessWindow.settle() {
-        renderFrame()
-        advance(1000)
-        renderFrame()
-    }
-
     private val touchAt: Long get() = host!!.timeNanos / 1_000_000L
 
     private fun HeadlessWindow.tap(x: Float, y: Float) {

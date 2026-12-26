@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.gallery.Corner
 import dev.kpui.examples.apps.gallery.CropBox
 import dev.kpui.examples.apps.gallery.EditTool
 import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.MAX_TILT
 import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.GalleryView
@@ -23,6 +24,7 @@ import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
 import kotlin.coroutines.EmptyCoroutineContext
@@ -77,15 +79,16 @@ class GalleryTest {
     private fun editable() = SampleMedia(picture = { _, w, h -> square(w, h) }, toImage = ::skia)
 
     private fun open(
-        source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
+        source: MediaSource = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
+        settings: SettingsStore = SettingsStore.inMemory(),
     ): Pair<HeadlessWindow, GalleryModel> {
         lateinit var window: HeadlessWindow
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, source, dates, EmptyCoroutineContext)
+        }, source, dates, EmptyCoroutineContext, settings)
         window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith(grant)) else r.fallback
@@ -291,6 +294,96 @@ class GalleryTest {
     }
 
     @Test
+    fun albumsArePinnedAndHiddenFromTheirMenuAndStaySo() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings = settings)
+        model.show(GalleryTab.Albums)
+        window.settle()
+        val before = model.shownAlbums
+        assertEquals(model.albums, before)
+        val folders = before.filter { it.arrangeable }
+        assertTrue(folders.size >= 3, "folders: ${folders.map { it.name }}")
+
+        fun menu(album: Album) {
+            val card = window.boundsOf("album-${album.key}")
+            window.window.touchDown(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(600)
+            // The window looks for a long press before a frame.
+            window.renderFrame()
+            window.window.touchUp(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(400)
+        }
+        // The end of the long press must not open the album.
+        val moved = folders[1]
+        menu(moved)
+        assertNull(model.album)
+        window.clickText("Pin to the top")
+        window.advance(400)
+        assertEquals(moved, model.shownAlbums.first { it.arrangeable })
+        assertEquals(before.size, model.shownAlbums.size)
+
+        menu(folders[0])
+        window.clickText("Hide album")
+        window.advance(400)
+        assertEquals(listOf(folders[0]), model.hiddenAlbums)
+        assertFalse(folders[0] in model.shownAlbums)
+        assertTrue(folders[0].cover in model.media, "its photos stay among the photos")
+
+        // The next start finds them as they were.
+        val (again, next) = open(settings = settings)
+        next.show(GalleryTab.Albums)
+        again.settle()
+        assertEquals(model.shownAlbums.map { it.key }, next.shownAlbums.map { it.key })
+        assertEquals(1, next.hiddenAlbums.size)
+        next.toggleHidden()
+        assertTrue(next.showsHidden)
+        next.hideAlbum(next.hiddenAlbums.single(), false)
+        assertFalse(next.showsHidden, "nothing is hidden any more")
+        next.pinAlbum(moved, false)
+        assertEquals(before.map { it.key }, next.shownAlbums.map { it.key })
+        // All media and the favourites are not the user's to move.
+        next.hideAlbum(next.albums.first(), true)
+        assertTrue(next.hiddenAlbums.isEmpty())
+    }
+
+    @Test
+    fun aPhotoIsChosenAsTheCoverOfItsAlbum() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(editable(), settings = settings)
+        fun more(text: String) {
+            window.click("viewer-more")
+            window.advance(400)
+            window.clickText(text)
+            window.advance(400)
+        }
+        // Among all photos there is no album to choose for.
+        model.open(model.media[3])
+        window.advance(400)
+        window.click("viewer-more")
+        window.advance(400)
+        assertFalse(window.shows("Use as album cover"))
+        while (model.back()) window.advance(400)
+
+        val camera = model.albums.first { it.name == "Camera" }
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        model.openAlbum(camera)
+        model.open(camera.items[2])
+        window.advance(400)
+        more("Use as album cover")
+        assertEquals(camera.items[2], model.coverOf(camera))
+        val recent = model.albums.first()
+        assertEquals(recent.cover, model.coverOf(recent), "only the album it was chosen in")
+
+        // The next start still has it; without the photo the newest is the cover again.
+        val (_, next) = open(editable(), settings = settings)
+        assertEquals(camera.items[2].id, next.coverOf(next.albums.first { it.name == "Camera" })?.id)
+        assertEquals(camera.items[0], model.coverOf(camera.copy(items = camera.items.take(2))))
+        more("Newest as album cover")
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        assertFalse(model.isChosenCover)
+    }
+
+    @Test
     fun anAlbumOpensFromItsCardAndTheViewerStaysInsideIt() {
         val (window, model) = open(editable())
         window.click("tab-albums")
@@ -364,12 +457,12 @@ class GalleryTest {
         window.advance(0)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(10_001L, model.viewing?.id)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertNull(model.viewing, "no photo of another album takes its place")
         assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
@@ -431,7 +524,7 @@ class GalleryTest {
         window.click("viewer-trash")
         window.advance(0)
         assertTrue(window.shows("Move to the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { it.id == second.id })
         assertEquals(third, model.viewing, "the neighbour takes its place")
@@ -492,7 +585,7 @@ class GalleryTest {
         window.click("trash-empty")
         window.advance(0)
         assertTrue(window.shows("Empty the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.trashed.isEmpty())
         assertTrue(model.media.none { m -> gone.any { it.id == m.id } })
@@ -570,6 +663,65 @@ class GalleryTest {
     }
 
     @Test
+    fun theGridScrollsUnderASelectingFingerAtItsEdge() {
+        val (window, model) = open(editable())
+        val grid = window.boundsOf("grid")
+        val first = model.media[0]
+        val (x, y) = window.centre("media-${first.id}")
+        fun wait(millis: Long) = repeat((millis / 16).toInt()) {
+            window.advance(16)
+            window.renderFrame()
+        }
+        // The longest run from the first item on that is selected, which has to be all of it.
+        fun selected(): Int = model.selected.size.also { count ->
+            assertEquals(model.media.take(count).map { it.id }.toSet(), model.selected, "one run from the first on")
+        }
+
+        // A long press in the first row, at the grid's upper edge, scrolls nothing by itself.
+        window.window.touchDown(0, x, y, touchAt)
+        window.advance(600)
+        window.renderFrame()
+        window.window.touchMove(0, x + 4f, y + 6f, touchAt)
+        wait(500)
+        assertEquals(1, selected())
+        val top = window.centre("media-${first.id}").second
+
+        // The finger goes down to the lower edge and rests there: the grid goes on, and with it
+        // the selection, also when the photo pressed is long out of sight.
+        window.window.touchMove(0, x, grid.bottom - 200f, touchAt)
+        wait(320)
+        val inside = selected()
+        wait(320)
+        assertEquals(inside, selected(), "away from the edges it rests")
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(160)
+        val soon = selected()
+        assertTrue(soon > inside)
+        wait(2_000)
+        val later = selected()
+        assertTrue(later > soon + 10, "$soon, then $later")
+        assertTrue(window.find { it.key == "media-${first.id}" && it.isVisible }.isEmpty(), "the photo pressed is out of sight")
+
+        // Up at the other edge it comes back, and what it passed again is selected no more.
+        window.window.touchMove(0, x, grid.top - 30f, touchAt)
+        wait(10_000)
+        assertEquals(1, selected())
+        assertEquals(top, window.centre("media-${first.id}").second, 0.5f, "back at the top")
+
+        // Down once more, and the finger lifts: the grid stops with it.
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(500)
+        window.window.touchUp(0, x, grid.bottom - 10f, touchAt)
+        wait(100)
+        val lifted = selected()
+        val at = window.find { (it.key as? String)?.startsWith("media-") == true && it.isVisible }.first()
+        wait(1_000)
+        assertEquals(lifted, selected())
+        assertEquals(at.bounds, window.find { it.key == at.key }.first().bounds, "nothing moves any more")
+        assertNull(model.viewing)
+    }
+
+    @Test
     fun aDaysCheckSelectsTheDayAndAllSelectsEverything() {
         val (window, model) = open(editable())
         model.select(model.media.first())
@@ -606,7 +758,7 @@ class GalleryTest {
         window.advance(0)
         window.click("selection-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
         model.openTrash()
@@ -855,13 +1007,6 @@ class GalleryTest {
         advance(50)
     }
 
-    // Lets what glides arrive: an animation starts in the frame that sees its new target.
-    private fun HeadlessWindow.settle() {
-        renderFrame()
-        advance(1000)
-        renderFrame()
-    }
-
     // The viewer's picture nearest the middle of the screen; the grid's thumbnails under it are smaller.
     private fun HeadlessWindow.photo(): Rect =
         pictures().map { it.bounds }.filter { it.width > 150f }.minBy { kotlin.math.abs(it.center.x - 195f) }
@@ -913,6 +1058,29 @@ class GalleryTest {
         window.drag(100f, 400f, 300f, 400f)
         window.settle()
         assertEquals(0, model.viewingIndex)
+    }
+
+    @Test
+    fun thePagesGoOnAsFastAsTheFinger() {
+        val (window, model) = open(editable())
+        openLandscape(window, model)
+        val index = model.viewingIndex
+        window.renderFrame()
+        window.window.touchDown(0, 350f, 400f, touchAt)
+        for (k in 1..20) {
+            window.advance(8)
+            window.window.touchMove(0, 350f - 8f * k, 400f, touchAt)
+            window.renderFrame()
+        }
+        val lifted = window.photo().center.x
+        window.window.touchUp(0, 190f, 400f, touchAt)
+        assertEquals(index + 1, model.viewingIndex)
+        window.advance(8)
+        window.renderFrame()
+        val step = lifted - window.pictures().map { it.bounds.center.x }.minBy { kotlin.math.abs(it - (lifted - 8f)) }
+        assertTrue(step in 5f..16f, "8 px a frame are the finger's, was $step")
+        window.settle()
+        assertEquals(195f, window.photo().center.x, 0.5f)
     }
 
     @Test
@@ -1077,6 +1245,82 @@ class GalleryTest {
         assertEquals(CropBox(0.5f, 0.2f, 0.9f, 0.6f), box.mirrored().let { CropBox(it.left, it.top, it.right, it.bottom) })
     }
 
+    // A picture of [w] x [h]: white under the line through its middle that falls by [degrees] to the
+    // right, black over it.
+    private fun horizon(w: Int, h: Int, degrees: Double): Pixels {
+        val slope = kotlin.math.tan(degrees * Math.PI / 180)
+        return Pixels(w, h, IntArray(w * h) { i -> if (i / w + 0.5 - h / 2.0 > slope * (i % w + 0.5 - w / 2.0)) white else black })
+    }
+
+    @Test
+    fun aLeaningHorizonIsStraightened() {
+        // It falls to the right by 8 degrees; turned back by as much it is level.
+        for (size in listOf(200 to 120, 120 to 200)) {
+            val (w, h) = size
+            val level = PhotoEdit().tilted(-8f).apply(horizon(w, h, 8.0))
+            assertEquals(w to h, level.width to level.height, "as large as it was")
+            for (x in listOf(0, w / 3, w - 1)) {
+                assertEquals(black, level[x, h / 2 - 3], "above at $x of $size")
+                assertEquals(white, level[x, h / 2 + 2], "below at $x of $size")
+            }
+        }
+        assertEquals(MAX_TILT, PhotoEdit().tilted(90f).tilt)
+        assertFalse(PhotoEdit().tilted(0.5f).isNone)
+    }
+
+    @Test
+    fun noEmptyCornerIsLeftHoweverFarItIsStraightened() {
+        // Bright all over but for two rows and columns at the edges. Two corners of the result
+        // reach just there; were the picture enlarged too little, whole corners would be dark.
+        val w = 90
+        val h = 60
+        val source = Pixels(w, h, IntArray(w * h) { i -> if (i % w in 2 until w - 2 && i / w in 2 until h - 2) white else black })
+        for (degrees in listOf(-30f, -20f, 20f, 30f)) {
+            val out = PhotoEdit().tilted(degrees).apply(source)
+            assertTrue(out.argb.count { it != white } < 60, "$degrees: ${out.argb.count { it != white }} pixels")
+        }
+    }
+
+    @Test
+    fun straighteningGoesAlongWithTurnsMirrorsAndTheCrop() {
+        val pixels = Pixels(40, 30, IntArray(1200) { i -> (0xFF shl 24) or ((i % 40 * 6) shl 16) or (i / 40 * 8) })
+        val edit = PhotoEdit(crop = CropBox(0.25f, 0f, 1f, 0.5f)).tilted(10f)
+        fun near(a: Pixels, b: Pixels, what: String) {
+            assertEquals(a.width to a.height, b.width to b.height, what)
+            for (i in a.argb.indices) for (shift in listOf(0, 16)) {
+                val off = (a.argb[i] shr shift and 0xFF) - (b.argb[i] shr shift and 0xFF)
+                assertTrue(kotlin.math.abs(off) <= 2, "$what: $off at $i")
+            }
+        }
+        // What is seen is turned or mirrored, whatever was done before.
+        val seen = edit.apply(pixels)
+        near(PhotoEdit(quarterTurns = 1).apply(seen), edit.turned().apply(pixels), "turned")
+        near(PhotoEdit(mirrored = true).apply(seen), edit.flipped().apply(pixels), "mirrored")
+        val mirrored = edit.flipped()
+        near(PhotoEdit(quarterTurns = 1).apply(mirrored.apply(pixels)), mirrored.turned().apply(pixels), "mirrored, then turned")
+        assertEquals(edit, edit.flipped().flipped())
+    }
+
+    @Test
+    fun theEditorStraightensInOneStepAndBack() {
+        val (window, model, _) = openEditor()
+        assertTrue(window.shows("Straighten"))
+        val editor = model.editor!!
+        for (degrees in listOf(0.5f, 1.5f, 2.5f)) {
+            editor.straighten(degrees)
+            window.advance(0)
+        }
+        assertTrue(window.shows("+2.5\u00b0"))
+        editor.undo()
+        window.advance(0)
+        assertEquals(0f, editor.edit.tilt, "one drag, one step")
+        editor.redo()
+        window.advance(0)
+        window.click("edit-straight")
+        window.advance(0)
+        assertTrue(editor.edit.isNone, "a tap on the number takes it back")
+    }
+
     @Test
     fun theSlidersChangeTheColours() {
         val brighter = PhotoEdit(brightness = 0.5f).apply(sample)
@@ -1099,6 +1343,35 @@ class GalleryTest {
         window.advance(0)
         window.advance(0)
         return Triple(window, model, source)
+    }
+
+    /** The picture fills its stage but for the room its crop handles need, bars or not. */
+    @Test
+    fun theEditorsPictureLeavesItsHandlesRoom() {
+        for (bars in listOf(Edges.Zero, Edges(48f, 0f, 34f, 0f))) {
+            SystemAppearance.safeArea = bars
+            try {
+                val (window, _, _) = openEditor()
+                for (turned in listOf(false, true)) {
+                    if (turned) {
+                        window.click("edit-turn")
+                        window.advance(0)
+                        window.renderFrame()
+                    }
+                    // Between the bar of 64 and the panel of 190.
+                    val stage = Rect(0f, bars.top + 64f, 390f, 800f - bars.vertical - 64f - 190f)
+                    val first = window.boundsOf("crop-TopLeft")
+                    val last = window.boundsOf("crop-BottomRight")
+                    assertTrue(first.left >= stage.left && first.top >= stage.top, "$first in $stage")
+                    assertTrue(last.right <= stage.right && last.bottom <= stage.bottom, "$last in $stage")
+                    val across = stage.width - (last.right - first.left)
+                    val along = stage.height - (last.bottom - first.top)
+                    assertEquals(8f, minOf(across, along), 0.6f, "as large as fits in $stage")
+                }
+            } finally {
+                SystemAppearance.safeArea = Edges.Zero
+            }
+        }
     }
 
     @Test
@@ -1134,6 +1407,33 @@ class GalleryTest {
         assertEquals(PhotoEdit(), editor.edit)
         editor.undo()
         assertEquals(1, editor.edit.quarterTurns, "reset can be undone")
+    }
+
+    @Test
+    fun aFingerDragsTheCropBoxAndItsCorners() {
+        val (window, model, _) = openEditor()
+        val editor = assertNotNull(model.editor)
+        fun drag(id: String, dx: Float, dy: Float) {
+            val at = window.boundsOf(id).center
+            window.window.touchDown(0, at.x, at.y, 0)
+            window.window.touchMove(0, at.x + dx / 2, at.y + dy / 2, 100)
+            window.advance(16)
+            window.window.touchMove(0, at.x + dx, at.y + dy, 200)
+            window.advance(16)
+            window.window.touchUp(0, at.x + dx, at.y + dy, 800)
+            window.advance(16)
+        }
+        val whole = window.boundsOf("crop-box")
+        drag("crop-TopLeft", whole.width / 2, whole.height / 4)
+        assertEquals(0.5f, editor.edit.crop.left, 0.01f)
+        assertEquals(0.25f, editor.edit.crop.top, 0.01f)
+        drag("crop-box", -whole.width / 4, 0f)
+        assertEquals(0.25f, editor.edit.crop.left, 0.01f)
+        assertEquals(0.75f, editor.edit.crop.right, 0.01f)
+        editor.undo()
+        assertEquals(0.5f, editor.edit.crop.left, 0.01f, "each drag is one step to undo")
+        editor.undo()
+        assertEquals(PhotoEdit(), editor.edit)
     }
 
     @Test
@@ -1235,6 +1535,67 @@ class GalleryTest {
         assertEquals(p shr 16 and 0xFF, p and 0xFF, "grey after the saturation")
         assertTrue(model.media.any { it.id == original.id }, "the original stays")
         assertFalse(source.saved.containsKey(original.id))
+    }
+
+    @Test
+    fun leavingAnEditedPhotoAsksFirst() {
+        val (window, model, source) = openEditor()
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.advance(300)
+        assertEquals(editor, model.editor)
+        assertFalse(editor.edit.isNone)
+        window.click("edit-close")
+        window.advance(0)
+        window.click("confirm-action")
+        window.advance(0)
+        assertNull(model.editor)
+        assertNotNull(model.viewing, "back on the photo")
+        assertTrue(source.saved.isEmpty())
+        // Without a change the cross closes at once.
+        window.advance(300)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        window.click("edit-close")
+        window.advance(0)
+        assertNull(model.editor)
+    }
+
+    @Test
+    fun aCopyThatCannotBeSavedSaysSoAndKeepsTheChanges() {
+        val sample = editable()
+        var full = true
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
+                if (full) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
+                return sample.saveCopy(item, pixels)
+            }
+        })
+        window.click("media-${model.media.first { !it.video }.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertTrue(window.shows("The copy could not be saved."))
+        assertEquals(editor, model.editor, "the changes stay open")
+        full = false
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(1, sample.saved.size)
     }
 
     @Test

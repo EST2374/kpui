@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.isle
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.launcher.AppCatalog
@@ -193,7 +194,7 @@ class IsleModel(
     var notice by state<IsleNotice?>(null)
         private set
 
-    val themes: Themes = kpuiThemes(ThemeMode.Light) { it.isle() }
+    val themes: Themes = kpuiThemes(ThemeMode.Light, follows = Follows.Shape) { it.isle() }
 
     /** Whether a whole day is passing over the island in a few seconds. */
     var playing by state(false)
@@ -235,14 +236,26 @@ class IsleModel(
 
     val frontApp: LauncherApp? get() = apps.getOrNull(front)
 
-    /** The apps whose name holds what is typed, those that start with it first. */
+    /**
+     * The apps whose name holds what is typed: those that start with it first, then those in
+     * which a word does, and among equals what is opened more often from here.
+     */
     val found: List<LauncherApp>
         get() {
             val text = query.trim()
             if (text.isEmpty()) return apps
+            fun rank(label: String): Int = when {
+                label.startsWith(text, ignoreCase = true) -> 0
+                label.contains(" $text", ignoreCase = true) -> 1
+                else -> 2
+            }
             return apps.filter { it.label.contains(text, ignoreCase = true) }
-                .sortedBy { !it.label.startsWith(text, ignoreCase = true) }
+                .sortedWith(compareBy<LauncherApp> { rank(it.label) }.thenByDescending { opened[it.id] ?: 0 })
         }
+
+    /** What a search in the sky found, for its stars to gather; `null` while nobody searches there. */
+    val skyHits: List<LauncherApp>?
+        get() = if (search && page == IslePage.Sky && query.isNotBlank()) found else null
 
     fun launch(app: LauncherApp, from: Rect? = null) {
         opened = opened + (app.id to (opened[app.id] ?: 0) + 1)
@@ -290,7 +303,7 @@ class IsleModel(
     fun show(to: IslePage, front: Int = this.front) {
         closeMenu()
         if (to == IslePage.Apps && page != IslePage.Apps) bringToFront(front)
-        if (to != page) wholeSky = false
+        if (to != page) { wholeSky = false; search = false }
         page = to
         paintThemes()
     }
@@ -437,7 +450,15 @@ class IsleModel(
 
     // --- Sheets, dialogs and the menu -------------------------------------------------------
 
-    fun openSearch() { closeMenu(); query = ""; search = true }
+    /** Opens the search: a sheet with a list, and in the sky the stars themselves. */
+    fun openSearch(with: String = "") { closeMenu(); wholeSky = false; query = with; search = true }
+
+    /** Opens the first of what the search found, and ends the search. */
+    fun openFound() {
+        val app = found.firstOrNull() ?: return
+        closeSearch()
+        launch(app)
+    }
 
     fun closeSearch() { search = false }
 

@@ -36,10 +36,12 @@ kotlin {
     }
 }
 
-// The notes' integration test (NotesSyncIntegrationTest) runs against a kpui-backend only when one is named.
+// The integration tests (*SyncIntegrationTest) run against a kpui-backend only when one is named.
 tasks.named<Test>("desktopTest") {
-    for (name in listOf("KPUI_BACKEND_URL", "KPUI_BACKEND_USER", "KPUI_BACKEND_PASSWORD")) {
+    for (name in listOf("KPUI_BACKEND_URL", "KPUI_BACKEND_USER", "KPUI_BACKEND_PASSWORD", "KPUI_BACKEND_CERTIFICATE")) {
         System.getenv(name)?.let { environment(name, it) }
     }
     inputs.property("backendUrl", System.getenv("KPUI_BACKEND_URL") ?: "")
+    // ClockRequestsTest reads the manifests that hold the clock: a change to one runs it again.
+    inputs.files("../android/src/main/AndroidManifest.xml", "../released-apps/src/clock/AndroidManifest.xml")
 }

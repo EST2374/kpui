@@ -3,26 +3,56 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
+import dev.kpui.editor.model.OutputPlace
+import dev.kpui.editor.model.OutputPlaces
+import dev.kpui.editor.model.FileNames
+import dev.kpui.editor.model.ImportLanguage
+import dev.kpui.editor.model.ImportSymbol
+import dev.kpui.editor.model.ImportSymbols
+import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitCommit
+import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.LineAuthors
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
 import dev.kpui.editor.model.parseLineColumn
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.Place
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectHit
 import dev.kpui.editor.model.ProjectSearch
 import dev.kpui.editor.model.ProjectSearchResult
+import dev.kpui.editor.model.ProjectSymbol
+import dev.kpui.editor.model.ProjectSymbols
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.QuickDoc
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.RunCommands
+import dev.kpui.editor.model.RunPlace
+import dev.kpui.editor.model.RunPlaces
+import dev.kpui.editor.model.RunTarget
+import dev.kpui.editor.model.TestResult
+import dev.kpui.editor.model.TestState
+import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
+import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
@@ -33,6 +63,7 @@ import dev.kpui.editor.model.lsp.ServerState
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
+import dev.kpui.editor.model.lsp.positionOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +73,33 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.max
+import kotlin.time.TimeSource
+
+/** The tabs of Search Everywhere ([IdeView.openSearchEverywhere]), in their order. */
+enum class SearchTab(val title: String) {
+    All("All"), Classes("Classes"), Files("Files"), Symbols("Symbols"), Actions("Actions")
+}
+
+/** A line of Search Everywhere: a file, a declaration or a command. */
+sealed class EverywhereHit {
+    /** A file of the project by its name; [recent] for one opened lately, listed before anything is typed. */
+    class File(val match: FileMatch, val recent: Boolean = false) : EverywhereHit()
+
+    /** A declaration; [classLike] when it is listed as a class and not as a symbol. */
+    class Symbol(val match: SymbolMatch, val classLike: Boolean) : EverywhereHit()
+
+    /** A command that can run now, with the [keys] it has and where the query's letters are in its label. */
+    class Command(val action: Action, val score: Int, val positions: IntArray, val keys: String?) : EverywhereHit()
+}
+
+/**
+ * A project opened lately, as a menu lists it: its folder's [path], the folder's [name], and
+ * [place], the path as it is shown (with `~` for the home folder).
+ */
+class RecentProject(val path: String, val name: String, val place: String)
 
 /**
  * The IDE shell of stage E2: a stripe of tool windows on the left, the project's files in a
@@ -49,7 +107,8 @@ import kotlinx.coroutines.launch
  * history stay while its tab is open), one or two editor groups side by side, and a status
  * bar. Go-to-file finds a file of the project by a fuzzy match of its name, the command palette
  * every command with its key, and the settings set the look, the font size and the tab size.
- * Folders the tree listed are watched: a file added or removed shows without asking.
+ * Folders the tree listed are watched: a file added or removed shows without asking. So are
+ * those of the open files: what another program writes to one shows in its tab.
  *
  * Commands are [Action]s bound in [IdeKeys]: Ctrl+Shift+N go to file, Ctrl+Shift+A the command
  * palette, Ctrl+W close a tab, Ctrl+Tab the next one, Alt+1 the project tree, Ctrl+\ split
@@ -61,6 +120,9 @@ import kotlinx.coroutines.launch
  * bar, hover shows what they say, and Ctrl+B or Ctrl+click opens a declaration in its file.
  * Under the editors a tool window lists the problems of the whole project (Alt+6) or the usages
  * Alt+F7 found; Shift+F6 renames in every file the server names, open or not.
+ *
+ * In a Git repository the lines and names that differ from the last commit are marked, and
+ * Ctrl+K shows a [CommitTool] in the place of the tree.
  */
 class IdeView(private val fs: ProjectFs, val root: String, servers: List<LanguageServerSpec> = emptyList()) : View() {
     /** The project's folders and the rows the tree shows. */
@@ -92,9 +154,30 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var settings: EditorSettings by state(EditorSettings())
         private set
 
+    /** Called with the settings after each change of them, by the user or [changeSettings]: whoever keeps them for the next start. */
+    var onSettingsChange: ((EditorSettings) -> Unit)? = null
+
     /** The path selected in the tree, or `null`. */
     var selected: String? by state(null)
         private set
+
+    /**
+     * What changed in the project since the last commit: it colours the names in the tree and
+     * the tabs, and names the branch in the status bar. `null` outside a Git repository.
+     */
+    var gitStatus: GitStatus? by state(null)
+        private set
+
+    /** What is to be committed, from the first time it is asked for (Ctrl+K). */
+    var commits: CommitTool? by state(null)
+        private set
+
+    /** Whether it shows, in the place of the project's tree. */
+    var commitOpen: Boolean by state(false)
+        private set
+
+    /** How wide it is. */
+    var commitWidth: Float by state(340f)
 
     /** What went wrong listing the project, shown in place of the tree. */
     var problem: String? by state(null)
@@ -104,9 +187,35 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var goToFileOpen: Boolean by state(false)
         private set
 
+    /** Whether the search for a declaration of the project is open (Go to Class, Go to Symbol). */
+    var goToSymbolOpen: Boolean by state(false)
+        private set
+
+    /** Whether that search lists classes only, as Go to Class does. */
+    var symbolClassesOnly: Boolean by state(false)
+        private set
+
+    /** Whether the project's declarations are being read for that search. */
+    var symbolsListing: Boolean by state(false)
+        private set
+
     /** Whether the command palette is open. */
     var paletteOpen: Boolean by state(false)
         private set
+
+    /** Whether Search Everywhere is open. */
+    var everywhereOpen: Boolean by state(false)
+        private set
+
+    /** Which of its tabs shows. */
+    var everywhereTab: SearchTab by state(SearchTab.All)
+        private set
+
+    /**
+     * Whether the program opens Search Everywhere on a double Shift ([openSearchEverywhere] from
+     * a [dev.kpui.editor.model.DoublePress]), so that the menus and hints name those keys.
+     */
+    var doubleShift: Boolean by state(false)
 
     /** Whether the declarations of the file in front are listed, to go to one (EM3). */
     var structureOpen: Boolean by state(false)
@@ -114,6 +223,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Whether the settings dialog is open. */
     var settingsOpen: Boolean by state(false)
+
+    /** Whether the dialog about the language server of the file in front shows: its state, why it stopped, and a button to start it again. */
+    var serverOpen: Boolean by state(false)
         private set
 
     /** Whether the files opened lately are listed, to switch to one (Ctrl+E). */
@@ -140,6 +252,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The tool window under the editors, or `null` when none shows. */
     var bottomTool: BottomTool? by state(null)
+
+    /** Starts the shells of the terminal under the editors; `null` leaves the terminal out. Set before the view shows. */
+    var shells: Shells? by state(null)
+
+    /** The project's terminals, from the first time one is asked for. */
+    var terminals: TerminalTool? by state(null)
+        private set
 
     /** How tall the tool window under the editors is; its divider changes it. */
     var bottomHeight: Float by state(220f)
@@ -188,7 +307,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var tabsChanged by state(0)
     private var indexed by state(0)
     private var goToQuery by state("")
+    private var symbolQuery by state("")
+    private var symbolsListed by state(0)
     private var paletteQuery by state("")
+    private var everywhereQuery by state("")
     private var structureQuery by state("")
     private var recentQuery by state("")
     private var lineQuery by state("")
@@ -198,6 +320,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private val editors = HashMap<String, EditorView>()
     private val status = StatusBar()
     private var indexStale = true
+
+    // The declarations of the project's files as they were last read, for Go to Class and Go
+    // to Symbol; those of the open files are read from their editors when they are asked for.
+    private var projectSymbols: List<ProjectSymbol> = emptyList()
+    private var symbolsStale = true
+    private var symbolJob: Job? = null
+    private val liveSymbols = HashMap<String, Pair<Rope, List<ProjectSymbol>>>()
 
     // The language servers run in a scope of their own, made when the first one starts: by then
     // the window has installed the UI dispatcher (FEEDBACK.md 15).
@@ -222,6 +351,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     var onOpenFolder: (() -> Unit)? by state(null)
 
+    /** Opens a web address in the browser, from the terminal's output or a dialog; `null` where there is none. */
+    var onOpenUrl: ((url: String) -> Unit)? by state(null)
+
     /** Asks for a file from anywhere, to [open] it in a tab ([OpenFile]); `null` leaves the command out. */
     var onOpenFile: (() -> Unit)? by state(null)
 
@@ -231,12 +363,52 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Asks for a project on a computer (EM4), as the Android editor's form does; `null` hides the drawer's button. */
     var onConnect: (() -> Unit)? by state(null)
 
+    /**
+     * The projects opened lately without this one, the latest first: what the project's menu
+     * and File | Open recent offer. The [Workbench] keeps it; elsewhere it stays empty.
+     */
+    var recentProjects: List<RecentProject> by state(emptyList())
+
+    /** Opens one of [recentProjects] in place of this project; `null` leaves them out of the menus. */
+    var onOpenRecent: ((String) -> Unit)? by state(null)
+
+    /**
+     * Takes the files and folders that are dragged out of a file manager and let go anywhere
+     * over the IDE; `null` takes none. The [Workbench] opens them.
+     */
+    var onDropFiles: ((List<String>) -> Unit)? by state(null)
+
+    /**
+     * Asked when the user closes the window: `true` keeps it open for now, and what was given
+     * closes it later, once a question about unsaved files is answered. `null` lets every
+     * window go at once. The [Workbench] answers.
+     */
+    var onCloseWindow: ((close: () -> Unit) -> Boolean)? by state(null)
+
+    /**
+     * Whether a menu bar runs along the top, as a desktop program has: File, Edit, View,
+     * Navigate and Code with every command of the IDE and its keys. The [Workbench] turns it
+     * on; a tablet's editor goes without.
+     */
+    var mainMenu: Boolean by state(false)
+
+    // The menu of the bar that is open, by its title.
+    private var openMenu: String? by state(null)
+
+    // Which of the project's two buttons its menu hangs from: the name over the tree, or the
+    // stripe's button while the tree is hidden.
+    private var projectMenu: String? by state(null)
+
     init {
         IdeKeys.install()
         // Reported on the watcher's thread; the listing happens on the UI thread.
         tree.onFolderChange = { folder ->
             indexStale = true
-            launch { reloadFolder(folder) }
+            symbolsStale = true
+            launch {
+                followGit()
+                reloadFolder(folder)
+            }
         }
         languages.onChange = { serversChanged++ }
         languages.onProblems = { problemsChanged++ }
@@ -250,6 +422,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (loadStarted) return
         loadStarted = true
         listing(root) { tree.load() }
+        followGit()
         launch {
             try {
                 rootName = fs.displayName(root).ifEmpty { rootName }
@@ -266,6 +439,316 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         for (editor in editors.values) if (editor.isModified) editor.save()
     }
 
+    /**
+     * Saves the open files as they save themselves: one that changed on disk meanwhile stays
+     * unsaved ([EditorView.changedOnDisk]).
+     */
+    fun saveAllUnasked() {
+        for (editor in editors.values) editor.saveUnasked()
+    }
+
+    /**
+     * Takes over what other programs wrote to the open files ([EditorView.followDisk]). Where the
+     * disk can be watched that happens by itself; a phone calls this when the editor comes back
+     * to the front. Language servers whose connection was lost meanwhile are connected again.
+     */
+    fun followDisk() {
+        for (editor in editors.values) editor.followDisk()
+        followGit()
+        languages.comeBack()
+    }
+
+    private var gitAsk: Job? = null
+    private val askingGit = Mutex()
+    private var gitWatch: AutoCloseable? = null
+    private var gitTook = 0L
+
+    /**
+     * Asks Git again what changed, a moment later and once for all who ask until then. What is
+     * written in the open folders and what Git itself does (a commit, another branch) comes
+     * here on its own.
+     */
+    fun followGit() {
+        val git = fs.git ?: return
+        if (gitAsk != null) return
+        gitAsk = launch {
+            // In a large project, where Git reads for long, it is not kept busy by a build.
+            delay(max(GIT_DELAY, gitTook * 4))
+            askingGit.withLock {
+                gitAsk = null
+                val started = TimeSource.Monotonic.markNow()
+                reachingGit { readGit(git) }
+                gitTook = started.elapsedNow().inWholeMilliseconds
+            }
+        }
+    }
+
+    // A computer that cannot be reached for now says nothing about its project: what was known
+    // stays until Git is asked again.
+    private suspend fun reachingGit(ask: suspend () -> Unit) {
+        try {
+            ask()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun readGit(git: Git) {
+        val status = if (commitOpen) git.files(root) else git.status(root)
+        if (commitOpen) commits?.refresh(status)
+        if (status?.folder != gitStatus?.folder) {
+            gitWatch?.close()
+            // Its index and its HEAD are written by every commit, checkout and "git add".
+            gitWatch = status?.let { fs.watch(it.folder) { launch { followGit() } } }
+        }
+        val before = gitStatus
+        gitStatus = status
+        // The repository went away.
+        if (status == null) {
+            commitOpen = false
+            if (bottomTool == BottomTool.Log) bottomTool = null
+        }
+        // A commit, another branch, a push: the list says all of them.
+        if (status != null && (status.commit != before?.commit || status.branch != before?.branch || status.ahead != before.ahead || status.behind != before.behind)) log?.refresh()
+        for (path in editors.keys.toList()) compare(path, git, status)
+    }
+
+    /**
+     * Shows what changed since the last commit in the place of the project's tree, with the
+     * message to write; does nothing where Git cannot commit (a computer with an older editor).
+     */
+    fun openCommit() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (gitStatus == null) return
+        val tool = commits ?: CommitTool(fs, git, root).also {
+            it.save = { paths -> saved(paths) }
+            it.onChanged = {
+                followDisk()
+                followGit()
+            }
+            it.onOpen = { path ->
+                open(path)
+                focusCode()
+            }
+            it.onClose = { closeCommit() }
+            it.inTerminal = if (shells == null) null else { command -> runGit(command) }
+            it.saveAll = { saved(editors.keys.toList()) }
+            it.onPulled = { otherFiles() }
+            commits = it
+        }
+        tool.follow(settings)
+        commitOpen = true
+        // On a phone the keyboard would hide the files.
+        if (!onPhone) tool.focus()
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            askingGit.withLock { reachingGit { readGit(git) } }
+        }
+    }
+
+    /** Shows the project's tree again; the message and the ticks stay for the next time. */
+    fun closeCommit() {
+        if (!commitOpen) return
+        commitOpen = false
+        commits?.show(null)
+        // The tree colours a new folder as one, which the list of every new file does not name.
+        followGit()
+        if (!onPhone) focusCode()
+    }
+
+    /** Pushes what the branch's remote does not have. */
+    fun pushCommits() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (shells == null) return exchange(GitExchange.Push)
+        launch {
+            val push = git.files(root)?.push
+            if (push != null) runGit(push.command) else activeEditor?.code?.say("Nothing to push")
+        }
+    }
+
+    // In the terminal, where Git can ask for a password; without one the commit's panel says how it went.
+    private fun exchange(what: GitExchange) {
+        if (shells != null) return if (what == GitExchange.Push) pushCommits() else runGit("git " + what.name.lowercase())
+        openCommit()
+        commits?.exchange(what)
+    }
+
+    // A pull or another branch changed files that this did not write.
+    private fun otherFiles() {
+        indexStale = true
+        symbolsStale = true
+        listing(root) { tree.reload() }
+        followDisk()
+    }
+
+    /** The project's commits, from the first time they are asked for. */
+    var log: LogTool? by state(null)
+        private set
+
+    /** Shows the commits in the tool window under the editors: those that changed the file at [path], or all. */
+    fun openLog(path: String? = null) {
+        logTool()?.open(path, settings)
+    }
+
+    /** Shows [commit] in the tool window under the editors, and over them what it changed in the file its [GitCommit.path] names. */
+    fun openLog(commit: GitCommit) {
+        logTool()?.reveal(commit, settings)
+    }
+
+    // The log, in front.
+    private fun logTool(): LogTool? {
+        val git = fs.git?.takeIf { it.commits } ?: return null
+        if (gitStatus == null) return null
+        val tool = log ?: LogTool(fs, git, root).also {
+            it.onOpen = { file ->
+                it.show(null)
+                open(file)
+                focusCode()
+            }
+            it.onClose = { hideLog() }
+            log = it
+        }
+        if (onPhone) closeCommit()
+        bottomTool = BottomTool.Log
+        return tool
+    }
+
+    // On a phone they lie over the editor, and not beside it: a file that opens is to be seen.
+    private fun leaveGit() {
+        closeCommit()
+        if (bottomTool == BottomTool.Log) hideLog()
+    }
+
+    // A file that is new to Git has none yet.
+    private fun hasHistory(path: String): Boolean {
+        val status = gitStatus ?: return false
+        return fs.git?.commits == true && PathText.isInside(path, root) && path != root && status.of(path) != GitChange.Untracked
+    }
+
+    private fun hideLog() {
+        log?.show(null)
+        bottomTool = null
+        if (!onPhone) focusCode()
+    }
+
+    /** The project's branches, from the first time they are asked for. */
+    var branches: BranchPicker? by state(null)
+        private set
+
+    /** Lists the project's branches, to go to another or to make one; does nothing where Git only reads. */
+    fun openBranches() {
+        val git = fs.git?.takeIf { it.commits } ?: return
+        if (gitStatus == null) return
+        val picker = branches ?: BranchPicker(git, root).also {
+            it.save = { saved(editors.keys.toList()) }
+            it.onChanged = { otherFiles() }
+            it.onConflict = { openCommit() }
+            branches = it
+        }
+        paletteOpen = false
+        picker.open()
+    }
+
+    // In a tab like a program's, but not one of [runs]: Shift+F10 is no key to push with.
+    private fun runGit(command: String) {
+        val tool = terminalTool() ?: return
+        // A pull writes to the files, and must not find what is typed in them missing.
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            bottomTool = BottomTool.Terminal
+            tool.run(RunTarget(command.split(' ').take(2).joinToString(" "), command, root))
+        }
+    }
+
+    // Writes the files at paths that have changes; says which one could not be written.
+    private suspend fun saved(paths: List<String>): String? {
+        val open = paths.mapNotNull { editors[it] }
+        for (editor in open) editor.saveUnasked()
+        settled(paths)
+        val left = open.firstOrNull { it.isModified || it.changedOnDisk } ?: return null
+        return "${left.fileName} has changes that are not saved. Look at it first."
+    }
+
+    // Gives the editor of path the text it had in the last commit, to mark what changed.
+    private suspend fun compare(path: String, git: Git, status: GitStatus?) {
+        val editor = editors[path] ?: return
+        editor.code.inConflict = status?.of(path) == GitChange.Conflicted
+        editor.onSolved = if (git.commits) { { openCommit() } } else null
+        // Read again only for another commit, or another name in it.
+        val version = if (status?.commit == null || !PathText.isInside(path, root)) null
+        else status.commit + " " + (status.renamedFrom[path] ?: path)
+        if (version == editor.comparedWith) return
+        val text = if (version == null || status == null) null else git.committed(path, status)
+        if (editors[path] !== editor) return
+        editor.comparedWith = version
+        editor.code.committed = text
+        if (editor.annotated) annotate(path, editor, git, status)
+    }
+
+    /** Shows beside each line of the file in front which commit wrote it, or hides that; a click there shows the commit. */
+    fun toggleAuthors() {
+        val path = files.activePath ?: return
+        val editor = editors[path] ?: return
+        val git = fs.git?.takeIf { it.commits } ?: return
+        editor.annotated = !editor.annotated
+        annotate(path, editor, git, gitStatus)
+    }
+
+    // Asks who wrote the lines of the text that the editor compares with; the old answer stays until then.
+    private fun annotate(path: String, editor: EditorView, git: Git, status: GitStatus?) {
+        editor.annotating?.cancel()
+        val base = editor.code.committed
+        if (!editor.annotated || base == null || status == null) {
+            if (editor.annotated) editor.code.say("No commit has this file yet")
+            editor.annotated = false
+            editor.code.authors = null
+            return
+        }
+        editor.annotating = launch {
+            var lines: List<GitCommit>? = null
+            reachingGit { lines = git.annotate(root, path, status) }
+            val found = lines
+            if (editors[path] !== editor) return@launch
+            editor.code.onAuthor = { openLog(it) }
+            editor.code.authors = found?.let { LineAuthors(base, it) }
+            if (found == null) {
+                editor.annotated = false
+                editor.code.say("Git could not say who wrote this file")
+            }
+        }
+    }
+
+    // The folders of the open files, watched for what other programs write: by folder, since
+    // most programs put a new file in the old one's place, which a watch on the file would miss.
+    private val watched = HashMap<String, AutoCloseable?>()
+    private val reported = HashMap<String, Job>()
+
+    // Watches the folders that have an open file, and no other, after a tab came, went or moved.
+    private fun watchOpenFiles() {
+        val folders = editors.keys.mapNotNullTo(HashSet()) { PathText.parent(it) }
+        for (gone in watched.keys - folders) watched.remove(gone)?.close()
+        for (folder in folders - watched.keys) {
+            // Reported on the watcher's thread.
+            watched[folder] = fs.watch(folder) { path -> launch { writtenElsewhere(path) } }
+        }
+    }
+
+    // A program reports several changes for one save, and a file is read once it is complete.
+    // The editor's own saves come by here too and find nothing new.
+    private fun writtenElsewhere(path: String) {
+        followGit()
+        if (path !in editors) return
+        reported.remove(path)?.cancel()
+        reported[path] = launch {
+            delay(WATCH_DELAY)
+            reported.remove(path)
+            editors[path]?.followDisk()
+        }
+    }
+
     /** The open files, the one in front and their carets, to [restore] after a restart. */
     fun session(): IdeSession {
         val paths = groupList.flatMap { it.paths }
@@ -277,7 +760,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val line = rope.lineOf(head)
             carets[path] = IdeSession.Caret(line, head - rope.lineStart(line))
         }
-        return IdeSession(root, paths, files.activePath, carets)
+        return IdeSession(root, paths, files.activePath, carets, runs)
     }
 
     /** The undo histories of the open files that have one, by path, to [restore] after a restart. */
@@ -300,21 +783,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             editors[path]?.reveal(LspRange(at, at))
         }
         session.front?.let { open(it) }
+        if (shells != null) runs = session.runs
     }
 
-    /**
-     * Where [path] is in the project, as "src/main/App.kt": from the root's path, or from the
-     * project's index where paths are URIs that do not nest (Android's folders).
-     */
-    private fun relativeOf(path: String): String? {
-        val base = root.trimEnd('/', '\\')
-        // A document URI of Android's starts with its tree's URI too, but what follows is no path.
-        if ("://" !in path && path.startsWith(base) && path.length > base.length && path[base.length] in "/\\") {
-            return path.substring(base.length + 1)
-        }
-        indexed
-        return index.files.firstOrNull { it.path == path }?.relative
-    }
+    // Where path is in the project, as "src/main/App.kt", or null for a file from elsewhere.
+    private fun relativeOf(path: String): String? =
+        if (PathText.isInside(path, root)) path.substring(root.trimEnd('/', '\\').length + 1) else null
 
     private fun listing(folder: String, work: suspend () -> Unit) {
         launch {
@@ -343,6 +817,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     override fun release() {
         tree.close()
+        for (watch in watched.values) watch?.close()
+        watched.clear()
+        gitWatch?.close()
+        gitWatch = null
+        terminals?.release()
         // Asks the servers to stop, then lets go of their scope.
         serverScope?.let { scope ->
             scope.launch {
@@ -372,6 +851,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * [record] is false.
      */
     fun open(path: String, record: Boolean = true) {
+        // What lies over the editors makes room for the file.
+        commits?.show(null)
+        if (onPhone) leaveGit()
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
         // Back or a jump to another file the next key is typed there, not lost.
@@ -388,20 +870,35 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editors.getOrPut(path) {
             EditorView(fs, languages).also { editor ->
                 editor.showsBar = false
-                // Focus in a file makes its group the active one, whichever way it came.
-                editor.code.onFocus = { focusedIn(path) }
-                editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
+                editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
+                editor.code.projectClasses = { projectClasses() }
+                tell(editor, path)
                 apply(settings, editor)
                 editor.open(path)
             }
         }
+        watchOpenFiles()
+        val git = fs.git
+        if (git != null) launch { reachingGit { compare(path, git, gitStatus) } }
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.code?.focus?.focus()
+    }
+
+    // What an editor asks the project with its own path in hand; again when the file is renamed.
+    private fun tell(editor: EditorView, path: String) {
+        // Focus in a file makes its group the active one, whichever way it came.
+        editor.code.onFocus = { focusedIn(path) }
+        editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
+        editor.code.declared = { name -> declarationsOf(name, path) }
+        editor.code.fileName = PathText.name(path)
+        if (shells != null) editor.code.onRun = { place -> run(path, place) }
+        editor.code.testStates = testStates[path].orEmpty()
+        editor.code.projectImports = { projectImports(path) }
     }
 
     /**
@@ -540,15 +1037,33 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         open(path)
     }
 
-    /** Closes the tab at [index] of [group], saving its file first when it has changes. */
+    /**
+     * Closes the tab at [index] of [group], saving its file first when it has changes. A file
+     * that waits for an answer because it changed on disk as well comes to the front instead:
+     * closing it would lose one of the two.
+     */
     fun close(index: Int, group: Int = activeGroup) {
         val files = groupList.getOrNull(group) ?: return
         val path = files.paths.getOrNull(index) ?: return
         val editor = editors[path]
+        if (editor != null && editor.isModified && editor.changedOnDisk) {
+            activate(index, group)
+            return
+        }
         if (editor != null && editor.isModified) editor.save()
-        files.close(index)
-        editors.remove(path)
+        drop(index, group)
+    }
+
+    // Takes the tab away with its editor; what was not saved goes with it.
+    private fun drop(index: Int, group: Int) {
+        val files = groupList.getOrNull(group) ?: return
+        val path = files.close(index) ?: return
+        val editor = editors.remove(path)
+        editor?.giveUp()
         editor?.disconnect()
+        watchOpenFiles()
+        // What was read from its editor is on disk now, where the next listing finds it.
+        if (liveSymbols.remove(path) != null) symbolsStale = true
         // An empty group beside another one goes away.
         if (files.paths.isEmpty() && groupList.size > 1) {
             groupList.removeAt(group)
@@ -601,15 +1116,204 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         selected = path
     }
 
+    // ---------------------------------------------------------------- files made, renamed, deleted
+
+    /** What the prompt over the project's tree asks a name for. */
+    enum class FilePrompt { NewFile, NewFolder, Rename }
+
+    // The prompt while it shows: at is the folder something is made in, or what gets a new name.
+    private class Naming(val kind: FilePrompt, val at: String)
+
+    private var naming: Naming? by state(null)
+    private var nameText by state("")
+    private var nameProblem: String? by state(null)
+
+    // Whether the disk is being asked, so that a second Enter does not do it twice.
+    private var changingFiles = false
+
+    /** What the prompt for a name asks for, or `null` while it is closed. */
+    val filePrompt: FilePrompt? get() = naming?.kind
+
+    /** The file or folder that the question before deleting is about, or `null` without one. */
+    var deleting: String? by state(null)
+        private set
+    private var deleteProblem: String? by state(null)
+    private var treeMenuAt: Point? by state(null)
+    private val treeFocus = FocusHandle()
+
+    // What is selected, where it can be renamed or deleted: something in the project, not a
+    // file that was opened from elsewhere, and not the project's own folder.
+    private fun changeable(): String? = selected?.takeIf { fs.managesFiles && PathText.isInside(it, root) }
+
+    // The folder that something new goes into: the one selected, or the one of the file selected.
+    private fun folderForNew(): String {
+        val at = changeable() ?: return root
+        return if (tree.entryAt(at)?.isDirectory == true) at else PathText.parent(at) ?: root
+    }
+
+    private fun ask(kind: FilePrompt, at: String, text: String) {
+        nameText = text
+        nameProblem = null
+        naming = Naming(kind, at)
+    }
+
+    /**
+     * Asks for the name of a new file, as Alt+Insert in the tree does; it goes into the
+     * folder selected there, or beside the file selected. The name may lead through folders
+     * (`ui/Button.kt`), which are made with it.
+     */
+    fun openNewFile() {
+        if (fs.managesFiles) ask(FilePrompt.NewFile, folderForNew(), "")
+    }
+
+    /** Asks for the name of a new folder, which goes where [openNewFile] puts a file. */
+    fun openNewFolder() {
+        if (fs.managesFiles) ask(FilePrompt.NewFolder, folderForNew(), "")
+    }
+
+    /** Asks for a new name for what is selected in the tree, as Shift+F6 there does. */
+    fun openRenameFile() {
+        val at = changeable() ?: return
+        ask(FilePrompt.Rename, at, PathText.name(at))
+    }
+
+    /** Asks whether to delete what is selected in the tree, as Delete there does. */
+    fun openDeleteFile() {
+        deleteProblem = null
+        deleting = changeable() ?: return
+    }
+
+    /** Carries out what the prompt asks a name for; what is wrong with the name, or why the disk refused, stays in it. */
+    fun confirmName() {
+        val asked = naming ?: return
+        val typed = nameText
+        nameProblem = FileNames.problem(typed, nested = asked.kind != FilePrompt.Rename)
+        if (nameProblem != null) return
+        changeFiles({ nameProblem = it }) {
+            when (asked.kind) {
+                FilePrompt.NewFile -> {
+                    val path = FileNames.path(asked.at, typed)
+                    fs.createFile(path)
+                    filesChanged { tree.reveal(path) }
+                    naming = null
+                    // On a phone the drawer lies over the file.
+                    drawerOpen = false
+                    open(path)
+                    // The next thing is to write in it.
+                    editors[path]?.code?.focus?.focus()
+                }
+                FilePrompt.NewFolder -> {
+                    val path = FileNames.path(asked.at, typed)
+                    fs.createFolder(path)
+                    filesChanged { tree.reveal(path) }
+                    naming = null
+                    selected = path
+                }
+                FilePrompt.Rename -> {
+                    val path = FileNames.path(PathText.parent(asked.at) ?: root, typed)
+                    if (path != asked.at) rename(asked.at, path)
+                    naming = null
+                }
+            }
+        }
+    }
+
+    // The open files at path or below it.
+    private fun openBelow(path: String): List<String> = editors.keys.filter { it == path || PathText.isInside(it, path) }
+
+    // A file being written or read would be there again, or not be found, under its old path.
+    private suspend fun settled(paths: List<String>) {
+        while (paths.any { path -> editors[path]?.let { it.isSaving || it.loading } == true }) delay(FILES_WAIT_MILLIS)
+    }
+
+    // The tabs go along with what is renamed, with their unsaved changes and undo history.
+    private suspend fun rename(from: String, to: String) {
+        val open = openBelow(from)
+        settled(open)
+        fs.rename(from, to)
+        for (path in open) {
+            val now = PathText.moved(path, from, to) ?: continue
+            val editor = editors.remove(path) ?: continue
+            editors[now] = editor
+            for (group in groupList) group.rename(path, now)
+            liveSymbols.remove(path)
+            tell(editor, now)
+            editor.moved(now)
+        }
+        watchOpenFiles()
+        history.moved(from, to)
+        recent.moved(from, to)
+        selected = selected?.let { PathText.moved(it, from, to) ?: it }
+        tabsChanged++
+        filesChanged { tree.moved(from, to) }
+        followGit()
+    }
+
+    /** Deletes what [deleting] asks about and closes its tabs; the question stays where the disk refuses, and says why. */
+    fun confirmDelete() {
+        val path = deleting ?: return
+        changeFiles({ deleteProblem = it }) {
+            settled(openBelow(path))
+            fs.delete(path)
+            for (gone in openBelow(path)) {
+                val group = groupList.indexOfFirst { gone in it.paths }
+                if (group >= 0) drop(groupList[group].paths.indexOf(gone), group)
+            }
+            history.forget(path)
+            recent.remove(path)
+            val parent = PathText.parent(path) ?: root
+            selected = files.activePath ?: parent.takeIf { PathText.isInside(it, root) }
+            tree.forget(path)
+            deleting = null
+            filesChanged { tree.reload(parent) }
+        }
+    }
+
+    private fun changeFiles(refused: (String) -> Unit, work: suspend () -> Unit) {
+        if (changingFiles) return
+        changingFiles = true
+        launch {
+            try {
+                work()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused(failure.message ?: failure::class.simpleName ?: "The disk refused")
+            } finally {
+                changingFiles = false
+            }
+        }
+    }
+
+    // The tree follows at once, not only when the folder's watcher speaks. Nothing went wrong
+    // on the disk when only this listing fails: the tree says so itself.
+    private suspend fun filesChanged(follow: suspend () -> Unit) {
+        indexStale = true
+        symbolsStale = true
+        try {
+            follow()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            problem = failure.message ?: "Could not list $root"
+        }
+        rows = tree.rows
+    }
+
     /** Applies [settings] to every open editor and those opened later. */
     fun changeSettings(settings: EditorSettings) {
+        if (settings == this.settings) return
         this.settings = settings
         for (editor in editors.values) apply(settings, editor)
+        terminals?.fontSize = settings.fontSize
+        commits?.follow(settings)
+        onSettingsChange?.invoke(settings)
     }
 
     private fun apply(settings: EditorSettings, editor: EditorView) {
         editor.code.fontSize = settings.fontSize
         editor.code.tabSize = settings.tabSize
+        editor.autoSave = settings.autoSave
     }
 
     /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */
@@ -618,6 +1322,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         structureQuery = ""
         structureOpen = true
         goToFileOpen = false
+        goToSymbolOpen = false
         paletteOpen = false
     }
 
@@ -738,7 +1443,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // Puts the focus into the code of the file in front, as IntelliJ does when a row of a tool
     // window is opened: the keys after the jump are the editor's. A file that shows with the
     // next frame gets it then.
-    private fun focusCode() {
+    internal fun focusCode() {
         activeEditor?.code?.focus?.focus()
     }
 
@@ -747,6 +1452,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         recentQuery = ""
         recentOpen = true
         goToFileOpen = false
+        goToSymbolOpen = false
         paletteOpen = false
     }
 
@@ -773,6 +1479,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun openGoToFile() {
         goToQuery = ""
         goToFileOpen = true
+        everywhereOpen = false
+        goToSymbolOpen = false
         paletteOpen = false
         indexProject()
     }
@@ -794,6 +1502,239 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
         }
     }
+
+    /**
+     * Opens the search for a declaration of the project by its name: every one (IntelliJ's Go to
+     * Symbol), or with [classes] only classes, interfaces, objects and enums (Go to Class). The
+     * project's files are read for it the first time and after changes.
+     */
+    fun openGoToSymbol(classes: Boolean = false) {
+        // The other of the two asked for while one is open keeps what was typed.
+        if (!goToSymbolOpen) symbolQuery = ""
+        symbolClassesOnly = classes
+        goToSymbolOpen = true
+        goToFileOpen = false
+        paletteOpen = false
+        structureOpen = false
+        recentOpen = false
+        everywhereOpen = false
+        readSymbols()
+    }
+
+    // Reads the declarations of the project's files, the first time and after changes.
+    private fun readSymbols() {
+        if (!symbolsStale || symbolJob?.isActive == true) return
+        symbolsStale = false
+        symbolsListing = true
+        // The texts of the open files as they are now, taken on the UI thread.
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        symbolJob = launch {
+            try {
+                if (indexStale || index.files.isEmpty()) {
+                    indexStale = false
+                    index.scan()
+                    indexed++
+                }
+                val files = index.files
+                projectSymbols = withContext(Dispatchers.Default) {
+                    ProjectSymbols.scan(files) { path -> open[path] ?: Rope.of(fs.read(path)) }
+                }
+            } catch (cancelled: CancellationException) {
+                symbolsStale = true
+                throw cancelled
+            } catch (failure: Exception) {
+                symbolsStale = true
+                problem = failure.message ?: "Could not list $root"
+            } finally {
+                symbolsListing = false
+            }
+            symbolsListed++
+        }
+    }
+
+    /** Types [query] into the search for a declaration, as a test or a person does. */
+    fun searchSymbol(query: String) {
+        symbolQuery = query
+    }
+
+    /** What the search for a declaration finds for what was typed, best first. */
+    fun symbolMatches(): List<SymbolMatch> = symbolsFor(symbolQuery, symbolClassesOnly, 30)
+
+    private fun symbolsFor(query: String, classes: Boolean, limit: Int): List<SymbolMatch> {
+        symbolsListed
+        if (query.isBlank()) return emptyList()
+        return ProjectSymbols.find(query, allSymbols(), classes = classes, limit = limit)
+    }
+
+    // The declarations of the project as they are now: read from disk, and from the editors
+    // for the files that are open.
+    private fun allSymbols(): List<ProjectSymbol> {
+        // An open file's declarations are the ones of its editor, unsaved changes included.
+        val prefix = root.trimEnd('/', '\\') + "/"
+        val live = ArrayList<ProjectSymbol>()
+        val open = HashSet<String>()
+        for ((path, editor) in editors) {
+            if (editor.loading || editor.path != path) continue
+            open.add(path)
+            val rope = editor.code.document.rope
+            val kept = liveSymbols[path]
+            val symbols = if (kept != null && kept.first === rope) kept.second else {
+                val file = FileIndex.File(path, path.removePrefix(prefix))
+                (if (ProjectSymbols.reads(file.name)) ProjectSymbols.of(file, rope) else emptyList()).also { liveSymbols[path] = rope to it }
+            }
+            live.addAll(symbols)
+        }
+        return if (open.isEmpty()) projectSymbols else projectSymbols.filter { it.file.path !in open } + live
+    }
+
+    // The text of [path]: the editor's while the file is open, else the disk's.
+    private suspend fun textOf(path: String): Rope? {
+        editors[path]?.takeIf { it.path == path && !it.loading }?.let { return it.code.document.rope }
+        return try {
+            Rope.of(fs.read(path))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The declarations named [name] that the project's own outline knows, for an editor
+     * without a language server ([CodeView.declared]): those of the file [from] first, then
+     * classes, then the rest in the order of their paths.
+     */
+    suspend fun declarationsOf(name: String, from: String): List<Declared> {
+        readSymbols()
+        symbolJob?.join()
+        val named = allSymbols().filter { it.name == name }
+            .sortedWith(compareBy<ProjectSymbol>({ it.file.path != from }, { !it.isClass }, { it.file.relative }, { it.offset }))
+        val out = ArrayList<Declared>()
+        for (symbol in named.take(MAX_DECLARATIONS)) {
+            val text = textOf(symbol.file.path) ?: continue
+            if (symbol.offset > text.length) continue
+            val range = LspRange(text.positionOf(symbol.offset), text.positionOf(minOf(text.length, symbol.offset + name.length)))
+            val where = listOfNotNull(kindName(symbol.kind), symbol.container?.let { "in $it" }).joinToString(" ") + " · " + symbol.file.relative
+            out += Declared(symbol.file.path == from, symbol.offset, LspLocation(languages.uriOf(symbol.file.path), range), where, QuickDoc.of(text, symbol.offset))
+        }
+        return out
+    }
+
+    /** Where the word [name] is written in the project's files, for Find Usages without a language server ([CodeView.written]). */
+    suspend fun writtenIn(name: String): List<LspLocation> {
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        val files = index.files
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        val result = withContext(Dispatchers.Default) {
+            ProjectSearch.search(files, SearchQuery(name, matchCase = true, wholeWord = true), { path -> open[path] ?: Rope.of(fs.read(path)) }, limit = MAX_OWN_USAGES)
+        }
+        val out = ArrayList<LspLocation>()
+        for (file in result.files) {
+            val uri = languages.uriOf(file.file.path)
+            for (hit in file.hits) {
+                out += LspLocation(uri, LspRange(LspPosition(hit.line, hit.column), LspPosition(hit.line, hit.column + name.length)))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Opens Search Everywhere on [tab], as a double Shift does: one field for classes, files,
+     * symbols and commands. The project's files are listed and read for it as Go to File and
+     * Go to Symbol do. Asked for again while it is open, it goes on to the next tab.
+     */
+    fun openSearchEverywhere(tab: SearchTab? = null) {
+        if (everywhereOpen) {
+            everywhereTab = tab ?: SearchTab.entries[(everywhereTab.ordinal + 1) % SearchTab.entries.size]
+            return
+        }
+        everywhereQuery = ""
+        everywhereTab = tab ?: SearchTab.All
+        everywhereOpen = true
+        goToFileOpen = false
+        goToSymbolOpen = false
+        paletteOpen = false
+        structureOpen = false
+        recentOpen = false
+        indexProject()
+        readSymbols()
+    }
+
+    /** Types [query] into Search Everywhere, as a test or a person does. */
+    fun searchEverywhere(query: String) {
+        everywhereQuery = query
+    }
+
+    /** Shows [tab] of Search Everywhere, as Tab and a click on its title do. */
+    fun showSearchTab(tab: SearchTab) {
+        everywhereTab = tab
+    }
+
+    /**
+     * What Search Everywhere lists for what was typed on the tab that shows. All has a few of
+     * each kind, classes first; a tab of its own has more. Without a query, All and Files
+     * list the files opened lately. [window] is asked which commands can run now.
+     */
+    fun everywhereHits(window: Window?): List<EverywhereHit> {
+        val query = everywhereQuery.trim()
+        val tab = everywhereTab
+        val out = ArrayList<EverywhereHit>()
+        val each = if (tab == SearchTab.All) EVERYWHERE_EACH else EVERYWHERE_ALONE
+        if (query.isEmpty()) {
+            if (tab == SearchTab.All || tab == SearchTab.Files) {
+                val prefix = root.trimEnd('/', '\\') + "/"
+                val front = files.activePath
+                for (path in recent.paths) {
+                    if (path == front || out.size >= each) continue
+                    out += EverywhereHit.File(FileMatch(FileIndex.File(path, path.removePrefix(prefix)), 0, IntArray(0)), recent = true)
+                }
+            }
+            return out
+        }
+        if (tab == SearchTab.All || tab == SearchTab.Classes) {
+            for (match in symbolsFor(query, classes = true, limit = each)) out += EverywhereHit.Symbol(match, classLike = true)
+        }
+        if (tab == SearchTab.All || tab == SearchTab.Files) {
+            indexed
+            for (match in FileSearch.find(query, index.files, limit = each)) out += EverywhereHit.File(match)
+        }
+        if (tab == SearchTab.All || tab == SearchTab.Symbols) {
+            // On All the classes are listed above already.
+            val found = symbolsFor(query, classes = false, limit = if (tab == SearchTab.All) each * 4 else each)
+            var taken = 0
+            for (match in found) {
+                if (tab == SearchTab.All && match.symbol.kind.isClassLike()) continue
+                if (taken++ >= each) break
+                out += EverywhereHit.Symbol(match, classLike = false)
+            }
+        }
+        if ((tab == SearchTab.All || tab == SearchTab.Actions) && window != null) {
+            val from = window.focusBehindPopovers
+            val candidates = LinkedHashSet<Action>()
+            for (binding in Kpui.keymap.bindings) binding.action?.let { candidates.add(it) }
+            candidates.addAll(listOf(Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
+            candidates.remove(SearchEverywhere)
+            val letters = query.filterNot { it.isWhitespace() }
+            val scored = ArrayList<EverywhereHit.Command>()
+            for (action in candidates) {
+                if (!window.isActionAvailable(action, from)) continue
+                val (score, positions) = FileSearch.matchText(letters, action.label) ?: continue
+                scored += EverywhereHit.Command(action, score, positions, window.keyBindingsFor(action, from).firstOrNull()?.label())
+            }
+            scored.sortByDescending { it.score }
+            out.addAll(scored.take(each))
+        }
+        return out
+    }
+
+    private fun SymbolKind.isClassLike(): Boolean =
+        this == SymbolKind.Class || this == SymbolKind.Interface || this == SymbolKind.Object || this == SymbolKind.Enum
 
     /** Types [query] into the go-to-file search, as a test or a person does. */
     fun searchFile(query: String) {
@@ -818,24 +1759,44 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return box
     }
 
+    // Whether the last layout was the phone's.
+    private var onPhone = false
+
     private fun shell(): Div {
-        if (windowSizeClass() == SizeClass.Compact) return phoneShell()
+        onPhone = windowSizeClass() == SizeClass.Compact
+        if (onPhone) return phoneShell()
         val shown = rows
         val chosen = selected
         val listingProblem = problem
         val width = sidebarWidth
         val toolOpen = projectToolOpen
+        val committing = commits?.takeIf { commitOpen }
         tabsChanged
         val root = surface()
         root.apply {
             col()
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = false)
+            // Anywhere over the IDE: no pane has a use of its own for a dropped file yet.
+            val dropped = onDropFiles
+            if (dropped != null) onFileDrop { dropped(it.paths) }
+            val closing = onCloseWindow
+            if (closing != null) onCloseRequest { request ->
+                val window = request.window
+                if (closing { window.close() }) request.keepOpen()
+            }
             val bottom = bottomTool
+            if (mainMenu) menus(this)
             div {
                 row(); flex1(); minH(0.px)
-                toolStripe(this, toolOpen)
-                if (toolOpen) {
+                toolStripe(this, toolOpen && committing == null)
+                if (committing != null) {
+                    splitPane(commitWidth, { commitWidth = it }, minSize = 220f, maxSize = 640f, first = {
+                        child(committing)
+                    }, second = {
+                        mainArea(this, bottom)
+                    })
+                } else if (toolOpen) {
                     splitPane(width, { sidebarWidth = it }, minSize = 160f, maxSize = 640f, first = {
                         projectTool(this, shown, chosen, listingProblem)
                     }, second = {
@@ -846,13 +1807,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             child(status)
+            branches?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(Unsplit, ReloadProject, CloseProject))
+                commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
+            searchEverywhere(this)
             goToFile(this)
+            goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
+            namePrompt(this)
+            deleteDialog(this)
+            if (shells != null) runDialog(this)
             settingsDialog(this)
+            serverDialog(this)
         }
         return root
     }
@@ -865,7 +1833,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<CloseTab> { close(files.active) }
             onAction<NextTab> { files.cycle(); activate(files.active) }
             onAction<PreviousTab> { files.cycle(forward = false); activate(files.active) }
+            onAction<SearchEverywhere> { openSearchEverywhere() }
             onAction<GoToFile> { openGoToFile() }
+            onAction<GoToClass> { openGoToSymbol(classes = true) }
+            onAction<GoToSymbol> { openGoToSymbol() }
             onAction<FileStructure> { openStructure() }
             onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
             onAction<EditAction> { activeEditor?.code?.edit(it.command) }
@@ -874,8 +1845,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<NavigateBack> { goBack() }
             onAction<NavigateForward> { goForward() }
             onAction<LastEditLocation> { goToLastEdit() }
-            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
-            onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
+            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false; goToSymbolOpen = false; everywhereOpen = false }
+            onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else toggleProjectTool() }
             onAction<OpenSettings> { settingsOpen = true }
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
@@ -883,17 +1854,55 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
             onAction<ReloadProject> {
                 indexStale = true
+                symbolsStale = true
                 listing(this@IdeView.root) { tree.reload() }
+                followGit()
             }
+            val served = files.activePath?.takeIf { languages.stateFor(it) != null }
+            if (served != null) onAction<RestartLanguageServer> { languages.restart(served) }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
+            if (fs.managesFiles) {
+                onAction<NewFile> { openNewFile() }
+                onAction<NewFolder> { openNewFolder() }
+                if (changeable() != null) {
+                    onAction<RenameFile> { openRenameFile() }
+                    onAction<DeleteFile> { openDeleteFile() }
+                }
+            }
+            val path = selected
+            if (path != null) onAction<CopyPath> { window.clipboardText = path }
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
             onCloseProject?.let { close -> onAction<CloseProject> { close() } }
+            if (gitStatus != null && fs.git?.commits == true) {
+                onAction<OpenCommit> { openCommit() }
+                onAction<OpenBranches> { openBranches() }
+                onAction<ToggleLog> { if (bottomTool == BottomTool.Log) hideLog() else openLog(log?.file) }
+                files.activePath?.takeIf { hasHistory(it) }?.let { file ->
+                    onAction<FileHistory> { openLog(file) }
+                    // The names would take a third of a phone's lines.
+                    if (!phone) onAction<ToggleAuthors> { toggleAuthors() }
+                }
+                onAction<PushCommits> { exchange(GitExchange.Push) }
+                onAction<PullCommits> { exchange(GitExchange.Pull) }
+                onAction<FetchCommits> { exchange(GitExchange.Fetch) }
+            }
             if (!phone) {
                 onAction<SplitRight> { splitRight() }
                 onAction<Unsplit> { unsplit() }
                 onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
+                if (shells != null) {
+                    onAction<ToggleTerminal> { toggleTerminal() }
+                    onAction<NewTerminal> { openTerminal() }
+                    if (path != null) onAction<OpenInTerminal> { openTerminal(folderOf(path)) }
+                    onAction<RunAgain> { runAgain() }
+                    onAction<RunAtCaret> { runAtCaret() }
+                    onAction<EditRun> { editRun() }
+                    // Without it the key is the terminal's, and the menu's entry is grey.
+                    if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
+                }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
@@ -904,7 +1913,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * The layout of a phone (EM2): one file in full screen under a bar; the project in a drawer
      * that the bar's button or a swipe from the left edge opens; the open files in a sheet that
-     * the file's name opens; settings in a sheet. No tool windows and no splits.
+     * the file's name opens; settings in a sheet. What to commit and the log of Git fill the
+     * screen while they are open. No tool windows else and no splits.
      */
     private fun phoneShell(): Div {
         val shown = rows
@@ -918,8 +1928,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col(); relative()
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = true)
-            phoneBar(this, editor, path)
-            div {
+            val committing = commits?.takeIf { commitOpen }
+            val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
+            if (committing != null || history != null) div {
+                id("phoneGit")
+                col(); flex1(); minW(0.px); minH(0.px)
+                if (committing != null) {
+                    onBack { if (committing.shown != null) committing.show(null) else closeCommit() }
+                    child(if (committing.shown != null) committing.comparison else committing)
+                } else if (history != null) {
+                    onBack { history.back() }
+                    child(if (history.shown != null) history.comparison else history)
+                }
+            } else phoneBar(this, editor, path)
+            if (committing == null && history == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -938,13 +1960,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             edgeSwipe { drawerOpen = true }
             drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
             switcher(this)
+            branches?.let { child(it) }
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(ReloadProject, CloseProject))
+                commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
+            searchEverywhere(this)
             goToFile(this)
+            goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
+            namePrompt(this)
+            deleteDialog(this)
             settingsSheet(this)
+            serverDialog(this)
         }
         return root
     }
@@ -1004,23 +2032,49 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             div {
                 col(); gap(2.px); px(8.px); pt(4.px); shrink0()
                 text(rootName) { semibold(); textSize(18.px); maxLines(1) }
-                text("Project") { textColor(palette.textMuted); textSize(12.px) }
+                // A phone has no status bar that could name the branch.
+                val branch = gitStatus?.branch
+                if (branch == null || fs.git?.commits != true) {
+                    text(branch ?: "Project") { maxLines(1); ellipsis(); textColor(palette.textMuted); textSize(12.px) }
+                } else {
+                    fun away(open: () -> Unit) {
+                        drawerOpen = false
+                        open()
+                    }
+                    div {
+                        row(); itemsCenter(); gap(4.px)
+                        div {
+                            id("drawerBranch")
+                            row(); itemsCenter(); gap(4.px); h(44.px); flex1(); minW(0.px); rounded(8.px); cursorPointer()
+                            role(Role.Button); label("Branch $branch")
+                            active { bg(palette.surfacePressed) }
+                            text(branch) { maxLines(1); ellipsis(); minW(0.px); textColor(palette.textMuted) }
+                            icon(Icons.ChevronDown) { size(14.px); shrink0(); stroke(2f); color(palette.textMuted) }
+                            onClick { away { openBranches() } }
+                        }
+                        button("Commit", ButtonVariant.Ghost) { id("drawerCommit"); h(44.px); shrink0(); onClick { away { openCommit() } } }
+                        button("Log", ButtonVariant.Ghost) { id("drawerLog"); h(44.px); shrink0(); onClick { away { openLog() } } }
+                    }
+                }
             }
             if (listingProblem != null) {
                 div { p(8.px); text(listingProblem) { color(palette.danger) } }
             } else {
                 val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
-                tree(
-                    treeRows, chosen,
-                    onSelect = { select(it.key as String) },
-                    onToggle = { toggle(it.key as String) },
-                    onOpen = {
-                        open(it.key as String)
-                        drawerOpen = false
-                    },
-                    rowHeight = 40.px,
-                    style = { flex1(); minH(0.px) },
-                )
+                projectTree(this) {
+                    tree(
+                        treeRows, chosen,
+                        onSelect = { select(it.key as String) },
+                        onToggle = { toggle(it.key as String) },
+                        onOpen = {
+                            open(it.key as String)
+                            drawerOpen = false
+                        },
+                        rowHeight = 40.px,
+                        style = { flex1(); minH(0.px); trackFocus(treeFocus) },
+                        row = gitColors(),
+                    )
+                }
             }
             div {
                 row(); gap(4.px); shrink0()
@@ -1121,10 +2175,28 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             id("stripe")
             col(); itemsCenter(); gap(4.px); w(36.px); py(6.px); shrink0()
             bg(palette.window); borderR(1.px); borderColor(palette.border)
-            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { projectToolOpen = !projectToolOpen }
+            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { toggleProjectTool() }
+            if (gitStatus != null && fs.git?.commits == true) {
+                stripeButton(this, "C", "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
+            }
+            // The project's name is over the tree; without the tree its menu hangs here.
+            if (!projectOpen && opensProjects()) {
+                val button = stripeButton(this, "O", "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
+                projectMenu(button, STRIPE_MENU, Placement.RightStart)
+            }
             spacer()
             stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
+            }
+            if (gitStatus != null && fs.git?.commits == true) {
+                stripeButton(this, "L", "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
+                    if (bottomTool == BottomTool.Log) hideLog() else openLog()
+                }
+            }
+            if (shells != null) {
+                stripeButton(this, ">_", "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
+                    if (bottomTool == BottomTool.Terminal) hideTerminal() else showTerminal()
+                }
             }
             if (usages != null) {
                 stripeButton(this, "U", "Usages (Alt+F7)", bottomTool == BottomTool.Usages) {
@@ -1135,9 +2207,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit) {
+    // The tree and the commit have one place: the tree's button and key bring it back there.
+    private fun toggleProjectTool() {
+        if (commitOpen) {
+            closeCommit()
+            projectToolOpen = true
+        } else {
+            projectToolOpen = !projectToolOpen
+        }
+    }
+
+    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit): Div {
         val palette = theme.palette
-        box.div {
+        return box.div {
             id(name)
             w(28.px); h(28.px); center(); rounded(6.px); cursorPointer(); keepFocus()
             role(Role.Button); label(name)
@@ -1150,40 +2232,280 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    // Whether the host can open anything else: a folder, a file or a project opened lately.
+    private fun opensProjects(): Boolean =
+        onOpenFolder != null || onOpenFile != null || (onOpenRecent != null && recentProjects.isNotEmpty())
+
+    /**
+     * The project's menu under [anchor]: Open folder and Open file with their keys, the
+     * projects opened lately, and Close project. Its commands are the IDE's actions, so they
+     * are greyed out where the host gave no way to carry them out.
+     */
+    private fun projectMenu(anchor: Div, key: String, placement: Placement) {
+        val recents = recentProjects
+        val openRecent = onOpenRecent
+        val canClose = onCloseProject != null
+        anchor.menu(projectMenu == key, onClose = { if (projectMenu == key) projectMenu = null }, placement = placement, style = {
+            id("projectMenu"); minW(260.px); maxW(460.px)
+        }) {
+            action(OpenFolder, mnemonic = 'o')
+            action(OpenFile, mnemonic = 'f')
+            if (openRecent != null && recents.isNotEmpty()) {
+                separator()
+                section("Recent projects")
+                for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
+            }
+            if (canClose) {
+                separator()
+                action(CloseProject, mnemonic = 'c')
+            }
+        }
+    }
+
+    // A project opened lately: its name, and where it is at the right, as a key would be.
+    private fun recentItem(menu: MenuScope, project: RecentProject, open: (String) -> Unit) {
+        menu.item(project.name, shortcut = project.place) { open(project.path) }.apply { id("recent:${project.path}") }
+    }
+
+    /** The menu bar of a desktop: every command of the IDE under File, Edit, View, Navigate and Code, with its keys. */
+    private fun menus(box: Div) {
+        val palette = theme.palette
+        val doubleShiftKeys = if (doubleShift) DOUBLE_SHIFT else null
+        val recents = recentProjects
+        val openRecent = onOpenRecent
+        val canOpen = opensProjects()
+        val canClose = onCloseProject != null
+        val managesFiles = fs.managesFiles
+        val hasGit = gitStatus != null
+        val hasShells = shells != null
+        val commitsHere = fs.git?.commits == true
+        val annotated = activeEditor?.code?.authors != null
+        val started = runs
+        val last = started.firstOrNull()
+        val stoppable = terminals?.stoppable
+        box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
+            id("mainMenu")
+            bg(palette.window); borderB(1.px); borderColor(palette.border)
+        }) {
+            menu("File", mnemonic = 'f') {
+                if (managesFiles) {
+                    action(NewFile, mnemonic = 'n')
+                    action(NewFolder)
+                    separator()
+                }
+                if (canOpen) {
+                    action(OpenFolder, mnemonic = 'o')
+                    action(OpenFile, mnemonic = 'f')
+                    submenu("Open recent", enabled = openRecent != null && recents.isNotEmpty(), mnemonic = 'r') {
+                        if (openRecent != null) for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
+                    }
+                    if (canClose) action(CloseProject, mnemonic = 'c')
+                    separator()
+                }
+                action(SaveFile, label = "Save", mnemonic = 's')
+                action(CloseTab, label = "Close tab", mnemonic = 'l')
+                action(ReloadProject, mnemonic = 'd')
+                separator()
+                action(OpenSettings, label = "Settings…", mnemonic = 't')
+            }
+            menu("Edit", mnemonic = 'e') {
+                action(FindInFile, label = "Find…", mnemonic = 'f')
+                action(ReplaceInFile, label = "Replace…", mnemonic = 'r')
+                action(FindInFilesAction, label = "Find in files…", mnemonic = 'i')
+                action(ReplaceInFilesAction, label = "Replace in files…")
+                separator()
+                action(EditAction(EditCommand.Duplicate), mnemonic = 'd')
+                action(EditAction(EditCommand.DeleteLines))
+                action(EditAction(EditCommand.MoveLinesUp))
+                action(EditAction(EditCommand.MoveLinesDown))
+                action(EditAction(EditCommand.JoinLines), mnemonic = 'j')
+                action(EditAction(EditCommand.ToggleCase))
+                separator()
+                action(EditAction(EditCommand.ExtendSelection), mnemonic = 'x')
+                action(EditAction(EditCommand.ShrinkSelection))
+            }
+            menu("View", mnemonic = 'v') {
+                action(ToggleProjectTool, mnemonic = 'p')
+                action(ToggleProblems, mnemonic = 'b')
+                if (hasShells) action(ToggleTerminal, mnemonic = 't')
+                separator()
+                action(SplitRight, mnemonic = 's')
+                action(Unsplit, label = "Unsplit", mnemonic = 'u')
+                separator()
+                action(ZoomIn, mnemonic = 'i')
+                action(ZoomOut, mnemonic = 'd')
+                separator()
+                action(ToggleCommandPalette, label = "Find action…", mnemonic = 'a')
+            }
+            menu("Navigate", mnemonic = 'n') {
+                item("Search everywhere…", shortcut = doubleShiftKeys, mnemonic = 'e') { openSearchEverywhere() }
+                action(GoToClass, label = "Class…", mnemonic = 'c')
+                action(GoToFile, label = "File…", mnemonic = 'f')
+                action(GoToSymbol, label = "Symbol…", mnemonic = 's')
+                action(GoToLine, label = "Line:column…", mnemonic = 'l')
+                separator()
+                action(FileStructure, mnemonic = 't')
+                action(RecentFilesAction, mnemonic = 'r')
+                action(FindUsages, mnemonic = 'u')
+                separator()
+                action(NavigateBack, mnemonic = 'b')
+                action(NavigateForward, mnemonic = 'w')
+                action(LastEditLocation)
+                separator()
+                action(GoToBracket)
+                action(EditAction(EditCommand.NextProblem), mnemonic = 'n')
+                action(EditAction(EditCommand.PreviousProblem), mnemonic = 'p')
+            }
+            menu("Code", mnemonic = 'c') {
+                action(EditAction(EditCommand.Generate), mnemonic = 'g')
+                action(EditAction(EditCommand.ShowActions), mnemonic = 'a')
+                action(EditAction(EditCommand.ParameterInfo), mnemonic = 'p')
+                separator()
+                action(RenameSymbol, label = "Rename…", mnemonic = 'r')
+                action(EditAction(EditCommand.Reformat), mnemonic = 'f')
+                action(EditAction(EditCommand.OptimizeImports), mnemonic = 'o')
+                separator()
+                action(EditAction(EditCommand.LineComment), mnemonic = 'l')
+                action(EditAction(EditCommand.BlockComment), mnemonic = 'b')
+                separator()
+                action(EditAction(EditCommand.Fold), mnemonic = 'c')
+                action(EditAction(EditCommand.Unfold), mnemonic = 'e')
+                action(EditAction(EditCommand.FoldAll))
+                action(EditAction(EditCommand.UnfoldAll))
+            }
+            if (hasShells) menu("Run", mnemonic = 'r') {
+                action(RunAgain, label = if (last == null) "Run" else "Run ${last.name}", mnemonic = 'r')
+                action(RunAtCaret, mnemonic = 'c')
+                action(EditRun, mnemonic = 'e')
+                action(StopRun, mnemonic = 's')
+                if (started.size > 1) {
+                    separator()
+                    for (target in started.drop(1)) item(target.name) { run(target) }
+                }
+            }
+            if (hasGit) menu("Git", mnemonic = 'g') {
+                if (commitsHere) {
+                    action(OpenCommit, mnemonic = 'c')
+                    action(PushCommits, mnemonic = 'u')
+                    separator()
+                    action(ToggleLog, mnemonic = 'o')
+                    action(FileHistory, mnemonic = 'h')
+                    action(ToggleAuthors, label = if (annotated) "Hide Git blame" else ToggleAuthors.label, mnemonic = 'a')
+                    separator()
+                    action(OpenBranches, mnemonic = 'b')
+                    action(PullCommits, mnemonic = 'l')
+                    action(FetchCommits, mnemonic = 'f')
+                    separator()
+                }
+                action(EditAction(EditCommand.NextChange), mnemonic = 'n')
+                action(EditAction(EditCommand.PreviousChange), mnemonic = 'p')
+                separator()
+                action(EditAction(EditCommand.RollbackLines), mnemonic = 'r')
+            }
+            // At the bar's end, where IntelliJ's toolbar has its run buttons and its magnifier.
+            div { flex1() }
+            if (hasShells) {
+                val what = last?.name ?: "what is at the caret"
+                barAction(this, "Run $what", keysOf(RunAgain), RUN_ICON, CodeColors.forTheme(theme).addedName) { runAgain() }
+                barAction(this, if (stoppable == null) "Stop" else "Stop ${stoppable.name}", keysOf(StopRun), STOP_ICON, if (stoppable == null) null else palette.danger) { terminals?.stop() }
+            }
+            div {
+                id("searchEverywhere")
+                w(28.px); h(26.px); center(); shrink0(); rounded(6.px); cursorPointer(); keepFocus()
+                role(Role.Button); label("Search everywhere")
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+                icon(SEARCH_ICON) { size(16.px); stroke(1.75f); color(palette.textMuted) }
+                tooltip(if (doubleShiftKeys == null) "Search everywhere" else "Search everywhere ($doubleShiftKeys)", placement = Placement.BelowEnd)
+                onClick { openSearchEverywhere() }
+            }
+        }
+    }
+
     private fun projectTool(box: Div, shown: List<ProjectTree.Row>, chosen: String?, listingProblem: String?) {
         val palette = theme.palette
         box.apply {
             bg(palette.window)
-            val openFolder = onOpenFolder
+            val opens = opensProjects()
+            val menuShown = projectMenu == NAME_MENU
             div {
                 row(); itemsCenter(); h(32.px); px(6.px); shrink0()
-                div {
+                val name = div {
                     id("projectName")
                     row(); itemsCenter(); gap(4.px); h(26.px); px(6.px); minW(0.px); rounded(6.px)
                     text(rootName) { medium(); maxLines(1); ellipsis(); minW(0.px) }
-                    // The project's name opens another one, as the project widget of IntelliJ's new UI does.
-                    if (openFolder != null) {
+                    // The project's name lists what else can be opened, as the project widget of
+                    // IntelliJ's new UI does: a folder, a file, the projects opened lately.
+                    if (opens) {
                         cursorPointer(); keepFocus()
-                        role(Role.Button); label("Open folder")
-                        hover { bg(palette.surfaceHover) }
+                        role(Role.Button); label("Open a project or a file")
+                        if (menuShown) bg(palette.surfacePressed)
+                        hover { bg(if (menuShown) palette.surfacePressed else palette.surfaceHover) }
                         active { bg(palette.surfacePressed) }
                         icon(Icons.ChevronDown) { size(14.px); stroke(2f); color(palette.textMuted) }
-                        tooltip("Open another folder (${keysOf(OpenFolder)})", placement = Placement.BelowStart)
-                        onClick { openFolder() }
+                        if (!menuShown) tooltip("Open a folder, a file or a recent project", placement = Placement.BelowStart)
+                        onClick { projectMenu = if (menuShown) null else NAME_MENU }
                     }
                 }
+                if (opens) projectMenu(name, NAME_MENU, Placement.BelowStart)
             }
             if (listingProblem != null) {
                 div { p(12.px); text(listingProblem) { color(palette.danger) } }
             } else {
                 val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
-                tree(
-                    treeRows, chosen,
-                    onSelect = { select(it.key as String) },
-                    onToggle = { toggle(it.key as String) },
-                    onOpen = { open(it.key as String) },
-                    style = { flex1() },
-                )
+                projectTree(this) {
+                    tree(
+                        treeRows, chosen,
+                        onSelect = { select(it.key as String) },
+                        onToggle = { toggle(it.key as String) },
+                        onOpen = { open(it.key as String) },
+                        style = { flex1(); trackFocus(treeFocus) },
+                        row = gitColors(),
+                    )
+                }
+            }
+        }
+    }
+
+    // Colours the tree's names by what Git says about them, as IntelliJ does; null without Git.
+    private fun gitColors(): (Div.(TreeRow) -> Unit)? {
+        val status = gitStatus ?: return null
+        val colors = CodeColors.forTheme(theme)
+        return { row -> status.of(row.key as String)?.let { textColor(colors.of(it)) } }
+    }
+
+    // The box around the project's tree, with the menu that a right click, Shift+F10 or a long
+    // press opens over it, also on the empty space under the files.
+    private fun projectTree(box: Div, tree: Div.() -> Unit) {
+        val menuAt = treeMenuAt
+        // The right button moves no focus; the menu's keys are the tree's, and it goes on with
+        // them once the menu closes.
+        val openMenu = { at: Point ->
+            treeFocus.focus()
+            treeMenuAt = at
+        }
+        val managesFiles = fs.managesFiles
+        box.div {
+            id("projectTree")
+            col(); flex1(); minH(0.px)
+            keyContext(IdeKeys.TREE)
+            onContextMenu { openMenu(it.position) }
+            // The press selected the row that the finger is held on.
+            if (managesFiles) onLongPress { openMenu(it.position) }
+            tree()
+            val hasShells = shells != null
+            val past = selected?.takeIf { hasHistory(it) && this@IdeView.tree.entryAt(it)?.isDirectory == false }
+            if (past != null) onAction<FileHistory> { openLog(past) }
+            contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
+                action(NewFile, mnemonic = 'n')
+                action(NewFolder, mnemonic = 'f')
+                separator()
+                action(RenameFile, label = "Rename…", mnemonic = 'r')
+                action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
+                separator()
+                action(CopyPath, mnemonic = 'c')
+                if (past != null) action(FileHistory, label = "Git history", mnemonic = 'h')
+                if (hasShells) action(OpenInTerminal, mnemonic = 't')
             }
         }
     }
@@ -1192,12 +2514,34 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun mainArea(box: Div, bottom: BottomTool?) {
         box.div {
             col(); flex1(); minW(0.px); minH(0.px)
-            div { col(); flex1(); minW(0.px); minH(0.px); editorArea(this) }
+            val compared = commits?.takeIf { commitOpen && it.shown != null }?.comparison
+                ?: log?.takeIf { bottom == BottomTool.Log && it.shown != null }?.comparison
+            div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)
         }
     }
 
     /** The tool window under the editors: a divider that drags, a header, and its tree. */
+    // A button at the menu bar's end; grey and still without an [ink].
+    private fun barAction(box: ParentElement, name: String, keys: String, path: String, ink: Color?, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(path)
+            w(28.px); h(26.px); center(); shrink0(); rounded(6.px)
+            role(Role.Button); label(name)
+            if (ink == null) {
+                opacity(0.35f)
+            } else {
+                cursorPointer(); keepFocus()
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+                tooltip(if (keys.isEmpty()) name else "$name ($keys)", placement = Placement.BelowEnd)
+                onClick { press() }
+            }
+            icon(path) { size(16.px); stroke(1.75f); color(ink ?: palette.textMuted) }
+        }
+    }
+
     private fun bottomPanel(box: Div, tool: BottomTool) {
         val palette = theme.palette
         val height = bottomHeight
@@ -1228,8 +2572,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
+                if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
+                if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
+                if (tool == BottomTool.Terminal) terminalTabs(this)
                 spacer()
                 val summary = when (tool) {
+                    BottomTool.Terminal, BottomTool.Log -> ""
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -1244,15 +2592,261 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     } ?: if (finding) "Looking…" else ""
                 }
                 text(summary) { textColor(palette.textMuted) }
-                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { bottomTool = null } }
+                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { 
+                    when (tool) {
+                        BottomTool.Terminal -> hideTerminal()
+                        BottomTool.Log -> hideLog()
+                        else -> bottomTool = null
+                    }
+                } }
             }
             when (tool) {
+                BottomTool.Terminal -> terminals?.let { child(it) }
+                BottomTool.Log -> log?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
                 BottomTool.Find -> findPanel(this)
             }
         }
     }
+
+    // The shells beside the tool windows' names, and what starts another one.
+    private fun terminalTabs(box: Div) {
+        val palette = theme.palette
+        val tool = terminals ?: return
+        val active = tool.active
+        box.div {
+            id("terminalTabs")
+            row(); itemsCenter(); gap(2.px); minW(0.px); overflowXScroll()
+            div { w(1.px); h(14.px); mx(6.px); shrink0(); bg(palette.border) }
+            for ((index, tab) in tool.tabs.withIndex()) div {
+                id(tab)
+                row(); itemsCenter(); gap(4.px); h(24.px); pl(8.px); pr(2.px); shrink0(); rounded(4.px); cursorPointer(); keepFocus()
+                role(Role.Tab); label(tab.name); selected(index == active)
+                if (index == active) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
+                textColor(if (index == active) palette.text else palette.textMuted)
+                if (tool.isRunning(tab)) div { id("running"); size(6.px); shrink0(); roundedFull(); bg(CodeColors.forTheme(theme).added) }
+                text(tab.name) { maxLines(1) }
+                onClick { tool.activate(index) }
+                headerButton(this, "×", "Close ${tab.name}") { tool.close(index) }
+            }
+            headerButton(this, "+", "New terminal tab") { tool.open() }
+        }
+    }
+
+    private fun headerButton(box: Div, glyph: String, name: String, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(name)
+            w(20.px); h(20.px); center(); shrink0(); rounded(4.px); cursorPointer(); keepFocus()
+            role(Role.Button); label(name)
+            textColor(palette.textMuted)
+            hover { bg(palette.surfacePressed); textColor(palette.text) }
+            text(glyph)
+            onClick { press() }
+        }
+    }
+
+    private fun terminalTool(): TerminalTool? {
+        val start = shells ?: return null
+        return terminals ?: TerminalTool(start, root, fs).also {
+            it.fontSize = settings.fontSize
+            it.onEmpty = { hideTerminal() }
+            it.filesFor = { path, folder -> filesNamed(path, folder) }
+            it.onOpenPlace = { files, place -> openPlace(files, place) }
+            it.onOpenUrl = onOpenUrl
+            it.onOpenTest = { target, test -> openTest(target, test) }
+            it.onRunFailed = { target, failed -> run(target.only(failed)) }
+            it.onTestsDone = { target, results -> noteTests(target, results) }
+            // A push writes deep in Git's folder, where nobody watches.
+            it.onEnded = { followGit() }
+            terminals = it
+        }
+    }
+
+    // The files that a program started in [folder] may mean with [path]: the one that is there,
+    // or those of the project that end so.
+    private suspend fun filesNamed(path: String, folder: String): List<String> {
+        for (candidate in OutputPlaces.candidates(path, listOf(folder, root).distinct())) {
+            if (fs.isFolder(candidate) == false) return listOf(candidate)
+        }
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        return OutputPlaces.ending(path, index.files).map { it.path }
+    }
+
+    // Opens what a program's output names. Of several files with that name the user picks one.
+    private fun openPlace(files: List<String>, place: OutputPlace) {
+        val path = files.singleOrNull()
+        if (path == null) {
+            openGoToFile()
+            goToQuery = place.path
+            return
+        }
+        currentPlace()?.let { history.jumped(it, Place(path)) }
+        open(path, record = false)
+        if (place.line > 0) {
+            val at = LspPosition(place.line - 1, (place.column - 1).coerceAtLeast(0))
+            editors[path]?.reveal(LspRange(at, at))
+        }
+        focusCode()
+    }
+
+    // Goes to where [test] failed in the file it is in, else to the test itself.
+    private fun openTest(target: RunTarget, test: TestResult) {
+        val file = target.file
+        val name = PathText.name(file)
+        val failed = test.report().firstNotNullOfOrNull { line -> OutputPlaces.find(line).firstOrNull { it.line > 0 && PathText.name(it.path) == name } }
+        if (failed != null) return openPlace(listOf(file), failed)
+        launch {
+            val text = editors[file]?.code?.document?.rope ?: try {
+                Rope.of(fs.read(file))
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                return@launch
+            }
+            val lines = Highlighter(text, Tokenizer.forFile(name))
+            val line = (0 until text.lineCount).firstOrNull { RunPlaces.at(name, text, lines, it)?.let { place -> testKey(place) == testKey(test) } == true }
+            openPlace(listOf(file), OutputPlace(0, 0, file, (line ?: -1) + 1))
+        }
+    }
+
+    // How the tests of each file ended the last time, by their class and name.
+    private val testStates = HashMap<String, Map<String, TestState>>()
+
+    private fun noteTests(target: RunTarget, results: List<TestResult>) {
+        val latest = HashMap<String, TestState>()
+        for (result in results) {
+            val key = testKey(result)
+            // One that ran with several arguments has failed when one of them did.
+            if (latest[key] != TestState.Failed) latest[key] = result.state
+        }
+        testStates[target.file] = testStates[target.file].orEmpty() + latest
+        editors[target.file]?.let { tell(it, target.file) }
+    }
+
+    /** Shows the terminal under the editors and gives it the focus; the first time it starts a shell. */
+    fun showTerminal() {
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.show()
+    }
+
+    /** Starts a shell in [folder] in a new tab of the terminal, and shows it. */
+    fun openTerminal(folder: String = root) {
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.open(folder)
+    }
+
+    /** What was started last, the latest first. */
+    var runs: List<RunTarget> by state(emptyList())
+        private set
+
+    /** Starts [target] in the terminal's tool window, after the open files are saved. */
+    fun run(target: RunTarget) {
+        val tool = terminalTool() ?: return
+        runs = (listOf(target) + runs.filterNot { it.isSame(target) }).take(RUNS_KEPT)
+        saveAllUnasked()
+        launch {
+            settled(editors.keys.toList())
+            bottomTool = BottomTool.Terminal
+            tool.run(target)
+        }
+    }
+
+    /** Starts [place] of the file at [path], with the command that the user gave it if they changed it. */
+    fun run(path: String, place: RunPlace) {
+        launch { targetOf(path, place)?.let { run(it) } }
+    }
+
+    private suspend fun targetOf(path: String, place: RunPlace): RunTarget? {
+        val target = RunCommands(fs).of(path, place)
+        if (target == null) editors[path]?.code?.say("${place.name} belongs to no Gradle, Maven or .NET project that could run it")
+        return target?.let { new -> runs.firstOrNull { it.isSame(new) && it.command != it.made }?.copy(tests = new.tests, made = new.made) ?: new }
+    }
+
+    /** Starts what the caret is in: a test, a class of tests, or the file's program. */
+    fun runAtCaret() {
+        val editor = activeEditor ?: return
+        val path = files.activePath ?: return
+        val place = editor.code.runPlaceAtCaret()
+        if (place != null) run(path, place) else editor.code.say("Nothing to run here: no main function and no test")
+    }
+
+    // The target whose command the dialog shows, and the command as it is typed.
+    private var editedRun: RunTarget? by state(null)
+    private var editedCommand: String by state("")
+
+    /** Shows the command of what the caret is in, else of what ran last, to be changed and run. */
+    fun editRun() {
+        val path = files.activePath
+        val place = activeEditor?.code?.runPlaceAtCaret()
+        launch {
+            val target = (if (path != null && place != null) targetOf(path, place) else runs.firstOrNull())
+            if (target == null) {
+                if (place == null) activeEditor?.code?.say("Nothing to run here: no main function and no test")
+                return@launch
+            }
+            editedCommand = target.command
+            editedRun = target
+        }
+    }
+
+    private fun runEdited() {
+        val target = editedRun ?: return
+        val command = editedCommand.trim()
+        if (command.isEmpty()) return
+        editedRun = null
+        run(target.copy(command = command))
+    }
+
+    private fun runDialog(box: Div) {
+        val target = editedRun
+        box.dialog(target != null, onClose = { editedRun = null }, title = "Run ${target?.name.orEmpty()}") {
+            if (target == null) return@dialog
+            val palette = theme.palette
+            val folder = if (target.folder == root) "the project's folder" else relativeOf(target.folder) ?: target.folder
+            id("editRun"); w(640.px); maxW(90.percent)
+            textField(editedCommand, "Command", style = {
+                id("runCommand"); includeComposition(); autoFocus(); wFull(); fontFamily("monospace"); onSubmit { runEdited() }
+            }) { editedCommand = it }
+            text("Runs in $folder. The arrow beside the code starts it like this from now on.") { textColor(palette.textMuted); textSize(12.px) }
+            div {
+                row(); gap(8.px); justifyEnd(); wrap()
+                button("Reset", ButtonVariant.Ghost) { id("runReset"); enabled(editedCommand != target.made); onClick { editedCommand = target.made } }
+                button("Cancel") { id("runCancel"); onClick { editedRun = null } }
+                button("Run", ButtonVariant.Primary) { id("runEdited"); enabled(editedCommand.isNotBlank()); onClick { runEdited() } }
+            }
+        }
+    }
+
+    /** Starts again what was started last, or what the caret is in. */
+    fun runAgain() {
+        val last = runs.firstOrNull()
+        if (last != null) run(last) else runAtCaret()
+    }
+
+    // What runs in it goes on. The keys go back to the code.
+    private fun hideTerminal() {
+        if (bottomTool != BottomTool.Terminal) return
+        bottomTool = null
+        focusCode()
+    }
+
+    // As IntelliJ's key does: from elsewhere it goes to the terminal, from there it hides it.
+    private fun toggleTerminal() {
+        if (bottomTool == BottomTool.Terminal && terminals?.isFocused == true) return hideTerminal()
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.showShell()
+    }
+
+    private fun folderOf(path: String): String =
+        if (path == root || tree.entryAt(path)?.isDirectory == true) path else PathText.parent(path) ?: root
 
     private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${if (thing.endsWith("ch")) thing + "es" else thing + "s"}"
 
@@ -1481,14 +3075,208 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (editor != null) {
                 child(editor)
             } else {
-                div {
-                    col(); flex1(); center(); gap(6.px)
-                    text("No file open") { color(palette.textMuted) }
-                    text("Ctrl+Shift+N finds a file, a double click in the project opens one") { color(palette.textMuted); textSize(12.px) }
-                }
+                emptyGroup(this)
             }
         }
     }
+
+    // An editor group without a file says how to get one, as IntelliJ's empty editor does:
+    // each line is a command with its keys, and a click runs it.
+    private fun emptyGroup(box: Div) {
+        val palette = theme.palette
+        val hints = ArrayList<Hint>()
+        hints += Hint("Search everywhere", SearchEverywhere) { openSearchEverywhere() }
+        hints += Hint("Go to file", GoToFile) { openGoToFile() }
+        hints += Hint("Go to class", GoToClass) { openGoToSymbol(classes = true) }
+        hints += Hint("Recent files", RecentFilesAction) { openRecent() }
+        hints += Hint("Find action", ToggleCommandPalette) {
+            paletteQuery = ""
+            paletteOpen = true
+        }
+        onOpenFile?.let { ask -> hints += Hint("Open file", OpenFile, ask) }
+        onOpenFolder?.let { ask -> hints += Hint("Open folder", OpenFolder, ask) }
+        box.div {
+            col(); flex1(); center(); gap(10.px); minH(0.px)
+            text("No file open") { color(palette.textMuted) }
+            div {
+                col(); gap(2.px)
+                for (hint in hints) {
+                    div {
+                        id("hint:${hint.action.name}")
+                        row(); itemsCenter(); gap(16.px); h(24.px); px(8.px); rounded(6.px)
+                        cursorPointer(); keepFocus()
+                        role(Role.Button); label(hint.label)
+                        hover { bg(palette.surfaceHover) }
+                        active { bg(palette.surfacePressed) }
+                        text(hint.label) { color(palette.textMuted); textSize(12.px); grow() }
+                        val keys = if (hint.action == SearchEverywhere) (if (doubleShift) DOUBLE_SHIFT else "") else keysOf(hint.action)
+                        text(keys) { color(palette.accent); textSize(12.px) }
+                        onClick { hint.run() }
+                    }
+                }
+            }
+            text("A double click in the project opens a file too") { color(palette.textMuted); textSize(12.px) }
+        }
+    }
+
+    private class Hint(val label: String, val action: Action, val run: () -> Unit)
+
+    /**
+     * Search Everywhere, at the top like go-to-file: one field over the tabs All, Classes,
+     * Files, Symbols and Actions. Tab and Shift+Tab change the tab, the arrows move through
+     * the lines, Enter takes the first one.
+     */
+    private fun searchEverywhere(box: Div) {
+        val open = everywhereOpen
+        val query = everywhereQuery
+        val tab = everywhereTab
+        val listing = symbolsListing
+        val listed = index.files.isNotEmpty()
+        box.popover(open, onClose = { everywhereOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            val window = Kpui.currentWindow()
+            val hits = everywhereHits(window)
+            val pick = { hit: EverywhereHit ->
+                everywhereOpen = false
+                when (hit) {
+                    is EverywhereHit.File -> open(hit.match.file.path)
+                    is EverywhereHit.Symbol -> openAt(hit.match.symbol.file.path, hit.match.symbol.offset)
+                    // To what had the focus before the search took it, as the command palette sends it.
+                    is EverywhereHit.Command -> window?.dispatch(hit.action, window.focusBehindPopovers)
+                }
+                Unit
+            }
+            id("everywhere")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(680f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label("Search everywhere")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    Keys.Tab -> {
+                        val tabs = SearchTab.entries
+                        val step = if (event.modifiers.shift) tabs.size - 1 else 1
+                        everywhereTab = tabs[(everywhereTab.ordinal + step) % tabs.size]
+                    }
+                    else -> event.propagate()
+                }
+            }
+            div {
+                id("everywhereTabs")
+                row(); itemsCenter(); gap(2.px); px(2.px); shrink0()
+                role(Role.TabList)
+                for (one in SearchTab.entries) {
+                    val shown = one == tab
+                    div {
+                        id("tab:${one.name}")
+                        row(); itemsCenter(); h(if (phone) 40.px else 26.px); px(10.px); rounded(6.px)
+                        cursorPointer(); keepFocus()
+                        role(Role.Tab); label(one.title); selected(shown)
+                        if (shown) bg(palette.surfacePressed)
+                        hover { bg(if (shown) palette.surfacePressed else palette.surfaceHover) }
+                        textColor(if (shown) palette.text else palette.textMuted)
+                        text(one.title) { textSize(12.px); if (shown) medium() }
+                        onClick { everywhereTab = one }
+                    }
+                }
+            }
+            val placeholder = when (tab) {
+                SearchTab.All -> "Classes, files, symbols and actions"
+                SearchTab.Classes -> "Class name"
+                SearchTab.Files -> "File name"
+                SearchTab.Symbols -> "Symbol name"
+                SearchTab.Actions -> "Action"
+            }
+            textField(query, placeholder, style = {
+                includeComposition(); id("everywhereQuery"); onSubmit { everywhereHits(window).firstOrNull()?.let(pick) }
+            }) { everywhereQuery = it }
+            div {
+                id("everywhereList")
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(440.px)
+                if (hits.isEmpty()) {
+                    val note = when {
+                        query.isBlank() && tab == SearchTab.Actions -> "Type what to do: split finds Split right"
+                        query.isBlank() && tab == SearchTab.Classes -> "Type the name of a class: KM finds KeyboardModel"
+                        query.isBlank() && tab == SearchTab.Symbols -> "Type a name: Outer.inner looks inside a class"
+                        query.isBlank() -> "Type a name. Tab goes on to classes, files, symbols and actions alone"
+                        !listed -> "Listing the project…"
+                        listing -> "Reading the project…"
+                        else -> "Nothing found"
+                    }
+                    text(note) { px(10.px); py(8.px); textColor(palette.textMuted) }
+                }
+                var group: String? = null
+                for ((i, hit) in hits.withIndex()) {
+                    // On All, each kind under its title.
+                    val title = when (hit) {
+                        is EverywhereHit.File -> if (hit.recent) "Recent files" else "Files"
+                        is EverywhereHit.Symbol -> if (hit.classLike) "Classes" else "Symbols"
+                        is EverywhereHit.Command -> "Actions"
+                    }
+                    if (title != group && (tab == SearchTab.All || hit is EverywhereHit.File && hit.recent)) {
+                        text(title) { px(10.px); pt(if (group == null) 2.px else 8.px); pb(2.px); textSize(11.px); semibold(); textColor(palette.textMuted) }
+                    }
+                    group = title
+                    div {
+                        row(); itemsCenter(); gap(8.px); h(if (phone) 44.px else 30.px); px(10.px); rounded(4.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem)
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        when (hit) {
+                            is EverywhereHit.File -> {
+                                id("file:${hit.match.file.path}")
+                                label(hit.match.file.relative)
+                                fileCells(this, hit.match, palette)
+                            }
+                            is EverywhereHit.Symbol -> {
+                                val symbol = hit.match.symbol
+                                id("symbol:${symbol.file.relative}:${symbol.offset}")
+                                label(symbolLabel(symbol))
+                                symbolCells(this, hit.match, palette)
+                            }
+                            is EverywhereHit.Command -> {
+                                id("action:${hit.action.name}")
+                                label(hit.action.label)
+                                div { row(); shrink0(); marked(this, hit.action.label, hit.positions, 0, palette) }
+                                div { flex1() }
+                                if (hit.keys != null) text(hit.keys) { textColor(palette.textMuted); textSize(12.px) }
+                            }
+                        }
+                        onClick { pick(hit) }
+                    }
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    // A file in a list of matches: its name with the letters found, then its folder.
+    private fun fileCells(row: Div, match: FileMatch, palette: Palette) {
+        val nameStart = match.file.relative.length - match.file.name.length
+        row.div { row(); shrink0(); marked(this, match.file.name, match.positions, nameStart, palette) }
+        val folder = match.file.relative.dropLast(match.file.name.length).trimEnd('/')
+        if (folder.isNotEmpty()) row.text(folder) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) }
+    }
+
+    // A declaration in a list of matches: a letter for its kind, its name, the class it is in, its file.
+    private fun symbolCells(row: Div, match: SymbolMatch, palette: Palette) {
+        val symbol = match.symbol
+        row.text(kindLetter(symbol.kind)) {
+            w(16.px); shrink0(); textSize(12.px); semibold(); textColor(palette.textMuted)
+        }
+        row.div { row(); shrink0(); marked(this, symbol.name, match.positions, 0, palette) }
+        if (symbol.container != null) row.text("in ${symbol.container}") { shrink0(); textColor(palette.textMuted); textSize(12.px) }
+        row.div { flex1() }
+        row.text(symbol.file.relative) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) }
+    }
+
+    private fun symbolLabel(symbol: ProjectSymbol): String =
+        listOfNotNull(symbol.name, kindName(symbol.kind), symbol.container?.let { "in $it" }, symbol.file.relative).joinToString(", ")
 
     /** The search for a file by name, at the top like the command palette. */
     private fun goToFile(box: Div) {
@@ -1532,15 +3320,170 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         if (i == 0) bg(palette.surfaceHover)
                         hover { bg(palette.surfaceHover) }
                         focusVisible { bg(palette.surfaceHover) }
-                        val nameStart = match.file.relative.length - match.file.name.length
-                        div { row(); shrink0(); marked(this, match.file.name, match.positions, nameStart, palette) }
-                        val folder = match.file.relative.dropLast(match.file.name.length).trimEnd('/')
-                        if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); textSize(12.px); maxLines(1) }
+                        fileCells(this, match, palette)
                         onClick { pick(match) }
                     }
                 }
             }
         }.motion(theme.motion.dialog)
+    }
+
+    /**
+     * The search for a declaration of the project by its name, at the top like go-to-file:
+     * each with a letter for its kind, the class it is in, and its file.
+     */
+    private fun goToSymbol(box: Div) {
+        val open = goToSymbolOpen
+        val query = symbolQuery
+        val classes = symbolClassesOnly
+        val listing = symbolsListing
+        box.popover(open, onClose = { goToSymbolOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            val matches = symbolMatches()
+            val pick = { match: SymbolMatch ->
+                goToSymbolOpen = false
+                openAt(match.symbol.file.path, match.symbol.offset)
+            }
+            id("goToSymbol")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(640f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label(if (classes) "Go to class" else "Go to symbol")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    else -> event.propagate()
+                }
+            }
+            textField(query, if (classes) "Class name" else "Symbol name", style = {
+                includeComposition(); id("symbolQuery"); onSubmit { symbolMatches().firstOrNull()?.let(pick) }
+            }) { symbolQuery = it }
+            div {
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
+                if (matches.isEmpty()) {
+                    val note = when {
+                        listing -> "Reading the project…"
+                        query.isBlank() -> if (classes) "Type the name of a class: KM finds KeyboardModel" else "Type a name: Outer.inner looks inside a class"
+                        classes -> "No matching class"
+                        else -> "No matching declaration"
+                    }
+                    text(note) { px(10.px); py(8.px); textColor(palette.textMuted) }
+                }
+                for ((i, match) in matches.withIndex()) {
+                    val symbol = match.symbol
+                    div {
+                        id("symbol:${symbol.file.relative}:${symbol.offset}")
+                        row(); itemsCenter(); gap(8.px); h(if (phone) 44.px else 30.px); px(10.px); rounded(4.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem)
+                        label(symbolLabel(symbol))
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        symbolCells(this, match, palette)
+                        onClick { pick(match) }
+                    }
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    private fun kindLetter(kind: SymbolKind): String = when (kind) {
+        SymbolKind.Namespace -> "N"
+        SymbolKind.Class -> "C"
+        SymbolKind.Interface -> "I"
+        SymbolKind.Object -> "O"
+        SymbolKind.Enum -> "E"
+        SymbolKind.Function -> "f"
+        SymbolKind.Property -> "p"
+    }
+
+    private fun kindName(kind: SymbolKind): String = when (kind) {
+        SymbolKind.Namespace -> "namespace"
+        SymbolKind.Class -> "class"
+        SymbolKind.Interface -> "interface"
+        SymbolKind.Object -> "object"
+        SymbolKind.Enum -> "enum"
+        SymbolKind.Function -> "function"
+        SymbolKind.Property -> "property"
+    }
+
+    // The C# classes of the project, for Generate: open files as they are in their editors,
+    // the others as on disk.
+    private suspend fun projectClasses(): List<CsClass> {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+        }
+        val sources = index.files.filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
+        val out = ArrayList<CsClass>()
+        for (file in sources) {
+            val rope = open[file.path] ?: try {
+                Rope.of(fs.read(file.path))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                continue
+            }
+            out += withContext(Dispatchers.Default) { CSharpCode.classes(rope) }
+        }
+        return out
+    }
+
+    // What each file of the project offers for imports, as last read from disk; open files
+    // are read from their editors each time. Forgotten when the folder changes.
+    private class Scanned(val symbols: List<ImportSymbol>, val implicit: Set<String>)
+
+    private val scannedFiles = HashMap<String, Scanned>()
+
+    // The names the project's files declare for imports, and the namespaces the C# file at
+    // [forPath] has without a using: the implicit ones of its own project file and the global
+    // usings beside it, not those of another project in the same folder.
+    private suspend fun projectImports(forPath: String): ProjectImports {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            scannedFiles.clear()
+            index.scan()
+        }
+        val symbols = ArrayList<ImportSymbol>()
+        val implicit = HashSet<String>()
+        val sources = index.files.filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
+        // The folder of the project file nearest above a path; "" where there is none.
+        val projects = sources.filter { it.name.endsWith(".csproj") }.map { it.path.substringBeforeLast('/') + "/" }
+        fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
+        val own = projectOf(forPath)
+        for (file in sources) {
+            val rope = open[file.path]
+            val scanned = if (rope != null) scan(file.path, rope) else scannedFiles[file.path] ?: run {
+                val text = try {
+                    fs.read(file.path)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    return@run null
+                }
+                scan(file.path, Rope.of(text)).also { scannedFiles[file.path] = it }
+            }
+            if (scanned == null) continue
+            symbols += scanned.symbols
+            if (scanned.implicit.isNotEmpty() && projectOf(file.path) == own) implicit += scanned.implicit
+        }
+        return ProjectImports(symbols, implicit)
+    }
+
+    private suspend fun scan(path: String, rope: Rope): Scanned = withContext(Dispatchers.Default) {
+        when {
+            path.endsWith(".csproj") -> Scanned(emptyList(), ImportSymbols.implicitUsings(rope.toString()))
+            path.endsWith(".cs") -> Scanned(ImportSymbols.scan(path, rope), ImportSymbols.globalUsings(rope))
+            else -> Scanned(ImportSymbols.scan(path, rope), emptySet())
+        }
     }
 
     // The texts of the open files but [editor]'s, whose names its completion proposes.
@@ -1614,6 +3557,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                             textColor(if (type) palette.accent else palette.textMuted)
                         }
                         text(symbol.name) { maxLines(1) }
+                        val owner = symbol.owner
+                        if (owner != null) text("in $owner") { shrink0(); textColor(palette.textMuted); textSize(12.px) }
                         onClick { pick(symbol) }
                     }
                 }
@@ -1703,17 +3648,57 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }.motion(theme.motion.dialog)
     }
 
-    /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
-    private fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
-        val hit = BooleanArray(text.length)
-        for (p in positions) if (p - offset in text.indices) hit[p - offset] = true
-        var start = 0
-        while (start < text.length) {
-            var end = start
-            while (end < text.length && hit[end] == hit[start]) end++
-            val piece = text.substring(start, end)
-            if (hit[start]) box.text(piece) { textColor(palette.accent); semibold() } else box.text(piece)
-            start = end
+    /** The prompt for the name of something new in the project, or for a new name: what it is for, the field, what is wrong with it. */
+    private fun namePrompt(box: Div) {
+        val asked = naming
+        val typed = nameText
+        val wrong = nameProblem
+        box.popover(asked != null, onClose = { naming = null }, Placement.Top) {
+            if (asked == null) return@popover
+            val palette = theme.palette
+            val title = when (asked.kind) {
+                FilePrompt.NewFile -> "New file"
+                FilePrompt.NewFolder -> "New folder"
+                FilePrompt.Rename -> "Rename ${PathText.name(asked.at)}"
+            }
+            id("namePrompt")
+            col(); gap(6.px); p(10.px); w(minOf(420f, windowSize().width - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label(title)
+            text(title) { textSize(12.px); medium(); textColor(palette.textMuted) }
+            textField(typed, if (asked.kind == FilePrompt.NewFolder) "Name" else "Name.kt", style = {
+                id("nameField"); label("Name"); selectAllOnFocus()
+                onSubmit { confirmName() }
+            }) {
+                nameText = it
+                nameProblem = null
+            }
+            // Where it goes, since the tree's selection is easily another than one thinks.
+            val folder = if (asked.kind == FilePrompt.Rename) PathText.parent(asked.at) ?: root else asked.at
+            val inside = if (PathText.isInside(folder, root)) rootName + folder.substring(root.trimEnd('/', '\\').length) else rootName
+            text(wrong ?: "In $inside") { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
+        }.motion(theme.motion.dialog)
+    }
+
+    /** The question before a file or a folder is deleted. */
+    private fun deleteDialog(box: Div) {
+        val path = deleting
+        val refused = deleteProblem
+        box.dialog(path != null, onClose = { deleting = null }, title = "Delete ${path?.let { PathText.name(it) }.orEmpty()}?") {
+            if (path == null) return@dialog
+            val palette = theme.palette
+            id("deleteFile")
+            val isFolder = tree.entryAt(path)?.isDirectory == true
+            val what = if (isFolder) "The folder and everything in it" else "The file"
+            text(if (fs.deletesToTrash) "$what will go to the trash." else "$what will be deleted for good. This cannot be undone.")
+            val unsaved = openBelow(path).count { editors[it]?.isModified == true }
+            if (unsaved > 0) text(if (isFolder) "Files in it have changes that were not saved." else "It has changes that were not saved.") { textColor(palette.textMuted) }
+            if (refused != null) text(refused) { textColor(palette.danger) }
+            div {
+                row(); gap(8.px); justifyEnd(); wrap()
+                button("Cancel") { id("deleteCancel"); onClick { deleting = null } }
+                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); autoFocus(); onClick { confirmDelete() } }
+            }
         }
     }
 
@@ -1726,6 +3711,48 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             div {
                 row(); justifyEnd()
                 button("Done", ButtonVariant.Primary) { onClick { settingsOpen = false } }
+            }
+        }
+    }
+
+    /** What there is to say about the language server of the file in front, and a button that starts it again. */
+    private fun serverDialog(box: Div) {
+        val path = files.activePath
+        serversChanged
+        val server = if (serverOpen && path != null) languages.stateFor(path) else null
+        val said = when (server) {
+            is ServerState.Failed -> server.reason
+            is ServerState.Running -> "${server.name} is running"
+            else -> "Starting…"
+        }
+        box.dialog(server != null, onClose = { serverOpen = false }, title = "Language server") {
+            id("server")
+            col(); gap(12.px); minW(280.px); maxW(560.px)
+            val palette = theme.palette
+            text(said) { medium() }
+            val details = (server as? ServerState.Failed)?.details
+            if (details != null) div {
+                id("serverDetails")
+                bg(palette.window); border(1.px); borderColor(palette.border); rounded(6.px); p(8.px)
+                maxH(240.px); overflowYScroll()
+                selectableText(details) { textSize(12.px); wFull() }
+            }
+            if (server is ServerState.Failed) {
+                text("Until it runs the editor finds names by itself, in this project only.") { textColor(palette.textMuted); textSize(12.px) }
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                val page = details?.let { WebAddresses.find(it).lastOrNull()?.url }
+                val browse = onOpenUrl
+                if (page != null && browse != null) button("Open the page", ButtonVariant.Ghost) { id("serverPage"); tooltip(page); onClick { browse(page) } }
+                button("Close") { onClick { serverOpen = false } }
+                button(if (server is ServerState.Failed) "Start again" else "Restart", ButtonVariant.Primary) {
+                    id("restartServer")
+                    onClick {
+                        if (path != null) languages.restart(path)
+                        serverOpen = false
+                    }
+                }
             }
         }
     }
@@ -1757,6 +3784,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             stepper(this, "Tab size", "${now.tabSize} spaces",
                 { if (now.tabSize > 1) changeSettings(now.copy(tabSize = now.tabSize - 1)) },
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
+            checkbox(now.autoSave, "Save files automatically") { changeSettings(now.copy(autoSave = it)) }
             text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
         }
     }
@@ -1780,6 +3808,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val active = files.active
             val front = activeGroup == group
             val dim = theme.palette.borderStrong
+            val status = gitStatus
+            val colors = CodeColors.forTheme(theme)
             return tabBar {
                 id("tabs$group")
                 for ((index, path) in paths.withIndex()) {
@@ -1788,6 +3818,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     tab(name, selected = index == active, modified = editor?.isModified == true, onClose = { close(index, group) }, style = {
                         // The tab in front of a group that is not active is underlined less.
                         if (index == active && !front) borderColor(dim)
+                        status?.of(path)?.let { textColor(colors.of(it)) }
                     }) {
                         activate(index, group)
                     }.id("tab:$path")
@@ -1798,11 +3829,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The bar at the bottom: the file in front, relative to the project, and where its caret is. */
     private inner class StatusBar : View() {
+        // One of the two answers to a file that was changed here and on disk.
+        private fun choice(box: Div, key: String, name: String, take: () -> Unit) {
+            val accent = theme.palette.accent
+            box.div {
+                id(key); shrink0(); cursorPointer(); keepFocus()
+                role(Role.Button); label(name)
+                text(name) { color(accent) }
+                onClick { take() }
+            }
+        }
+
+        // A short fact that stays on one line whole: in a narrow window the path and the messages
+        // give way instead.
+        private fun fact(box: Div, value: String, color: Color? = null) {
+            box.text(value) { shrink0(); maxLines(1); if (color != null) color(color) }
+        }
+
         override fun render(): Element {
             val palette = theme.palette
             val editor = activeEditor
             val path = files.activePath
-            val relative = path?.removePrefix(root)?.trimStart('/', '\\')
+            // A file from outside the project shows where it is, from the top.
+            val relative = path?.let { if (PathText.isInside(it, root)) it.removePrefix(root).trimStart('/', '\\') else it }
             val failure = editor?.error
             val size = settings
             serversChanged
@@ -1812,45 +3861,125 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 row(); itemsCenter(); gap(12.px); px(12.px); h(26.px); shrink0()
                 bg(palette.window); borderT(1.px); borderColor(palette.border)
                 textSize(12.px); textColor(palette.textMuted)
-                text(relative ?: rootName) { maxLines(1) }
-                if (failure != null) text(failure) { color(palette.danger); maxLines(1) }
+                text(relative ?: rootName) { ellipsis() }
+                if (failure != null) text(failure) { color(palette.danger); ellipsis() }
+                if (editor != null && editor.changedOnDisk) {
+                    choice(this, "keepMine", "Keep mine") { editor.save() }
+                    choice(this, "loadFromDisk", "Load from disk") { editor.reload() }
+                }
                 spacer()
+                gitStatus?.let { status ->
+                    div {
+                        id("branch")
+                        row(); itemsCenter(); gap(4.px); minW(0.px); maxW(200.px)
+                        label("Git branch ${status.branch}")
+                        if (fs.git?.commits == true) {
+                            role(Role.Button); cursorPointer(); keepFocus()
+                            hover { textColor(palette.text) }
+                            tooltip("Branches (${keysOf(OpenBranches)})", placement = Placement.AboveEnd)
+                            onClick { openBranches() }
+                        }
+                        icon(BRANCH_ICON) { size(13.px); shrink0(); stroke(2f); color(palette.textMuted) }
+                        text(status.branch) { maxLines(1); ellipsis() }
+                    }
+                }
                 if (editor != null) {
                     val (errors, warnings) = editor.problemCounts()
                     // A click on the counts opens the project's problems, as IntelliJ's widget does.
                     if (errors > 0 || warnings > 0) div {
                         id("problemCounts")
-                        row(); gap(8.px); cursorPointer(); keepFocus()
+                        row(); gap(8.px); shrink0(); cursorPointer(); keepFocus()
                         role(Role.Button); label("Show problems")
-                        if (errors > 0) text(if (errors == 1) "1 error" else "$errors errors") { color(CodeColors.forTheme(theme).error) }
-                        if (warnings > 0) text(if (warnings == 1) "1 warning" else "$warnings warnings") { color(CodeColors.forTheme(theme).warning) }
+                        if (errors > 0) fact(this, if (errors == 1) "1 error" else "$errors errors", CodeColors.forTheme(theme).error)
+                        if (warnings > 0) fact(this, if (warnings == 1) "1 warning" else "$warnings warnings", CodeColors.forTheme(theme).warning)
                         onClick { bottomTool = BottomTool.Problems }
                     }
-                    when (server) {
-                        is ServerState.Starting -> text("Starting language server…")
-                        is ServerState.Running -> text(server.name)
-                        is ServerState.Failed -> text(server.reason) { maxLines(1) }
-                        null -> {}
+                    // A click says more, and starts it again.
+                    if (server != null) div {
+                        id("languageServer")
+                        val said = when (server) {
+                            is ServerState.Starting -> "Starting language server…"
+                            is ServerState.Running -> server.name
+                            is ServerState.Failed -> server.reason
+                        }
+                        val stopped = server is ServerState.Failed && !server.isMissing
+                        minW(0.px); cursorPointer(); keepFocus()
+                        role(Role.Button); label(said)
+                        hover { textColor(palette.text) }
+                        text(said) { maxLines(1); ellipsis(); if (stopped) color(palette.danger) }
+                        onClick { serverOpen = true }
                     }
-                    text(editor.status()) { maxLines(1) }
-                    text("${size.tabSize} spaces")
-                    text("UTF-8")
+                    fact(this, editor.status())
+                    fact(this, "${size.tabSize} spaces")
+                    fact(this, "UTF-8")
                 }
             }
         }
     }
 }
 
+/** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
+internal fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
+    val hit = BooleanArray(text.length)
+    for (p in positions) if (p - offset in text.indices) hit[p - offset] = true
+    var start = 0
+    while (start < text.length) {
+        var end = start
+        while (end < text.length && hit[end] == hit[start]) end++
+        val piece = text.substring(start, end)
+        if (hit[start]) box.text(piece) { textColor(palette.accent); semibold() } else box.text(piece)
+        start = end
+    }
+}
+
 // The phone bar's icons, 24×24 outlines like the components' [Icons].
+// The two places the project's menu hangs from.
+private const val NAME_MENU = "name"
+private const val STRIPE_MENU = "stripe"
+
+// As many declarations of one name as Ctrl+B goes through, and as many places as Alt+F7
+// lists, where no language server narrows them down.
+private const val MAX_DECLARATIONS = 20
+private const val MAX_OWN_USAGES = 500
+
+// How the menus and hints write the keys of Search Everywhere.
+private const val DOUBLE_SHIFT = "Double Shift"
+
+// How many lines of a kind Search Everywhere lists on All, and on the kind's own tab.
+private const val EVERYWHERE_EACH = 6
+private const val EVERYWHERE_ALONE = 30
+
+// As many projects as a menu lists; the start screen has all of them.
+private const val RECENT_IN_MENU = 12
+private const val RUNS_KEPT = 8
+
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
+private const val RUN_ICON = "M8 5v14l11-7z"
+private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
+private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Find }
+enum class BottomTool { Problems, Usages, Find, Log, Terminal }
+
+// How often a rename or a delete looks whether a file is still being read or written.
+private const val FILES_WAIT_MILLIS = 10L
+
+// How long a file another program writes must rest before it is read.
+private const val WATCH_DELAY = 150L
+
+// How long Git is asked later than the first change, since they come in crowds.
+private const val GIT_DELAY = 200L
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L
+
+// The most C# files Generate reads for base classes and entities.
+private const val MAX_GENERATE_FILES = 2000
+
+// The most files read for the names a project offers to import.
+private const val MAX_IMPORT_FILES = 4000
 
 /** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
 class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())

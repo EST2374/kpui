@@ -38,12 +38,6 @@ class SelectTest {
         return window
     }
 
-    private fun HeadlessWindow.settle() {
-        renderFrame()
-        advance(500)
-        renderFrame()
-    }
-
     @Test
     fun aTapOpensTheMenuAndAnOptionIsChosen() {
         val view = Language()
@@ -70,6 +64,35 @@ class SelectTest {
         window.clickText("English")
         window.settle()
         assertEquals("English", view.language)
+    }
+
+    @Test
+    fun nullCanBeAnOption() {
+        val view = object : View() {
+            var days by state<Int?>(null)
+            var open by state(false)
+
+            override fun render(): Element = surface {
+                col(); p(16.px); itemsStart()
+                select(
+                    listOf(null, 1, 7), days, open, onOpenChange = { open = it }, placeholder = "Choose",
+                    label = { if (it == null) "Never" else "After $it days" }, style = { id("days") },
+                ) { days = it }
+            }
+        }
+        val window = HeadlessWindow(400, 300, clock = VirtualClock()) { view }
+        host = window
+        assertTrue(window.shows("Never"))
+        assertFalse(window.shows("Choose"))
+        window.window.keyDown(Keys.Tab)
+        window.window.keyDown(Keys.Down)
+        assertEquals(1, view.days, "one below the chosen null")
+        window.click("days")
+        window.settle()
+        window.clickText("Never")
+        window.settle()
+        assertEquals(null, view.days)
+        assertTrue(window.shows("Never"))
     }
 
     @Test

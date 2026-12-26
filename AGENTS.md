@@ -2,9 +2,9 @@
 
 kpui is a Kotlin Multiplatform UI framework modelled on [GPUI](https://www.gpui.rs/), the
 framework behind the Zed editor, with the ergonomics of Jetpack Compose. It targets the desktop
-(JVM via Skiko, and Kotlin/Native with SDL3 and WebGPU on Linux) and Android (via
-`android.graphics`), is also usable from plain Android projects, and is on its way into the
-browser (Kotlin/Wasm, M10). This file is the shared briefing for every coding agent and for
+(JVM via Skiko, and Kotlin/Native with SDL3 and WebGPU on Linux), Android (via
+`android.graphics`, also from plain Android projects) and the browser (Kotlin/Wasm with WebGPU,
+or WebGL 2 where there is none). This file is the shared briefing for every coding agent and for
 new contributors.
 
 ## Commands
@@ -28,6 +28,8 @@ new contributors.
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | The same on Windows, as a zip with its DLLs (needs MSYS2, `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :examples:native:windowsZip` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
+| Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -37,17 +39,31 @@ new contributors.
 | Render the example apps to the pictures of the site's apps section in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
+| Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
+| The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the toolbox, the calendar, the contacts and the notes into the desktop's application menu (Linux; the user's own files in `~/.local/share/kpui/`, which `uninstallToolbox` leaves; the calendar then reminds of events while it is closed) | `./gradlew :examples:desktop:installToolbox` |
+| The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
+| Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
+| Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
+| Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
+| Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
+| Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
+| Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
+| Whether two builds give the same APKs (R2), all of them or one | `python3 examples/android/scripts/reproducible_check.py` (`--app clock`) |
+| Write a released app's recipe for F-Droid's main repository from its tag (R10) | `python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0` |
+| Install one of them to try it, beside its release (`dev.kpui.clock.dev`) | `./gradlew :examples:released-apps:installClockDebug` |
+| Install a released app's new build over its last release on an emulator and check what is left (R6) | `python3 examples/released-apps/scripts/upgrade_check.py clock` (`--old`, `--new` for two APKs) |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
+| Which settings pages and keys a phone gives kpui Settings (SE0; `--write` writes each key once and puts it back) | `python3 examples/android/scripts/settings_measure.py --serial <serial>` |
 | Tests of the keyboard (W10: model, keys, word lists, settings; pictures in `examples/keyboard/build/keyboard/`) | `./gradlew :examples:keyboard:desktopTest` |
 | Build the keyboard's own APK (`dev.kpui.keyboard`, no permissions; the build fails if its manifest asks for one) | `./gradlew :examples:keyboard-android:assembleRelease` (or `assembleDebug`) |
 | Install and turn on the keyboard on a phone or emulator | `adb install -r examples/keyboard-android/build/outputs/apk/release/keyboard-android-release.apk`, then `adb shell ime enable dev.kpui.keyboard/dev.kpui.examples.keyboard.android.KeyboardService` and `adb shell ime set ...` with the same name |
@@ -84,24 +100,44 @@ kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 bu
 benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
   compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
 examples/gallery/  shared demo view (KMP)
-examples/apps/     a chat app, a music player and a home-screen launcher (KMP; FEEDBACK.md)
+examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
+                   the tools (KMP; FEEDBACK.md)
 examples/desktop/  JVM app + the `screenshots` task
-examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
-                   and the launcher
+examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
+examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
+                   for that app and for the released ones
+examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
+                   flavor per app, with its manifest, version and store texts in src/<app>/
+src               a link to examples/released-apps/src: F-Droid reads the apps' store texts only there
 examples/keyboard/ the soft keyboard's model, keys, word lists and settings (KMP; W10)
+examples/keyboard-check/  an Android app that types on the installed keyboard and compares what arrives
+                   (run by examples/keyboard-android/scripts/typing_check.py)
+examples/backend-client/  sync, sign-in and account screens for the apps that talk to kpui-backend (KMP)
+examples/isle-android/  Isle as an Android app of its own (`dev.kpui.examples.isle`)
 examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui.keyboard`), apart
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
+examples/shell/    a Linux desktop shell: bar, control center, notifications and wallpaper as layers of a
+                   Wayland compositor (Kotlin/Native; needs libsystemd to build)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
+examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
+                   launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
+                   sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
-                   native/ (Kotlin/Native program);
+                   native/ (Kotlin/Native program), web/ (a web page, Kotlin/Wasm);
                    on Android it is EditorActivity in examples/android
-docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
-                   UPDATES-ROADMAP.md, DESIGN-ROADMAP.md (visual fixes, rules in DESIGN-STANDARDS.md),
+docs/              ARCHITECTURE.md, ROADMAP.md,
+                   APPS-ROADMAP.md (with APPS-CHECKPOINT.md, FILES-CONCEPT.md),
+                   LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
+                   UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
+                   finished fixes in DESIGN-ROADMAP.md),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
-                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka),
+                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
+                   apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
+site/              the project site (static HTML; guide/ is for the apps' users, in plain words);
+                   .github/workflows/pages.yml publishes it with docs/images, examples/web as
+                   /gallery/, examples/isle-web as /try/ and examples/editor/web as /editor/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
@@ -174,7 +210,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   (`renderPng()`) or uses a theme with `Motion.None`.
 - **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
   (kpui-components). An API change that breaks one fails there; fix the sample and the page
-  together.
+  together. `SitePagesTest` beside it fails when a page shows another sample (a block that cannot
+  run there is `<pre class="code" data-untested>`), when a component or a style selector is on no
+  page in `site/components`, and when a link of the site or of a document leads nowhere.
 - **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
 - **No new dependencies** without a reason stated in the PR.
 - **Public API.** The published modules keep their API in `api/`; a change to it needs
@@ -194,8 +232,9 @@ Tests alone are not enough for UI work. After any change that can affect pixels:
 Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
 `WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`). Find what to click by
 what is shown, `clickText("Send")`, `click("id")`, `find { }`, not by coordinates; give a model
-that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and move it with
-`advance`.
+that waits a `VirtualClock` (`kpuiTest { }` around the test, or
+`HeadlessWindow(..., clock = VirtualClock())`), move it with `advance`, and let motion and work on
+other threads end with `settle()`.
 
 ## Git workflow
 
@@ -269,14 +308,13 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
 
 ## Known gaps (good first tasks)
 
-Each gap below has an issue; the smaller ones carry the labels `good first issue` and
+Most gaps below have an issue; the smaller ones carry the labels `good first issue` and
 `help wanted`.
 
-IME composition on
-Android (M7, part 2); touch gestures beyond tap and scroll;
-the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari, which nobody has checked
-(M10 left it out); screen readers on the desktop (M8). The larger items have
-milestones with designs and acceptance criteria in
+The GPU renderer's windows on macOS (M5b); native windows on macOS and what Windows still lacks
+(M6, part 6); iOS; Safari, which nobody has checked (M10 left it out); screen readers on Windows
+and macOS, and a real one in the browser (M8); settings that native desktop programs keep (K7).
+The larger items have milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android
 phones (track E in `docs/ROADMAP.md`).

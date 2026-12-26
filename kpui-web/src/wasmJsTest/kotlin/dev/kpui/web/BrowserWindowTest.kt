@@ -155,6 +155,74 @@ class BrowserWindowTest {
     }
 
     /**
+     * With [BrowserWindow.backButton] the browser's back button closes what is open in the
+     * window instead of leaving the page: the window keeps an entry in the page's history
+     * while it has somewhere to go back to, and takes it out when the app closes that itself.
+     */
+    @Test
+    fun theBrowsersBackButtonIsTheWindowsBack() = runTest(timeout = 5.minutes) {
+        makeCanvas("kpui-back", 300, 200)
+        val view = Pages()
+        val host = BrowserWindow.open("kpui-back", machineFonts()) { view }
+        try {
+            nextFrame()
+            val before = historyLength()
+            view.open = true
+            nextFrame()
+            assertEquals(before, historyLength(), "nothing in the history unless the page asks for it")
+
+            host.backButton = true
+            assertEquals(before + 1, historyLength(), "an entry for the open page")
+            assertTrue(historyIsOurs())
+
+            // The user goes back: the page closes, and the browser stays where it is.
+            historyBack()
+            sleep(100).await<JsAny?>()
+            nextFrame()
+            assertFalse(view.open, "back closed the page")
+            assertFalse(historyIsOurs())
+
+            // The app closes the page itself: the entry goes, and the step is not taken for the user's.
+            view.open = true
+            nextFrame()
+            assertTrue(historyIsOurs())
+            view.open = false
+            nextFrame()
+            sleep(100).await<JsAny?>()
+            assertFalse(historyIsOurs(), "the entry left with the page")
+            view.open = true
+            nextFrame()
+            assertTrue(view.open && historyIsOurs(), "the window's own step back closed nothing")
+
+            // Back twice while there is still somewhere to go: the entry is put in again.
+            historyBack()
+            sleep(100).await<JsAny?>()
+            nextFrame()
+            assertFalse(view.open)
+        } finally {
+            host.close()
+            sleep(100).await<JsAny?>()
+        }
+    }
+
+    /** Settings a page keeps with [BrowserStorage] are there again for the next page. */
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun settingsStayInTheBrowsersStorage() {
+        clearStored("kpui-test/")
+        val first = LocalStorageSettingsHost("kpui-test")
+        assertEquals(emptyMap(), first.read("notes"))
+        first.write("notes", "sort", "newest")
+        first.write("notes", "columns", "3")
+        first.write("other", "sort", "oldest")
+        first.write("notes", "columns", null)
+        assertEquals(mapOf("sort" to "newest"), LocalStorageSettingsHost("kpui-test").read("notes"))
+        assertEquals(mapOf("sort" to "oldest"), LocalStorageSettingsHost("kpui-test").read("other"))
+        assertEquals(emptyMap(), LocalStorageSettingsHost("kpui").read("notes"), "another program's settings are its own")
+        clearStored("kpui-test/")
+    }
+
+    /**
      * Touches go to the window's gestures, as on Android: a finger that stays is a long press,
      * two quick taps a double tap, two fingers a pinch, and a fast drag over a list flings it on.
      */
@@ -419,6 +487,20 @@ class BrowserWindowTest {
         assertEquals(null, keyName("ShiftLeft", "Shift"))
         assertEquals(null, keyName("AudioVolumeUp", "AudioVolumeUp"))
     }
+
+    @Test
+    fun aKeyTypesWhatItsEventSays() {
+        assertEquals("!", typedBy("!", Modifiers(shift = true)))
+        assertEquals("A", typedBy("A", Modifiers(shift = true)))
+        assertEquals(" ", typedBy(" ", Modifiers.None))
+        assertEquals("\uD83D\uDE00", typedBy("\uD83D\uDE00", Modifiers.None))
+        assertEquals(null, typedBy("Enter", Modifiers.None))
+        assertEquals(null, typedBy("Dead", Modifiers.None))
+        assertEquals(null, typedBy("c", Modifiers(control = true)))
+        assertEquals(null, typedBy("c", Modifiers(meta = true)))
+        // AltGr+Q on a German Windows.
+        assertEquals("@", typedBy("@", Modifiers(control = true, alt = true)))
+    }
 }
 
 private fun makeCanvas(id: String, width: Int, height: Int) {
@@ -591,6 +673,26 @@ private fun wheel(canvas: JsAny, x: Float, y: Float, deltaY: Double): Boolean = 
         }));
     })()""",
 )
+
+/** What [BrowserWindowTest.theBrowsersBackButtonIsTheWindowsBack] goes back in: a page that is open or not. */
+private class Pages : View() {
+    var open by state(false)
+
+    override fun render(): Element = div {
+        sizeFull()
+        if (open) onBack { open = false }
+    }
+}
+
+private fun historyLength(): Int = js("history.length")
+
+private fun historyIsOurs(): Boolean = js("!!(history.state && history.state.kpui)")
+
+private fun historyBack() { js("history.back()") }
+
+private fun clearStored(prefix: String) {
+    js("{ for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key); }")
+}
 
 /** What [BrowserWindowTest.touchesMakeTheWindowsGestures] touches: an area to press, one to pinch, a list. */
 private class Gestures(private val log: MutableList<String>, private val handle: ScrollHandle) : View() {

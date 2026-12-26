@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The clock (APPS-ROADMAP.md, W1). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Alarms at their minute in Doze, set again after a reboot, ringing as a foreground
+         service on the alarm stream and over the lock screen. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:label="@string/clock_name"
+        android:icon="@mipmap/ic_clock">
+
+        <activity
+            android:name="dev.kpui.examples.android.ClockActivity"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/clock_name"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- What other apps ask of a clock (an alarm, a timer, the list of either) comes in
+             here and not at the clock itself: only an app that declares Android's permission
+             to set alarms gets through, as with Android's own clock. An app's permissions show
+             in its store entry and in the system's settings; without this door any app could
+             set an alarm, or replace the running timer, without saying so anywhere. -->
+        <activity-alias
+            android:name="dev.kpui.examples.android.ClockRequests"
+            android:targetActivity="dev.kpui.examples.android.ClockActivity"
+            android:permission="com.android.alarm.permission.SET_ALARM"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/clock_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SET_ALARM" />
+                <action android:name="android.intent.action.SET_TIMER" />
+                <action android:name="android.intent.action.SHOW_ALARMS" />
+                <action android:name="android.intent.action.SHOW_TIMERS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name="dev.kpui.examples.android.RingingActivity"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/clock_name"
+            android:taskAffinity="dev.kpui.clock.ringing"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="false" />
+
+        <!-- Arms the alarms again after a reboot, an update and a change of the time. -->
+        <receiver
+            android:name="dev.kpui.examples.android.ClockReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="dev.kpui.examples.android.ClockRinger"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name="dev.kpui.examples.android.LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -3,6 +3,7 @@ package dev.kpui.web
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.ImageTextures
 import kotlin.math.max
 
 /**
@@ -21,7 +22,7 @@ import kotlin.math.max
 class WebGlRenderer(
     private val context: WebGlContext,
     private val atlas: GlyphAtlas,
-    private val images: ImageStore? = null,
+    images: ImageStore? = null,
 ) {
     private val gl = context.gl
 
@@ -33,7 +34,16 @@ class WebGlRenderer(
     private val triangleProgram = jsGlProgram(gl, GlslShaders.TRIANGLE_VERTEX, GlslShaders.TRIANGLE_FRAGMENT)
     private val depthTriangleProgram =
         jsGlProgram(gl, GlslShaders.DEPTH_TRIANGLE_VERTEX, GlslShaders.DEPTH_TRIANGLE_FRAGMENT)
+    private val pictureTriangleProgram =
+        jsGlProgram(gl, GlslShaders.PICTURE_TRIANGLE_VERTEX, GlslShaders.PICTURE_TRIANGLE_FRAGMENT)
+    private val depthPictureTriangleProgram =
+        jsGlProgram(gl, GlslShaders.DEPTH_PICTURE_TRIANGLE_VERTEX, GlslShaders.PICTURE_TRIANGLE_FRAGMENT)
+    private val finishTriangleProgram =
+        jsGlProgram(gl, GlslShaders.FINISH_TRIANGLE_VERTEX, GlslShaders.FINISH_TRIANGLE_FRAGMENT)
+    private val depthFinishTriangleProgram =
+        jsGlProgram(gl, GlslShaders.DEPTH_FINISH_TRIANGLE_VERTEX, GlslShaders.FINISH_TRIANGLE_FRAGMENT)
     private val layerProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.LAYER_FRAGMENT)
+    private val blendProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.BLEND_FRAGMENT)
 
     /**
      * A texture of instances, [GlslShaders.INSTANCE_ROW] texels wide and as many rows as were
@@ -63,14 +73,17 @@ class WebGlRenderer(
     private val glyphs = Instances()
     private val pictures = Instances()
     private val triangles = Instances()
+    private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
-    private var opacities = FloatArray(4 * 16)
+    private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth, each of those with the framebuffer that draws into it.
     private val pageTextures = ArrayList<JsAny>()
-    private val imageTextures = ArrayList<JsAny?>()
+    private val imageTextures = ImageTextures(images, ::imageTexture) { jsGlDeleteTexture(gl, it) }
     private val layers = ArrayList<Layer>()
+    private var spareLayer: Layer? = null
 
     private class Layer(val texture: JsAny, val framebuffer: JsAny, val width: Int, val height: Int)
 
@@ -96,25 +109,27 @@ class WebGlRenderer(
         if (context.isLost) return
         jsGlBegin(gl)
         uploadAtlas()
+        imageTextures.releaseForgotten()
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
+        pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layerCount = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTextures.prepare(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
-                if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
-                opacities[4 * layerCount] = frame.opacity(c)
+                if (GpuFrame.LAYER_FLOATS * (layerCount + 2) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layerCount)
                 layerCount++
             }
         }
-        // After the layers' opacities, one of 1 for laying triangles with depths onto the target.
-        if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+        // After the layers, one drawn as it is for laying triangles with depths onto the target.
         val opaque = layerCount
-        opacities[4 * opaque] = 1f
-        layerOpacities.upload(opacities, 4 * (layerCount + 1))
+        GpuFrame.plainLayerInstance(1f, opacities, GpuFrame.LAYER_FLOATS * opaque)
+        layerOpacities.upload(opacities, GpuFrame.LAYER_FLOATS * (layerCount + 1))
 
         val width = frame.width.toFloat()
         val height = frame.height.toFloat()
@@ -136,17 +151,33 @@ class WebGlRenderer(
                     draw(if (page.color) colorGlyphProgram else glyphProgram, glyphs, pageTextures[page.id], c)
                 }
                 GpuFrame.DRAW_IMAGES -> {
-                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    val texture = imageTextures[frame.texture(c)] ?: continue
                     draw(imageProgram, pictures, texture, c)
                 }
                 GpuFrame.DRAW_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
-                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
-                    val into = depthTarget(frame.width, frame.height)
-                    jsGlBeginDepth(gl, into, frame.width, frame.height)
-                    draw(depthTriangleProgram, triangles, null, c, vertices = 3)
-                    jsGlEndDepth(gl)
-                    target(targets[targets.size - 1], frame, null)
-                    jsGlDraw(gl, layerProgram, layerOpacities.texture!!, depthTexture, width, height, opaque, 1, 6)
+                GpuFrame.DRAW_PICTURE_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    draw(pictureTriangleProgram, pictureTriangles, texture, c, vertices = 3)
+                }
+                GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    draw(finishTriangleProgram, finishTriangles, texture, c, vertices = 3)
+                }
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
+                    if (!frame.sharesDepth(c)) jsGlBeginDepth(gl, depthTarget(frame.width, frame.height), frame.width, frame.height)
+                    val texture = if (frame.drawsImage(c)) imageTextures[frame.texture(c)] else null
+                    if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                        draw(depthFinishTriangleProgram, finishTriangles, texture, c, vertices = 3)
+                    } else if (texture != null) {
+                        draw(depthPictureTriangleProgram, pictureTriangles, texture, c, vertices = 3)
+                    } else if (!frame.drawsImage(c)) {
+                        draw(depthTriangleProgram, triangles, null, c, vertices = 3)
+                    }
+                    if (!frame.sharesDepth(c + 1)) {
+                        jsGlEndDepth(gl)
+                        target(targets[targets.size - 1], frame, null)
+                        jsGlDraw(gl, layerProgram, layerOpacities.texture!!, depthTexture, width, height, opaque, 1, 6)
+                    }
                 }
                 GpuFrame.BEGIN_LAYER -> {
                     val made = layer(targets.size - 1, frame.width, frame.height)
@@ -158,9 +189,21 @@ class WebGlRenderer(
                     if (targets.size < 2) continue
                     targets.removeAt(targets.size - 1)
                     val drawn = layers[targets.size - 1]
-                    target(targets[targets.size - 1], frame, null)
                     val index = layerIndices.removeAt(layerIndices.size - 1)
-                    jsGlDraw(gl, layerProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6)
+                    if (opacities[GpuFrame.LAYER_FLOATS * index + GpuFrame.LAYER_BLEND] > 0f) {
+                        // Mixed with the outer layer into another texture, which takes its place.
+                        val below = targets.size - 2
+                        val outer = layers[below]
+                        val mixed = spareLayer(frame.width, frame.height)
+                        target(mixed.framebuffer, frame, TRANSPARENT)
+                        jsGlDraw(gl, blendProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6, outer.texture)
+                        layers[below] = mixed
+                        targets[below + 1] = mixed.framebuffer
+                        spareLayer = outer
+                    } else {
+                        target(targets[targets.size - 1], frame, null)
+                        jsGlDraw(gl, layerProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6)
+                    }
                 }
             }
         }
@@ -208,16 +251,12 @@ class WebGlRenderer(
         atlas.markUploaded()
     }
 
-    /** The texture of image [id], made and filled the first time a frame draws the image. */
-    private fun imageTexture(id: Int): JsAny? {
-        val store = images ?: return null
-        while (imageTextures.size <= id) imageTextures.add(null)
-        imageTextures[id]?.let { return it }
+    /** A texture with the pixels of image [id] of [store]. */
+    private fun imageTexture(store: ImageStore, id: Int): JsAny {
         val width = store.width(id)
         val height = store.height(id)
         val made = jsGlTexture(gl, width, height, GL_RGBA8)
         glWriteBytes(gl, made, store.pixels(id), 0, width * height * 4, width, 0, 0, width, height, red = false)
-        imageTextures[id] = made
         return made
     }
 
@@ -244,29 +283,42 @@ class WebGlRenderer(
     private fun layer(depth: Int, width: Int, height: Int): Layer {
         val existing = layers.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
-        existing?.let {
-            jsGlDeleteFramebuffer(gl, it.framebuffer)
-            jsGlDeleteTexture(gl, it.texture)
-        }
-        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
-        val made = Layer(texture, jsGlFramebuffer(gl, texture), width, height)
+        release(existing)
+        val made = layer(width, height)
         if (depth < layers.size) layers[depth] = made else layers.add(made)
         return made
+    }
+
+    private fun layer(width: Int, height: Int): Layer {
+        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
+        return Layer(texture, jsGlFramebuffer(gl, texture), width, height)
+    }
+
+    /** What a layer that mixes with the one around it is drawn into. */
+    private fun spareLayer(width: Int, height: Int): Layer {
+        spareLayer?.let { if (it.width == width && it.height == height) return it }
+        release(spareLayer)
+        return layer(width, height).also { spareLayer = it }
+    }
+
+    private fun release(layer: Layer?) {
+        if (layer == null) return
+        jsGlDeleteFramebuffer(gl, layer.framebuffer)
+        jsGlDeleteTexture(gl, layer.texture)
     }
 
     /** Releases the GPU's memory for the textures and programs; the renderer cannot draw after. */
     fun close() {
         for (texture in pageTextures) jsGlDeleteTexture(gl, texture)
-        for (layer in layers) {
-            jsGlDeleteFramebuffer(gl, layer.framebuffer)
-            jsGlDeleteTexture(gl, layer.texture)
-        }
-        for (texture in imageTextures) jsGlDeleteTexture(gl, texture)
+        for (layer in layers) release(layer)
+        release(spareLayer)
+        imageTextures.close()
         releaseDepth()
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) instances.release()
         val programs = listOf(
             quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram,
-            depthTriangleProgram, layerProgram,
+            depthTriangleProgram, pictureTriangleProgram, depthPictureTriangleProgram,
+            finishTriangleProgram, depthFinishTriangleProgram, layerProgram, blendProgram,
         )
         for (program in programs) {
             jsGlDeleteProgram(gl, program)

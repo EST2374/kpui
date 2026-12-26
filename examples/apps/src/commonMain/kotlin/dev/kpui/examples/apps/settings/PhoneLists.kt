@@ -79,6 +79,7 @@ enum class PermissionGroup(val title: String, val detail: String, val permission
     Microphone("Microphone", "Camera's videos", listOf("android.permission.RECORD_AUDIO")),
     Location("Location", "Weather, Maps, the Wi-Fi networks here", listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")),
     Nearby("Nearby devices", "Bluetooth here", listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN")),
+    Activity("Physical activity", "Health", listOf("android.permission.ACTIVITY_RECOGNITION")),
     Notifications("Notifications", "Every kpui app", listOf(POST_NOTIFICATIONS)),
 }
 
@@ -95,7 +96,10 @@ fun groupState(states: Collection<PermissionState>): PermissionState = when {
 
 /**
  * What an app takes and how long it was used, read with usage access (SE3): its code, its
- * data and its cache in bytes, and the time it was in front today and in the last seven days.
+ * data and its cache in bytes, the time it was in front today and in the last seven days, and
+ * what it sent and received over mobile data and Wi-Fi in the last [DATA_DAYS] days.
+ * [sharedCacheBytes] is the part of the cache in shared storage, the only one Android lets
+ * another app have emptied.
  */
 data class AppUsage(
     val appBytes: Long,
@@ -103,6 +107,9 @@ data class AppUsage(
     val cacheBytes: Long,
     val todayMillis: Long,
     val weekMillis: Long,
+    val mobileBytes: Long = 0,
+    val wifiBytes: Long = 0,
+    val sharedCacheBytes: Long = 0,
 ) {
     /** Everything the app takes on the storage. */
     val totalBytes: Long get() = appBytes + dataBytes + cacheBytes
@@ -123,5 +130,186 @@ fun formatUse(millis: Long): String {
         minutes == 0L -> "Under a minute"
         minutes < 60 -> "$minutes min"
         else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
+    }
+}
+
+/** The three sounds the phone plays by itself, each chosen on a page of its own. */
+enum class ToneKind(val title: String) {
+    Ringtone("Ringtone"),
+    Notification("Notification sound"),
+    Alarm("Alarm sound"),
+}
+
+/**
+ * A sound the phone offers for a [ToneKind]: [id] is what the platform knows it by (a content
+ * URI on Android), [SILENT] for none.
+ */
+data class Tone(val id: String, val title: String) {
+    companion object {
+        /** The id of "no sound at all". */
+        const val SILENT = ""
+    }
+}
+
+/**
+ * What the phone's own storage holds, in bytes, by kind (read with usage access): the apps
+ * with their data, pictures, videos, audio, and the rest of what the user's files take.
+ * [system] is what is in use beyond all of them: Android itself and what it keeps.
+ */
+data class StorageParts(
+    val apps: Long,
+    val images: Long,
+    val videos: Long,
+    val audio: Long,
+    val otherFiles: Long,
+    val system: Long,
+) {
+    /** The parts with their names, in the order the page shows them. */
+    val named: List<Pair<String, Long>> get() = listOf(
+        "Apps" to apps,
+        "Pictures" to images,
+        "Videos" to videos,
+        "Audio" to audio,
+        "Other files" to otherFiles,
+        "System" to system,
+    )
+}
+
+/** The font sizes offered, as factors of the normal one: what the system's own slider offers. */
+val fontScales: List<Float> = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f)
+
+/** The names of [fontScales]. */
+val fontScaleTitles: List<String> = listOf("Small", "Default", "Large", "Larger", "Largest")
+
+/** How many days back the data used per app is counted, as the system's own page counts a month. */
+const val DATA_DAYS = 30
+
+/**
+ * The Wi-Fi network the phone is on, as far as Android tells an app: [name] needs location as a
+ * scan does, [level] is 0 to 4 like [WifiNetwork.level], the rest `null` where it is not known.
+ */
+data class WifiDetails(
+    val name: String?,
+    val level: Int,
+    val linkMbps: Int?,
+    val frequencyMhz: Int?,
+    val security: String?,
+    val ip: String?,
+    val gateway: String?,
+    val dns: List<String> = emptyList(),
+) {
+    /** The details as the page lists them, name and value, leaving out what is not known. */
+    val facts: List<Pair<String, String>> get() = buildList {
+        name?.let { add("Name" to it) }
+        add("Signal" to signalWords[level.coerceIn(0, 4)])
+        linkMbps?.takeIf { it > 0 }?.let { add("Speed" to "$it Mbps") }
+        frequencyMhz?.let(::band)?.let { add("Band" to it) }
+        security?.let { add("Security" to it) }
+        ip?.let { add("IP address" to it) }
+        gateway?.let { add("Router" to it) }
+        if (dns.isNotEmpty()) add("DNS" to dns.joinToString(", "))
+    }
+
+    private companion object {
+        val signalWords = listOf("Weak", "Weak", "Fair", "Good", "Excellent")
+
+        fun band(mhz: Int): String? = when (mhz) {
+            in 2400..2500 -> "2.4 GHz"
+            in 4900..5900 -> "5 GHz"
+            in 5925..7125 -> "6 GHz"
+            else -> null
+        }
+    }
+}
+
+/**
+ * A time of Do not disturb that kpui keeps on its own: from [start] to [end] (minutes after
+ * midnight; an [end] at or before [start] is on the next day) on [days], a bit per day from
+ * Monday (bit 0) to Sunday (bit 6), letting through what [quiet] says. Android keeps it as one
+ * of kpui's automatic rules, so its own Do not disturb page lists it too. A new one has an
+ * empty [id] until it is saved.
+ */
+data class QuietSchedule(
+    val id: String = "",
+    val name: String = "Quiet hours",
+    val days: Int = EVERY_DAY,
+    val start: Int = 22 * 60,
+    val end: Int = 7 * 60,
+    val quiet: Quiet = Quiet.Priority,
+    val enabled: Boolean = true,
+) {
+    init {
+        require(days in 0..EVERY_DAY) { "Days are seven bits: $days" }
+        require(start in 0 until DAY_MINUTES && end in 0 until DAY_MINUTES) { "Times are minutes of a day: $start, $end" }
+        require(quiet != Quiet.Off) { "A schedule is a kind of quiet" }
+    }
+
+    /** Whether it is on during [day], 0 for Monday to 6 for Sunday. */
+    fun on(day: Int): Boolean = days and (1 shl day) != 0
+
+    /** Whether it ends on the day after it starts; one that ends when it starts lasts a whole day. */
+    val overnight: Boolean get() = end <= start
+
+    /**
+     * Whether it is quiet at [minute] of [day] (0 for Monday to 6 for Sunday): it started that
+     * day and is not over, or started the day before and runs past midnight. Off when it is
+     * not [enabled].
+     */
+    fun activeAt(day: Int, minute: Int): Boolean {
+        if (!enabled) return false
+        if (!overnight) return on(day) && minute >= start && minute < end
+        val before = (day + 6) % 7
+        return (on(day) && minute >= start) || (on(before) && minute < end)
+    }
+
+    /**
+     * Minutes from [minute] of [day] until it next starts or ends, `null` when it never does
+     * (switched off, or on no day). The platform wakes then to switch it.
+     */
+    fun minutesToChange(day: Int, minute: Int): Int? {
+        if (!enabled || days == 0) return null
+        var soonest: Int? = null
+        // A week and a day ahead covers every start and every end that follows one.
+        for (ahead in 0..7) {
+            if (!on((day + ahead) % 7)) continue
+            val starts = ahead * DAY_MINUTES + start - minute
+            val ends = ahead * DAY_MINUTES + end + (if (overnight) DAY_MINUTES else 0) - minute
+            for (change in intArrayOf(starts, ends)) {
+                if (change > 0 && (soonest == null || change < soonest)) soonest = change
+            }
+        }
+        return soonest
+    }
+
+    /** The days in words: "Every day", "Weekdays", "Mon, Wed, Fri", "No day". */
+    val daysText: String get() = when (days) {
+        0 -> "No day"
+        EVERY_DAY -> "Every day"
+        WEEKDAYS -> "Weekdays"
+        WEEKEND -> "Weekends"
+        else -> (0..6).filter(::on).joinToString(", ") { WEEKDAY_NAMES[it] }
+    }
+
+    /** When it is on, in a line: "Every day · 22:00 to 07:00 the next day". */
+    val summary: String get() = "$daysText · ${clockTime(start)} to ${clockTime(end)}${if (overnight) " the next day" else ""}"
+
+    companion object {
+        const val WEEKDAYS = 0b0011111
+        const val WEEKEND = 0b1100000
+        const val EVERY_DAY = 0b1111111
+        const val DAY_MINUTES = 24 * 60
+
+        /** Monday to Sunday, short. The clock has the same, but this file is also built for the browser. */
+        val WEEKDAY_NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+        /** Monday to Sunday, one letter each, as the day buttons show them. */
+        val WEEKDAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
+
+        /** [minutes] after midnight as a 24-hour clock shows it: "07:05". */
+        fun clockTime(minutes: Int): String {
+            val hour = minutes / 60
+            val minute = minutes % 60
+            return "${if (hour < 10) "0" else ""}$hour:${if (minute < 10) "0" else ""}$minute"
+        }
     }
 }

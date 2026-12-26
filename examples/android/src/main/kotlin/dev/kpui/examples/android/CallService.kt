@@ -24,9 +24,11 @@ import dev.kpui.NotificationImportance
 import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
 import dev.kpui.Notification as KpuiNotification
 import dev.kpui.NotificationChannel as KpuiChannel
@@ -89,8 +91,7 @@ object PhoneCalls {
     private fun format(number: String): String {
         if (number.isEmpty()) return number
         val telephony = appContext.getSystemService(TelephonyManager::class.java)
-        val country = listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        val country = PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
         return PhoneNumberUtils.formatNumber(number, country) ?: number
     }
 
@@ -223,7 +224,7 @@ object CallNotifier {
     /** The number Android knows the notification by, for `startForeground`. */
     val ID: Int get() = AndroidNotifications.androidId(KEY)
     private var keeping = false
-    private var host: AndroidNotifications? = null
+    private var host: AppNotifications? = null
 
     /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
     internal var foreground = false
@@ -296,8 +297,8 @@ object CallNotifier {
     /** The Android notification for [CallKeeper]'s `startForeground`. */
     fun build(context: Context): android.app.Notification = hostFor(context).build(notification())
 
-    private fun hostFor(context: Context): AndroidNotifications = host ?: AndroidNotifications(
-        context, smallIcon = R.mipmap.ic_phone, open = { CallActivity.intent(context.applicationContext) },
+    private fun hostFor(context: Context): AppNotifications = host ?: AppNotifications(
+        context, PhoneActivity::class.java, smallIcon = R.drawable.ic_phone_notification, open = { CallActivity.intent(context.applicationContext) },
     ).also { host = it }
 
     /** What the notification shows for the call on the screen. */

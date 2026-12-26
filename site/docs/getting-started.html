@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -78,7 +79,7 @@ platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-co
 <h2 id="adding">Adding kpui to a build</h2>
 <p>kpui is on Maven Central. A Kotlin Multiplatform or Kotlin/JVM module depends on the
 components, which bring the core along:</p>
-<pre class="code"><code class="language-kotlin">// build.gradle.kts
+<pre class="code" data-untested><code class="language-kotlin">// build.gradle.kts
 repositories {
     mavenCentral()
 }
@@ -117,18 +118,18 @@ a themed root: it paints the theme's window colour and sets its text colour. A p
 <code>div</code> works too.</p>
 
 <h2 id="desktop">On the desktop</h2>
-<pre class="code"><code class="language-kotlin">import dev.kpui.desktop.application
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.desktop.application
 
 fun main() = application {
     window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
 }</code></pre>
 <p>The window draws with Skia. With <code>kpui-wgpu</code> on the class path and
-<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, for now on Linux. The process ends
+<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, on Linux and Windows. The process ends
 when the last window closes.</p>
 
 <h2 id="android">On Android</h2>
 <p>In any <code>Activity</code>, also in a project without Kotlin Multiplatform:</p>
-<pre class="code"><code class="language-kotlin">import dev.kpui.android.setKpuiContent
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.android.setKpuiContent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -140,10 +141,11 @@ class MainActivity : ComponentActivity() {
 the back gesture reaches <code>onBack { }</code> handlers.</p>
 
 <h2 id="examples">Running the examples</h2>
-<p>The repository's gallery shows most of what kpui has, and two example apps, a chat and a
-music player, show it in apps:</p>
-<pre class="code"><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
+<p>The repository's gallery shows most of what kpui has, and more than twenty example apps, from a
+calculator to a phone's home screen, show it in use:</p>
+<pre class="code" data-untested><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
 ./gradlew :examples:desktop:runChat                   # the chat app
+./gradlew :examples:desktop:runToolbox                # every example app, opened from one page
 ./gradlew :examples:native:runReleaseExecutableLinuxX64   # the gallery without a JVM (Linux)
 ./gradlew :examples:android:assembleDebug             # the gallery as an APK</code></pre>
 <p class="next">Next: <a href="state.html">Views and state</a></p>

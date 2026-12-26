@@ -2,6 +2,7 @@ package dev.kpui.gpu
 
 import dev.kpui.FontId
 import dev.kpui.Path
+import dev.kpui.PathPaint
 import kotlin.math.max
 import kotlin.math.min
 
@@ -251,7 +252,10 @@ class GlyphAtlas(
 
     private var frame = 0L
     private val bitmap = GlyphBitmap()
+    private val blur = MaskBlur()
+    private val painter = MaskPainter(blur)
     private val keys = LongIntMap()
+    private val shadowKeys = LongIntMap()
 
     // The tiles, by index: where in which page, and where the glyph's origin is relative to it.
     private var tileXs = IntArray(256)
@@ -268,6 +272,7 @@ class GlyphAtlas(
     /** Call at the start of each frame; tiles asked for in it count as used. */
     fun beginFrame() {
         frame++
+        painter.beginFrame()
         if (emptyMasks.isNotEmpty() && frame % EMPTY_SWEEP_FRAMES == 0L) dropEmptyMasks()
     }
 
@@ -283,7 +288,12 @@ class GlyphAtlas(
      * cut into tiles; each is placed by its own [tileLeft] and [tileTop]. Returns `null` if the
      * path covers nothing or no [PathRasterizer] was given.
      *
+     * A path that is [blurred][Path.blurred] is so in its mask, which is larger by the blur's
+     * reach. With a [paint] its clips are cut from the mask, and where it has a gradient the tiles hold
+     * the gradient's colours rather than a mask ([Page.color]).
+     *
      * A path is known by its identity and its [Path.revision]: a path that changes is drawn anew.
+     * A paint is known by its identity.
      */
     fun mask(
         path: Path,
@@ -293,9 +303,10 @@ class GlyphAtlas(
         subpixelY: Int,
         stroke: Boolean,
         strokeWidth: Float,
+        paint: PathPaint? = null,
     ): IntArray? {
         val rasterizer = paths ?: return null
-        val key = maskKey.set(path, scaleX, scaleY, subpixelX, subpixelY, stroke, strokeWidth)
+        val key = maskKey.set(path, scaleX, scaleY, subpixelX, subpixelY, stroke, strokeWidth, paint)
         val known = masks[key]
         if (known != null) {
             for (tile in known) pageList[tilePages[tile]].lastUsed = frame
@@ -306,10 +317,14 @@ class GlyphAtlas(
             empty.lastUsed = frame
             return null
         }
-        val drawn = rasterizer.rasterize(
+        var drawn = rasterizer.rasterize(
             path, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat(),
             stroke, strokeWidth, bitmap,
         )
+        if (drawn) blur.soften(bitmap, path, scaleX, scaleY)
+        if (drawn && paint != null) {
+            drawn = painter.paint(rasterizer, bitmap, paint, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat())
+        }
         val stored = key.copy()
         if (!drawn || bitmap.width <= 0 || bitmap.height <= 0) {
             emptyMasks[stored] = EmptyMask(frame)
@@ -325,7 +340,7 @@ class GlyphAtlas(
             var x = 0
             while (x < bitmap.width) {
                 val w = min(piece, bitmap.width - x)
-                val (page, position) = place(w, h, color = false, masks = true)!!
+                val (page, position) = place(w, h, bitmap.color, masks = true)!!
                 val px = position ushr 16
                 val py = position and 0xFFFF
                 copy(bitmap, x, y, w, h, page, px, py)
@@ -356,9 +371,13 @@ class GlyphAtlas(
         var subpixels: Int = 0,
         var stroke: Boolean = false,
         var strokeWidth: Float = 0f,
+        var paint: PathPaint? = null,
     ) {
-        fun set(path: Path, scaleX: Float, scaleY: Float, subpixelX: Int, subpixelY: Int, stroke: Boolean, width: Float) =
+        fun set(
+            path: Path, scaleX: Float, scaleY: Float, subpixelX: Int, subpixelY: Int, stroke: Boolean, width: Float, paint: PathPaint?,
+        ) =
             apply {
+                this.paint = paint
                 this.path = path
                 revision = path.revision
                 this.scaleX = scaleX
@@ -372,7 +391,8 @@ class GlyphAtlas(
         // finding that out costs more than drawing the second.
         override fun equals(other: Any?): Boolean = other is MaskKey && other.path === path &&
             other.revision == revision && other.scaleX == scaleX && other.scaleY == scaleY &&
-            other.subpixels == subpixels && other.stroke == stroke && other.strokeWidth == strokeWidth
+            other.subpixels == subpixels && other.stroke == stroke && other.strokeWidth == strokeWidth &&
+            other.paint === paint
 
         override fun hashCode(): Int {
             var h = path.hashCode()
@@ -381,7 +401,8 @@ class GlyphAtlas(
             h = 31 * h + scaleY.toRawBits()
             h = 31 * h + subpixels
             h = 31 * h + (if (stroke) 1 else 0)
-            return 31 * h + strokeWidth.toRawBits()
+            h = 31 * h + strokeWidth.toRawBits()
+            return 31 * h + (paint?.hashCode() ?: 0)
         }
     }
 
@@ -449,6 +470,62 @@ class GlyphAtlas(
         return index
     }
 
+    /**
+     * Whether [shadowTile] makes the blurred shadow of glyphs of [size] device pixels for a
+     * blur of [blur] device pixels. A tile holds the glyph and the blur's reach around it, so
+     * it grows with both; past [MAX_SHADOW_SIDE] pixels a side a renderer is better off with
+     * copies of the sharp glyph, which are not told apart under text that large.
+     */
+    fun blursShadow(size: Float, blur: Float): Boolean = size * 1.5f + 3f * blur + 4f <= MAX_SHADOW_SIDE
+
+    /**
+     * The tile of the shadow of [glyph] of [font] at [size] device pixels: the glyph's shape,
+     * blurred as a shadow with a blur of [blur] device pixels is (a Gaussian of half the blur,
+     * as Skia and CSS have it), drawing it first if need be. One tile serves every colour and,
+     * since a blur leaves nothing of a quarter pixel, every position between two pixels; the
+     * blur is taken to half a pixel. A colour glyph casts the shadow of its shape. Returns the
+     * tile's index, or -1 if the glyph has no pixels or its shadow does not fit a page.
+     */
+    fun shadowTile(font: FontId, glyph: Int, size: Float, blur: Float): Int {
+        val halves = (blur * 2f + 0.5f).toInt().coerceIn(1, 0x3FF)
+        val eighths = (size * 8f + 0.5f).toInt().coerceIn(0, 0xFFFF)
+        val key = (font.value.toLong() shl 42) or ((glyph.toLong() and 0xFFFF) shl 26) or (eighths.toLong() shl 10) or halves.toLong()
+        val known = shadowKeys.get(key)
+        if (known != LongIntMap.ABSENT) {
+            if (known >= 0) pageList[tilePages[known]].lastUsed = frame
+            return known
+        }
+        if (!rasterizer.rasterize(font, glyph, size, 0f, 0, bitmap) || bitmap.width <= 0 || bitmap.height <= 0) {
+            shadowKeys.put(key, NO_PIXELS)
+            return -1
+        }
+        val reach = this.blur.blurred(bitmap, halves / 4f)
+        val width = bitmap.width + 2 * reach
+        val height = bitmap.height + 2 * reach
+        val (page, position) = place(width, height, color = false, masks = false) ?: run {
+            shadowKeys.put(key, NO_PIXELS)
+            return -1
+        }
+        val x = position ushr 16
+        val y = position and 0xFFFF
+        for (row in 0 until height) {
+            val to = (y + row) * pageSize + x
+            for (column in 0 until width) page.pixels[to + column] = this.blur.at(row * width + column)
+        }
+        page.touch(x, y, x + width, y + height)
+        val index = newTile()
+        tileXs[index] = x
+        tileYs[index] = y
+        tileWidths[index] = width
+        tileHeights[index] = height
+        tileLefts[index] = bitmap.left - reach
+        tileTops[index] = bitmap.top - reach
+        tilePages[index] = page.id
+        page.lastUsed = frame
+        shadowKeys.put(key, index)
+        return index
+    }
+
     fun tileX(tile: Int): Int = tileXs[tile]
     fun tileY(tile: Int): Int = tileYs[tile]
     fun tileWidth(tile: Int): Int = tileWidths[tile]
@@ -497,6 +574,7 @@ class GlyphAtlas(
         page.pixels.fill(0)
         page.touch(0, 0, pageSize, pageSize)
         keys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
+        shadowKeys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
         // The keys, not the entries: on Kotlin/Native an entry is gone once the map loses one.
         val stale = masks.entries.mapNotNull { (key, tiles) -> key.takeIf { tiles.any { tilePages[it] == page.id } } }
         for (key in stale) {
@@ -545,6 +623,9 @@ class GlyphAtlas(
 
     private companion object {
         const val NO_PIXELS = -1
+
+        /** The largest side of a shadow's tile, in pixels: a seventh of a page's area at most. */
+        const val MAX_SHADOW_SIDE = 384f
 
         /** Frames after which a page of path masks that was not drawn from can be emptied. */
         const val MASK_FRAMES = 3

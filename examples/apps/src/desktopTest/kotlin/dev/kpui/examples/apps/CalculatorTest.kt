@@ -413,7 +413,7 @@ class CalculatorTest {
         window.click("history")
         window.click("clear-history")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.renderFrame()
         assertTrue(window.shows("No history yet."))
     }
@@ -431,6 +431,40 @@ class CalculatorTest {
         assertEquals("3", model.expression)
         // Nothing on the screen takes text: Android keeps its keyboard down.
         assertFalse(window.window.acceptsTextInput)
+    }
+
+    /** The signs with keys of their own are typed, as a number block's are. */
+    @Test
+    fun aKeyboardThatNamesTheSignsTypesThem() {
+        val (window, model) = open()
+        for (key in listOf("1", ",", "5", "*", "4", "-", "1", "/", "2")) window.window.keyDown(key)
+        assertEquals("1.5×4−1÷2", model.expression)
+        window.window.keyDown(Keys.Enter)
+        assertEquals("5.5", model.expression)
+        window.window.keyDown("+")
+        window.window.keyDown("2")
+        window.window.keyDown("=")
+        assertEquals("7.5", model.expression)
+    }
+
+    /** What Shift makes of a digit's key counts, and not the digit. */
+    @Test
+    fun aKeyTypesTheSignItHasWithShift() {
+        val (window, model) = open()
+        val shift = Modifiers(shift = true)
+        fun type(key: String, text: String, modifiers: Modifiers = Modifiers.None) = window.window.keyDown(key, modifiers, text = text)
+        // A German keyboard: brackets on 8 and 9, the slash on 7, = on 0, the star over the plus.
+        type("8", "(", shift); type("1", "1"); type("+", "+"); type("2", "2"); type("9", ")", shift)
+        type("+", "*", shift); type("8", "8"); type("7", "/", shift); type("4", "4")
+        assertEquals("(1+2)×8÷4", model.expression)
+        // One the calculator has no key for types nothing.
+        type("3", "§", shift)
+        assertEquals("(1+2)×8÷4", model.expression)
+        type("0", "=", shift)
+        assertEquals("6", model.expression)
+        // A US keyboard's + is on the = key.
+        type("=", "+", shift); type("5", "5"); type("5", "%", shift)
+        assertEquals("6+5%", model.expression)
     }
 
     @Test

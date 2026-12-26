@@ -91,6 +91,12 @@ fun <S : Styled> S.basis(value: Length): S = apply { style.basis = value }
 /** Takes an equal share of the free space, ignoring the element's own content size. */
 fun <S : Styled> S.flex1(): S = apply { style.grow = 1f; style.shrink = 1f; style.basis = Px.Zero }
 
+/**
+ * Takes a share of the free space, ignoring the element's own content size: beside a sibling with
+ * [flex1], `flexWeight(3f)` gets three times as much. [flex1] is a weight of one.
+ */
+fun <S : Styled> S.flexWeight(weight: Float): S = apply { style.grow = weight; style.shrink = 1f; style.basis = Px.Zero }
+
 /** Keeps the element at its own size: it neither grows nor shrinks. */
 fun <S : Styled> S.flexNone(): S = apply { style.grow = 0f; style.shrink = 0f }
 
@@ -204,6 +210,7 @@ private fun equalTracks(count: Int): List<GridTrack> {
  */
 fun <S : Styled> S.gridCols(count: Int): S = apply {
     style.display = Display.Grid
+    style.gridColumnFit = 0f
     style.gridColumns = equalTracks(count)
 }
 
@@ -215,7 +222,27 @@ fun <S : Styled> S.gridCols(count: Int): S = apply {
  */
 fun <S : Styled> S.gridCols(vararg tracks: GridTrack): S = apply {
     style.display = Display.Grid
+    style.gridColumnFit = 0f
     style.gridColumns = tracks.toList()
+}
+
+/**
+ * Makes this a [grid] of as many equal columns as it has room for when each is at least [min]
+ * wide, as CSS's `repeat(auto-fill, minmax(220px, 1fr))`: tiles that stand beside each other on a
+ * desktop and under each other on a phone, without a word about the window's size.
+ *
+ * ```
+ * div { gridColsFit(220.px); gap(12.px); for (app in apps) tile(app) }
+ * ```
+ *
+ * The columns share the whole width, also those that stay empty because there are few children, so
+ * that grids of one width under each other line up. A grid narrower than [min] has one column.
+ */
+fun <S : Styled> S.gridColsFit(min: Px): S = apply {
+    require(min.value > 0f) { "columns that fit need a width above 0, not $min" }
+    style.display = Display.Grid
+    style.gridColumns = emptyList()
+    style.gridColumnFit = min.value
 }
 
 /** Gives a [grid] [count] rows of equal height, sharing its height as [gridCols] shares its width. */
@@ -467,6 +494,26 @@ fun <S : Styled> S.aspectRatio(ratio: Float): S = apply {
  */
 fun <S : Styled> S.translate(x: Px, y: Px): S = apply { style.translateX = x.value; style.translateY = y.value }
 
+/**
+ * Paints this element and everything in it turned by [degrees], clockwise, around the middle
+ * of its box, as a map turns with the way one is heading or a needle with what it shows:
+ *
+ * ```
+ * div { size(48.px); rotate(heading); child(arrow) }
+ * ```
+ *
+ * Only the paint turns. The layout stays as it is: the element takes the room of its upright
+ * box, and what it covers once turned may lie over its neighbours or be cut by a clip around
+ * it. A press, a hover or a finger lands on what is drawn, and the handlers of the element and
+ * of what is in it get the position as it is for them, before the turn, so
+ * `event.localPosition` and [InputEvent.bounds] go together as they do upright.
+ *
+ * Canvas renderers (Skia, Android) turn what is drawn itself. The GPU renderers turn a picture
+ * of the element as large as the window: what of it lay outside the window before the turn is
+ * missing from it.
+ */
+fun <S : Styled> S.rotate(degrees: Float): S = apply { style.rotation = degrees }
+
 fun <S : Styled> S.overflowHidden(): S = apply {
     style.overflowX = Overflow.Hidden; style.overflowY = Overflow.Hidden
 }
@@ -519,6 +566,16 @@ fun <S : Styled> S.bold(): S = apply { style.fontWeight = FontWeight.Bold }
 fun <S : Styled> S.italic(enabled: Boolean = true): S = apply { style.italic = enabled }
 fun <S : Styled> S.underline(enabled: Boolean = true): S = apply { style.underline = enabled }
 fun <S : Styled> S.lineThrough(enabled: Boolean = true): S = apply { style.strikethrough = enabled }
+
+/**
+ * Makes the digits 0 to 9 all as wide as the widest of them, as CSS's `tabular-nums`: a number
+ * that counts (a stopwatch, a price, a percentage) stays where it is instead of shifting with
+ * every 1, and the numbers of a column stand under each other. Many fonts have such digits
+ * anyway; in one that does not, each stands in the middle of its room. Inherited, as the other
+ * text styles are. A [Text.span] cannot have it on its own.
+ */
+fun <S : Styled> S.tabularNums(enabled: Boolean = true): S = apply { style.tabularNums = enabled }
+
 /** Line height as a multiple of the font size, e.g. `1.5f`. */
 fun <S : Styled> S.lineHeight(multiplier: Float): S = apply { style.lineHeight = multiplier }
 fun <S : Styled> S.textStart(): S = apply { style.textAlign = TextAlign.Start }

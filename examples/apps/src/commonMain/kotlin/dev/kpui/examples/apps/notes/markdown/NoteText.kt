@@ -62,7 +62,7 @@ object NoteText {
                 text += lines[i]
             } else {
                 endText()
-                out += NoteBlock(ids(), item.second, item = true, checked = item.first)
+                out += NoteBlock(ids(), item.second, item = true, checked = item.first, bullet = lines[i][0])
             }
             i++
         }
@@ -86,7 +86,7 @@ object NoteText {
                     block.text.substringBefore('\n').contains('|')
                 ) out.append('\n')
             }
-            out.append(if (block.item) "- [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
+            out.append(if (block.item) "${block.bullet} [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
         }
         return out.toString()
     }
@@ -108,18 +108,58 @@ object NoteText {
             // A card shows what the note reads, not its Markdown: no marks, no table rules, and
             // a callout's card by its text, not by its marker.
             val trimmed = line.trim()
-            if (fenceOrRule.matches(trimmed)) continue
+            if (isFenceOrRule(trimmed)) continue
             val shown = Markdown.plain(
-                trimmed.replace(leadingMarks, "").replace(calloutMark, "").trim().trim('|').replace(" | ", "  ·  "),
+                trimmed.substring(leadingMarks(trimmed)).replace(calloutMark, "").trim().trim('|').replace(" | ", "  ·  "),
             )
             if (shown.isNotBlank()) out += PreviewLine(shown)
         }
         return out
     }
 
-    private val leadingMarks = Regex("^(#{1,6}\\s+|>\\s?|[-*+]\\s+)+")
+    // Where [line]'s text begins, after the marks of headings, quotes and bullets before it:
+    // one to six `#` and space, a `>` and maybe a space, a bullet and space, as often as they come.
+    // By hand, as the lines in [Markdown] and for their reason.
+    private fun leadingMarks(line: String): Int {
+        var at = 0
+        while (at < line.length) {
+            var next = at
+            when (line[at]) {
+                '#' -> {
+                    while (next < line.length && next - at < 6 && line[next] == '#') next++
+                    val spaces = next
+                    while (next < line.length && Markdown.isSpace(line[next])) next++
+                    if (next == spaces) return at
+                }
+                '>' -> {
+                    next++
+                    if (next < line.length && Markdown.isSpace(line[next])) next++
+                }
+                '-', '*', '+' -> {
+                    next++
+                    val spaces = next
+                    while (next < line.length && Markdown.isSpace(line[next])) next++
+                    if (next == spaces) return at
+                }
+                else -> return at
+            }
+            at = next
+        }
+        return at
+    }
+
     private val calloutMark = Regex("^\\[!\\w+]\\s*")
-    private val fenceOrRule = Regex("^(```.*|~~~.*|([-*_]\\s*){3,}|\\|?[\\s:|-]*-[\\s:|-]*)$")
+
+    // A line that shows nothing of its own in a preview: a fence, a rule (three marks or more,
+    // of any of the three), or the line of dashes, colons and pipes under a table's header.
+    private fun isFenceOrRule(line: String): Boolean {
+        // A fence's line is one line: the pattern this was took none with a break in it.
+        if (line.startsWith("```") || line.startsWith("~~~")) return line.none { it in "\r\n\u0085\u2028\u2029" }
+        if (line.isEmpty()) return false
+        val marks = line.count { it == '-' || it == '*' || it == '_' }
+        if (line[0] in "-*_" && marks >= 3 && line.all { it in "-*_" || Markdown.isSpace(it) }) return true
+        return '-' in line && line.all { it == '-' || it == ':' || it == '|' || Markdown.isSpace(it) }
+    }
 
     /** How many of the checklist items in [body] are done, and how many there are. */
     fun progress(body: String): Pair<Int, Int> {
@@ -133,8 +173,6 @@ object NoteText {
         return done to all
     }
 
-    // A thematic break, three or more of one mark, maybe with spaces between them.
-    private val rule = Regex("^ {0,3}([-*_])( *\\1){2,} *$")
 
     // A Markdown list entry's marker at a line's start: its indent, then a bullet or a number
     // with its `.` or `)`, an optional tick, and the space after them.
@@ -155,8 +193,8 @@ object NoteText {
         val lineStart = text.lastIndexOf('\n', from - 1) + 1
         val lineEnd = text.indexOf('\n', from).let { if (it < 0) text.length else it }
         val line = text.substring(lineStart, lineEnd)
-        // "- - -" is a rule, not a list.
-        if (rule.matches(line)) return null
+        // "- - -" is a rule, not a list: three or more of one mark, maybe with spaces between them.
+        if (Markdown.isRule(line, blanksOnly = true)) return null
         val entry = listEntry.find(line) ?: return null
         val markerEnd = lineStart + entry.value.length
         if (from < markerEnd) return null
@@ -175,10 +213,11 @@ object NoteText {
 data class ListEdit(val start: Int, val end: Int, val replacement: String)
 
 /**
- * A piece of a note in the editor: a run of text, or one checklist [item]. [id] tells the
- * editor's fields apart while blocks come and go; it is not saved.
+ * A piece of a note in the editor: a run of text, or one checklist [item], written with its
+ * [bullet] (`-`, `*` or `+`, as the note had it). [id] tells the editor's fields apart while
+ * blocks come and go; it is not saved.
  */
-data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, val checked: Boolean = false)
+data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, val checked: Boolean = false, val bullet: Char = '-')
 
 /** One line of a note's preview in the list. */
 data class PreviewLine(val text: String, val item: Boolean = false, val checked: Boolean = false)

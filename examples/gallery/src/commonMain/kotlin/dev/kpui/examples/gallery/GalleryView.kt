@@ -112,7 +112,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private var pills by state(false)
     private var rtl by state(rightToLeft)
     private var menuOpen by state(false)
-    private var dialogOpen by state(false)
+    private var asking by state<Confirmation?>(null)
     private var sheetOpen by state(false)
     private var contextAt by state<Point?>(null)
     private var picked by state("Nothing chosen yet.")
@@ -124,6 +124,16 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private var paletteQuery by state("")
     private var turn by state(35f)
     private val housePlace = Transform3D()
+
+    // The figure that walks past the house: how far along its way it is, whether it walks by
+    // itself, and its pose, made in the frame after the first so that the gallery's start does
+    // not wait for the model to be read.
+    private var walked by state(0.55f)
+    private var walking by state(false)
+    private var walker: ModelPose? = null
+    private var walkerAsked = false
+    private var walkingSince = 0L
+    private val walkerPlace = Transform3D()
 
     init {
         GalleryKeys.install()
@@ -162,7 +172,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             470 to { todoSection() },
             590 to { listSection() },
             480 to { chartSection() },
-            650 to { threeDSection() },
+            700 to { threeDSection() },
             670 to { textSection() },
             520 to { overlaySection() },
             540 to { commandSection() },
@@ -238,15 +248,12 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                 }
             }
             button("Dialog") {
-                onClick { dialogOpen = true }
-                dialog(dialogOpen, onClose = { dialogOpen = false }, title = "Discard the draft?") {
-                    caption("The changes since it was last saved are lost.")
-                    div {
-                        row(); gap(8.px); justifyEnd()
-                        button("Keep editing") { onClick { dialogOpen = false } }
-                        button("Discard", ButtonVariant.Danger) { onClick { picked = "Discard"; dialogOpen = false } }
-                    }
+                onClick {
+                    asking = Confirmation(
+                        "Discard the draft?", "The changes since it was last saved are lost.", "Discard", cancel = "Keep editing",
+                    ) { picked = "Discard" }
                 }
+                confirmDialog(asking, onClose = { asking = null })
             }
             button("Sheet") {
                 onClick { sheetOpen = true }
@@ -397,7 +404,6 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             rounded(theme.metrics.radius)
             bg(theme.palette.window)
             border(1.px, theme.palette.border)
-            textColor(theme.palette.text)
             text("themed(…)") { flex1() }
             button("Button") {}
             switch(true) {}
@@ -578,10 +584,24 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private fun ParentElement.threeDSection() = div {
         col(); gap(12.px)
         heading("3D", level = 2)
-        caption("Meshes in a canvas, lit, sorted back to front and casting shadows; the slider turns the house.")
+        caption("Meshes in a canvas, lit, sorted back to front and casting shadows. The house turns; the figure was made in Blender and walks and waves as its file says.")
         val degrees = turn
         val air = theme.palette.surface
+        val along = walked
+        val byItself = walking
         canvas({ h(180.px) }) {
+            if (walker == null) {
+                if (walkerAsked) walker = WalkerModel.model.pose() else { walkerAsked = true; nextFrame() }
+            }
+            var way = along
+            if (byItself) {
+                // From where the slider stands, once along the way every eight seconds.
+                if (walkingSince == 0L) walkingSince = frameTimeNanos
+                way = (along + (frameTimeNanos - walkingSince) / 8e9f) % 1f
+                nextFrame()
+            } else {
+                walkingSince = 0L
+            }
             val camera = Camera(Point3D(0.3f, 1.9f, 5f), target = Point3D(0.5f, 0.75f, 0f), fieldOfView = 34f)
             val lighting = Lighting(
                 direction = Point3D(-0.6f, 1f, 0.5f),
@@ -590,13 +610,32 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                 shadows = CastShadows(softness = 0.3f),
             )
             scene3d(camera, lighting) {
+                smoothEdges = true
                 ground(Village.lawn)
-                mesh(Village.house, housePlace.reset().rotateY(degrees), castsShadow = true)
+                mesh(Village.walls, housePlace.reset().rotateY(degrees), castsShadow = true)
                 // On the wall: sorted by their middles, the wall's large triangles could come out
                 // in front of them, so they go in a layer above. Flat, they vanish with the wall
                 // when it turns away.
                 mesh(Village.doorAndWindows, housePlace, layer = 1)
+                // Its eaves stand out over the walls, and are seen from above.
+                mesh(Village.roof, housePlace, castsShadow = true, layer = 1)
                 mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f), castsShadow = true)
+                walker?.let { pose ->
+                    val model = pose.model
+                    val walk = model.animation("Walk") ?: return@let
+                    // A walk cycle is two steps, which take the figure this far at its size.
+                    val distance = way * WALK_WAY
+                    pose.rest().animate(walk, distance / WALK_CYCLE * walk.duration)
+                    // Passing the house it waves: the action moves only an arm and the head,
+                    // and comes in and goes out over the walk's own swing of that arm.
+                    val wave = model.animation("Wave")
+                    val waving = (way - 0.3f) / 0.5f
+                    if (wave != null && waving > 0f && waving < 1f) {
+                        pose.animate(wave, waving * wave.duration, loop = false, weight = minOf(1f, waving * 8f, (1f - waving) * 8f))
+                    }
+                    // It passes in front of the house, so in front of the door on its layer too.
+                    model(pose, walkerPlace.reset().translate(-1.3f + distance, 0f, 1.3f).rotateY(90f).scale(WALKER_SIZE), castsShadow = true, layer = 2)
+                }
             }
         }
         div {
@@ -604,6 +643,20 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             slider(turn, range = 0f..360f, style = { flex1(); label("Turn") }) { turn = it }
             text("${turn.roundToInt()}°") { minW(48.px) }
         }
+        div {
+            row(); itemsCenter(); gap(12.px)
+            slider(walked, range = 0f..1f, style = { id("walk"); flex1(); label("Walk") }) { walked = it }
+            switch(walking, style = { id("walk-by-itself"); label("By itself") }) { walking = it }
+        }
+    }
+
+    private companion object {
+        // The figure is 1.8 high as Blender has it; beside the house it is a third of that.
+        const val WALKER_SIZE = 0.42f
+
+        // How far it walks past the house, and how far one cycle of its walk takes it.
+        const val WALK_WAY = 3.5f
+        const val WALK_CYCLE = 0.7f
     }
 }
 
@@ -612,8 +665,8 @@ private object Village {
     val lawn = Mesh.plane(14f, 14f, rgb(0x8DBF6A), segments = 8)
 
     // Walls and a roof made from the outline of a gable.
-    val house: Mesh = Mesh().apply {
-        add(Mesh.box(1.6f, 1f, 1.2f, rgb(0xEDE3D1)))
+    val walls: Mesh = Mesh.box(1.6f, 1f, 1.2f, rgb(0xEDE3D1))
+    val roof: Mesh = Mesh().apply {
         val gable = Path().moveTo(-0.95f, 0f).lineTo(0.95f, 0f).lineTo(0f, -0.75f).close()
         add(Mesh.extrude(gable, 1.4f, rgb(0xB5523B)), Transform3D().translate(0f, 1f, 0f))
     }

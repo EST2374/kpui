@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -13,6 +14,7 @@ import kotlin.math.log2
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.tan
 
@@ -59,6 +61,9 @@ object Mercator {
 
     fun latitude(y: Double): Double = atan(sinh(PI * (1.0 - 2.0 * y))) * 180.0 / PI
 
+    /** The point whose place in the square is [x], [y]. */
+    fun point(x: Double, y: Double): GeoPoint = GeoPoint(latitude(y), longitude(x))
+
     /** The world's width in pixels at [zoom]. */
     fun worldSize(zoom: Float): Double = TILE * 2.0.pow(zoom.toDouble())
 
@@ -77,20 +82,46 @@ data class TileId(val level: Int, val x: Int, val y: Int) {
 class PlacedTile(val tile: TileId, val key: String, val left: Float, val top: Float, val width: Float, val height: Float)
 
 /**
- * What a map shows: the point in its middle ([x] and [y] in [Mercator]'s square) and how far
- * it is zoomed in. The zoom is a real number, since two fingers do not stop at whole levels;
- * the tiles come from the level nearest to it and are drawn a little larger or smaller.
+ * What a map shows: the point in its middle ([x] and [y] in [Mercator]'s square), how far it
+ * is zoomed in, and which way is up. The zoom is a real number, since two fingers do not stop
+ * at whole levels; the tiles come from the level nearest to it and are drawn a little larger
+ * or smaller.
+ *
+ * [bearing] is the compass direction at the top of the box, in degrees clockwise from north:
+ * 0 for a map with north up, 90 for one that looks east. A turned map is drawn as the map
+ * with north up, turned as a whole around the box's middle (`rotate(-bearing)`). So there are
+ * two kinds of pixels here: the box's own, which fingers, panels and upright things on the map
+ * use ([moved], [zoomed], [pointAt], [screenX], [screenY]), and the map's, along its own axes
+ * with east to the right, which is what gets drawn inside the turned layer ([offsetX],
+ * [offsetY], [tiles]). With north up the two are the same.
  */
-data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
+data class MapCamera(val x: Double, val y: Double, val zoom: Float, val bearing: Float = 0f) {
     constructor(point: GeoPoint, zoom: Float) : this(Mercator.x(point.longitude), Mercator.y(point.latitude), zoom)
 
     /** The point in the middle. */
     val center: GeoPoint get() = GeoPoint(Mercator.latitude(y), Mercator.longitude(x))
 
+    /** The same middle and zoom with [degrees] at the top, clockwise from north. */
+    fun turned(degrees: Float): MapCamera {
+        // From 0 up to, not including, 360: no "-0", and no 360 that is north again.
+        return copy(bearing = (degrees % 360f + 360f) % 360f)
+    }
+
+    /** The same with [degrees] at the top, and the point [focusX], [focusY] pixels from the box's middle staying where it is. */
+    fun turned(degrees: Float, focusX: Float, focusY: Float): MapCamera {
+        val next = turned(degrees)
+        val world = Mercator.worldSize(zoom)
+        return at(
+            x + (mapX(focusX, focusY) - next.mapX(focusX, focusY)) / world,
+            y + (mapY(focusX, focusY) - next.mapY(focusX, focusY)) / world,
+            zoom, next.bearing,
+        )
+    }
+
     /** The map moved by [dx] and [dy] pixels under the box, as a finger drags it. */
     fun moved(dx: Float, dy: Float): MapCamera {
         val world = Mercator.worldSize(zoom)
-        return at(x - dx / world, y - dy / world, zoom)
+        return at(x - mapX(dx, dy) / world, y - mapY(dx, dy) / world, zoom, bearing)
     }
 
     /**
@@ -101,24 +132,81 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
         val target = to.coerceIn(MIN_ZOOM, MAX_ZOOM)
         val before = Mercator.worldSize(zoom)
         val after = Mercator.worldSize(target)
-        return at(x + focusX / before - focusX / after, y + focusY / before - focusY / after, target)
+        val fx = mapX(focusX, focusY)
+        val fy = mapY(focusX, focusY)
+        return at(x + fx / before - fx / after, y + fy / before - fy / after, target, bearing)
     }
 
-    /** How far [point] lies to the right of the box's middle, in pixels; the nearer way round the world. */
+    /**
+     * How far east of the middle [point] lies, in pixels along the map's own axes: where it is
+     * drawn inside the turned layer. The nearer way round the world.
+     */
     fun offsetX(point: GeoPoint): Float {
         var d = Mercator.x(point.longitude) - x
         if (d > 0.5) d -= 1.0 else if (d < -0.5) d += 1.0
         return (d * Mercator.worldSize(zoom)).toFloat()
     }
 
-    /** How far [point] lies below the box's middle, in pixels. */
+    /** How far south of the middle [point] lies, in pixels along the map's own axes. */
     fun offsetY(point: GeoPoint): Float = ((Mercator.y(point.latitude) - y) * Mercator.worldSize(zoom)).toFloat()
+
+    /** How far to the right of the box's middle [point] shows, in pixels: for what stands upright on a turned map. */
+    fun screenX(point: GeoPoint): Float = screenX(offsetX(point), offsetY(point))
+
+    /** How far below the box's middle [point] shows, in pixels. */
+    fun screenY(point: GeoPoint): Float = screenY(offsetX(point), offsetY(point))
+
+    /** Where the map's own [mx], [my] show in the box: to the right of its middle. */
+    fun screenX(mx: Float, my: Float): Float {
+        if (bearing == 0f) return mx
+        val turn = bearing * PI / 180.0
+        return (mx * cos(turn) + my * sin(turn)).toFloat()
+    }
+
+    /** Where the map's own [mx], [my] show in the box: below its middle. */
+    fun screenY(mx: Float, my: Float): Float {
+        if (bearing == 0f) return my
+        val turn = bearing * PI / 180.0
+        return (-mx * sin(turn) + my * cos(turn)).toFloat()
+    }
+
+    // The box's [dx], [dy] along the map's own axes.
+    private fun mapX(dx: Float, dy: Float): Float {
+        if (bearing == 0f) return dx
+        val turn = bearing * PI / 180.0
+        return (dx * cos(turn) - dy * sin(turn)).toFloat()
+    }
+
+    private fun mapY(dx: Float, dy: Float): Float {
+        if (bearing == 0f) return dy
+        val turn = bearing * PI / 180.0
+        return (dx * sin(turn) + dy * cos(turn)).toFloat()
+    }
 
     /** The point [dx] and [dy] pixels from the box's middle. */
     fun pointAt(dx: Float, dy: Float): GeoPoint = moved(-dx, -dy).center
 
     /**
-     * The tiles that cover a box of [width] × [height] pixels, of the level nearest to the zoom
+     * How wide the map has to be drawn, along its own axes, to fill a box of [width] ×
+     * [height] pixels once it is turned: the box itself with north up, more of the map for
+     * the box's corners otherwise.
+     */
+    fun coveredWidth(width: Float, height: Float): Float {
+        if (bearing == 0f) return width
+        val turn = bearing * PI / 180.0
+        return (width * abs(cos(turn)) + height * abs(sin(turn))).toFloat()
+    }
+
+    /** How high the map has to be drawn to fill a box of [width] × [height] pixels; see [coveredWidth]. */
+    fun coveredHeight(width: Float, height: Float): Float {
+        if (bearing == 0f) return height
+        val turn = bearing * PI / 180.0
+        return (width * abs(sin(turn)) + height * abs(cos(turn))).toFloat()
+    }
+
+    /**
+     * The tiles that cover [width] × [height] pixels of the map along its own axes
+     * ([coveredWidth], [coveredHeight] for a turned map), of the level nearest to the zoom
      * but not above [maxLevel]. The world repeats to the east and the west, so a column may
      * come twice; [PlacedTile.key] tells the two apart. With [of], the tiles of that level
      * instead, drawn as large as the zoom makes them.
@@ -160,10 +248,10 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
         /** How close a place found by name or by a link shows when nothing says how large it is. */
         const val PLACE_ZOOM = 16f
 
-        /** A camera at [x], [y] and [zoom], brought back into the world where it left it. */
-        fun at(x: Double, y: Double, zoom: Float): MapCamera {
+        /** A camera at [x], [y] and [zoom] with [bearing] at the top, brought back into the world where it left it. */
+        fun at(x: Double, y: Double, zoom: Float, bearing: Float = 0f): MapCamera {
             val wrapped = x - floor(x)
-            return MapCamera(wrapped, y.coerceIn(0.0, 1.0), zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
+            return MapCamera(wrapped, y.coerceIn(0.0, 1.0), zoom.coerceIn(MIN_ZOOM, MAX_ZOOM), bearing)
         }
 
         /** The camera that shows all of [box] in [width] × [height] pixels, with some room around it. */
@@ -192,6 +280,9 @@ enum class PlaceKind {
     /** A point another app sent, or one the user pressed on. */
     Pin,
 
+    /** A station or a stop, tapped on the map or found by name: its card shows what leaves it. */
+    Stop,
+
     /** Wherever the phone is: the start of a route, the point resolved when the route is asked for. */
     Here,
 }
@@ -199,7 +290,9 @@ enum class PlaceKind {
 /**
  * A place the map can show and name: one the search found, the target of a `geo:` link, or a
  * pin dropped with a long press. [detail] is what tells it from others of its name ("Graz,
- * Styria, Austria"), and [box] what it covers, when the search said so.
+ * Styria, Austria"), and [box] what it covers, when the search said so. Of a stop [lines] names the
+ * kinds of lines that stop there, as far as they are known: the one it is known for first, and
+ * trains of every kind as [LegMode.RegionalRail], as the map's marks do.
  */
 data class MapPlace(
     val name: String,
@@ -207,20 +300,53 @@ data class MapPlace(
     val point: GeoPoint,
     val box: GeoBox? = null,
     val kind: PlaceKind = PlaceKind.Found,
+    val lines: List<LegMode> = emptyList(),
 ) {
-    /** One line for the settings; the box is not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
+    /** What tells this place from any other in a list. */
+    internal val key: String get() = "$name@${point.plain()}"
+
+    /** Whether [other] is this place found by another search, which has its point elsewhere in it. */
+    internal fun same(other: MapPlace): Boolean =
+        name == other.name && abs(point.latitude - other.point.latitude) < SAME && abs(point.longitude - other.point.longitude) < SAME
+
+    /** One line for the settings; the box and the lines are not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
     internal fun line(): String =
-        listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()).joinToString("\t")
+        (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
+            .joinToString("\t")
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
+    /**
+     * Whether [typed] may become this place: each of its words begins one of the name or of
+     * where it is, accents and capitals aside. True for no words at all.
+     */
+    fun matches(typed: String): Boolean {
+        val own = words("$name $detail")
+        return words(typed).all { word -> own.any { it.startsWith(word) } }
+    }
+
     companion object {
+        // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
+        private const val STOP = "stop"
+
+        // Some 200 metres, in degrees.
+        private const val SAME = 0.002
+
+        private val MARKS = Regex("\\p{Mn}+")
+        private val BETWEEN = Regex("[^\\p{L}\\p{N}]+")
+
+        // The words of [text] as they are compared: "Schloßstraße 1" is "schlossstrasse", "1".
+        private fun words(text: String): List<String> =
+            Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("ß", "ss")
+                .split(BETWEEN).filter { it.isNotEmpty() }
+
         internal fun ofLine(line: String): MapPlace? {
             val parts = line.split('\t')
             if (parts.size < 4) return null
             val latitude = parts[2].toDoubleOrNull() ?: return null
             val longitude = parts[3].toDoubleOrNull() ?: return null
-            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude))
+            val kind = if (parts.getOrNull(4) == STOP) PlaceKind.Stop else PlaceKind.Found
+            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude), kind = kind)
         }
     }
 }

@@ -196,8 +196,9 @@ open class Entity {
      * [state] properties from the coroutine redraws as usual.
      */
     protected fun launch(block: suspend CoroutineScope.() -> Unit): Job {
-        val current = scope ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { scope = it }
-        return current.launch(block = block)
+        val current = scope ?: CoroutineScope(SupervisorJob()).also { scope = it }
+        // The dispatcher as it is now: a test's clock may have come after the entity.
+        return current.launch(Kpui.uiDispatcher, block = block)
     }
 
     /** Cancels this entity's coroutines and the subscriptions it owns. */
@@ -487,6 +488,9 @@ object Kpui {
         @OptIn(ExperimentalKpuiApi::class)
         settingsStores[name] ?: SettingsStore(name, settingsHost).also { settingsStores = settingsStores + (name to it) }
     }
+
+    /** The store [name] if [settings] has made it already. */
+    internal fun openSettings(name: String): SettingsStore? = settingsStores[name]
 
     /**
      * The app's secrets, such as an access token or the key of a database ([Secrets]): kept

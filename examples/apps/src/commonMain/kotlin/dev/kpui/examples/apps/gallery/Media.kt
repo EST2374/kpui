@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.gallery
 
+import dev.kpui.AnimatedImage
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
@@ -155,9 +156,14 @@ interface MediaSource {
         if (lat != null && lon != null) Position(lat, lon) else null
     }
 
+    /** Whether [townAt] can name towns here at all: whether the platform has a geocoder. */
+    val canNameTowns: Boolean get() = false
+
     /**
      * The town at [position] in the phone's language ("Wien"), from the platform's geocoder, or
-     * `null` where there is none, it has no answer or cannot be reached.
+     * `null` where there is none, it has no answer or cannot be reached. The geocoder may ask a
+     * server (Google's on most phones), so this is called only once the user wants the names
+     * ([GalleryModel.townNames]).
      */
     suspend fun townAt(position: Position): String? = null
 }
@@ -216,6 +222,8 @@ class CappedPicture(
         if (image == null) onFailed(key)
         return image
     }
+
+    override suspend fun loadAnimation(): AnimatedImage? = picture.loadAnimation()
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -432,6 +440,8 @@ class SampleMedia(
         private set
     var townReads = 0
         private set
+
+    override val canNameTowns: Boolean get() = geocodes
 
     override suspend fun mayLocate(): Boolean = locates
 

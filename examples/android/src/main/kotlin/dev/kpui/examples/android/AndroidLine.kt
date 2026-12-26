@@ -30,8 +30,7 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
     private val audio = activity.getSystemService(AudioManager::class.java)
 
     private val country: String by lazy {
-        listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
     }
 
     // The system's as-you-type formatter, reached through the watcher that wraps it: it formats
@@ -64,20 +63,16 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
     }
 
     private fun dial(uri: Uri) {
-        try {
-            activity.startActivity(Intent(Intent.ACTION_DIAL, uri))
-        } catch (e: ActivityNotFoundException) {
-            // A device without a dialer (a tablet without telephony): nothing can call.
-        }
+        // A device without a dialer: a tablet without telephony.
+        startOrTell(activity, "This device has no app that makes calls", Intent(Intent.ACTION_DIAL, uri))
     }
 
     // The default SMS app writes the message until kpui's messages can (S3).
     override fun message(number: String) {
-        try {
-            activity.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
-        } catch (e: ActivityNotFoundException) {
-            // No messages app (a tablet without telephony): nothing can write.
-        }
+        startOrTell(
+            activity, "This device has no app that sends messages",
+            Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)),
+        )
     }
 
     override fun isEmergency(number: String): Boolean {

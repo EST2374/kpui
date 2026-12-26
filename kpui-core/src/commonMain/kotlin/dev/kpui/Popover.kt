@@ -451,9 +451,14 @@ class Popover internal constructor(
             pull.dragging = true
             if (sideways) pull.downX -= SHEET_SLOP else pull.downY += SHEET_SLOP
             event.window.claimPress()
+            // Caught on its way back, it goes on from where it is.
+            if (pull.letGo || pull.settle.moving) {
+                if (sideways) pull.downX += pull.settle.value else pull.downY -= pull.settle.value
+            }
         }
         pull.offset = max(0f, if (sideways) pull.downX - event.position.x else event.position.y - pull.downY)
-        pull.settleStart = -1L
+        pull.letGo = false
+        pull.settle.rest(0f, 0L)
         event.window.invalidate(id)
     }
 
@@ -463,18 +468,19 @@ class Popover internal constructor(
         if (id == null || pull == null || !pull.dragging) return event.propagate()
         pull.dragging = false
         val size = if (sideways) event.bounds.width else event.bounds.height
-        val flung = if (sideways) -event.velocityX > SHEET_FLING else event.velocityY > SHEET_FLING
-        if (pull.offset > size * SHEET_CLOSE || flung) {
-            // It goes on from under the finger, and no slower than the finger was.
-            val speed = if (sideways) -event.velocityX else event.velocityY
+        val speed = if (sideways) -event.velocityX else event.velocityY
+        // A flick decides by its direction, a slow release by how far the sheet came.
+        if (speed > SHEET_FLING || (pull.offset > size * SHEET_CLOSE && speed > -SHEET_FLING)) {
+            // It goes on from under the finger, as fast as the finger was.
             val own = this.id
             if (own != null && size > 0f) event.window.popoverLetGo(own, speed / size)
             pull.offset = 0f
             onClose()
         } else {
-            pull.settleFrom = pull.offset
+            pull.settle.rest(pull.offset, event.window.frameTimeNanos)
+            pull.letGo = true
+            pull.speed = speed
             pull.offset = 0f
-            pull.settleStart = 0L
         }
         event.window.invalidate(id)
     }
@@ -487,16 +493,15 @@ class Popover internal constructor(
         if (!slides) return 0f
         val id = box.idOrNull ?: return 0f
         val pull = cx.state(id).slots["kpui.sheetPull"] as? SheetPull ?: return 0f
-        if (pull.settleStart < 0L) return pull.offset
-        if (pull.settleStart == 0L) pull.settleStart = max(1L, cx.frameTimeNanos)
-        val t = (cx.frameTimeNanos - pull.settleStart) / 1_000_000f / SHEET_SETTLE_MILLIS
-        if (t >= 1f) {
-            pull.settleStart = -1L
-            return 0f
+        val settle = pull.settle
+        if (pull.letGo) {
+            pull.letGo = false
+            settle.go(0f, SHEET_SETTLE, pull.speed, cx.movingSince(settle))
         }
-        cx.invalidate(id)
-        val left = 1f - t
-        return pull.settleFrom * left * left * left
+        if (!settle.moving) return pull.offset
+        settle.step(cx.frameTimeNanos)
+        if (settle.moving) cx.invalidate(id)
+        return max(0f, settle.value)
     }
 
     /** The size along which the box slides, for a sheet's pull and the motion of [PopoverMotion.slide]. */
@@ -706,9 +711,13 @@ internal class PopoverTransition(val id: ElementId) {
     /** The scrim to fade out with it, if it is modal. */
     var scrim: Fill? = null
 
-    /** How fast a finger let go of it, in its own sizes a second, and how much quicker it leaves for that. */
-    var fling = 0f
-    var rate = 1f
+    /**
+     * What a finger let go of to close leaves on [glide], from 0, all of it there, to 1, all of
+     * it gone, at the finger's [speed] in its own sizes a second.
+     */
+    val glide = SpringGlide(0f)
+    var letGo = false
+    var speed = 0f
 
     val fades: Boolean get() = kind != PopoverMotion.SLIDE
 
@@ -804,10 +813,10 @@ internal class SheetPull {
     var downX = 0f
     var dragging = false
     var offset = 0f
-    // The glide back after a release short of closing: from where, and since when (−1 none,
-    // 0 from the next frame on).
-    var settleFrom = 0f
-    var settleStart = -1L
+    /** The way back after a release short of closing. It sets out in the frame after [letGo], at [speed]. */
+    val settle = SpringGlide(0f)
+    var letGo = false
+    var speed = 0f
 }
 
 /** How far a finger moves down on a sheet (left on a drawer) before the sheet follows it. */
@@ -816,8 +825,8 @@ private const val SHEET_SLOP = 8f
 /** The part of its height a sheet must be pulled down to close when the finger lifts. */
 private const val SHEET_CLOSE = 0.25f
 
-/** How fast, in logical pixels a second, a flick down closes a sheet however far it went. */
+/** How fast, in logical pixels a second, a flick down closes a sheet however far it went, and one up keeps it. */
 private const val SHEET_FLING = 800f
 
-/** How long a sheet let go of takes to glide back. */
-private const val SHEET_SETTLE_MILLIS = 200f
+/** Takes a sheet that was let go of short of closing back to its place. */
+private val SHEET_SETTLE = Spring(280)

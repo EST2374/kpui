@@ -1,7 +1,6 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,12 +42,13 @@ enum class Activity(val label: String) {
 /**
  * The weather's animated background: the sky of the place's hour (night, dawn, day, dusk) with
  * its sun or moon and stars, the weather in it (clouds, rain, snow, fog, a flash of lightning),
- * and down on the ground the person of [Activity], whose day follows the place's clock.
+ * and down on the ground a [ScenePerson] at an [Activity], whose day follows the place's clock.
  *
  * The look follows Samsung's weather, which the maintainer named: soft layers in the sky's own
  * colours, glowing lights, mist and hills, everything on the ground tinted by the hour's air,
  * and the bottom flowing into [Sky.base], the colour of the page below. It moves at [FPS] frames
- * a second while it is shown, and not at all in [still] (screenshots, tests).
+ * a second while it is in sight, and not at all in [still] (screenshots, tests): scrolled away,
+ * behind another app or with the screen off it asks for no frame and costs nothing.
  */
 class DayScene(
     private val model: WeatherModel,
@@ -60,35 +60,38 @@ class DayScene(
     /** The moment shown; the weather's view moves it on by the minute. */
     var at: Long by state(0L)
 
-    // The 3D ground, which keeps what it fills each frame.
+    // The 3D ground, which keeps what it fills each frame, and the outlines of the hills.
     private val stage = DayStage()
+    private val land = Landscape()
 
-    // Seconds of animation; only the scene's own view draws again for it. A still scene stops
-    // where the train and the runner are in sight.
-    private var phase by state(if (still) 4f else 0f)
-
-    init {
-        if (!still) {
-            launch {
-                while (true) {
-                    delay(1000L / FPS)
-                    phase += 1f / FPS
-                }
-            }
-        }
-    }
+    // Seconds of animation, counted while the scene is painted: the canvas reads the frames'
+    // time and asks for the next one itself, so nothing ticks while nobody sees it. A still
+    // scene stops where the train and the runner are in sight.
+    private var phase = if (still) 4f else 0f
+    private var paintedNanos = 0L
 
     override fun render(): Element = canvas({ absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px) }) {
+        if (!still) {
+            // What a frame adds is bounded: after a pause the scene goes on where it was.
+            val now = frameTimeNanos
+            if (paintedNanos != 0L) phase += ((now - paintedNanos) / 1e9f).coerceIn(0f, MAX_STEP)
+            paintedNanos = now
+            nextFrame(1000L / FPS)
+        }
+        if (!inSight) return@canvas
         val forecast = model.forecasts[placeId] ?: return@canvas
         val today = forecast.today
         val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
         val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(stage, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
+        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
     }
 
     companion object {
         /** How often the scene moves: smooth enough for drifting clouds, cheap on a phone. */
         const val FPS = 24
+
+        // The most a frame moves the scene on, in seconds: three frames' worth.
+        private const val MAX_STEP = 3f / FPS
     }
 }
 
@@ -148,16 +151,8 @@ fun Forecast.skyAt(millis: Long, kind: WeatherKind = now.kind): Sky {
 // Drawing
 // -----------------------------------------------------------------------------------------
 
-internal val Skin = rgb(0xEBC3A6)
-internal val Hair = rgb(0x2F2A3A)
-internal val Coat = rgb(0x3F48B4)
-internal val Trousers = rgb(0x2C3150)
-internal val Wood = rgb(0x9C7A62)
 internal val Lamp = rgb(0xFFD58A)
 internal val Deep = rgb(0x10163A)
-
-private fun PaintScope.circle(x: Float, y: Float, r: Float, color: Color) =
-    quad(Rect(x - r, y - r, 2 * r, 2 * r), color, radius = r)
 
 private fun PaintScope.shape(path: Path, color: Color) = path(path, fill = color)
 
@@ -184,11 +179,43 @@ private fun ridge(width: Float, y: Float, height: Float, bottom: Float, seed: In
     return path.lineTo(width, bottom).close()
 }
 
-private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f) {
+/**
+ * The outlines of the scene's hills for a canvas of one size. They are the same in every frame,
+ * and a renderer keeps what it worked out for a path it has seen before (its triangles, or a
+ * picture of it) only while it is given the same path: one made anew each frame is worked out
+ * anew each frame.
+ */
+internal class Landscape {
+    private var width = -1f
+    private var groundTop = -1f
+    var ridge = Path(); private set
+    var hill = Path(); private set
+    var bank = Path(); private set
+
+    /** The paths for a canvas [w] wide with the ground's front edge at [top]. */
+    fun fit(w: Float, top: Float) {
+        if (w == width && top == groundTop) return
+        width = w
+        groundTop = top
+        ridge = ridge(w, top - 70f, 50f, top, 11)
+        // The near hill rises from the lake on the left and the right and leaves the water
+        // open in the middle; a low bank on the left, so that the water lies between.
+        hill = Path().moveTo(w * 0.3f, top)
+            .cubicTo(w * 0.5f, top - 6f, w * 0.62f, top - 58f, w * 0.82f, top - 62f)
+            .quadTo(w * 0.94f, top - 64f, w, top - 56f)
+            .lineTo(w, top).close()
+        bank = Path().moveTo(0f, top - 18f).quadTo(w * 0.14f, top - 24f, w * 0.26f, top).lineTo(0f, top).close()
+    }
+}
+
+private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f) {
     val w = width
     val h = height
     val sky = skyAt(minute, sunrise, sunset, kind)
     val groundTop = h - 46f - under
+    land.fit(w, groundTop)
+    val snow = kind == WeatherKind.Snow || kind == WeatherKind.SnowShowers
+    val grass = if (snow) Snow.mix(rgb(0x8FA3C4), 0.35f) else rgb(0x5E9C77)
     quad(Rect(0f, 0f, w, h), linearGradient(90f, sky.top, sky.horizon))
 
     // Stars, then the sun or the moon on its arc, each with a halo.
@@ -236,7 +263,7 @@ private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunse
     }
 
     // Hills, the far ones paler as there is more air between, and mist lying on them.
-    shape(ridge(w, groundTop - 70f, 50f, groundTop, 11), sky.horizon.mix(sky.top, 0.4f).mix(Deep, 0.25f))
+    shape(land.ridge, sky.horizon.mix(sky.top, 0.4f).mix(Deep, 0.25f))
     // A calm lake before the far hills: it mirrors the sky, the horizon's light at its far
     // edge and the zenith's deeper blue nearer, with a few lighter streaks drifting on it.
     val lakeTop = groundTop - 28f
@@ -247,22 +274,16 @@ private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunse
         val sx = ((hash(i, 62) * (w + sw) + phase * (1.5f + hash(i, 63))) % (w + sw)) - sw
         soft(Rect(sx, y, sw, 1.6f), Color.White.withAlpha(0.22f * (1f - sky.night * 0.6f)), 1.5f)
     }
-    // The near hill green under the air of the hour, as in Samsung's landscapes; it rises
-    // from the lake on the left and the right and leaves the water open in the middle.
-    val hill = Path().moveTo(w * 0.3f, groundTop)
-        .cubicTo(w * 0.5f, groundTop - 6f, w * 0.62f, groundTop - 58f, w * 0.82f, groundTop - 62f)
-        .quadTo(w * 0.94f, groundTop - 64f, w, groundTop - 56f)
-        .lineTo(w, groundTop).close()
-    shape(hill, rgb(0x5E9C77).mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
-    // A low bank on the left, so that the water lies between.
-    val bank = Path().moveTo(0f, groundTop - 18f).quadTo(w * 0.14f, groundTop - 24f, w * 0.26f, groundTop).lineTo(0f, groundTop).close()
-    shape(bank, rgb(0x5E9C77).mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
+    // The near hill green under the air of the hour, as in Samsung's landscapes, and the low
+    // bank on the left.
+    shape(land.hill, grass.mix(sky.horizon, 0.4f).mix(Deep, 0.15f + sky.night * 0.5f))
+    shape(land.bank, grass.mix(sky.horizon, 0.5f).mix(Deep, 0.2f + sky.night * 0.5f))
     // The meadow in front, under what the page lays over the scene: it goes on behind the
     // hours as in Samsung's landscapes, a little darker towards the front.
     // As light as the stage's lawn: duller under clouds, as the sun's light is veiled there.
-    val meadow = rgb(0x8ED9B6).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
+    val meadow = (if (snow) rgb(0xD3DDED) else rgb(0x8ED9B6)).mix(sky.horizon, if (clear) 0.2f else 0.45f).mix(Deep, (if (clear) 0.05f else 0.2f) + sky.night * 0.55f)
     if (under > 0f) {
-        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, 0.3f)))
+        quad(Rect(0f, groundTop, w, h - groundTop), linearGradient(90f, meadow, meadow.mix(Deep, if (snow) 0.5f else 0.3f)))
     }
     val mistiness = if (kind == WeatherKind.Fog) 0.22f else if (kind.wet || kind == WeatherKind.Overcast) 0.12f else 0.07f
     for (i in 0 until 3) {
@@ -272,7 +293,7 @@ private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunse
     }
 
     // The ground and what the person does on it, in 3D, seen through the hour's air.
-    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), phase, sky, clear)
+    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear, snow)
 
     // Weather in front of everything.
     when (kind) {
@@ -294,7 +315,7 @@ private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunse
     // With something laid over the ground's front, it flows into the page from just below
     // what stands on it.
     // Where the lawn of the stage ends and the meadow goes on, softly.
-    if (under > 0f) quad(Rect(0f, h - under - 28f, w, 40f), linearGradient(90f, 0f to meadow.withAlpha(0f), 0.7f to meadow, 1f to meadow.withAlpha(0f)))
+    if (under > 0f) quad(Rect(0f, h - under - 38f, w, 54f), linearGradient(90f, 0f to meadow.withAlpha(0f), 0.45f to meadow, 0.75f to meadow, 1f to meadow.withAlpha(0f)))
     val fade = if (under > 0f) groundTop + 34f + under * 0.45f else h - 30f
     quad(Rect(0f, fade, w, h - fade + 1f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
 
@@ -330,8 +351,8 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
         val x = ((hash(i, 15) * (w + 120f) + y * wind) % (w + 120f)) - 60f
         val tailX = x - length * wind
         val tailY = y - length
-        line(Point(tailX, tailY), Point(x, y), rain.withAlpha(alpha * 0.45f), width)
-        line(Point(x - length * 0.4f * wind, y - length * 0.4f), Point(x, y), rain.withAlpha(alpha), width)
+        line(tailX, tailY, x, y, rain.withAlpha(alpha * 0.45f), width)
+        line(x - length * 0.4f * wind, y - length * 0.4f, x, y, rain.withAlpha(alpha), width)
     }
 }
 

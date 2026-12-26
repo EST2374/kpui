@@ -266,7 +266,8 @@ class LanguageTest {
         // Typing narrows it down: those that start with it, then those that contain it.
         window.window.textInput("r")
         settle(window)
-        assertEquals(listOf("trimIndent", "toString"), code.completionLabels())
+        // The live template `try` comes after the server's proposals.
+        assertEquals(listOf("trimIndent", "toString", "try"), code.completionLabels())
         window.window.keyDown(Keys.Down)
         window.window.keyDown(Keys.Up)
         window.window.keyDown(Keys.Enter)
@@ -691,6 +692,44 @@ class LanguageTest {
     fun aServerThatIsNotInstalledIsNamedInTheStatusBar() {
         val window = open(ide(installed = false))
         assertTrue(window.shows("Fake is not installed"))
+    }
+
+    @Test
+    fun theStatusBarSaysWhyAServerStoppedAndStartsItAgain() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("server-light" to Theme.light(), "server-dark" to Theme.dark())) {
+            val transports = ArrayList<MemoryTransport>()
+            fs = project()
+            val ide = IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Kotlin LSP", mapOf(".kt" to "kotlin")) { newServer().also { transports += it } }))
+            val asked = ArrayList<String>()
+            ide.onOpenUrl = { asked += it }
+            val window = open(ide, theme, scale = 2f)
+            transports.last().words = "This build of kotlin-server has expired.\nThe IDE will now close.\n" +
+                "Please download a new build from https://github.com/kotlin/kotlin-lsp"
+            transports.last().close()
+            settle(window)
+            window.click("languageServer")
+            settle(window)
+            assertTrue(ide.serverOpen)
+            assertTrue(window.shows("Kotlin LSP stopped"))
+            assertTrue(window.find { it.text?.contains("kotlin-server has expired") == true }.isNotEmpty())
+            window.screenshot(File(out, "$name.png"))
+            // The page its last words name is a click away.
+            window.click("serverPage")
+            assertEquals(listOf("https://github.com/kotlin/kotlin-lsp"), asked)
+            window.click("restartServer")
+            settle(window)
+            assertFalse(ide.serverOpen)
+            assertTrue(window.shows("fake"))
+            assertEquals(2, transports.size)
+            // One that runs has the same button, and a command.
+            window.window.dispatch(RestartLanguageServer)
+            settle(window)
+            assertEquals(3, transports.size)
+            assertEquals(fs.contents["/work/kpui/src/main/App.kt"], server.texts[app])
+            window.dispose()
+            host = null
+        }
     }
 
     @Test

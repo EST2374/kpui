@@ -165,11 +165,23 @@ data class Style(
      * ([scrollPadding]), such as the part a floating button covers. Zero for none.
      */
     var scrollPadding: Edges = Edges.Zero,
+    /**
+     * By how many degrees, clockwise, this element is painted turned around the middle of its
+     * box ([rotate]). Its layout stays as it is; 0 for upright.
+     */
+    var rotation: Float = 0f,
+    /** Whether all digits are as wide as the widest ([tabularNums]); a text property, so `null` means "inherit". */
+    var tabularNums: Boolean? = null,
+    /**
+     * Of a grid: how wide its columns are at least, of which it then has as many as fit, in place
+     * of [gridColumns] ([gridColsFit]). 0 for a grid that says its columns.
+     */
+    var gridColumnFit: Float = 0f,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||
             italic != null || lineHeight != null || textAlign != null || underline != null || strikethrough != null ||
-            textShadow != null || textDirection != null
+            textShadow != null || textDirection != null || tabularNums != null
 }
 
 /** Fully resolved text attributes, the result of cascading [Style] text properties down the tree. */
@@ -191,6 +203,8 @@ data class TextStyle(
      * right edge and [TextAlign.End] the left.
      */
     val direction: TextDirection = TextDirection.Ltr,
+    /** Whether the digits 0 to 9 are all as wide as the widest of them ([tabularNums]). */
+    val tabularNums: Boolean = false,
 ) {
     fun refine(style: Style): TextStyle {
         if (!style.hasTextProperties) return this
@@ -206,6 +220,7 @@ data class TextStyle(
             strikethrough = style.strikethrough ?: strikethrough,
             shadow = (style.textShadow ?: shadow)?.takeIf { it.color.alpha != 0 },
             direction = style.textDirection ?: direction,
+            tabularNums = style.tabularNums ?: tabularNums,
         )
     }
 }
@@ -217,7 +232,8 @@ data class TextStyle(
  * the text, the last one ending where the text ends.
  *
  * Of [style] a stretch has its own colour, weight, family, slant, underline and strikethrough.
- * Size, line height, alignment, direction and shadow are those of the whole text.
+ * Size, line height, alignment, direction, shadow and [TextStyle.tabularNums] are those of the
+ * whole text.
  */
 @ExperimentalKpuiApi
 data class StyleRun(val end: Int, val style: TextStyle, val background: Fill? = null)

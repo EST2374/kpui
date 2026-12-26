@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html" aria-current="page">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -114,7 +115,7 @@ the usual rules:</p>
   <tbody>
     <tr><td><code>row()</code>, <code>col()</code>, <code>wrap()</code></td><td>Direction and wrapping</td></tr>
     <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between children (flex and grid)</td></tr>
-    <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
+    <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexWeight(…)</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
     <tr><td><code>itemsCenter()</code>, <code>justifyBetween()</code>, <code>selfEnd()</code>, …</td><td>Alignment along both axes</td></tr>
     <tr><td><code>itemsBaseline()</code>, <code>selfBaseline()</code></td><td>Texts of different sizes and text inputs in a row on one baseline</td></tr>
     <tr><td><code>w(…)</code>, <code>h(…)</code>, <code>minW(…)</code>, <code>maxH(…)</code>, <code>wFull()</code></td><td>Sizes; boxes are border-box</td></tr>
@@ -151,6 +152,7 @@ whatever their content. A form lines up its labels and fields this way:</p>
   <thead><tr><th>Calls</th><th>What they do</th></tr></thead>
   <tbody>
     <tr><td><code>gridCols(…)</code>, <code>gridRows(…)</code>, <code>gridAutoRows(…)</code></td><td>Columns, rows, and the size of rows beyond those</td></tr>
+    <tr><td><code>gridColsFit(220.px)</code></td><td>As many equal columns as there is room for, each at least that wide: tiles beside each other on a desktop, under each other on a phone</td></tr>
     <tr><td><code>colSpan(2)</code>, <code>rowSpan(2)</code>, <code>colSpanFull()</code></td><td>A child over several cells</td></tr>
     <tr><td><code>colStart(2)</code>, <code>rowStart(1)</code></td><td>A child in a cell of its own choosing; the others fill around it</td></tr>
     <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between columns and rows</td></tr>
@@ -166,6 +168,10 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
 <code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
 inside an element, as in CSS.</p>
+<p><code>rotate(degrees)</code> paints an element and what is in it turned around its middle,
+clockwise, as CSS's <code>transform: rotate()</code> does: the layout keeps the element's room,
+and a click lands where the element is drawn. Its handlers get positions along its own axes,
+so a slider on its side is dragged up and down by the same code.</p>
 <p>A stretch of a text can look its own way: <code>span(…) { }</code> takes the calls of a
 text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
 stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
@@ -211,7 +217,10 @@ it is placed from the right and laid out from the left inside.</p>
 <code>focusVisible { }</code> take the same calls and apply while the element is in that state.
 They do not render the view again: the window lays out and paints the elements it has, which is
 cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
-same way.</p>
+same way. For a panel that a finger drags,
+<code>animate(target, Spring(), held = dragging, velocity = speed) { y -> … }</code> follows the
+finger and then goes on as fast as it was, with <code>speed</code> from the
+<code>mouseUp</code>'s <code>event.velocityY</code>.</p>
 
 <h2 id="lists">Long lists</h2>
 <p><code>uniformList</code> builds only the rows in view, for rows of one height; it is tested
@@ -228,10 +237,100 @@ keeps its position by item key when the data changes.</p>
 }</code></pre>
 <p>For drawing of your own, <code>canvas(draw = { … })</code> paints with rectangles, paths and
 text, and inside it <code>scene3d(camera) { mesh(Mesh.box(…), transform) }</code> draws simple 3D
-shapes, lit and sorted back to front. A drawing that moves by itself computes its phase from
+shapes, lit and sorted back to front (models from files are <a href="#models">below</a>). A drawing that moves by itself computes its phase from
 <code>frameTimeNanos</code> and calls <code>nextFrame()</code> in every frame that should be followed by
 another, as the turning <code>progressCircle</code> does; <code>icon(…)</code> draws SVG path data; <code>img(…)</code>
-shows a picture.</p>
+shows a picture, and plays an <a href="#animated-pictures">animated</a> one.</p>
+<h2 id="models">Models and animations from Blender</h2>
+<p>A figure does not have to be written in Kotlin. <code>Model3D.gltf(bytes)</code> reads glTF 2.0,
+the format Blender and every other 3D tool exports, with its meshes, bones and animations. A
+<code>ModelPose</code> is one figure made from it: put it into a pose, then draw it.</p>
+<pre class="code"><code class="language-kotlin">class Figure(file: ByteArray) : View() {
+    private val model = Model3D.gltf(file)
+    private val pose = model.pose()
+    private val walk = model.animation(&quot;Walk&quot;)
+    private val place = Transform3D()
+
+    override fun render() = canvas({ size(240.px) }) {
+        if (walk != null) {
+            pose.rest().animate(walk, frameTimeNanos / 1e9f)
+            nextFrame()
+        }
+        val camera = Camera(Point3D(0f, 1.2f, 5f), target = Point3D(0f, 0.9f, 0f))
+        scene3d(camera, Lighting()) {
+            model(pose, place.reset().rotateY(30f), castsShadow = true)
+        }
+    }
+}</code></pre>
+<p>In Blender: <em>File › Export › glTF 2.0</em>, format <em>glTF Binary (.glb)</em>. Give
+every action a name and stash it (or push it down to an NLA track), so that the file has all of
+them and not only the one that is open; <code>model.animation("Walk")</code> finds each by that
+name. A pose takes more than one: <code>animate(wave, seconds, weight = 0.5f)</code> after the
+walk goes half of the way to the wave, and an action that moves only an arm leaves the legs
+walking. <code>pose.nodeTransform("Hand.R", into)</code> says where a bone is, for what a hand
+holds.</p>
+<p>What comes across: meshes in their materials' base colours and vertex colours, the
+armature with up to four bones per vertex, shape keys, and animations of position, rotation,
+scale and shape keys. An image texture on the base colour is drawn on the triangles, from a
+PNG, a JPEG or a WebP; one small sheet of colour fields, the usual way of colouring low-poly
+models, costs nothing extra. Metallic and rough materials, normal maps and glowing parts come
+across too. <code>smoothEdges = true</code> inside <code>scene3d</code>, before what it is meant
+for, takes the steps out of slanted outlines. Turn on <em>Backface Culling</em> in the materials of closed
+shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
+every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
+why. The gallery's walking figure is made by a script,
+<a href="https://github.com/EST2374/kpui/blob/main/examples/gallery/models/walker.py"><code>examples/gallery/models/walker.py</code></a>,
+which shows every step from mesh to export.</p>
+<h2 id="animated-pictures">Animated pictures</h2>
+<p>What an artist draws frame by frame comes as an animated GIF. <code>AnimatedImage.gif(bytes)</code>
+reads it, and <code>img</code> plays it at the file's own pace, as often as the file says:</p>
+<pre class="code"><code class="language-kotlin">class Sticker(file: ByteArray) : View() {
+    private val animation = AnimatedImage.gif(file)
+    private var playing by state(true)
+
+    override fun render() = div {
+        img(animation, playing) {
+            size(96.px)
+            onClick { playing = !playing }
+        }
+    }
+}</code></pre>
+<p>Without a size the picture is as large as the file's, and with one side given it keeps its
+proportions. Read a file once and keep the <code>AnimatedImage</code>: it makes each frame when
+it first comes up and keeps it from then on, so a sticker costs nothing between two frames. A
+file that is no GIF throws an <code>IllegalArgumentException</code> that says why.</p>
+<p>A GIF has 256 colours and no soft edges. An animated PNG has both without loss, an animated WebP
+too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
+<code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
+three.</p>
+<p><code>img(picture) { tint() }</code> draws only the picture's shape, in the colour of the text around it as an
+icon does, and <code>tint(color)</code> in that colour: for icons that come as pictures, such as those of
+other apps' notifications.</p>
+<p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
+<code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
+<code>play()</code> in its block has it move, and changes nothing for a photo:</p>
+<pre class="code"><code class="language-kotlin">class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
+        }
+    }
+}</code></pre>
+<p>The <code>placeholder</code> shows until the picture has come. A request of your own gives its
+frames in <code>loadAnimation()</code>.</p>
+
+<h2 id="lottie">Lottie animations</h2>
+<p>Shapes that move, made in After Effects or taken from LottieFiles, come as a Lottie file, a
+<code>.json</code> that stays sharp at every size. <code>Lottie.read(bytes)</code> reads one and
+<code>lottie(animation)</code> plays it, for ever or as often as <code>loops</code> says;
+<code>playing = false</code> stops it where it is. kpui draws the shapes, the text and the pictures
+in the file itself, the same on every platform. The KDoc of <code>Lottie</code> lists what is left
+out, such as effects and blend modes.</p>
+<p>To look at a file before you build it in, open it in the
+<a href="../try/?app=viewer">animation viewer</a>, which plays models, Lottie files and animated
+pictures.</p>
 <p class="next">Next: <a href="styles.html">Colour, type, spacing and shape</a></p>
     </main>
   </div>

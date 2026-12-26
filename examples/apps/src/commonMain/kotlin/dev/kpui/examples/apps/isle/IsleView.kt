@@ -55,8 +55,10 @@ class IsleView(
         reportContentBehindBars(dark = true, color = theme.palette.surface)
         textColor(theme.palette.text)
         textSize(theme.metrics.fontSize)
-        if (model.page != IslePage.Island) onBack { model.goHome() }
-        onKey("escape") { model.goHome() }
+        // Back leaves a search in the sky first, and the sky after it.
+        val skySearch = model.search && model.page == IslePage.Sky
+        if (model.page != IslePage.Island) onBack { if (skySearch) model.closeSearch() else model.goHome() }
+        onKey("escape") { if (skySearch) model.closeSearch() else model.goHome() }
         val wide = windowSizeClass() != SizeClass.Compact
         world.panel = if (wide && model.page == IslePage.Studio) STUDIO_WIDE else 0f
 
@@ -100,6 +102,7 @@ class IsleView(
             div {
                 id("clock"); role(Role.Button); label("Clock, ${model.time}"); px(16.px); rounded(20.px)
                 active { opacity(0.7f) }
+                reached()
                 onClick { model.showClock() }
                 text(model.time) {
                     size(if (short) 56.px else 92.px); weight(FontWeight.Light); lineHeight(1.05f)
@@ -109,6 +112,7 @@ class IsleView(
             div {
                 id("date"); role(Role.Button); px(16.px); py(4.px); rounded(12.px)
                 active { opacity(0.7f) }
+                reached()
                 onClick { model.showCalendar() }
                 text(model.date) { size(17.px); textShadow(shade.color, shade.blur.px, offsetY = shade.offsetY.px) }
             }
@@ -117,6 +121,7 @@ class IsleView(
                 drop(rgb(0x0B1A2C).withAlpha(0.42f), 16f)
                 hover { bg(rgb(0x0B1A2C).withAlpha(0.56f)) }
                 active { opacity(0.8f) }
+                role(Role.Button); reached()
                 onClick { model.show(IslePage.Studio) }
                 icon(if (model.night && model.weather == IsleWeather.Clear) IsleIcons.Moon else IsleIcons.of(model.weather)) { size(16.px); stroke(1.8f); color(Color.White) }
                 text(model.summary) { size(13.px) }
@@ -135,7 +140,8 @@ class IsleView(
                 id("dock-${app.id}"); role(Role.Button); label(app.label); rounded(16.px)
                 hover { translate(0.px, (-3).px) }
                 active { opacity(0.7f) }
-                focusVisible { ring() }
+                // White would be lost on the dock.
+                reached(theme.palette.accent)
                 onClick { event -> model.launch(app, event.bounds) }
                 onLongPress { event -> performHaptic(Haptic.LongPress); model.openMenu(event.position, app) }
                 onContextMenu { event -> model.openMenu(event.position, app) }
@@ -145,8 +151,14 @@ class IsleView(
         if (model.dock.isEmpty()) caption("Hold an app to put it here") { px(12.px) }
     }
 
-    private fun StyleScope.ring() {
-        border(2.px); borderColor(theme.palette.accent)
+    /**
+     * The Tab key stops here, and Enter or Space press it: an island in a browser or on a desk
+     * has a keyboard before it. The ring shows only for the keyboard, in [ink], white over the
+     * sky, and as a shadow, which moves nothing.
+     */
+    private fun Div.reached(ink: Color = Color.White.withAlpha(0.9f)) {
+        focusable()
+        focusVisible { shadow(ink, blur = 0.px, spread = 2.px) }
     }
 
     // --- Apps -------------------------------------------------------------------------------
@@ -209,18 +221,49 @@ class IsleView(
     private fun Div.skyHead() {
         val groups = model.groups
         val group = groups.getOrNull(model.constellation)
+        if (model.search) { skySearch(); return }
         div {
-            row(); itemsCenter(); px(20.px); pt(14.px); textColor(Color.White)
+            row(); itemsCenter(); gap(8.px); px(20.px); pt(14.px); textColor(Color.White)
             div {
                 flex1(); minW(0.px); col()
                 text(if (model.wholeSky) "The whole sky" else group?.name ?: "No apps") { size(30.px); weight(FontWeight.Light); ellipsis() }
                 text(if (model.wholeSky) "${model.apps.size} apps" else "${group?.apps?.size ?: 0} apps · ${model.constellation + 1} of ${groups.size}") { size(13.px) }
+            }
+            iconButton(AppIcons.Search, "Search the sky") {
+                id("sky-search"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
+                onClick { model.openSearch() }
             }
             iconButton(IsleIcons.Whole, if (model.wholeSky) "Closer" else "The whole sky") {
                 id("whole-sky"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
                 onClick { model.wholeSky = !model.wholeSky }
             }
         }
+    }
+
+    /** The search in the sky: only a field, for what it finds are the stars themselves. */
+    private fun Div.skySearch() = div {
+        id("sky-search-head"); col(); gap(6.px); px(16.px); pt(12.px); textColor(Color.White)
+        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t); translate(0.px, (-8f * (1f - t)).px) }
+        val found = if (model.query.isBlank()) emptyList() else model.found
+        div {
+            row(); itemsCenter(); gap(8.px)
+            searchField(
+                model.query, "Search ${model.apps.size} apps", onSubmit = model::openFound,
+                field = { id("sky-search-field"); autoFocus() }, style = { flex1(); h(48.px) },
+            ) { model.query = it }
+            iconButton(AppIcons.Close, "Close the search") {
+                id("sky-search-close"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
+                onClick { model.closeSearch() }
+            }
+        }
+        text(
+            when {
+                model.query.isBlank() -> "What you type flies to the middle"
+                found.isEmpty() -> "No app is called that"
+                found.size == 1 -> "Enter opens ${found[0].label}"
+                else -> "${found.size} apps · Enter opens ${found[0].label}"
+            },
+        ) { px(6.px); size(13.px); color(Color.White.withAlpha(0.8f)); ellipsis() }
     }
 
     // --- The bar, notices, menus -------------------------------------------------------------
@@ -281,7 +324,10 @@ class IsleView(
                 item("Open") { model.launch(app, null) }
                 val shortcuts = model.shortcuts(app)
                 if (shortcuts.isNotEmpty()) submenu("Shortcuts") {
-                    for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+                    for (shortcut in shortcuts) {
+                        val image = shortcut.icon
+                        item(shortcut.label, icon = if (image == null) null else ({ img(image) { size(24.px) } })) { model.startShortcut(app, shortcut) }
+                    }
                 }
                 separator()
                 item(if (model.inDock(app)) "Take out of the dock" else "Add to the dock") { model.toggleDock(app) }
@@ -299,12 +345,13 @@ class IsleView(
         }
     }
 
-    private fun Div.search() = sheet(model.search, model::closeSearch, style = { id("search") }) {
+    // In the sky the stars are the list: the sheet is for the island and the ring.
+    private fun Div.search() = sheet(model.search && model.page != IslePage.Sky, model::closeSearch, style = { id("search") }) {
         val found = model.found
         col(); gap(8.px)
         searchField(
             model.query, "Search ${model.apps.size} apps",
-            onSubmit = { found.firstOrNull()?.let { model.closeSearch(); model.launch(it) } },
+            onSubmit = model::openFound,
             style = { id("search-field"); h(48.px) },
         ) { model.query = it }
         if (found.isEmpty()) {
@@ -320,6 +367,8 @@ class IsleView(
         row(); itemsCenter(); gap(14.px); px(8.px); rounded(14.px)
         hover { bg(theme.palette.surfaceHover) }
         active { bg(theme.palette.surfaceHover) }
+        focusable()
+        focusVisible { shadow(theme.palette.focusRing, blur = 0.px, spread = 2.px) }
         onClick { event -> model.closeSearch(); model.launch(app, event.bounds) }
         isleIcon(app, 38.px)
         text(app.label) { flex1(); size(16.px); ellipsis() }
@@ -358,15 +407,13 @@ class IsleView(
                 button("Done", ButtonVariant.Primary) { id("date-done"); onClick { model.closeDate() } }
             }
         }
-        dialog(model.resetOpen, { model.resetOpen = false }, "Put everything back?") {
-            col(); gap(16.px); maxW(340.px)
-            text("The hour, the weather, the colours and the dock go back to how they were at first.")
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Cancel", ButtonVariant.Ghost) { onClick { model.resetOpen = false } }
-                button("Put back", ButtonVariant.Danger) { id("reset-yes"); onClick { model.reset(); stage.resetView() } }
-            }
+        val putBack = if (!model.resetOpen) null else Confirmation(
+            "Put everything back?", "The hour, the weather, the colours and the dock go back to how they were at first.", "Put back",
+        ) {
+            model.reset()
+            stage.resetView()
         }
+        confirmDialog(putBack, onClose = { model.resetOpen = false }) { maxW(340.px) }
     }
 
     internal companion object {

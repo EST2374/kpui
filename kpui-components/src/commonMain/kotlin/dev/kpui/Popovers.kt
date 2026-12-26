@@ -19,7 +19,7 @@ internal fun Div.raised(radius: Float) {
     val palette = current.palette
     bg(palette.surface)
     border(current.metrics.borderWidth, palette.border)
-    rounded(radius.px)
+    corners(radius.px)
     textColor(palette.text)
     shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 8.px, blur = 24.px)
 }
@@ -32,6 +32,14 @@ internal fun Div.raised(radius: Float) {
  * `item("Rename", mnemonic = 'n')` underlines the "n", and pressing N runs the entry as a click
  * does. Letters are compared without their case; one that is not in the label still works and
  * shows nowhere. Give each entry of a menu its own.
+ *
+ * An entry can have a picture in front of its label, drawn by a block: a vector icon takes the
+ * entry's colour, and an [Img] its own. A menu looks best when all its entries have one or none:
+ *
+ * ```
+ * item("Rename", icon = { icon(PENCIL) { size(18.px); stroke(2f) } }) { rename() }
+ * item("Photos", icon = { img(photos) { size(20.px) } }) { open(photos) }
+ * ```
  */
 @KpuiDsl
 class MenuScope internal constructor(
@@ -51,16 +59,23 @@ class MenuScope internal constructor(
         return true
     }
 
-    /** The row every kind of entry is: its label with the mnemonic marked, and [trailing] at the right. */
-    private fun entry(label: String, enabled: Boolean, danger: Boolean, mnemonic: Char?, trailing: Div.() -> Unit): Div {
+    /** The row every kind of entry is: [icon], its label with the mnemonic marked, and [trailing] at the right. */
+    private fun entry(
+        label: String,
+        enabled: Boolean,
+        danger: Boolean,
+        mnemonic: Char?,
+        icon: (Div.() -> Unit)?,
+        trailing: Div.() -> Unit,
+    ): Div {
         val current = theme
         val palette = current.palette
         val metrics = current.metrics
         val entry = Div()
         entry.apply {
-            row(); itemsCenter(); gap(24.px)
+            row(); itemsCenter(); gap(MENU_GAP.px)
             h(metrics.controlHeight); px(10.px)
-            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
             cursorPointer()
             focusable()
             enabled(enabled)
@@ -71,6 +86,15 @@ class MenuScope internal constructor(
             focusVisible { bg(palette.surfaceHover) }
             active { bg(palette.surfacePressed) }
             whenDisabled { opacity(0.45f) }
+            if (icon != null) {
+                div {
+                    row(); itemsCenter(); justifyCenter(); flexNone(); minW(MENU_ICON_SIDE.px)
+                    // Closer to the label than the shortcut on its other side.
+                    mr((MENU_ICON_GAP - MENU_GAP).px)
+                    icon()
+                    current.styles.apply(this, "menu.icon")
+                }
+            }
             // Grows to push the shortcut right, from its own width: the menu is as wide as its longest label.
             text(label) {
                 grow()
@@ -94,7 +118,8 @@ class MenuScope internal constructor(
     /**
      * An entry that runs [onSelect] and closes the menu when it is clicked, or chosen with
      * Enter or Space. [shortcut] is shown on the right, as text; [danger] colours it like
-     * [ButtonVariant.Danger]; [mnemonic] is the letter that chooses it, see [MenuScope].
+     * [ButtonVariant.Danger]; [mnemonic] is the letter that chooses it and [icon] draws a
+     * picture in front of the label, see [MenuScope].
      */
     fun item(
         label: String,
@@ -102,11 +127,12 @@ class MenuScope internal constructor(
         enabled: Boolean = true,
         danger: Boolean = false,
         mnemonic: Char? = null,
+        icon: (Div.() -> Unit)? = null,
         onSelect: () -> Unit,
     ): Div {
         val current = theme
         val close = close
-        val entry = entry(label, enabled, danger, mnemonic) {
+        val entry = entry(label, enabled, danger, mnemonic, icon) {
             if (shortcut != null) {
                 text(shortcut) {
                     textColor(current.palette.textMuted)
@@ -131,14 +157,21 @@ class MenuScope internal constructor(
      * It is greyed out when no element there handles the action, and shows the first key the
      * keymap binds to it there ([Window.keyBindingsFor]). Both are decided when the menu is
      * built, that is when it opens. [label] is the action's by default ([Action.label]);
-     * [mnemonic] is the letter that chooses it, see [MenuScope].
+     * [mnemonic] is the letter that chooses it and [icon] draws a picture in front of the label,
+     * see [MenuScope].
      */
-    fun action(action: Action, label: String = action.label, danger: Boolean = false, mnemonic: Char? = null): Div {
+    fun action(
+        action: Action,
+        label: String = action.label,
+        danger: Boolean = false,
+        mnemonic: Char? = null,
+        icon: (Div.() -> Unit)? = null,
+    ): Div {
         val window = Kpui.currentWindow()
         val from = window?.focusBehindPopovers
         val available = window?.isActionAvailable(action, from) ?: false
         val keys = window?.keyBindingsFor(action, from)?.firstOrNull()?.label()
-        return item(label, keys, available, danger, mnemonic) {
+        return item(label, keys, available, danger, mnemonic, icon) {
             // Asked again now: focus is inside the menu, and the window is the one it opened in.
             window?.dispatch(action, window.focusBehindPopovers)
         }
@@ -160,15 +193,21 @@ class MenuScope internal constructor(
      * Enter or Space, which move into it; Left or Escape go back to the entry. Choosing an
      * entry in it closes the whole menu. It needs no state from its caller: the window keeps
      * whether it shows ([popoverOnHover]). Submenus can hold submenus. [mnemonic] is the letter
-     * that opens it, see [MenuScope].
+     * that opens it and [icon] draws a picture in front of the label, see [MenuScope].
      *
      * Style rules: those of [menu], and `menu.submenu` for the entry's arrow.
      */
-    fun submenu(label: String, enabled: Boolean = true, mnemonic: Char? = null, items: MenuScope.() -> Unit): Div {
+    fun submenu(
+        label: String,
+        enabled: Boolean = true,
+        mnemonic: Char? = null,
+        icon: (Div.() -> Unit)? = null,
+        items: MenuScope.() -> Unit,
+    ): Div {
         val current = theme
         val palette = current.palette
         val close = close
-        val entry = entry(label, enabled, false, mnemonic) {
+        val entry = entry(label, enabled, false, mnemonic, icon) {
             div {
                 flexNone(); textColor(palette.textMuted)
                 icon(Icons.ChevronRight) { size(14.px); stroke(2f) }
@@ -235,6 +274,12 @@ class MenuScope internal constructor(
     }
 }
 
+// Between an entry's label and its shortcut, between its icon and the label, and the room an icon
+// has at least, so that labels stand under each other beside icons of different widths.
+private const val MENU_GAP = 24f
+private const val MENU_ICON_GAP = 12f
+private const val MENU_ICON_SIDE = 20f
+
 /** How long the pointer rests on a submenu's entry before it opens: passing over it opens nothing. */
 private const val SUBMENU_DELAY_MILLIS = 150L
 
@@ -271,7 +316,8 @@ private fun Div.menuBox(current: Theme) {
  * where it was. [MenuScope.submenu] hangs a menu from an entry. [at] opens it at a point
  * instead, see [contextMenu].
  *
- * Style rules: `menu` for the box, `menu.item`, `menu.item.danger` and `menu.separator`.
+ * Style rules: `menu` for the box, `menu.item`, `menu.item.danger`, `menu.icon` for the
+ * room of an entry's icon and `menu.separator`.
  */
 fun menu(
     open: Boolean,
@@ -349,7 +395,7 @@ fun Div.tooltip(label: String, delayMillis: Long = 500, placement: Placement = P
         bg(palette.text)
         textColor(palette.surface)
         px(8.px); py(4.px)
-        rounded(current.metrics.radius)
+        corners(current.metrics.radius)
         maxW(280.px)
         textSize((current.metrics.fontSize.value - 1f).px)
         text(label)
@@ -407,6 +453,68 @@ fun ParentElement.dialog(
 ): Popover = add(dev.kpui.dialog(open, onClose, title, dismissible, style, content))
 
 /**
+ * What a [confirmDialog] asks before something is done: the question ([title]), a line on what
+ * happens ([detail], or `null` where the question says it all), the button that does it
+ * ([action], named after what it does rather than "OK") and what it does ([run]).
+ *
+ * With [danger], as for everything that is lost afterwards, the button is a
+ * [ButtonVariant.Danger] one, otherwise a [ButtonVariant.Primary]. [cancel] names the button
+ * that leaves things as they are.
+ */
+class Confirmation(
+    val title: String,
+    val detail: String?,
+    val action: String,
+    val danger: Boolean = true,
+    val cancel: String = "Cancel",
+    val run: () -> Unit,
+)
+
+/**
+ * Asks before something is done, in a [dialog], while [asking] is not `null`. [onClose] sets it
+ * back to `null`: after the cancel button, a press beside the dialog or Escape, and right before
+ * [Confirmation.run], which can therefore ask the next question. One property and one dialog
+ * serve every question of a view:
+ *
+ * ```
+ * var asking by state<Confirmation?>(null)
+ * ...
+ * button("Delete") {
+ *     onClick { asking = Confirmation("Delete the note?", "It cannot be brought back.", "Delete") { delete(note) } }
+ * }
+ * confirmDialog(asking, onClose = { asking = null })
+ * ```
+ *
+ * The focus starts on the cancel button, so Enter alone does nothing that is lost. The buttons
+ * have the ids `confirm-cancel` and `confirm-action`.
+ *
+ * Style rule: `dialog` for the box.
+ */
+fun confirmDialog(asking: Confirmation?, onClose: () -> Unit, style: Div.() -> Unit = {}): Popover =
+    dialog(asking != null, onClose, asking?.title, style = style) {
+        if (asking != null) {
+            // Its own weight: added to a button, the dialog would take over the button's.
+            if (asking.detail != null) text(asking.detail) { weight(FontWeight.Normal); color(theme.palette.textMuted) }
+            div {
+                // Two long names on a narrow phone, or large text: one button under the other.
+                row(); wrap(); gap(8.px); justifyEnd()
+                button(asking.cancel) { id("confirm-cancel"); onClick { onClose() } }
+                button(asking.action, if (asking.danger) ButtonVariant.Danger else ButtonVariant.Primary) {
+                    id("confirm-action")
+                    onClick {
+                        onClose()
+                        asking.run()
+                    }
+                }
+            }
+        }
+    }
+
+/** Adds a [confirmDialog] to this element. */
+fun ParentElement.confirmDialog(asking: Confirmation?, onClose: () -> Unit, style: Div.() -> Unit = {}): Popover =
+    add(dev.kpui.confirmDialog(asking, onClose, style))
+
+/**
  * A sheet along the bottom edge of the window, full width, over a scrim: the phone's way to
  * offer choices or a short form. It behaves like a [dialog] and keeps clear of the system's
  * navigation bar ([SystemAppearance.safeArea]). When [dismissible], a finger (or the mouse)
@@ -433,7 +541,7 @@ fun sheet(
     val corner = (current.metrics.radius.value * 3f).px
     raised(corner.value)
     // Square where it meets the window's edge.
-    rounded(corner, corner, 0.px, 0.px)
+    current.metrics.radii(corner.value).let { rounded(it.topLeft.px, it.topRight.px, 0.px, 0.px) }
     div {
         w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone()
         bg(palette.borderStrong)
@@ -481,7 +589,7 @@ fun drawer(
     val corner = (current.metrics.radius.value * 3f).px
     raised(corner.value)
     // Square where it meets the window's edge.
-    rounded(0.px, corner, corner, 0.px)
+    current.metrics.radii(corner.value).let { rounded(0.px, it.topRight.px, it.bottomRight.px, 0.px) }
     current.styles.apply(this, "drawer")
     style()
     content()
@@ -579,7 +687,7 @@ class MenuBarScope internal constructor(
             id(title)
             row(); itemsCenter()
             h((metrics.controlHeight.value - 4f).px); px(10.px)
-            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
             cursorPointer()
             // Its commands are for what has focus, so a press here does not take it.
             keepFocus()

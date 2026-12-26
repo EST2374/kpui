@@ -22,14 +22,20 @@ import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
+import dev.kpui.examples.apps.settings.QuietSchedule
 import dev.kpui.examples.apps.settings.RingerMode
 import dev.kpui.examples.apps.settings.SECURE_SETTINGS_COMMAND
 import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.Tone
+import dev.kpui.examples.apps.settings.ToneKind
+import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Charging
 import dev.kpui.examples.apps.settings.describe
 import dev.kpui.examples.apps.settings.facts
+import dev.kpui.examples.apps.settings.value
 import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
@@ -109,17 +115,12 @@ class PhoneSettingsTest {
     ): Pair<HeadlessWindow, SettingsModel> {
         val model = SettingsModel(phone, asker, stores)
         // Tall enough for every row: what is scrolled out of sight cannot be tapped.
-        val window = HeadlessWindow(390, 2400, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
+        val window = HeadlessWindow(390, 3000, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
         host = window
         model.resume()
         window.advance(0)
         window.renderFrame()
         return window to model
-    }
-
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
     }
 
     // Whether a line starting with [start] shows: for texts that wrap.
@@ -156,18 +157,56 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Off"))
         assertNull(PhoneState().describe(PhoneSetting.Storage))
         assertNull(PhoneState(storageFree = 5).describe(PhoneSetting.Storage), "half a state is none")
-        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = false, powerSaving = true).describe(PhoneSetting.Battery))
+        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
+    }
+
+    @Test
+    fun aPhoneOnItsChargerIsNotAlwaysCharging() {
+        val held = PhoneState(battery = 80, charging = Charging.Paused)
+        assertEquals("80 % · plugged in, not charging", held.describe(PhoneSetting.Battery))
+        assertEquals("Paused, though plugged in", held.facts(PhoneSetting.Battery).toMap()["Charging"])
+        assertEquals("100 % · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
+        val unknown = PhoneState(battery = 80)
+        assertEquals("80 %", unknown.describe(PhoneSetting.Battery))
+        assertEquals(listOf("Charge"), unknown.facts(PhoneSetting.Battery).map { it.first }, "no guess")
     }
 
     @Test
     fun aTapOpensTheSystemsPage() {
         val phone = SamplePhoneSettings()
         val (window, _) = open(phone)
-        window.click("setting-MobileData")
         window.click("setting-DarkMode")
         window.clickText("All settings")
-        assertEquals(listOf(PhoneSetting.MobileData, PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
+        assertEquals(listOf(PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
         assertFalse(window.shows("This phone has no page for Wi-Fi."))
+    }
+
+    @Test
+    fun whatStaysAndroidsIsListedAndFoundAndOpensItsOwnPage() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertTrue(window.shows("Security and privacy"))
+        // Nothing of these is kpui's to show: each row opens its page in Android's settings.
+        val androids = listOf(
+            PhoneSetting.Sim, PhoneSetting.Accessibility, PhoneSetting.SoftwareUpdate,
+            PhoneSetting.LockScreen, PhoneSetting.Privacy, PhoneSetting.Accounts,
+        )
+        for (setting in androids) {
+            assertFalse(model.hasPage(setting), setting.title)
+            window.click("setting-${setting.name}")
+            window.settle()
+        }
+        assertEquals(androids, phone.opened)
+        // Found by what people call them.
+        model.query = "fingerprint"
+        window.settle()
+        assertTrue(window.shows("Lock screen and biometrics"))
+        model.query = "talkback"
+        window.settle()
+        assertTrue(window.shows("Accessibility"))
+        model.query = "esim"
+        window.settle()
+        assertTrue(window.shows("SIM cards"))
     }
 
     @Test
@@ -176,7 +215,7 @@ class PhoneSettingsTest {
         val (window, model) = open(phone)
         assertTrue(window.shows("82 % · charging"))
         // The user turned things over in the system's page and came back.
-        phone.now = phone.now.copy(charging = false, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
+        phone.now = phone.now.copy(charging = Charging.No, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
         model.resume()
         window.settle()
         assertTrue(window.shows("81 %"))
@@ -507,6 +546,73 @@ class PhoneSettingsTest {
         window.click("row-toggle-Location")
         window.settle()
         assertEquals(true, phone.now.location)
+    }
+
+    @Test
+    fun withoutShizukuTheShellsSettingsStayAndroids() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        for (setting in listOf(PhoneSetting.AirplaneMode, PhoneSetting.Nfc, PhoneSetting.DarkMode)) {
+            assertFalse(model.hasPage(setting), setting.title)
+        }
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertFalse(window.shows("Needs Shizuku, running"), "nothing advertises an app that is not there")
+        assertTrue(window.find { it.id?.key == "toggle-WifiOn" }.isEmpty())
+    }
+
+    @Test
+    fun withShizukuTheShellsSettingsAreSwitchedHere() {
+        val phone = SamplePhoneSettings(shizuku = true)
+        val (window, model) = open(phone)
+        // Installed but not running or not allowed: a page that says what it waits for.
+        assertTrue(window.find { it.id?.key == "row-toggle-AirplaneMode" }.isEmpty())
+        window.click("setting-AirplaneMode")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "no jump to Android any more")
+        window.click("needs-Shell")
+        window.slideDone()
+        window.click("unlock-open")
+        assertEquals(listOf(Grant.Shell), phone.unlocked)
+        // Shizuku answers while kpui shows, without a way to the back and forth again.
+        phone.granted.add(Grant.Shell)
+        phone.changeElsewhere(phone.now)
+        window.advance(1000)
+        window.settle()
+        assertTrue(Grant.Shell in model.grants)
+        model.nav.pop()
+        window.slideDone()
+        window.click("toggle-AirplaneModeOn")
+        window.settle()
+        assertEquals(true, phone.now.airplaneMode)
+        model.nav.pop()
+        window.slideDone()
+        window.click("row-toggle-Wifi")
+        window.click("row-toggle-MobileData")
+        window.click("row-toggle-Nfc")
+        window.settle()
+        assertEquals(listOf(false, false, false), listOf(phone.now.wifi, phone.now.mobileData, phone.now.nfc))
+        // Bluetooth goes off here too.
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        assertEquals(false, phone.now.bluetooth)
+        assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun shizukuUnlocksWhatElseOnlyAComputerDoes() {
+        val phone = SamplePhoneSettings(shizuku = true, granted = mutableSetOf(Grant.Shell))
+        val (window, model) = open(phone)
+        window.click("setting-Location")
+        window.slideDone()
+        window.click("needs-SecureSettings")
+        window.slideDone()
+        window.click("unlock-shell")
+        window.settle()
+        assertTrue(Grant.SecureSettings in model.grants)
+        assertTrue(window.showsStart("Granted."))
     }
 
     @Test
@@ -907,5 +1013,349 @@ class PhoneSettingsTest {
         assertEquals("Under a minute", formatUse(59_000))
         assertEquals("12 min", formatUse(12 * 60_000L + 30_000))
         assertEquals("2 h 05 min", formatUse(125 * 60_000L))
+    }
+
+    @Test
+    fun aToneIsPlayedAndSetWithATap() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.WriteSettings))
+        val (window, model) = open(phone)
+        window.click("setting-Sound")
+        window.slideDone()
+        assertTrue(window.shows("Over the Horizon"), "the ringtone set shows under its row")
+        window.click("tone-Ringtone")
+        window.slideDone()
+        assertEquals(SettingsScreen.Tones(ToneKind.Ringtone), model.nav.top)
+        window.click("tone-pick-Dreams")
+        window.renderFrame()
+        assertEquals("Dreams", phone.previewed.last()?.title, "it plays")
+        assertEquals("Dreams", phone.tonesSet.getValue(ToneKind.Ringtone).title, "and it is set")
+        window.click("tone-pick-Silent")
+        window.renderFrame()
+        assertNull(phone.previewed.last(), "silent plays nothing")
+        assertEquals(Tone.SILENT, phone.tonesSet.getValue(ToneKind.Ringtone).id)
+        window.click("back")
+        window.slideDone()
+        assertNull(phone.previewed.last(), "leaving stops it")
+        assertEquals(SettingsScreen.Page(PhoneSetting.Sound), model.nav.top)
+        assertEquals(Tone.SILENT, model.tonesSet[ToneKind.Ringtone]?.id, "the sound page shows what was set")
+    }
+
+    @Test
+    fun aToneWithoutTheGrantPlaysAndSaysWhatIsMissing() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        model.nav.push(SettingsScreen.Page(PhoneSetting.Sound))
+        model.openTones(ToneKind.Alarm)
+        window.slideDone()
+        window.click("tone-pick-Rooster")
+        window.renderFrame()
+        assertEquals("Rooster", phone.previewed.last()?.title)
+        assertEquals("Morning Flower", phone.tonesSet.getValue(ToneKind.Alarm).title, "nothing set")
+        assertEquals(Change.Needs(Grant.WriteSettings), model.toneChange)
+        window.click("tones-needs-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.WriteSettings), model.nav.top)
+    }
+
+    @Test
+    fun theStorageShowsWhatTakesItsSpace() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-Storage")
+        window.slideDone()
+        assertTrue(window.shows("What takes the space"))
+        assertTrue(window.shows("Pictures"))
+        assertTrue(window.shows("18 GB"), "decimal units, as the free space is given")
+        val bar = window.find { it.text == "What takes the space" }.single().bounds
+        val biggest = window.find { it.text == "Biggest apps" }.single().bounds
+        assertTrue(bar.y < biggest.y, "the parts come before the apps")
+        assertEquals(31_000_000_000L, model.storageParts?.apps)
+    }
+
+    @Test
+    fun theStorageAsksBeforeShowingItsParts() {
+        val (window, _) = open()
+        window.click("setting-Storage")
+        window.slideDone()
+        assertFalse(window.shows("What takes the space"))
+    }
+
+    @Test
+    fun theFontSizeIsAChoiceOfTheSystemsSizes() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.WriteSettings))
+        val (window, model) = open(phone)
+        assertEquals(1, model.phone.value(Knob.FontSize), "the normal size")
+        assertEquals(3, PhoneState(fontScale = 1.32f).value(Knob.FontSize), "the nearest offered")
+        window.click("setting-Brightness")
+        window.slideDone()
+        window.click("choice-FontSize-2")
+        window.renderFrame()
+        assertEquals(2, model.phone.value(Knob.FontSize))
+    }
+
+    @Test
+    fun theMobileDataPageListsTheAppsThatUsedTheMost() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-MobileData")
+        window.slideDone()
+        assertTrue(window.shows("Mobile data, last 30 days"))
+        assertEquals(listOf("Firefox", "WhatsApp", "Maps", "DB Navigator"), model.dataApps.map { it.first.label }, "kpui used none")
+        window.click("data-org.mozilla.firefox")
+        window.slideDone()
+        assertEquals(SettingsScreen.App("org.mozilla.firefox"), model.nav.top)
+        assertTrue(window.shows("Data, last 30 days"))
+        assertTrue(window.shows("7.7 GB"), "its Wi-Fi")
+    }
+
+    @Test
+    fun theBatteryPageShowsTheAppsUsedTheLongestAndSaysWhy() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-Battery")
+        window.slideDone()
+        assertEquals(listOf("kpui", "Firefox", "WhatsApp", "Maps"), model.busiestApps.map { it.first.label }, "an app not used today is left out")
+        assertTrue(window.shows("3 h 40 min"))
+        assertTrue(window.showsStart("Android tells only itself"))
+    }
+
+    @Test
+    fun theDataAndBatteryListsAskForUsageAccess() {
+        val (window, model) = open()
+        window.click("setting-MobileData")
+        window.slideDone()
+        window.click("data-usage-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.UsageAccess), model.nav.top)
+        model.nav.pop()
+        model.nav.pop()
+        window.slideDone()
+        window.click("setting-Battery")
+        window.slideDone()
+        // A wrapped text is found line by line.
+        assertTrue(window.showsStart("With usage access, this page shows which apps"))
+        assertTrue(window.shows("were used the longest today."))
+    }
+
+    @Test
+    fun theWifiPageShowsTheNetworkThePhoneIsOn() {
+        val (window, _) = open()
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertTrue(window.shows("This network"))
+        for (value in listOf("Good", "866 Mbps", "5 GHz", "WPA3", "192.168.1.23")) assertTrue(window.shows(value), value)
+        val details = window.find { it.text == "This network" }.single().bounds
+        val around = window.find { it.text == "Networks here" }.single().bounds
+        assertTrue(details.y < around.y, "the network the phone is on comes first")
+    }
+
+    @Test
+    fun theCachesAreEmptiedThroughAndroidsDialog() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess))
+        val (window, model) = open(phone)
+        window.click("setting-Storage")
+        window.slideDone()
+        assertEquals(822L * 1024 * 1024, model.cacheBytes)
+        assertEquals(335L * 1024 * 1024, model.sharedCacheBytes)
+        assertTrue(window.shows("351 MB in shared storage"), "only what Android's dialog may empty, in the storage's units")
+        window.click("caches")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.AllFiles), model.nav.top, "Android wants all files access for it")
+        phone.granted.add(Grant.AllFiles)
+        model.nav.pop()
+        window.slideDone()
+        window.click("caches")
+        window.renderFrame()
+        assertEquals(1, phone.cachesCleared)
+        assertTrue(window.shows("Android asked about it"))
+    }
+
+    @Test
+    fun theDoNotDisturbPageListsKpuisSchedules() {
+        val (window, _) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb)))
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        assertTrue(window.shows("Schedules"))
+        assertTrue(window.shows("Night"))
+        // The line under a schedule wraps on a phone: its start is enough to know it.
+        assertTrue(window.showsStart("Every day · 22:30 to 06:45"))
+        assertTrue(window.showsStart("Weekdays · 09:00 to 11:30"))
+        assertTrue(window.shows("Add a schedule"))
+    }
+
+    @Test
+    fun withoutAccessTheSchedulesSayWhatTheyNeed() {
+        val (window, model) = open()
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        assertTrue(window.showsStart("With Do not disturb access, kpui keeps"))
+        window.click("schedules-needs-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.DoNotDisturb), model.nav.top)
+    }
+
+    @Test
+    fun aNewScheduleIsMadeOnItsOwnScreen() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-new")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule(""), model.nav.top)
+        assertTrue(window.shows("New schedule"))
+        assertTrue(window.shows("Starts 22:00"))
+        assertTrue(window.shows("Ends 07:00 next day"))
+        window.click("schedule-name")
+        window.window.textInput(" at home")
+        // Weekdays only, from 21:15, letting through alarms.
+        window.click("schedule-day-5")
+        window.click("schedule-day-6")
+        model.setDraftTime(21, 15)
+        window.click("schedule-quiet-Alarms")
+        window.renderFrame()
+        assertTrue(window.shows("Starts 21:15"))
+        window.click("schedule-save")
+        window.slideDone()
+        assertEquals(SettingsScreen.Page(PhoneSetting.DoNotDisturb), model.nav.top, "back on the page once it is kept")
+        val made = phone.schedulesKept.last()
+        assertEquals(QuietSchedule("rule-3", "Quiet hours at home", QuietSchedule.WEEKDAYS, 21 * 60 + 15, 7 * 60, Quiet.Alarms), made)
+        assertTrue(window.showsStart("Weekdays · 21:15 to 07:00"))
+    }
+
+    @Test
+    fun theEndIsSetOnTheSameDial() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb)))
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-rule-2")
+        window.slideDone()
+        window.click("schedule-end")
+        window.renderFrame()
+        model.setDraftTime(12, 0)
+        window.renderFrame()
+        assertTrue(window.shows("Starts 09:00"), "the start stays")
+        assertTrue(window.shows("Ends 12:00"))
+        model.setDraftTime(8, 0)
+        window.renderFrame()
+        assertTrue(window.shows("Ends 08:00 next day"), "an end before the start is on the next day")
+    }
+
+    @Test
+    fun aScheduleIsSwitchedInTheListAndRemovedOnItsScreen() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-switch-rule-2")
+        window.renderFrame()
+        assertTrue(phone.schedulesKept.single { it.id == "rule-2" }.enabled, "Focus is on now")
+        assertEquals(SettingsScreen.Page(PhoneSetting.DoNotDisturb), model.nav.top, "a switch does not open the schedule")
+        window.click("schedule-rule-1")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), model.nav.top)
+        window.click("schedule-remove")
+        window.advance(0)
+        assertEquals(2, phone.schedulesKept.size, "it asks first")
+        window.click("confirm-action")
+        window.slideDone()
+        assertEquals(listOf("rule-2"), phone.schedulesKept.map { it.id })
+        assertFalse(window.shows("Night"))
+    }
+
+    @Test
+    fun leavingAChangedScheduleAsksFirst() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        val page = SettingsScreen.Page(PhoneSetting.DoNotDisturb)
+        window.click("schedule-rule-1")
+        window.slideDone()
+        assertTrue(window.window.back())
+        window.slideDone()
+        assertEquals(page, model.nav.top, "nothing changed, nothing to ask")
+        window.click("schedule-rule-1")
+        window.slideDone()
+        window.click("schedule-quiet-Alarms")
+        window.renderFrame()
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), model.nav.top)
+        assertTrue(model.draftChanged)
+        assertTrue(window.window.back())
+        window.advance(0)
+        window.click("confirm-action")
+        window.slideDone()
+        assertEquals(page, model.nav.top)
+        assertNull(model.draft)
+    }
+
+    @Test
+    fun aScheduleOnNoDayIsNotKept() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-new")
+        window.slideDone()
+        for (day in 0..6) window.click("schedule-day-$day")
+        window.renderFrame()
+        assertTrue(window.shows("Pick a day at least: a schedule on no day is not kept."))
+        model.saveSchedule()
+        window.renderFrame()
+        assertEquals(2, phone.schedulesKept.size)
+        assertEquals(SettingsScreen.Schedule(""), model.nav.top)
+    }
+
+    @Test
+    fun aScheduleComesBackWhenAndroidMadeTheActivityAgain() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-rule-1")
+        window.slideDone()
+        val saver = model.stateSaver()
+        window.dispose()
+
+        val (again, restored) = open(phone)
+        saver.saveInto(restored.stateSaver())
+        restored.resume()
+        again.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), restored.nav.top)
+        assertTrue(again.shows("Starts 22:30"))
+    }
+
+    @Test
+    fun aScheduleKnowsWhenItIsQuietAndWhenThatChanges() {
+        // Weekdays from 22:00 to 07:00: Friday night runs into Saturday morning, Sunday's does not start.
+        val nights = QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 22 * 60, end = 7 * 60)
+        assertTrue(nights.activeAt(4, 23 * 60), "Friday 23:00")
+        assertTrue(nights.activeAt(5, 6 * 60 + 59), "Saturday 06:59, from Friday")
+        assertFalse(nights.activeAt(5, 7 * 60), "Saturday 07:00 is the end")
+        assertFalse(nights.activeAt(5, 23 * 60), "no Saturday night")
+        assertFalse(nights.activeAt(0, 3 * 60), "Monday 03:00: Sunday had none")
+        assertEquals(60, nights.minutesToChange(4, 21 * 60), "Friday 21:00 starts in an hour")
+        assertEquals(8 * 60, nights.minutesToChange(4, 23 * 60), "and ends at 07:00")
+        // Saturday 07:00: the next is Monday 22:00.
+        assertEquals(2 * QuietSchedule.DAY_MINUTES + 15 * 60, nights.minutesToChange(5, 7 * 60))
+        val focus = QuietSchedule(days = 0b0000001, start = 9 * 60, end = 12 * 60)
+        assertTrue(focus.activeAt(0, 9 * 60))
+        assertFalse(focus.activeAt(0, 12 * 60))
+        assertEquals(7 * QuietSchedule.DAY_MINUTES - 3 * 60, focus.minutesToChange(0, 12 * 60), "next Monday")
+        assertFalse(focus.copy(enabled = false).activeAt(0, 10 * 60))
+        assertEquals(null, focus.copy(enabled = false).minutesToChange(0, 10 * 60))
+        val allDay = QuietSchedule(days = 0b0000001, start = 0, end = 0)
+        assertTrue(allDay.activeAt(0, 23 * 60 + 59), "a start and end alike last the whole day")
+        assertFalse(allDay.activeAt(1, 0))
+    }
+
+    @Test
+    fun aSchedulesDaysAndTimesReadAsWords() {
+        assertEquals("Mon, Wed, Fri", QuietSchedule(days = 0b0010101).daysText)
+        assertEquals("Weekends", QuietSchedule(days = QuietSchedule.WEEKEND).daysText)
+        assertEquals("Every day · 22:00 to 07:00 the next day", QuietSchedule().summary)
+        assertEquals("Weekdays · 09:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
     }
 }

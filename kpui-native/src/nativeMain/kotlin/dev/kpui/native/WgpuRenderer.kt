@@ -3,6 +3,7 @@ package dev.kpui.native
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.ImageTextures
 import dev.kpui.gpu.Shaders
 import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
@@ -22,7 +23,7 @@ class WgpuRenderer internal constructor(
     private val context: WgpuContext,
     private val atlas: GlyphAtlas,
     private val format: WGPUTextureFormat,
-    private val images: ImageStore?,
+    images: ImageStore?,
 ) {
     /** A renderer that draws into [OffscreenTarget]s. */
     constructor(context: WgpuContext, atlas: GlyphAtlas, images: ImageStore? = null) :
@@ -43,7 +44,13 @@ class WgpuRenderer internal constructor(
     private val imagePipeline: WGPURenderPipeline
     private val trianglePipeline: WGPURenderPipeline
     private val depthTrianglePipeline: WGPURenderPipeline
+    private val pictureTrianglePipeline: WGPURenderPipeline
+    private val depthPictureTrianglePipeline: WGPURenderPipeline
+    private val finishTrianglePipeline: WGPURenderPipeline
+    private val depthFinishTrianglePipeline: WGPURenderPipeline
     private val layerPipeline: WGPURenderPipeline
+    private val blendPipeline: WGPURenderPipeline
+    private val blendLayout: WGPUPipelineLayout
 
     private val viewport = buffer(16, WGPUBufferUsage_Uniform or WGPUBufferUsage_CopyDst)
     private val viewportSize = FloatArray(4)
@@ -75,14 +82,17 @@ class WgpuRenderer internal constructor(
     private val glyphs = Instances()
     private val pictures = Instances()
     private val triangles = Instances()
+    private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
-    private var opacities = FloatArray(4 * 16)
+    private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
     private val pageTextures = ArrayList<Texture>()
-    private val imageTextures = ArrayList<Texture?>()
+    private val imageTextures = ImageTextures(images, ::imageTexture, ::release)
     private val layerTextures = ArrayList<Texture>()
+    private var spareTexture: Texture? = null
 
     // The depth buffer of triangles with depths, as large as the last frame that had them.
     private var depthTexture: WGPUTexture? = null
@@ -125,6 +135,7 @@ class WgpuRenderer internal constructor(
 
             plainLayout = pipelineLayout(instanceLayout)
             texturedLayout = pipelineLayout(instanceLayout, textureLayout)
+            blendLayout = pipelineLayout(instanceLayout, textureLayout, textureLayout)
         }
         quadPipeline = pipeline(plainLayout, Shaders.QUAD_VERTEX, Shaders.QUAD_FRAGMENT)
         shadowPipeline = pipeline(plainLayout, Shaders.SHADOW_VERTEX, Shaders.SHADOW_FRAGMENT)
@@ -133,7 +144,14 @@ class WgpuRenderer internal constructor(
         imagePipeline = pipeline(texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
         trianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
         depthTrianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, depth = true)
+        pictureTrianglePipeline = pipeline(texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT)
+        depthPictureTrianglePipeline =
+            pipeline(texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT, depth = true)
+        finishTrianglePipeline = pipeline(texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT)
+        depthFinishTrianglePipeline =
+            pipeline(texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT, depth = true)
         layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
+        blendPipeline = pipeline(blendLayout, Shaders.LAYER_VERTEX, Shaders.BLEND_FRAGMENT)
         context.checkErrors()
     }
 
@@ -147,24 +165,24 @@ class WgpuRenderer internal constructor(
     /** Draws [frame] into the texture behind [target], a view of a texture of [format] as large as the frame. */
     internal fun render(frame: GpuFrame, target: WGPUTextureView, clear: FloatArray?) {
         uploadAtlas()
+        imageTextures.releaseForgotten()
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
+        pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTextures.prepare(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
-                if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
-                opacities[4 * layers] = frame.opacity(c)
-                opacities[4 * layers + 1] = frame.layerScale(c)
-                opacities[4 * layers + 2] = frame.layerOriginX(c)
-                opacities[4 * layers + 3] = frame.layerOriginY(c)
+                if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
                 layers++
             }
         }
-        layerOpacities.upload(opacities, 4 * max(layers, 1))
+        layerOpacities.upload(opacities, GpuFrame.LAYER_FLOATS * max(layers, 1))
         viewportSize[0] = frame.width.toFloat()
         viewportSize[1] = frame.height.toFloat()
         write(viewport, viewportSize, 4)
@@ -186,18 +204,38 @@ class WgpuRenderer internal constructor(
                     draw(pass, pipeline, glyphs.group, pageTextures[page.id].group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_IMAGES -> {
-                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    val texture = imageTextures[frame.texture(c)] ?: continue
                     draw(pass, imagePipeline, pictures.group, texture.group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_TRIANGLES -> draw(pass, trianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
-                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
-                    // A pass of their own onto the same target, with the depth buffer cleared.
+                GpuFrame.DRAW_PICTURE_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    draw(pass, pictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
+                }
+                GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                    val texture = imageTextures[frame.texture(c)] ?: continue
+                    draw(pass, finishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                }
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
+                    // Those of one operation get a pass of their own onto the same target, with
+                    // the depth buffer cleared.
                     val view = targets[targets.size - 1]
-                    endPass(pass)
-                    pass = beginPass(encoder, view, null, depthView(frame.width, frame.height))
-                    draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
-                    endPass(pass)
-                    pass = beginPass(encoder, view, null)
+                    if (!frame.sharesDepth(c)) {
+                        endPass(pass)
+                        pass = beginPass(encoder, view, null, depthView(frame.width, frame.height))
+                    }
+                    val texture = if (frame.drawsImage(c)) imageTextures[frame.texture(c)] else null
+                    if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                        draw(pass, depthFinishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                    } else if (texture != null) {
+                        draw(pass, depthPictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
+                    } else if (!frame.drawsImage(c)) {
+                        draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                    }
+                    if (!frame.sharesDepth(c + 1)) {
+                        endPass(pass)
+                        pass = beginPass(encoder, view, null)
+                    }
                 }
                 GpuFrame.BEGIN_LAYER -> {
                     endPass(pass)
@@ -211,9 +249,21 @@ class WgpuRenderer internal constructor(
                     endPass(pass)
                     targets.removeAt(targets.size - 1)
                     val texture = layerTextures[targets.size - 1]
-                    pass = beginPass(encoder, targets[targets.size - 1], null)
                     val index = layerIndices.removeAt(layerIndices.size - 1)
-                    draw(pass, layerPipeline, layerOpacities.group, texture.group, index, 1)
+                    if (opacities[GpuFrame.LAYER_FLOATS * index + GpuFrame.LAYER_BLEND] > 0f) {
+                        // Mixed with the outer layer into another texture, which takes its place.
+                        val below = targets.size - 2
+                        val outer = layerTextures[below]
+                        val mixed = spareTexture(frame.width, frame.height)
+                        pass = beginPass(encoder, mixed.view, TRANSPARENT)
+                        draw(pass, blendPipeline, layerOpacities.group, texture.group, index, 1, outer.group)
+                        layerTextures[below] = mixed
+                        targets[below + 1] = mixed.view
+                        spareTexture = outer
+                    } else {
+                        pass = beginPass(encoder, targets[targets.size - 1], null)
+                        draw(pass, layerPipeline, layerOpacities.group, texture.group, index, 1)
+                    }
                 }
             }
         }
@@ -229,10 +279,12 @@ class WgpuRenderer internal constructor(
         texture: WGPUBindGroup?,
         first: Int,
         count: Int,
+        backdrop: WGPUBindGroup? = null,
     ) {
         wgpuRenderPassEncoderSetPipeline(pass, pipeline)
         wgpuRenderPassEncoderSetBindGroup(pass, 0u, instances, 0u, null)
         if (texture != null) wgpuRenderPassEncoderSetBindGroup(pass, 1u, texture, 0u, null)
+        if (backdrop != null) wgpuRenderPassEncoderSetBindGroup(pass, 2u, backdrop, 0u, null)
         wgpuRenderPassEncoderDraw(pass, 6u, count.convert(), 0u, first.convert())
     }
 
@@ -304,16 +356,12 @@ class WgpuRenderer internal constructor(
         atlas.markUploaded()
     }
 
-    /** The texture of image [id], made and filled the first time a frame draws the image. */
-    private fun imageTexture(id: Int): Texture? {
-        val store = images ?: return null
-        while (imageTextures.size <= id) imageTextures.add(null)
-        imageTextures[id]?.let { return it }
+    /** A texture with the pixels of image [id] of [store]. */
+    private fun imageTexture(store: ImageStore, id: Int): Texture {
         val width = store.width(id)
         val height = store.height(id)
         val made = texture(width, height, WGPUTextureFormat_RGBA8Unorm, WGPUTextureUsage_TextureBinding or WGPUTextureUsage_CopyDst)
         writeTexture(made.texture, store.pixels(id), 0, width * height * 4, width * 4, 0, 0, width, height)
-        imageTextures[id] = made
         return made
     }
 
@@ -374,9 +422,21 @@ class WgpuRenderer internal constructor(
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
         existing?.let { release(it) }
-        val made = texture(width, height, format, WGPUTextureUsage_RenderAttachment or WGPUTextureUsage_TextureBinding)
+        val made = layerTexture(width, height)
         if (depth < layerTextures.size) layerTextures[depth] = made else layerTextures.add(made)
         return made
+    }
+
+    private fun layerTexture(width: Int, height: Int): Texture =
+        texture(width, height, format, WGPUTextureUsage_RenderAttachment or WGPUTextureUsage_TextureBinding)
+
+    /** What a layer that mixes with the one around it is drawn into. */
+    private fun spareTexture(width: Int, height: Int): Texture {
+        spareTexture?.let {
+            if (it.width == width && it.height == height) return it
+            release(it)
+        }
+        return layerTexture(width, height).also { spareTexture = it }
     }
 
     private fun texture(width: Int, height: Int, format: WGPUTextureFormat, usage: WGPUTextureUsage): Texture {
@@ -504,8 +564,9 @@ class WgpuRenderer internal constructor(
     fun close() {
         for (texture in pageTextures) release(texture)
         for (texture in layerTextures) release(texture)
-        for (texture in imageTextures) texture?.let { release(it) }
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) {
+        spareTexture?.let { release(it) }
+        imageTextures.close()
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) {
             instances.buffer?.let {
                 wgpuBindGroupRelease(instances.group)
                 wgpuBufferRelease(it)
@@ -515,13 +576,15 @@ class WgpuRenderer internal constructor(
         releaseDepth()
         val pipelines = listOf(
             quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline,
-            depthTrianglePipeline, layerPipeline,
+            depthTrianglePipeline, pictureTrianglePipeline, depthPictureTrianglePipeline,
+            finishTrianglePipeline, depthFinishTrianglePipeline, layerPipeline, blendPipeline,
         )
         for (pipeline in pipelines) {
             wgpuRenderPipelineRelease(pipeline)
         }
         wgpuPipelineLayoutRelease(plainLayout)
         wgpuPipelineLayoutRelease(texturedLayout)
+        wgpuPipelineLayoutRelease(blendLayout)
         wgpuBindGroupLayoutRelease(instanceLayout)
         wgpuBindGroupLayoutRelease(textureLayout)
         wgpuShaderModuleRelease(module)

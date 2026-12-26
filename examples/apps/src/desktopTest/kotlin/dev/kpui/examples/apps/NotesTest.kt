@@ -59,10 +59,11 @@ class NotesTest {
         settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
+        height: Int = 800,
         io: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     ): Pair<HeadlessWindow, NotesModel> {
         val model = NotesModel(store, settings, SampleDates(), platform, io)
-        val window = HeadlessWindow(width, 800, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
+        val window = HeadlessWindow(width, height, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
         host = window
         model.start()
         window.advance(0)
@@ -148,6 +149,39 @@ class NotesTest {
     }
 
     @Test
+    fun onItsSideWithTheKeyboardOpenTheButtonsLeaveTheFieldsFree() {
+        try {
+            SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
+            val (window, _) = open(width = 868, height = 411)
+            window.renderPng()
+            assertTrue(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty())
+            window.click("note-search")
+            SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
+            SystemAppearance.keyboardHeight = 240f
+            window.renderPng()
+            assertFalse(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty(), "nothing lies on the search field")
+            SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
+            SystemAppearance.keyboardHeight = 0f
+            window.renderPng()
+            window.click("new-note")
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            window.window.textInput("Line one\nLine two\nLine three")
+            SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
+            SystemAppearance.keyboardHeight = 240f
+            window.renderPng()
+            val insert = window.boundsOf("insert")
+            assertTrue(insert.y >= window.boundsOf("note-menu").bottom, "the button ($insert) is below the header")
+            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "and in the bar")
+            window.click("insert")
+            window.renderPng()
+            assertTrue(window.shows("Components"))
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+            SystemAppearance.keyboardHeight = 0f
+        }
+    }
+
+    @Test
     fun aNewNoteLeftEmptyIsNotKept() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
@@ -194,6 +228,66 @@ class NotesTest {
     }
 
     @Test
+    fun whatIsRemovedFromANoteCanBeTakenBack() {
+        val store = MemoryNoteStore(listOf(Note("trip.md", "- [x] Tent\n- [x] Map\n- [ ] Rope\n\n| Day | Where |\n| --- | --- |\n| Monday | Lake |", now)))
+        val (window, model) = open(store)
+        window.click("note-trip.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val draft = model.draft!!
+        val written = draft.body()
+        // A stray tap on the cross of an item.
+        window.click("remove-${draft.blocks[2].id}")
+        window.renderFrame()
+        assertFalse("Rope" in draft.body())
+        assertTrue(window.shows("Item removed"))
+        window.clickText("Undo")
+        window.renderFrame()
+        assertEquals(written, draft.body())
+        assertFalse(window.shows("Item removed"))
+        // Every ticked item at once, and the note is saved as it is again.
+        window.click("note-menu")
+        window.renderFrame()
+        window.clickText("Remove ticked items")
+        window.renderFrame()
+        assertTrue(window.shows("2 items removed"))
+        window.clickText("Undo")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(written, draft.body())
+        assertTrue("- [x] Tent" in store.on(Shelf.Notes).values.single().text)
+        // What was written in a table's last row or column.
+        val table = draft.blocks.last { Markdown.tableOf(it.text) != null }
+        draft.removeTableRow(table.id)
+        assertEquals("Row removed", draft.removed)
+        draft.undoRemoval()
+        draft.removeTableColumn(table.id)
+        assertEquals("Column removed", draft.removed)
+        draft.undoRemoval()
+        assertEquals(written, draft.body())
+        // An empty row is nothing to bring back.
+        draft.addTableRow(table.id)
+        draft.removeTableRow(table.id)
+        assertNull(draft.removed)
+    }
+
+    @Test
+    fun theUndoOfARemovedItemGoesWithTimeAndWithWriting() {
+        val (window, model) = open(MemoryNoteStore(listOf(Note("list.md", "- [ ] One\n- [ ] Two\n- [ ] Three", now))))
+        window.click("note-list.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val draft = model.draft!!
+        draft.remove(draft.blocks[0].id)
+        assertEquals("Item removed", draft.removed)
+        window.advance(NotesModel.UNDO_MILLIS)
+        assertNull(draft.removed)
+        // An undo after more was written would take that away.
+        draft.remove(draft.blocks[0].id)
+        draft.edit(draft.blocks[0].id, "Three and a half")
+        assertNull(draft.removed)
+        draft.undoRemoval()
+        assertEquals("- [ ] Three and a half", draft.body())
+    }
+
+    @Test
     fun aNoteMovedToTheTrashCanBeTakenBack() {
         val store = MemoryNoteStore(SampleNotes.notes, SampleNotes.trash)
         val settings = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned))
@@ -204,7 +298,7 @@ class NotesTest {
         window.renderFrame()
         window.clickText("Move to trash")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(NotesScreen.List, model.nav.top)
         assertTrue(window.shows("Door code moved to trash"))
@@ -244,13 +338,13 @@ class NotesTest {
         window.renderFrame()
         window.click("delete-books.md")
         window.renderFrame()
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.renderFrame()
         assertFalse("books.md" in store.on(Shelf.Trash))
         window.click("empty-trash")
         window.renderFrame()
         assertTrue(window.shows("Empty the trash?"))
-        window.click("confirm-empty")
+        window.click("confirm-action")
         window.renderFrame()
         assertTrue(store.on(Shelf.Trash).isEmpty())
         assertTrue(window.shows("The trash is empty."))
@@ -408,6 +502,36 @@ class NotesTest {
         assertEquals(listOf("at 60 degrees"), (heat.blocks.single() as MdBlock.Paragraph).lines)
         // A card in the list shows the callout's text, not its marker.
         assertEquals(listOf("Check the gate"), NoteText.preview("> [!NOTE]\n> Check the gate", 3).map { it.text })
+    }
+
+    @Test
+    fun checklistItemsKeepTheirBulletWhenTheNoteIsWrittenBack() {
+        // Written back, every item became "- [ ]": a tick in the reading view, or an edit
+        // anywhere in the note, changed the bullets of all its `*` and `+` items.
+        val body = "* [ ] eggs\n+ [x] milk\n- [ ] bread"
+        var id = 0
+        val blocks = NoteText.blocks(body) { id++ }
+        assertEquals(body, NoteText.write(blocks))
+        assertEquals("* [x] eggs\n+ [x] milk\n- [ ] bread", NoteText.write(listOf(blocks[0].copy(checked = true)) + blocks.drop(1)))
+    }
+
+    @Test
+    fun aChecklistItemInAQuoteOrACalloutTicksItsOwnLine() {
+        // Shown with a tick that could be tapped, but the tap changed nothing: the quote's mark
+        // kept the line from being read as an item, and a callout counted its lines from its
+        // marker's line, so the item's line was the one above it.
+        val text = "> - [ ] in a quote\n\n> [!TIP]\n> - [ ] first\n> - [x] second"
+        val blocks = Markdown.parse(text)
+        val quoted = (blocks[0] as MdBlock.Quote).blocks.single() as MdBlock.Item
+        assertEquals(0, quoted.line)
+        val items = (blocks[1] as MdBlock.Callout).blocks.map { it as MdBlock.Item }
+        assertEquals(listOf(3, 4), items.map { it.line })
+        assertEquals("> - [x] in a quote", Markdown.toggleItem(text, quoted.line).lines()[0])
+        val ticked = Markdown.toggleItem(text, items[0].line).lines()
+        assertEquals(listOf("> [!TIP]", "> - [x] first", "> - [x] second"), ticked.subList(2, 5))
+        assertEquals("> - [ ] second", Markdown.toggleItem(text, items[1].line).lines()[4])
+        // A line that only looks like one in a quote stays as it is.
+        assertEquals("> [!TIP]", Markdown.toggleItem(text, 2).lines()[2])
     }
 
     @Test
@@ -841,6 +965,43 @@ class NotesTest {
         assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
     }
 
+    // A note can come from somebody else, and "[Our plan](file:///...)" shows only "Our plan".
+    @Test
+    fun aLinkOpensOnlyAWebPageOrAMailAddress() {
+        val opened = ArrayList<String>()
+        val text = "# Links\n\n[Plan](content://dev.kpui.examples.files/secret) and [Garden](https://garden.example.org/plan)\n"
+        val (window, model) = open(
+            store = MemoryNoteStore(listOf(Note("links.md", text, now))),
+            platform = object : NotesPlatform {
+                override fun openLink(url: String) { opened += url }
+            },
+        )
+        model.open(model.notes.single())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.readMode(true)
+        window.advance(0)
+        // The line's first word is the one link, its last word the other.
+        val line = window.find { it.text == "Plan and Garden" && it.isVisible }.single().bounds
+        window.click(line.left + 8f, line.top + line.height / 2)
+        window.advance(0)
+        assertEquals(emptyList(), opened, "an address of the phone's own is not opened")
+        window.click(line.right - 8f, line.top + line.height / 2)
+        window.advance(0)
+        assertEquals(listOf("https://garden.example.org/plan"), opened)
+
+        opened.clear()
+        val web = listOf("http://example.org", "HTTPS://Example.org/a?b=c#d", "mailto:anna@example.org", "MailTo:anna@example.org?subject=Hi")
+        val other = listOf(
+            "file:///data/data/dev.kpui.examples.android/files/notes/a.md", "content://sms/inbox", "intent:#Intent;action=android.intent.action.CALL;end",
+            "tel:0900123456", "javascript:alert(1)", "market://details?id=x", "geo:0,0?q=x", "kpui://settings", "https:example.org", "https://",
+            "mailto:", "example.org", "", " https://example.org", "https://example.org\u0000", "ht\ttps://example.org", "//example.org", ":https://example.org",
+        )
+        for (url in web) assertTrue(NotesModel.opens(url), url)
+        for (url in other) assertFalse(NotesModel.opens(url), url)
+        (web + other).forEach(model::openLink)
+        assertEquals(web, opened)
+    }
+
     /** A platform whose picker answers with [folder], counting how often it was asked. */
     private class ExportPlatform(val folder: suspend () -> NotesFolder?) : NotesPlatform {
         var asked = 0
@@ -906,17 +1067,17 @@ class NotesTest {
         val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
         window.export()
         val total = SampleNotes.notes.size
-        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertEquals(ExportResult(2, total, "There is not enough free space. Delete something you no longer need and try again."), model.exported)
         assertTrue(window.shows("Export failed after 2 of $total"))
-        assertTrue(window.shows("No space left"))
+        assertTrue(window.shows("enough free space."))
         assertFalse(model.exporting)
         // The picker itself failing is reported the same way, and the next export can start.
         val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
         window2.export()
-        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertEquals(ExportResult(0, total, "Something unexpected went wrong (No picker)."), model2.exported)
         assertFalse(model2.exporting)
         assertTrue(window2.shows("Export failed after 0 of $total"))
-        assertTrue(window2.shows("No picker"))
+        assertTrue(window2.shows("went wrong"))
     }
 
     @Test

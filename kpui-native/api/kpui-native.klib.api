@@ -6,8 +6,75 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.est2374:kpui-native>
+final enum class dev.kpui.native/LayerEdge : kotlin/Enum<dev.kpui.native/LayerEdge> { // dev.kpui.native/LayerEdge|null[0]
+    enum entry Bottom // dev.kpui.native/LayerEdge.Bottom|null[0]
+    enum entry Left // dev.kpui.native/LayerEdge.Left|null[0]
+    enum entry Right // dev.kpui.native/LayerEdge.Right|null[0]
+    enum entry Top // dev.kpui.native/LayerEdge.Top|null[0]
+
+    final val entries // dev.kpui.native/LayerEdge.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerEdge.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerEdge // dev.kpui.native/LayerEdge.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerEdge.values|values#static(){}[0]
+}
+
+final enum class dev.kpui.native/LayerKeyboard : kotlin/Enum<dev.kpui.native/LayerKeyboard> { // dev.kpui.native/LayerKeyboard|null[0]
+    enum entry Exclusive // dev.kpui.native/LayerKeyboard.Exclusive|null[0]
+    enum entry None // dev.kpui.native/LayerKeyboard.None|null[0]
+    enum entry OnDemand // dev.kpui.native/LayerKeyboard.OnDemand|null[0]
+
+    final val entries // dev.kpui.native/LayerKeyboard.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerKeyboard> // dev.kpui.native/LayerKeyboard.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerKeyboard // dev.kpui.native/LayerKeyboard.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerKeyboard> // dev.kpui.native/LayerKeyboard.values|values#static(){}[0]
+}
+
+final enum class dev.kpui.native/LayerLevel : kotlin/Enum<dev.kpui.native/LayerLevel> { // dev.kpui.native/LayerLevel|null[0]
+    enum entry Background // dev.kpui.native/LayerLevel.Background|null[0]
+    enum entry Bottom // dev.kpui.native/LayerLevel.Bottom|null[0]
+    enum entry Overlay // dev.kpui.native/LayerLevel.Overlay|null[0]
+    enum entry Top // dev.kpui.native/LayerLevel.Top|null[0]
+
+    final val entries // dev.kpui.native/LayerLevel.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerLevel> // dev.kpui.native/LayerLevel.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerLevel // dev.kpui.native/LayerLevel.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerLevel> // dev.kpui.native/LayerLevel.values|values#static(){}[0]
+}
+
 final class dev.kpui.native/ApplicationScope { // dev.kpui.native/ApplicationScope|null[0]
+    final val screens // dev.kpui.native/ApplicationScope.screens|{}screens[0]
+        final fun <get-screens>(): kotlin.collections/List<dev.kpui.native/DesktopScreen> // dev.kpui.native/ApplicationScope.screens.<get-screens>|<get-screens>(){}[0]
+
+    final fun layer(dev.kpui.native/LayerOptions, dev.kpui/Color = ..., kotlin/Function0<dev.kpui/View>): dev.kpui.native/SdlWindow // dev.kpui.native/ApplicationScope.layer|layer(dev.kpui.native.LayerOptions;dev.kpui.Color;kotlin.Function0<dev.kpui.View>){}[0]
+    final fun lockSession(dev.kpui/Color = ..., kotlin/Function1<dev.kpui.native/DesktopScreen, dev.kpui/View>): dev.kpui.native/SessionLock? // dev.kpui.native/ApplicationScope.lockSession|lockSession(dev.kpui.Color;kotlin.Function1<dev.kpui.native.DesktopScreen,dev.kpui.View>){}[0]
+    final fun onScreensChange(kotlin/Function0<kotlin/Unit>) // dev.kpui.native/ApplicationScope.onScreensChange|onScreensChange(kotlin.Function0<kotlin.Unit>){}[0]
+    final fun quit() // dev.kpui.native/ApplicationScope.quit|quit(){}[0]
     final fun window(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., dev.kpui/Color = ..., kotlin/Function0<dev.kpui/View>): dev.kpui.native/SdlWindow // dev.kpui.native/ApplicationScope.window|window(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Boolean;dev.kpui.Color;kotlin.Function0<dev.kpui.View>){}[0]
+}
+
+final class dev.kpui.native/DesktopScreen { // dev.kpui.native/DesktopScreen|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Int, kotlin/Int) // dev.kpui.native/DesktopScreen.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int){}[0]
+
+    final val description // dev.kpui.native/DesktopScreen.description|{}description[0]
+        final fun <get-description>(): kotlin/String // dev.kpui.native/DesktopScreen.description.<get-description>|<get-description>(){}[0]
+    final val height // dev.kpui.native/DesktopScreen.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/DesktopScreen.height.<get-height>|<get-height>(){}[0]
+    final val name // dev.kpui.native/DesktopScreen.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui.native/DesktopScreen.name.<get-name>|<get-name>(){}[0]
+    final val width // dev.kpui.native/DesktopScreen.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/DesktopScreen.width.<get-width>|<get-width>(){}[0]
+
+    final fun component1(): kotlin/String // dev.kpui.native/DesktopScreen.component1|component1(){}[0]
+    final fun component2(): kotlin/String // dev.kpui.native/DesktopScreen.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // dev.kpui.native/DesktopScreen.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // dev.kpui.native/DesktopScreen.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ...): dev.kpui.native/DesktopScreen // dev.kpui.native/DesktopScreen.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui.native/DesktopScreen.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui.native/DesktopScreen.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui.native/DesktopScreen.toString|toString(){}[0]
 }
 
 final class dev.kpui.native/FreeTypeGlyphRasterizer : dev.kpui.gpu/GlyphRasterizer { // dev.kpui.native/FreeTypeGlyphRasterizer|null[0]
@@ -35,6 +102,8 @@ final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.n
 
     final val clock // dev.kpui.native/HeadlessWindow.clock|{}clock[0]
         final fun <get-clock>(): dev.kpui/VirtualClock? // dev.kpui.native/HeadlessWindow.clock.<get-clock>|<get-clock>(){}[0]
+    final val hasDepthBuffer // dev.kpui.native/HeadlessWindow.hasDepthBuffer|{}hasDepthBuffer[0]
+        final fun <get-hasDepthBuffer>(): kotlin/Boolean // dev.kpui.native/HeadlessWindow.hasDepthBuffer.<get-hasDepthBuffer>|<get-hasDepthBuffer>(){}[0]
     final val height // dev.kpui.native/HeadlessWindow.height|{}height[0]
         final fun <get-height>(): kotlin/Int // dev.kpui.native/HeadlessWindow.height.<get-height>|<get-height>(){}[0]
     final val pixels // dev.kpui.native/HeadlessWindow.pixels|{}pixels[0]
@@ -76,7 +145,29 @@ final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.n
     final fun screenshot(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.screenshot|screenshot(kotlin.String){}[0]
     final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/HeadlessWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
     final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/HeadlessWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+    final fun settle(kotlin/Long = ..., kotlin/Boolean = ...) // dev.kpui.native/HeadlessWindow.settle|settle(kotlin.Long;kotlin.Boolean){}[0]
     final fun shows(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.shows|shows(kotlin.String){}[0]
+}
+
+final class dev.kpui.native/LayerOptions { // dev.kpui.native/LayerOptions|null[0]
+    constructor <init>(kotlin/String, dev.kpui.native/LayerLevel = ..., kotlin.collections/Set<dev.kpui.native/LayerEdge> = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kpui.native/LayerKeyboard = ..., kotlin/String? = ...) // dev.kpui.native/LayerOptions.<init>|<init>(kotlin.String;dev.kpui.native.LayerLevel;kotlin.collections.Set<dev.kpui.native.LayerEdge>;kotlin.Int;kotlin.Int;kotlin.Int;dev.kpui.native.LayerKeyboard;kotlin.String?){}[0]
+
+    final val edges // dev.kpui.native/LayerOptions.edges|{}edges[0]
+        final fun <get-edges>(): kotlin.collections/Set<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerOptions.edges.<get-edges>|<get-edges>(){}[0]
+    final val height // dev.kpui.native/LayerOptions.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/LayerOptions.height.<get-height>|<get-height>(){}[0]
+    final val keyboard // dev.kpui.native/LayerOptions.keyboard|{}keyboard[0]
+        final fun <get-keyboard>(): dev.kpui.native/LayerKeyboard // dev.kpui.native/LayerOptions.keyboard.<get-keyboard>|<get-keyboard>(){}[0]
+    final val level // dev.kpui.native/LayerOptions.level|{}level[0]
+        final fun <get-level>(): dev.kpui.native/LayerLevel // dev.kpui.native/LayerOptions.level.<get-level>|<get-level>(){}[0]
+    final val name // dev.kpui.native/LayerOptions.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui.native/LayerOptions.name.<get-name>|<get-name>(){}[0]
+    final val reserve // dev.kpui.native/LayerOptions.reserve|{}reserve[0]
+        final fun <get-reserve>(): kotlin/Int // dev.kpui.native/LayerOptions.reserve.<get-reserve>|<get-reserve>(){}[0]
+    final val screen // dev.kpui.native/LayerOptions.screen|{}screen[0]
+        final fun <get-screen>(): kotlin/String? // dev.kpui.native/LayerOptions.screen.<get-screen>|<get-screen>(){}[0]
+    final val width // dev.kpui.native/LayerOptions.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/LayerOptions.width.<get-width>|<get-width>(){}[0]
 }
 
 final class dev.kpui.native/NativeTextSystem : dev.kpui/TextSystem { // dev.kpui.native/NativeTextSystem|null[0]
@@ -112,6 +203,10 @@ final class dev.kpui.native/Pixels { // dev.kpui.native/Pixels|null[0]
 final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native/SdlWindow|null[0]
     final val drawsWithGpu // dev.kpui.native/SdlWindow.drawsWithGpu|{}drawsWithGpu[0]
         final fun <get-drawsWithGpu>(): kotlin/Boolean // dev.kpui.native/SdlWindow.drawsWithGpu.<get-drawsWithGpu>|<get-drawsWithGpu>(){}[0]
+    final val hasDepthBuffer // dev.kpui.native/SdlWindow.hasDepthBuffer|{}hasDepthBuffer[0]
+        final fun <get-hasDepthBuffer>(): kotlin/Boolean // dev.kpui.native/SdlWindow.hasDepthBuffer.<get-hasDepthBuffer>|<get-hasDepthBuffer>(){}[0]
+    final val heldModifiers // dev.kpui.native/SdlWindow.heldModifiers|{}heldModifiers[0]
+        final fun <get-heldModifiers>(): dev.kpui/Modifiers // dev.kpui.native/SdlWindow.heldModifiers.<get-heldModifiers>|<get-heldModifiers>(){}[0]
     final val textSystem // dev.kpui.native/SdlWindow.textSystem|{}textSystem[0]
         final fun <get-textSystem>(): dev.kpui.native/NativeTextSystem // dev.kpui.native/SdlWindow.textSystem.<get-textSystem>|<get-textSystem>(){}[0]
     final val window // dev.kpui.native/SdlWindow.window|{}window[0]
@@ -120,14 +215,38 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
     final var clipboardText // dev.kpui.native/SdlWindow.clipboardText|{}clipboardText[0]
         final fun <get-clipboardText>(): kotlin/String? // dev.kpui.native/SdlWindow.clipboardText.<get-clipboardText>|<get-clipboardText>(){}[0]
         final fun <set-clipboardText>(kotlin/String?) // dev.kpui.native/SdlWindow.clipboardText.<set-clipboardText>|<set-clipboardText>(kotlin.String?){}[0]
+    final var onClosed // dev.kpui.native/SdlWindow.onClosed|{}onClosed[0]
+        final fun <get-onClosed>(): kotlin/Function0<kotlin/Unit>? // dev.kpui.native/SdlWindow.onClosed.<get-onClosed>|<get-onClosed>(){}[0]
+        final fun <set-onClosed>(kotlin/Function0<kotlin/Unit>?) // dev.kpui.native/SdlWindow.onClosed.<set-onClosed>|<set-onClosed>(kotlin.Function0<kotlin.Unit>?){}[0]
+    final var onModifiers // dev.kpui.native/SdlWindow.onModifiers|{}onModifiers[0]
+        final fun <get-onModifiers>(): kotlin/Function1<dev.kpui/Modifiers, kotlin/Unit>? // dev.kpui.native/SdlWindow.onModifiers.<get-onModifiers>|<get-onModifiers>(){}[0]
+        final fun <set-onModifiers>(kotlin/Function1<dev.kpui/Modifiers, kotlin/Unit>?) // dev.kpui.native/SdlWindow.onModifiers.<set-onModifiers>|<set-onModifiers>(kotlin.Function1<dev.kpui.Modifiers,kotlin.Unit>?){}[0]
 
     final fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui.native/SdlWindow.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
     final fun close() // dev.kpui.native/SdlWindow.close|close(){}[0]
+    final fun closeWindow() // dev.kpui.native/SdlWindow.closeWindow|closeWindow(){}[0]
     final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
     final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
     final fun resetInputMethod() // dev.kpui.native/SdlWindow.resetInputMethod|resetInputMethod(){}[0]
+    final fun resizeLayer(kotlin/Int, kotlin/Int) // dev.kpui.native/SdlWindow.resizeLayer|resizeLayer(kotlin.Int;kotlin.Int){}[0]
     final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/SdlWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
+    final fun setLayerInput(dev.kpui/Rect?) // dev.kpui.native/SdlWindow.setLayerInput|setLayerInput(dev.kpui.Rect?){}[0]
+    final fun setLayerKeyboard(dev.kpui.native/LayerKeyboard) // dev.kpui.native/SdlWindow.setLayerKeyboard|setLayerKeyboard(dev.kpui.native.LayerKeyboard){}[0]
     final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/SdlWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+}
+
+final class dev.kpui.native/SessionLock { // dev.kpui.native/SessionLock|null[0]
+    final val isLocked // dev.kpui.native/SessionLock.isLocked|{}isLocked[0]
+        final fun <get-isLocked>(): kotlin/Boolean // dev.kpui.native/SessionLock.isLocked.<get-isLocked>|<get-isLocked>(){}[0]
+
+    final var onEnded // dev.kpui.native/SessionLock.onEnded|{}onEnded[0]
+        final fun <get-onEnded>(): kotlin/Function1<kotlin/Boolean, kotlin/Unit>? // dev.kpui.native/SessionLock.onEnded.<get-onEnded>|<get-onEnded>(){}[0]
+        final fun <set-onEnded>(kotlin/Function1<kotlin/Boolean, kotlin/Unit>?) // dev.kpui.native/SessionLock.onEnded.<set-onEnded>|<set-onEnded>(kotlin.Function1<kotlin.Boolean,kotlin.Unit>?){}[0]
+    final var onLocked // dev.kpui.native/SessionLock.onLocked|{}onLocked[0]
+        final fun <get-onLocked>(): kotlin/Function0<kotlin/Unit>? // dev.kpui.native/SessionLock.onLocked.<get-onLocked>|<get-onLocked>(){}[0]
+        final fun <set-onLocked>(kotlin/Function0<kotlin/Unit>?) // dev.kpui.native/SessionLock.onLocked.<set-onLocked>|<set-onLocked>(kotlin.Function0<kotlin.Unit>?){}[0]
+
+    final fun unlock() // dev.kpui.native/SessionLock.unlock|unlock(){}[0]
 }
 
 final class dev.kpui.native/WgpuContext { // dev.kpui.native/WgpuContext|null[0]
@@ -164,7 +283,7 @@ final object dev.kpui.native/FreeTypeFonts : dev.kpui/FontSystem { // dev.kpui.n
     final fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui.native/FreeTypeFonts.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
 }
 
-final fun dev.kpui.native/application(kotlin/Function1<dev.kpui.native/ApplicationScope, kotlin/Unit>) // dev.kpui.native/application|application(kotlin.Function1<dev.kpui.native.ApplicationScope,kotlin.Unit>){}[0]
+final fun dev.kpui.native/application(kotlin/Boolean = ..., kotlin/Function1<dev.kpui.native/ApplicationScope, kotlin/Unit>) // dev.kpui.native/application|application(kotlin.Boolean;kotlin.Function1<dev.kpui.native.ApplicationScope,kotlin.Unit>){}[0]
 final fun dev.kpui.native/decodePng(kotlin/ByteArray): dev.kpui/Image // dev.kpui.native/decodePng|decodePng(kotlin.ByteArray){}[0]
 final fun dev.kpui.native/encodePng(dev.kpui.native/Pixels): kotlin/ByteArray // dev.kpui.native/encodePng|encodePng(dev.kpui.native.Pixels){}[0]
 final fun dev.kpui.native/installNativeImageDecoder() // dev.kpui.native/installNativeImageDecoder|installNativeImageDecoder(){}[0]

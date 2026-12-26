@@ -18,6 +18,17 @@ enum class Quiet(val title: String) {
 }
 
 /**
+ * What the battery does, in the words of its page ([title]) and of its row in the list ([note]).
+ * A phone on its charger is not always charging: with battery protection it stops at 80 percent.
+ */
+enum class Charging(val title: String, val note: String?) {
+    Yes("Yes", "charging"),
+    No("No", null),
+    Full("Full", "full"),
+    Paused("Paused, though plugged in", "plugged in, not charging"),
+}
+
+/**
  * What the phone says about itself, as far as the platform lets an app read it. `null` is
  * "cannot be read here": the row then shows its title alone, never a guess.
  */
@@ -46,10 +57,13 @@ data class PhoneState(
     /** How long the screen stays on untouched, in milliseconds. */
     val screenTimeout: Long? = null,
     val autoRotate: Boolean? = null,
+    /** How much larger than normal the text is drawn: 1 is the normal size. */
+    val fontScale: Float? = null,
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
-    val charging: Boolean? = null,
+    /** Whether the battery is filling up, which a phone on its charger need not do; `null` where nothing says. */
+    val charging: Charging? = null,
     val powerSaving: Boolean? = null,
     /** The battery's temperature in tenths of a degree Celsius, as Android gives it. */
     val batteryTemperature: Int? = null,
@@ -57,7 +71,7 @@ data class PhoneState(
     val batteryVoltage: Int? = null,
     /** The battery's health in a word or two: "Good", "Overheating". */
     val batteryHealth: String? = null,
-    /** How many times the battery went through a full charge (Android 14). */
+    /** How many times the battery went through a full charge (Android 14); `null` on a phone that does not count. */
     val batteryCycles: Int? = null,
     /** Bytes free and in all on the phone's own storage. */
     val storageFree: Long? = null,
@@ -86,6 +100,8 @@ enum class SettingsGroup(val title: String) {
     Connections("Connections"),
     SoundAndDisplay("Sound and display"),
     Phone("Phone"),
+    /** Android keeps these to itself: each row opens its page there. */
+    Security("Security and privacy"),
     Apps("Apps"),
 }
 
@@ -101,17 +117,23 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline"),
     Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
     Location("Location", SettingsGroup.Connections, "gps position"),
+    Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn"),
     Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
-    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate"),
-    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence"),
-    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate"),
+    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
+    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night"),
+    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size"),
     DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
-    Storage("Storage", SettingsGroup.Phone, "space memory"),
+    Storage("Storage", SettingsGroup.Phone, "space memory pictures videos files"),
     Language("Language", SettingsGroup.Phone, "locale region"),
     Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
     DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
-    About("About phone", SettingsGroup.Phone, "version model update patch build"),
+    Accessibility("Accessibility", SettingsGroup.Phone, "talkback screen reader magnify zoom contrast captions hearing"),
+    About("About phone", SettingsGroup.Phone, "version model patch build"),
+    SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware"),
+    LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock"),
+    Privacy("Privacy", SettingsGroup.Security, "tracking ads microphone camera dashboard"),
+    Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
     Notifications("Notifications", SettingsGroup.Apps, "alerts kpui"),
     Permissions("Permissions", SettingsGroup.Apps, "access allow kpui"),
@@ -124,7 +146,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
 
     /** The knob a switch in this setting's row changes, where the row has one. */
     val main: Knob? get() = when (this) {
+        Wifi -> Knob.WifiOn
         Bluetooth -> Knob.BluetoothOn
+        MobileData -> Knob.MobileDataOn
+        AirplaneMode -> Knob.AirplaneModeOn
+        Nfc -> Knob.NfcOn
+        DarkMode -> Knob.DarkModeOn
         Location -> Knob.LocationOn
         DoNotDisturb -> Knob.DoNotDisturb
         else -> null
@@ -138,17 +165,25 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
 enum class Grant(val title: String, val why: String) {
     WriteSettings(
         "Modify system settings",
-        "Lets kpui Settings change the brightness, the screen timeout, auto-rotate and the 24-hour clock. " +
+        "Lets kpui Settings change the brightness, the screen timeout, auto-rotate, the font size, the ringtone " +
+            "and the other sounds, and the 24-hour clock. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     DoNotDisturb(
         "Do not disturb access",
-        "Lets kpui Settings turn Do not disturb on and off and put the phone on silent. " +
+        "Lets kpui Settings turn Do not disturb on and off, keep schedules for it and put the phone on silent. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     UsageAccess(
         "Usage access",
-        "Lets kpui Settings show how much space each app takes and how long it was used today and this week. " +
+        "Lets kpui Settings show how much space each app takes, how long it was used today and this week, " +
+            "and how much data it used. " +
+            "Android grants it on a page of its own; switch it on there for kpui and come back.",
+    ),
+    AllFiles(
+        "All files access",
+        "Lets kpui Settings ask Android to empty every app's cache, which Android offers only to an app that " +
+            "manages the files. kpui Files asks for the same. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     SecureSettings(
@@ -156,6 +191,15 @@ enum class Grant(val title: String, val why: String) {
         "Lets kpui Settings switch location, power saving and the automatic time. Android grants this only " +
             "through a computer with adb, once; it stays until kpui is uninstalled. Connect the phone with " +
             "USB debugging on and run:",
+    ),
+
+    /** The shell's rights through Shizuku; gone after each restart until Shizuku runs again. */
+    Shell(
+        "Shizuku",
+        "Lets kpui Settings switch Wi-Fi, mobile data, airplane mode, NFC and dark mode, and turn Bluetooth off. " +
+            "Shizuku gives an app the rights a computer has over adb, more than Android gives any app; kpui uses " +
+            "them only for what you change here. Shizuku has to be started again each time the phone restarts. " +
+            "Start it, then allow kpui.",
     ),
 }
 
@@ -180,6 +224,12 @@ enum class Knob(
     val needs: Grant? = null,
     val choices: List<String> = emptyList(),
 ) {
+    // The switches Android keeps from every app: only a shell turns them (Grant.Shell).
+    WifiOn(PhoneSetting.Wifi, "Wi-Fi", KnobKind.Switch, Grant.Shell),
+    MobileDataOn(PhoneSetting.MobileData, "Mobile data", KnobKind.Switch, Grant.Shell),
+    AirplaneModeOn(PhoneSetting.AirplaneMode, "Airplane mode", KnobKind.Switch, Grant.Shell),
+    NfcOn(PhoneSetting.Nfc, "NFC", KnobKind.Switch, Grant.Shell),
+    DarkModeOn(PhoneSetting.DarkMode, "Dark mode", KnobKind.Switch, Grant.Shell),
     BluetoothOn(PhoneSetting.Bluetooth, "Bluetooth", KnobKind.Switch),
     LocationOn(PhoneSetting.Location, "Use location", KnobKind.Switch, Grant.SecureSettings),
     RingVolume(PhoneSetting.Volume, "Ring", KnobKind.Level),
@@ -195,6 +245,7 @@ enum class Knob(
     AdaptiveBrightness(PhoneSetting.Brightness, "Adaptive brightness", KnobKind.Switch, Grant.WriteSettings),
     ScreenTimeout(PhoneSetting.Brightness, "Screen timeout", KnobKind.Choice, Grant.WriteSettings, screenTimeouts.map(::timeoutTitle)),
     AutoRotate(PhoneSetting.Brightness, "Auto-rotate", KnobKind.Switch, Grant.WriteSettings),
+    FontSize(PhoneSetting.Brightness, "Font size", KnobKind.Choice, Grant.WriteSettings, fontScaleTitles),
     PowerSaving(PhoneSetting.Battery, "Power saving", KnobKind.Switch, Grant.SecureSettings),
     AutoTime(PhoneSetting.DateAndTime, "Set time automatically", KnobKind.Switch, Grant.SecureSettings),
     AutoTimeZone(PhoneSetting.DateAndTime, "Set time zone automatically", KnobKind.Switch, Grant.SecureSettings),
@@ -260,6 +311,12 @@ interface PhoneSettings {
     fun unlock(grant: Grant): Boolean = false
 
     /**
+     * Gives kpui [Grant.SecureSettings] through the shell ([Grant.Shell]) in place of a
+     * computer; [Change.Needs] without the shell.
+     */
+    suspend fun unlockSecureSettings(): Change = Change.Needs(Grant.Shell)
+
+    /**
      * Calls [changed] whenever a setting changes elsewhere (the quick settings, the volume
      * keys) while the app is shown, until the returned function is called.
      */
@@ -273,6 +330,15 @@ interface PhoneSettings {
 
     /** The Wi-Fi networks in reach; with [scan], after asking the radio to look again. */
     suspend fun wifiNetworks(scan: Boolean): WifiScan = WifiScan.Off
+
+    /** The network the phone is on over Wi-Fi, `null` when it is on none. */
+    suspend fun wifiDetails(): WifiDetails? = null
+
+    /**
+     * Asks the system to empty every app's cache, which it does with a dialog of its own
+     * ([Change.Asked]); Android wants [Grant.AllFiles] for it.
+     */
+    suspend fun clearCaches(): Change = Change.Failed
 
     /** The paired Bluetooth devices, or [Devices.NeedsPermission]. */
     suspend fun pairedDevices(): Devices = Devices.NeedsPermission
@@ -323,7 +389,43 @@ interface PhoneSettings {
      * Whether this phone has [grant] to give at all. Usage access is offered only where
      * [usage] reads it, so a phone that cannot does not ask for it.
      */
-    fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess
+    fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess && grant != Grant.AllFiles
+
+    /** The sounds the phone offers for [kind], [Tone.SILENT] not among them. */
+    suspend fun tones(kind: ToneKind): List<Tone> = emptyList()
+
+    /** The sound set for [kind]: a [Tone] with [Tone.SILENT] for none, `null` where it cannot be read. */
+    suspend fun tone(kind: ToneKind): Tone? = null
+
+    /**
+     * Plays [tone] once as [kind] plays it, stopping what played before; `null` only stops.
+     * Silent plays nothing.
+     */
+    fun preview(kind: ToneKind, tone: Tone?) {}
+
+    /** Sets [tone] for [kind]; Android wants "Modify system settings" for it. */
+    suspend fun setTone(kind: ToneKind, tone: Tone): Change = Change.Failed
+
+    /**
+     * What the phone's storage holds by kind, the apps' part being what [apps] take; `null`
+     * without [Grant.UsageAccess] or where it cannot be read.
+     */
+    suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = null
+
+    /**
+     * kpui's own Do not disturb schedules; `null` where they cannot be read, which on Android
+     * is without [Grant.DoNotDisturb].
+     */
+    suspend fun schedules(): List<QuietSchedule>? = null
+
+    /**
+     * Keeps [schedule]: a new one (an empty [QuietSchedule.id]) is added, another replaces the
+     * one with its id. Android wants [Grant.DoNotDisturb] for it.
+     */
+    suspend fun saveSchedule(schedule: QuietSchedule): Change = Change.Failed
+
+    /** Removes the schedule with [id]. */
+    suspend fun removeSchedule(id: String): Change = Change.Failed
 }
 
 /**
@@ -375,6 +477,11 @@ fun PhoneState.isOn(setting: PhoneSetting): Boolean? = when (setting) {
 fun PhoneState.value(knob: Knob): Int? {
     fun Boolean?.bit() = this?.let { if (it) 1 else 0 }
     return when (knob) {
+        Knob.WifiOn -> wifi.bit()
+        Knob.MobileDataOn -> mobileData.bit()
+        Knob.AirplaneModeOn -> airplaneMode.bit()
+        Knob.NfcOn -> nfc.bit()
+        Knob.DarkModeOn -> darkMode.bit()
         Knob.BluetoothOn -> bluetooth.bit()
         Knob.LocationOn -> location.bit()
         Knob.RingVolume -> volume
@@ -389,6 +496,8 @@ fun PhoneState.value(knob: Knob): Int? {
         // The nearest of the offered ones: a maker may offer others.
         Knob.ScreenTimeout -> screenTimeout?.let { now -> screenTimeouts.indices.minBy { kotlin.math.abs(screenTimeouts[it] - now) } }
         Knob.AutoRotate -> autoRotate.bit()
+        // The nearest of the offered ones, as for the timeout.
+        Knob.FontSize -> fontScale?.let { now -> fontScales.indices.minBy { kotlin.math.abs(fontScales[it] - now) } }
         Knob.PowerSaving -> powerSaving.bit()
         Knob.AutoTime -> autoTime.bit()
         Knob.AutoTimeZone -> autoTimeZone.bit()
@@ -400,6 +509,11 @@ fun PhoneState.value(knob: Knob): Int? {
 fun PhoneState.with(knob: Knob, value: Int): PhoneState {
     val on = value != 0
     return when (knob) {
+        Knob.WifiOn -> copy(wifi = on)
+        Knob.MobileDataOn -> copy(mobileData = on)
+        Knob.AirplaneModeOn -> copy(airplaneMode = on)
+        Knob.NfcOn -> copy(nfc = on)
+        Knob.DarkModeOn -> copy(darkMode = on)
         Knob.BluetoothOn -> copy(bluetooth = on)
         Knob.LocationOn -> copy(location = on)
         Knob.RingVolume -> copy(volume = value)
@@ -413,6 +527,7 @@ fun PhoneState.with(knob: Knob, value: Int): PhoneState {
         Knob.AdaptiveBrightness -> copy(adaptiveBrightness = on)
         Knob.ScreenTimeout -> copy(screenTimeout = screenTimeouts.getOrNull(value) ?: screenTimeout)
         Knob.AutoRotate -> copy(autoRotate = on)
+        Knob.FontSize -> copy(fontScale = fontScales.getOrNull(value) ?: fontScale)
         Knob.PowerSaving -> copy(powerSaving = on)
         Knob.AutoTime -> copy(autoTime = on)
         Knob.AutoTimeZone -> copy(autoTimeZone = on)
@@ -435,7 +550,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", "charging".takeIf { charging == true }, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -450,6 +565,12 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DefaultApps -> "Browser, assistant and the rest"
     PhoneSetting.Notifications -> "What the kpui apps may show"
     PhoneSetting.Permissions -> "What the kpui apps may use"
+    PhoneSetting.Sim -> "Operators and eSIMs"
+    PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
+    PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
+    PhoneSetting.LockScreen -> "Password, fingerprint, face"
+    PhoneSetting.Privacy -> "What apps saw and used"
+    PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
     PhoneSetting.Everything -> "Android's own settings"
     else -> isOn(setting)?.let { if (it) "On" else "Off" }
@@ -460,11 +581,10 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
  * a name and its value; those that cannot be read are left out.
  */
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
-    fun yesNo(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
             "Charge" to battery?.let { "$it %" },
-            "Charging" to yesNo(charging),
+            "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,
             "Voltage" to batteryVoltage?.let { "${it / 1000}.${(it % 1000 / 10).toString().padStart(2, '0')} V" },
@@ -504,8 +624,10 @@ class SamplePhoneSettings(
     var now: PhoneState = sample,
     val missing: Set<PhoneSetting> = emptySet(),
     val granted: MutableSet<Grant> = mutableSetOf(),
-    /** The knobs this phone lets an app change; all of them unless told otherwise. */
-    val knobs: Set<Knob> = Knob.entries.toSet(),
+    /** Whether Shizuku is installed: only then are the knobs that need a shell offered. */
+    val shizuku: Boolean = false,
+    /** The knobs this phone lets an app change; all that it can offer unless told otherwise. */
+    val knobs: Set<Knob> = Knob.entries.filterTo(HashSet()) { shizuku || it.needs != Grant.Shell },
 ) : PhoneSettings {
     val opened = ArrayList<PhoneSetting>()
     val unlocked = ArrayList<Grant>()
@@ -531,7 +653,7 @@ class SamplePhoneSettings(
         if (knob == Knob.Ringer && value == RingerMode.Silent.ordinal && Grant.DoNotDisturb !in granted) {
             return Change.Needs(Grant.DoNotDisturb)
         }
-        if (knob == Knob.BluetoothOn && value == 0) {
+        if (knob == Knob.BluetoothOn && value == 0 && Grant.Shell !in granted) {
             opened.add(PhoneSetting.Bluetooth)
             return Change.Opened
         }
@@ -543,6 +665,12 @@ class SamplePhoneSettings(
         if (grant == Grant.SecureSettings) return false
         unlocked.add(grant)
         return true
+    }
+
+    override suspend fun unlockSecureSettings(): Change {
+        if (Grant.Shell !in granted) return Change.Needs(Grant.Shell)
+        granted.add(Grant.SecureSettings)
+        return Change.Done
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {
@@ -591,6 +719,22 @@ class SamplePhoneSettings(
         else -> WifiScan.Found(networks)
     }
 
+    override suspend fun wifiDetails(): WifiDetails? = if (now.wifi != true) null else WifiDetails(
+        // Android names the network only to an app that may know where the phone is, while it may.
+        name = networks.firstOrNull { it.connected }?.name?.takeIf { locationAllowed && now.location == true },
+        level = 3, linkMbps = 866, frequencyMhz = 5180, security = "WPA3",
+        ip = "192.168.1.23", gateway = "192.168.1.1", dns = listOf("192.168.1.1"),
+    )
+
+    /** How often [clearCaches] was asked, and with what. */
+    var cachesCleared = 0
+
+    override suspend fun clearCaches(): Change {
+        if (Grant.AllFiles !in granted) return Change.Needs(Grant.AllFiles)
+        cachesCleared++
+        return Change.Asked
+    }
+
     override suspend fun pairedDevices(): Devices = if (nearbyAllowed) Devices.Found(paired) else Devices.NeedsPermission
 
     override fun searchDevices(found: (BluetoothThing) -> Unit): (() -> Unit)? {
@@ -630,24 +774,90 @@ class SamplePhoneSettings(
 
     override fun offers(grant: Grant): Boolean = true
 
+    /** The sound set for each kind, what was played as a preview (`null` for a stop) and what was set. */
+    val tonesSet: MutableMap<ToneKind, Tone> = ToneKind.entries.associateWith { sampleTones.getValue(it).first() }.toMutableMap()
+    val previewed = ArrayList<Tone?>()
+
+    override suspend fun tones(kind: ToneKind): List<Tone> = sampleTones.getValue(kind)
+
+    override suspend fun tone(kind: ToneKind): Tone? = tonesSet[kind]
+
+    override fun preview(kind: ToneKind, tone: Tone?) {
+        previewed.add(tone)
+    }
+
+    override suspend fun setTone(kind: ToneKind, tone: Tone): Change {
+        if (Grant.WriteSettings !in granted) return Change.Needs(Grant.WriteSettings)
+        tonesSet[kind] = tone
+        return Change.Done
+    }
+
+    /** What [storageParts] answers once usage access is granted. */
+    var parts: StorageParts = sampleParts
+
+    override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = if (Grant.UsageAccess in granted) parts else null
+
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> =
         if (Grant.UsageAccess in granted) used.filterKeys { id -> apps.any { it.id == id } } else emptyMap()
+
+    /** The schedules kept, as Android would keep kpui's rules. */
+    val schedulesKept: MutableList<QuietSchedule> = sampleSchedules.toMutableList()
+    private var lastScheduleId = schedulesKept.size
+
+    override suspend fun schedules(): List<QuietSchedule>? = if (Grant.DoNotDisturb in granted) schedulesKept.toList() else null
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        val at = schedulesKept.indexOfFirst { it.id == schedule.id }
+        when {
+            schedule.id.isEmpty() -> schedulesKept.add(schedule.copy(id = "rule-${++lastScheduleId}"))
+            at >= 0 -> schedulesKept[at] = schedule
+            else -> return Change.Failed
+        }
+        return Change.Done
+    }
+
+    override suspend fun removeSchedule(id: String): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        return if (schedulesKept.removeAll { it.id == id }) Change.Done else Change.Failed
+    }
 
     companion object {
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
-            PhoneSetting.AllApps, PhoneSetting.Storage,
+            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
+            PhoneSetting.Battery, PhoneSetting.DoNotDisturb,
+        )
+
+        /** A night every day, and mornings of work that are kept but switched off. */
+        val sampleSchedules = listOf(
+            QuietSchedule("rule-1", "Night", QuietSchedule.EVERY_DAY, 22 * 60 + 30, 6 * 60 + 45, Quiet.Priority),
+            QuietSchedule("rule-2", "Focus", QuietSchedule.WEEKDAYS, 9 * 60, 11 * 60 + 30, Quiet.Alarms, enabled = false),
+        )
+
+        // In the storage's own unit, so that the parts add up to what [sample] says is used.
+        private const val GB = 1_000_000_000L
+
+        val sampleParts = StorageParts(
+            apps = 31 * GB, images = 18 * GB, videos = 12 * GB, audio = 3 * GB, otherFiles = 7_700_000_000L, system = 15 * GB,
+        )
+
+        val sampleTones: Map<ToneKind, List<Tone>> = mapOf(
+            ToneKind.Ringtone to listOf("Over the Horizon", "Atomic Bell", "Beep Once", "Dreams", "Galaxy Bells", "Pixel Bounce")
+                .map { Tone("ring/$it", it) },
+            ToneKind.Notification to listOf("Skyline", "Bubble", "Chime", "Drop", "Hello").map { Tone("note/$it", it) },
+            ToneKind.Alarm to listOf("Morning Flower", "Daybreak", "Rooster", "Sunrise").map { Tone("alarm/$it", it) },
         )
 
         private const val MB = 1024L * 1024L
 
         val sampleUsage = mapOf(
-            "com.example.maps" to AppUsage(310 * MB, 95 * MB, 140 * MB, 25 * 60_000L, 3 * 3_600_000L),
-            "org.mozilla.firefox" to AppUsage(260 * MB, 820 * MB, 410 * MB, 95 * 60_000L, 11 * 3_600_000L),
+            "com.example.maps" to AppUsage(310 * MB, 95 * MB, 140 * MB, 25 * 60_000L, 3 * 3_600_000L, mobileBytes = 640 * MB, wifiBytes = 210 * MB, sharedCacheBytes = 60 * MB),
+            "org.mozilla.firefox" to AppUsage(260 * MB, 820 * MB, 410 * MB, 95 * 60_000L, 11 * 3_600_000L, mobileBytes = 1_900 * MB, wifiBytes = 7_400 * MB, sharedCacheBytes = 180 * MB),
             "dev.kpui.examples.gallery" to AppUsage(48 * MB, 36 * MB, 12 * MB, 3 * 3_600_000L + 40 * 60_000L, 26 * 3_600_000L),
-            "com.whatsapp" to AppUsage(150 * MB, 3_900 * MB, 230 * MB, 50 * 60_000L, 6 * 3_600_000L),
-            "de.bahn.navigator" to AppUsage(120 * MB, 40 * MB, 30 * MB, 0, 20 * 60_000L),
+            "com.whatsapp" to AppUsage(150 * MB, 3_900 * MB, 230 * MB, 50 * 60_000L, 6 * 3_600_000L, mobileBytes = 880 * MB, wifiBytes = 2_300 * MB, sharedCacheBytes = 95 * MB),
+            "de.bahn.navigator" to AppUsage(120 * MB, 40 * MB, 30 * MB, 0, 20 * 60_000L, mobileBytes = 35 * MB),
         )
 
         val sampleNetworks = listOf(
@@ -702,10 +912,11 @@ class SamplePhoneSettings(
             adaptiveBrightness = true,
             brightness = 64,
             screenTimeout = 30_000L,
+            fontScale = 1f,
             autoRotate = false,
             darkMode = false,
             battery = 82,
-            charging = true,
+            charging = Charging.Yes,
             powerSaving = false,
             batteryTemperature = 315,
             batteryVoltage = 4210,

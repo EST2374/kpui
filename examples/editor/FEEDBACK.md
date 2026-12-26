@@ -294,6 +294,26 @@ and what would have helped. When a framework change resolves a point, mark it *D
 52. **Secrets.** The token is kept in the app's private preferences; K7's secrets would keep it
     in the Android keystore.
 
+## Stage E5, sprint 4 (the popups over the code)
+
+67. **A number given as an id is the same id as a child's place.** `id(1)` and the second
+    child without an id are both `parent/1`: `ElementId` compares the key alone. The code
+    view gave the element that holds a document's rows the document's number as id, and the
+    hover card was its second child, so the window took the focused code for a part of the
+    card: when a card or a note closed without a press (Escape, a key, the pointer leaving),
+    it "returned" the focus to nowhere, and nothing typed afterwards arrived until a click.
+    Found by pressing Escape on a note and typing on. *Done here:* the key is wrapped in a
+    class of its own. *Would help:* an id that `id(...)` gave never equal to a sibling index
+    (the window already knows which is which, `Found.keyed`), or at least a word in `id`'s
+    KDoc that small numbers are taken.
+68. **A popover at a point covers its own line when it has no room.** `popover(at = Point)`
+    under the last row in view moves up over the row it belongs to, since a point has no
+    height to go to the other side of; the completion list hid the line being typed.
+    `anchorIn { }` gives a rectangle and is found each time the popover is painted, which
+    also makes the popup follow the text when it scrolls or an import arrives above; all of
+    the code view's popups hang from it now. *Would help:* `at` taking a rectangle too, or
+    the KDoc of `at` naming `anchorIn` for anything that has a height.
+
 ## Stage E5 (closer to IntelliJ)
 
 53. **Ctrl+/ never arrived on the JVM.** AWT names a key by its code for letters, digits and
@@ -377,10 +397,16 @@ and what would have helped. When a framework change resolves a point, mark it *D
     "kpui Editor" and it writes the session after `application` returns. *Would help:*
     `Window.title` as a property the hosts follow, and an `onCloseRequest` that can also keep
     the window open ("save changes?" before closing, which the editor still lacks).
+    *Since then:* `Div.onCloseRequest` with `keepOpen()` and `Window.close()` are that, and
+    the editor asks before its window goes (`Workbench.closing`). The title is still the
+    program's to set, through `DesktopWindow.frame`.
 64. **No file drop.** Dropping a folder or a file from the file manager onto the window is
     the other way people open things. Neither desktop host reports drops (GPUI has
     `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
     `onFileDrop { paths }` on elements, from AWT's `DropTarget` and SDL's `SDL_EVENT_DROP_FILE`.
+    *Since then:* `Div.onFileDrop` is that, and the editor opens what is dropped
+    (`Workbench.openDropped`). The handler is on the IDE's root and on the start screen, not
+    on the workbench's wrapper, which must take no input (62).
 65. **`Window.pickFiles` cannot ask for a folder, and gives no path.** The system's dialog
     was the first idea for Open Folder; `pickFiles` answers with names and bytes (right for a
     chat's attachment), has no folder mode, and an IDE needs the path, to list and to watch.
@@ -389,3 +415,23 @@ and what would have helped. When a framework change resolves a point, mark it *D
 66. **`java.nio`'s exceptions say only the path.** `Files.list("/root")` fails with the
     message "/root", which the IDE showed in place of the tree. Not kpui's, but every app
     that shows `failure.message` meets it: `NioProjectFs` now says what it tried and why.
+
+## After E5 (Search Everywhere)
+
+69. **A modifier pressed alone is no event.** IntelliJ opens Search Everywhere on a double
+    Shift. A kpui window reports keys with their modifiers (`KeyEvent.modifiers`), never
+    Shift going down or up by itself: the AWT host drops `VK_SHIFT`, and a keymap has no way
+    to write such a binding. Workaround: the JVM program adds an `AWTEventListener` of its
+    own and feeds a small state machine (`DoublePress`); the native program and the browser
+    cannot, so there the search opens from the menu, the magnifier and the command palette
+    only. *Would help:* a `ModifiersChangedEvent` as GPUI has (`onModifiersChanged { }` on
+    elements, sent by every host), and with it a keymap syntax for a double tap
+    (`bind("shift shift", SearchEverywhere)`).
+
+## After E5 (files in the project's tree)
+
+70. **A text field cannot start with a part of its text selected.** A rename prompt selects
+    the name without its extension, so that typing keeps `.kt`; file managers and IntelliJ do
+    it the same way. `selectAllOnFocus()` is all or nothing, and the field's selection is not
+    its caller's to set. Workaround: none, the prompt selects the whole name. *Would help:*
+    `selectOnFocus(range)`, or a selection next to `value` as Compose's `TextFieldValue` has.

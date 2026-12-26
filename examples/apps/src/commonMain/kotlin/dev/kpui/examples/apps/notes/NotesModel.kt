@@ -3,10 +3,13 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.counted
 import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
+import dev.kpui.examples.apps.readingMillis
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +41,7 @@ interface NotesPlatform {
     /** Offers [text] to other apps, with [subject] where they take one (an e-mail's). */
     fun share(subject: String, text: String) {}
 
-    /** Opens [url], a link in a note, in the app that shows it. */
+    /** Opens [url], a link in a note, in the app that shows it: a web page or a mail address ([NotesModel.opens]). */
     fun openLink(url: String) {}
 
     /**
@@ -319,8 +322,15 @@ class NotesModel(
         reading = on
     }
 
-    /** Opens [url], a link in a note. */
-    fun openLink(url: String) = platform.openLink(url)
+    /**
+     * Opens [url], a link in a note, when it is a web page or a mail address ([opens]). A note
+     * can come from somebody else (a shared account, a file that was imported), and its link
+     * says one thing and leads to another: so it never leads to a file, to another app's own
+     * address or to anything else the platform would run with this app's rights.
+     */
+    fun openLink(url: String) {
+        if (opens(url)) platform.openLink(url)
+    }
 
     /** The picture [source] of a note, when the platform can show it. */
     fun image(source: String): dev.kpui.ImageRequest? = platform.image(source)
@@ -454,7 +464,7 @@ class NotesModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showExported(ExportResult(written, total, e.message ?: e::class.simpleName ?: "error"))
+                showExported(ExportResult(written, total, reasonOf(e)))
             } finally {
                 exporting = false
             }
@@ -465,7 +475,7 @@ class NotesModel(
         exported = result
         exportMessageJob?.cancel()
         exportMessageJob = launch {
-            delay(EXPORT_MESSAGE_MILLIS)
+            delay(readingMillis(result.failed.orEmpty(), EXPORT_MESSAGE_MILLIS))
             exported = null
         }
     }
@@ -664,6 +674,20 @@ class NotesModel(
     }
 
     companion object {
+        /**
+         * Whether [url] is a link the notes open: `http://`, `https://` or `mailto:`, in small
+         * or capital letters, and without a space or an invisible character in it.
+         */
+        fun opens(url: String): Boolean {
+            if (url.any { it.isWhitespace() || it.isISOControl() }) return false
+            val scheme = url.substringBefore(':', "").lowercase()
+            return when (scheme) {
+                "http", "https" -> url.startsWith("//", scheme.length + 1) && url.length > scheme.length + 3
+                "mailto" -> url.length > "mailto:".length
+                else -> false
+            }
+        }
+
         /** How many days a note stays in the trash. */
         const val TRASH_DAYS = 30
 
@@ -815,7 +839,7 @@ class NoteDraft(
             list[index] = line
             focusOnShow = line.id
         } else {
-            val next = NoteBlock(nextId++, text.substring(br + 1).replace('\n', ' '), item = true)
+            val next = NoteBlock(nextId++, text.substring(br + 1).replace('\n', ' '), item = true, bullet = block.bullet)
             list[index] = block.copy(text = text.substring(0, br))
             list.add(index + 1, next)
             focusOnShow = next.id
@@ -830,11 +854,44 @@ class NoteDraft(
         onChange()
     }
 
-    /** Removes the item [id]. */
+    /** Removes the item [id]; with something written in it, [undoRemoval] brings it back. */
     fun remove(id: Int) {
-        val list = blocks.filter { it.id != id }
-        blocks = list.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        val gone = blocks.firstOrNull { it.id == id } ?: return
+        val before = blocks
+        blocks = before.filter { it.id != id }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
         if (focused == id) focused = null
+        if (gone.text.isNotBlank()) offerUndo("Item removed", before)
+        onChange()
+    }
+
+    // What was removed last, with the blocks before and after it.
+    private class Removal(val text: String, val before: List<NoteBlock>, val after: List<NoteBlock>)
+
+    private var removal: Removal? by state(null)
+    private var removalJob: Job? = null
+
+    /**
+     * What was just removed, in words ("Item removed"), while [undoRemoval] can bring it back:
+     * for a few seconds, and until the note is written on.
+     */
+    val removed: String? get() = removal?.takeIf { it.after === blocks }?.text
+
+    private fun offerUndo(text: String, before: List<NoteBlock>) {
+        removal = Removal(text, before, blocks)
+        removalJob?.cancel()
+        removalJob = launch {
+            delay(NotesModel.UNDO_MILLIS)
+            removal = null
+        }
+    }
+
+    /** Brings back what [removed] names. */
+    fun undoRemoval() {
+        val last = removal?.takeIf { it.after === blocks } ?: return
+        removalJob?.cancel()
+        removal = null
+        typedCell = null
+        blocks = last.before
         onChange()
     }
 
@@ -883,18 +940,28 @@ class NoteDraft(
         writeTable(id, table.header + "", table.align + MdAlign.Start, table.rows.map { it + "" })
     }
 
-    /** Takes the last row of cells out of the table block [id], while a row is left to take. */
+    /**
+     * Takes the last row of cells out of the table block [id], while a row is left to take;
+     * with something written in it, [undoRemoval] brings it back.
+     */
     fun removeTableRow(id: Int) {
         val table = tableOf(id) ?: return
         if (table.rows.isEmpty()) return
+        val before = blocks
         writeTable(id, table.header, table.align, table.rows.dropLast(1))
+        if (table.rows.last().any { it.isNotBlank() }) offerUndo("Row removed", before)
     }
 
-    /** Takes the last column out of the table block [id], while one column is left to show. */
+    /**
+     * Takes the last column out of the table block [id], while one column is left to show; with
+     * something written in it, [undoRemoval] brings it back.
+     */
     fun removeTableColumn(id: Int) {
         val table = tableOf(id) ?: return
         if (table.header.size <= 1) return
+        val before = blocks
         writeTable(id, table.header.dropLast(1), table.align.dropLast(1), table.rows.map { it.dropLast(1) })
+        if (table.header.last().isNotBlank() || table.rows.any { it.lastOrNull().orEmpty().isNotBlank() }) offerUndo("Column removed", before)
     }
 
     /**
@@ -920,9 +987,13 @@ class NoteDraft(
         onChange()
     }
 
-    /** Removes every ticked item. */
+    /** Removes every ticked item; [undoRemoval] brings them back. */
     fun removeChecked() {
-        blocks = blocks.filter { !(it.item && it.checked) }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        val before = blocks
+        val gone = before.count { it.item && it.checked }
+        if (gone == 0) return
+        blocks = before.filter { !(it.item && it.checked) }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        offerUndo("${counted(gone, "item")} removed", before)
         onChange()
     }
 

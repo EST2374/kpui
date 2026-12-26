@@ -66,6 +66,7 @@ class BrowserWindow private constructor(
     root: View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window
@@ -133,6 +134,34 @@ class BrowserWindow private constructor(
         get() = semantics.enabled
         set(value) { semantics.enabled = value }
 
+    /**
+     * Whether the browser's back button, and a phone's back gesture with it, is the window's
+     * back action ([Window.back]) while the window has somewhere to go back to: an open dialog
+     * or sheet, a page with [Div.onBack]. Meanwhile the window keeps one entry in the page's
+     * history, which back takes instead of leaving the page, and removes it when nothing is
+     * left to go back to. Off unless the page turns it on: a page with more than its kpui
+     * canvas has a history of its own to mind.
+     */
+    var backButton: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) jsWatchHistory(canvas, ::historyWentBack) else jsUnwatchHistory(canvas)
+            // A page loaded again while its entry was in the history starts on that entry,
+            // with nothing open: it steps out of it, or back would do nothing once.
+            if (value && !inHistory && jsHistoryIsOurs()) {
+                ownSteps++
+                jsHistoryBack()
+            }
+            syncHistory()
+        }
+
+    // What the window last said of its back action, whether the entry that stands for it is in
+    // the page's history, and how many steps back this window asked for and has yet to hear of.
+    private var handlesBack = false
+    private var inHistory = false
+    private var ownSteps = 0
+
     init {
         window = Window(this, root)
         val area = textarea
@@ -163,6 +192,7 @@ class BrowserWindow private constructor(
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
+            onActive = window::setWindowActive,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -178,6 +208,8 @@ class BrowserWindow private constructor(
         semantics.close()
         jsDetach(canvas, textarea)
         jsGlUnwatch(canvas)
+        syncHistory()
+        jsUnwatchHistory(canvas)
         window.dispose()
         gpuRenderer?.close()
         glRenderer?.close()
@@ -218,6 +250,39 @@ class BrowserWindow private constructor(
 
     override fun resetInputMethod() = mirror.forget()
 
+    override fun setHandlesBack(handles: Boolean) {
+        handlesBack = handles
+        syncHistory()
+    }
+
+    // Puts the window's entry into the page's history or takes it out, see [backButton].
+    private fun syncHistory() {
+        val wanted = backButton && handlesBack && !closed
+        if (wanted == inHistory) return
+        inHistory = wanted
+        if (wanted) {
+            jsPushHistory()
+        } else {
+            // The browser tells of this step like of the user's; it is not to go back twice.
+            ownSteps++
+            jsHistoryBack()
+        }
+    }
+
+    // The page's history went a step back: by the user, if not by syncHistory.
+    private fun historyWentBack() {
+        if (ownSteps > 0) {
+            ownSteps--
+            return
+        }
+        // Not this window's entry: the page went somewhere of its own.
+        if (!inHistory || closed) return
+        inHistory = false
+        window.back()
+        // Still somewhere to go back to after this, and the next frame puts the entry in again.
+        requestFrame()
+    }
+
     override var clipboardText: String?
         get() = clipboard
         set(value) {
@@ -244,6 +309,7 @@ class BrowserWindow private constructor(
         if (textInput) mirror.sync()
         placeTextarea()
         semantics.afterFrame()
+        syncHistory()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
             gpuRenderer.render(frame, jsCurrentView(surface!!), clear)
@@ -397,7 +463,7 @@ class BrowserWindow private constructor(
             pendingPaste = modifiers
             return false
         }
-        val handled = window.keyDown(name, modifiers, repeat)
+        val handled = window.keyDown(name, modifiers, repeat, typedBy(key, modifiers))
         // What the key did to the field (Backspace, an arrow) is in the textarea before the
         // keyboard's next step, which builds on it.
         mirrorField()
@@ -459,7 +525,7 @@ class BrowserWindow private constructor(
             root: () -> View,
         ): BrowserWindow {
             val canvas = jsElement(canvasId) ?: error("No <canvas id=\"$canvasId\"> in the page")
-            if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodeImage
+            if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodePngImage
             val first = renderer ?: when {
                 jsAsked("cpu") -> BrowserRenderer.Cpu
                 jsAsked("webgl") -> BrowserRenderer.WebGl
@@ -554,9 +620,16 @@ internal fun keyName(code: String, key: String): String? = when (key) {
     }
 }
 
+/** What a key types whose event says [key]; null for a named key and for a shortcut. AltGr, which types, counts as Ctrl+Alt on Windows. */
+internal fun typedBy(key: String, modifiers: Modifiers): String? {
+    val oneCharacter = key.length == 1 || (key.length == 2 && key[0].isHighSurrogate())
+    val shortcut = (modifiers.control || modifiers.meta) && !(modifiers.control && modifiers.alt)
+    return if (oneCharacter && !shortcut) key else null
+}
+
 /** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */
-private fun decodeImage(bytes: ByteArray): Image {
-    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG is decoded in the browser so far)")
+internal fun decodePngImage(bytes: ByteArray): Image {
+    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG and JPEG are decoded in the browser so far)")
     val out = ByteArray(pixels.argb.size * 4)
     for (i in pixels.argb.indices) {
         val p = pixels.argb[i]
@@ -606,6 +679,21 @@ private fun jsResize(canvas: JsAny, width: Int, height: Int) {
 private fun jsAnimationFrame(callback: () -> Unit) { js("requestAnimationFrame(() => callback())") }
 
 private fun jsTimeout(millis: Int, callback: () -> Unit) { js("setTimeout(() => callback(), millis)") }
+
+private fun jsPushHistory() { js("history.pushState({ kpui: true }, '')") }
+
+private fun jsHistoryBack() { js("history.back()") }
+
+private fun jsHistoryIsOurs(): Boolean = js("!!(history.state && history.state.kpui)")
+
+// The listener is kept on the canvas, so that the same one can be taken off again.
+private fun jsWatchHistory(canvas: JsAny, onBack: () -> Unit) {
+    js("{ if (canvas.kpuiPopState) window.removeEventListener('popstate', canvas.kpuiPopState); canvas.kpuiPopState = () => onBack(); window.addEventListener('popstate', canvas.kpuiPopState); }")
+}
+
+private fun jsUnwatchHistory(canvas: JsAny) {
+    js("{ if (canvas.kpuiPopState) { window.removeEventListener('popstate', canvas.kpuiPopState); canvas.kpuiPopState = null; } }")
+}
 
 private fun jsSetCursor(canvas: JsAny, cursor: String) { js("canvas.style.cursor = cursor") }
 
@@ -734,6 +822,7 @@ private fun jsAttach(
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onActive: (Boolean) -> Unit,
 ) {
     js(
         """{
@@ -802,6 +891,11 @@ private fun jsAttach(
         listen(dark, 'change', e => onTheme(e.matches));
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         listen(reduced, 'change', e => onReducedMotion(e.matches));
+        // The page has the keyboard or not, whichever of its elements has the focus. Only the
+        // events count: a page that was never in front (a test's, a tab opened behind) hears
+        // none and stays as it is.
+        listen(window, 'focus', () => onActive(true));
+        listen(window, 'blur', () => onActive(false));
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

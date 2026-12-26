@@ -43,6 +43,7 @@ object FreeTypeFonts : FontSystem {
     private val requested = HashMap<Request, FontId>()
     private val byFile = HashMap<String, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
+    private val emojiFonts = HashMap<Int, FontId>()
     private val coverage = HashMap<Long, Boolean>()
     private val metrics = HashMap<Long, FontMetrics>()
 
@@ -121,7 +122,11 @@ object FreeTypeFonts : FontSystem {
         val key = key(font, codePoint)
         if (key in fallbacks) return fallbacks[key]
         val wanted = faces[font.value]
-        val found = findFallback(wanted, codePoint)
+        // Sorting every installed font takes milliseconds, and a page of emoji is hundreds of
+        // characters: the colour font that had one is asked first for the next.
+        val emoji = if (isEmoji(codePoint)) emojiFonts[font.value] else null
+        val found = if (emoji != null && covers(emoji, codePoint)) emoji else findFallback(wanted, codePoint)
+        if (found != null && emoji == null && isEmoji(codePoint) && faces[found.value].color) emojiFonts[font.value] = found
         fallbacks[key] = found
         return found
     }

@@ -15,6 +15,7 @@ import android.telephony.SubscriptionManager
 import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.messages.ChatArrival
 import dev.kpui.examples.apps.messages.ChatCapture
 import dev.kpui.examples.apps.messages.ChatMessages
@@ -47,7 +48,7 @@ object Messaging {
         val store = ChatMessages(
             sms, ChatCapture(AndroidChatFile(File(context.filesDir, "chats.log"))), ChatNotificationListener.actions(context),
         ) { System.currentTimeMillis() }
-        private val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_messages, open = { MessagesActivity.intent(context) })
+        private val host = AppNotifications(context, MessagesActivity::class.java, smallIcon = R.drawable.ic_messages_notification, open = { MessagesActivity.intent(context) })
         val notifier = MessageNotifier(store, host)
         val arrival = MessageArrival(store, notifier) { System.currentTimeMillis() }
         val chatArrival = ChatArrival(store, notifier)

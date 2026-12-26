@@ -1,7 +1,12 @@
 package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,12 +89,39 @@ class Stopwatch : View() {
     override fun render() = text("$seconds s")
 }
 
+class Notes(private val read: () -> List<String>) : Entity() {
+    var titles by state(emptyList<String>())
+
+    init {
+        launch { titles = withContext(Dispatchers.Default) { read() } }
+    }
+}
+
+class NoteList(private val notes: Notes) : View() {
+    override fun render() = div {
+        col()
+        for (title in notes.titles) text(title)
+    }
+}
+
 class Adaptive : View() {
     override fun render() = div {
         if (windowSizeClass() == SizeClass.Compact) col() else row()
         gap(2)
         text("Sidebar")
         text("Content")
+    }
+}
+
+class Tiles(private val names: List<String>) : View() {
+    private var room by state(Size.Zero)
+
+    override fun render() = div {
+        row(); wrap(); wFull()
+        onSizeChange { room = it }
+        // As many columns as fit, each at least 160 wide.
+        val columns = (room.width / 160).toInt().coerceAtLeast(1)
+        for (name in names) div { w((room.width / columns).px); p(2); text(name) }
     }
 }
 
@@ -160,6 +192,46 @@ class Notice(private val saved: Int, private val files: Int, private val openGui
     }
 }
 
+class Figure(file: ByteArray) : View() {
+    private val model = Model3D.gltf(file)
+    private val pose = model.pose()
+    private val walk = model.animation("Walk")
+    private val place = Transform3D()
+
+    override fun render() = canvas({ size(240.px) }) {
+        if (walk != null) {
+            pose.rest().animate(walk, frameTimeNanos / 1e9f)
+            nextFrame()
+        }
+        val camera = Camera(Point3D(0f, 1.2f, 5f), target = Point3D(0f, 0.9f, 0f))
+        scene3d(camera, Lighting()) {
+            model(pose, place.reset().rotateY(30f), castsShadow = true)
+        }
+    }
+}
+
+class Sticker(file: ByteArray) : View() {
+    private val animation = AnimatedImage.gif(file)
+    private var playing by state(true)
+
+    override fun render() = div {
+        img(animation, playing) {
+            size(96.px)
+            onClick { playing = !playing }
+        }
+    }
+}
+
+class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
+        }
+    }
+}
+
 // --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
 
 class OrderCard : View() {
@@ -205,6 +277,16 @@ fun brandThemes(): Themes {
     return Themes(light = brand)
 }
 
+fun leafThemes() = Themes(
+    light = Theme.light().withCorners(CornerStyle.Leaf, radius = 10.px),
+    dark = Theme.dark().withCorners(CornerStyle.Leaf, radius = 10.px),
+)
+
+fun materialThemes(color: Color) = Themes(
+    light = material3Theme(seed = color),
+    dark = material3Theme(seed = color, dark = true),
+)
+
 fun calmThemes(): Themes {
     val light = Theme.light()
     return Themes(light = light.copy(motion = light.motion.scaled(1.5f)))
@@ -223,9 +305,6 @@ class DarkPanel : View() {
 
 // --- Input (site/docs/input.html) -----------------------------------------------------------
 
-object Save : Action
-object OpenMenu : Action
-
 class Editor : View() {
     private var saved by state(0)
     private var menuOpen by state(false)
@@ -243,6 +322,25 @@ class Editor : View() {
                 item("Save", shortcut = "Ctrl+S") { saved++ }
                 item("Delete", danger = true) { }
             }
+        }
+    }
+}
+
+class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag ->
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled && (drag.movedX > 100f || drag.velocityX > 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
         }
     }
 }
@@ -284,6 +382,9 @@ class QuickOpen : View() {
         caption(if (opened.isEmpty()) "Down goes to the files" else "Opened $opened")
     }
 }
+
+object Save : Action
+object OpenMenu : Action
 
 val editorKeys = Keymap {
     bind("ctrl-s", Save, context = "Editor")
@@ -329,6 +430,123 @@ fun mailSaver(model: MailModel): StateSaver = model.nav.saver(
         }
     },
 )
+
+// --- Settings, files and the system (site/docs/system.html) ---------------------------------
+
+class ReaderSettings : View() {
+    private var size by saved("reader.size", 16)
+    private var night by saved("reader.night", false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(14, 16, 20), size, label = { "$it px" }) { size = it }
+        checkbox(night, "Dark pages at night") { night = it }
+        text("The quick brown fox") { textSize(size.px) }
+    }
+}
+
+class SignIn(private val connect: suspend (token: String) -> Unit) : View() {
+    private var token by state("")
+    private var status by state("")
+
+    init {
+        launch { Kpui.secrets.read("token")?.let { connect(it); status = "Signed in" } }
+    }
+
+    private fun signIn() = launch {
+        connect(token)
+        status = try {
+            Kpui.secrets.write("token", token)
+            "Signed in"
+        } catch (e: SecretsUnavailableException) {
+            "Signed in until you close the app"
+        }
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(token, placeholder = "Access token") { token = it }
+        button("Sign in", ButtonVariant.Primary) { onClick { signIn() } }
+        caption(status)
+    }
+}
+
+class NoteFile : View() {
+    private var name by state("Nothing open")
+    private var content by state("")
+
+    private fun open(window: Window) = launch {
+        val file = window.pickFiles(types = listOf("text/plain")).firstOrNull() ?: return@launch
+        content = file.read().decodeToString()
+        name = file.name
+    }
+
+    private fun share(window: Window) = launch {
+        window.shareFiles(listOf(SharedFile(name, "text/plain", content.encodeToByteArray())))
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        heading(name, level = 2)
+        text(content)
+        div {
+            row(); gap(2)
+            button("Open…") { onClick { open(it.window) } }
+            button("Share", enabled = content.isNotEmpty()) { onClick { share(it.window) } }
+        }
+    }
+}
+
+class BirthdayList(private val loadNames: suspend () -> List<String>) : View() {
+    private var names by state(listOf<String>())
+    private var refused by state(false)
+
+    private fun ask(window: Window) = launch {
+        val answer = window.ask(PermissionRequest(listOf("android.permission.READ_CONTACTS")))
+        refused = !answer.allGranted
+        if (answer.allGranted) names = loadNames()
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (name in names) text(name)
+        if (names.isEmpty()) button("Show birthdays from my contacts") { onClick { ask(it.window) } }
+        if (refused) caption("Without your contacts there are no birthdays to show. You can allow them in the phone's settings.")
+    }
+}
+
+val teaChannel = NotificationChannel("tea", "Tea timer", NotificationImportance.High)
+
+fun teaIsReady() = Kpui.notifications.post(
+    Notification(
+        id = "tea", channel = teaChannel, title = "Your tea is ready", text = "Steeped for four minutes",
+        actions = listOf(NotificationAction("again", "Another cup")),
+    ),
+)
+
+fun listenForTea(brewAgain: () -> Unit) = Kpui.notifications.onResponse(teaChannel.id) { response ->
+    if (response.action == "again") brewAgain()
+}
+
+class Rating : View() {
+    private var stars by state(3)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        div {
+            row(); gap(1); focusable()
+            role(Role.Slider); label("Rating"); valueText("$stars of 5 stars")
+            onAccessibilityAction(AccessibilityAction.Increment) { stars = minOf(5, stars + 1) }
+            onAccessibilityAction(AccessibilityAction.Decrement) { stars = maxOf(1, stars - 1) }
+            for (star in 1..5) div {
+                size(32.px); roundedFull(); cursorPointer()
+                bg(if (star <= stars) theme.palette.accent else theme.palette.track)
+                onMouseDown { stars = star }
+            }
+        }
+        div { liveRegion(); caption(if (stars == 5) "Thank you!" else "Tell us what is missing") }
+    }
+}
 
 // --- Buttons (site/components/buttons.html) --------------------------------------------------------
 
@@ -454,6 +672,31 @@ class SlidersSample : View() {
     }
 }
 
+class QrCodeSample : View() {
+    private val invite = QrCode.of("https://example.org/join/7Q4X")
+
+    override fun render() = surface {
+        col(); gap(2); p(4); itemsCenter()
+        invite?.let { qrCode(it, "Invitation as a QR code") }
+        caption("Point another phone's camera at it")
+    }
+}
+
+class BarChartSample : View() {
+    private val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 0f)
+    private var day by state(3)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        text("${days[day]}: ${steps[day].toInt()} steps")
+        barChart(
+            steps, days, selected = day, goal = 8000f,
+            describe = { "${days[it]}, ${steps[it].toInt()} steps" },
+        ) { day = it }
+    }
+}
+
 class ProgressCircleSample : View() {
     private var loading by state(true)
 
@@ -472,6 +715,17 @@ class TimePickerSample : View() {
     override fun render() = surface {
         col(); gap(3); p(4)
         timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
+        caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
+class TimeWheelsSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timeWheels(hour, minute) { h, m -> hour = h; minute = m }
         caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
     }
 }
@@ -565,6 +819,21 @@ class DialogSample : View() {
                 }
             }
         }
+    }
+}
+
+class ConfirmSample : View() {
+    private var notes by state(listOf("Garden", "Soup"))
+    private var asking by state<Confirmation?>(null)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (note in notes) button("Delete $note", ButtonVariant.Danger) {
+            onClick {
+                asking = Confirmation("Delete $note?", "It cannot be brought back.", "Delete") { notes = notes - note }
+            }
+        }
+        confirmDialog(asking, onClose = { asking = null })
     }
 }
 
@@ -702,6 +971,7 @@ val componentSamples: List<() -> View> = listOf(
     { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
+    { ConfirmSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
@@ -721,6 +991,68 @@ class GuideSamplesTest {
         window.clickText("+1")
         assertTrue(window.shows("Count: 1"))
         window.dispose()
+    }
+
+    @Test
+    fun theFigureFromAFileWalks() {
+        // A triangle that an animation called "Walk" moves one to the right in a second.
+        val file = """{"asset":{"version":"2.0"},"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],""" +
+            """"animations":[{"name":"Walk","channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],"samplers":[{"input":1,"output":2}]}],""" +
+            """"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},""" +
+            """{"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}],""" +
+            """"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8},{"buffer":0,"byteOffset":44,"byteLength":24}],""" +
+            """"buffers":[{"byteLength":68,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAA="}]}"""
+        val window = HeadlessWindow(240, 240) { Figure(file.encodeToByteArray()) }
+        val standing = window.renderPng(maxFrames = 1)
+        assertTrue(window.frameRequested, "a figure with a walk asks for the next frame")
+        window.advance(500)
+        val stepped = window.renderPng(maxFrames = 1)
+        assertTrue(!standing.contentEquals(stepped), "half a second on, it is somewhere else")
+        window.dispose()
+    }
+
+    @Test
+    fun theStickerPlaysUntilItIsClicked() {
+        // Eight pixels a side, red for a tenth of a second, then blue, and round again.
+        val file = Base64.decode(
+            "R0lGODlhCAAIAIEAAOY8PAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh" +
+                "+QQBCgABACwAAAAACAAIAIFGbvAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7",
+        )
+        val window = HeadlessWindow(96, 96) { Sticker(file) }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(48, 48) and 0xFFFFFF
+        assertEquals(0xE63C3C, colour())
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "a tenth of a second on, the second frame")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "clicked, it holds still")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
+        window.dispose()
+    }
+
+    @Test
+    fun theAttachmentShowsItsThumbnailAndThenThePicture() {
+        class Plain(override val key: String, val color: Int) : ImageRequest() {
+            override suspend fun load(width: Int, height: Int): Image {
+                if (key == "picture") delay(50)
+                val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+                surface.canvas.clear(color)
+                return Image(width, height, surface.makeImageSnapshot())
+            }
+        }
+        val window = HeadlessWindow(240, 240, clock = VirtualClock()) {
+            Attachment(Plain("picture", 0xFF466EF0.toInt()), Plain("thumbnail", 0xFFE63C3C.toInt()))
+        }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(120, 120) and 0xFFFFFF
+        colour()
+        window.advance(0)
+        assertEquals(0xE63C3C, colour())
+        window.advance(50)
+        assertEquals(0x466EF0, colour())
+        window.dispose()
+        Kpui.images.clear()
     }
 
     @Test
@@ -797,11 +1129,32 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun aNoteIsDeletedOnlyAfterAYes() {
+        val window = HeadlessWindow(480, 360) { ConfirmSample() }
+        window.clickText("Delete Garden")
+        window.click("confirm-cancel")
+        assertTrue(window.shows("Delete Garden"))
+        window.clickText("Delete Garden")
+        window.click("confirm-action")
+        assertTrue(!window.shows("Delete Garden") && window.shows("Delete Soup"))
+        window.dispose()
+    }
+
+    @Test
     fun theStopwatchRunsOnAVirtualClock() {
         val clock = VirtualClock()
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNotesAreRead() = kpuiTest {
+        val notes = Notes { listOf("Groceries", "Garden") }
+        val window = HeadlessWindow(360, 240) { NoteList(notes) }
+        window.settle()
+        assertTrue(window.shows("Groceries"))
         window.dispose()
     }
 
@@ -817,6 +1170,17 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theTimeWheelsTurnToTheNumberTapped() {
+        val window = HeadlessWindow(400, 520) { TimeWheelsSample() }
+        window.renderFrame()
+        window.clickText("08")
+        window.clickText("29")
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 8:29"))
+        window.dispose()
+    }
+
+    @Test
     fun theTimePickerSetsTheHourThenTheMinutes() {
         val window = HeadlessWindow(400, 520) { TimePickerSample() }
         window.renderFrame()
@@ -827,6 +1191,18 @@ class GuideSamplesTest {
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
+    }
+
+    @Test
+    fun theCardIsSwipedAwayByDistanceOrByAFlick() {
+        for (far in listOf(true, false)) {
+            val window = HeadlessWindow(400, 200) { Swipe() }
+            window.drag("card", 60f, 0f, holdMillis = 200)
+            assertTrue(window.shows("Swipe me away"), "neither far nor fast")
+            if (far) window.drag("card", 150f, 0f, holdMillis = 200) else window.drag("card", 60f, 0f, millis = 40)
+            assertTrue(!window.shows("Swipe me away"))
+            window.dispose()
+        }
     }
 
     @Test
@@ -939,6 +1315,22 @@ class GuideSamplesTest {
         window.click("back")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Settings") && !window.shows("The Display page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theQrCodeSampleShowsItsCode() {
+        val window = HeadlessWindow(400, 300) { QrCodeSample() }
+        assertTrue(window.semantics().nodes.any { it.role == Role.Image && it.label == "Invitation as a QR code" })
+        window.dispose()
+    }
+
+    @Test
+    fun theBarChartSampleShowsTheDayThatIsTapped() {
+        val window = HeadlessWindow(400, 240) { BarChartSample() }
+        assertTrue(window.shows("Thu: 11020 steps"))
+        window.click(1)
+        assertTrue(window.shows("Tue: 9120 steps"))
         window.dispose()
     }
 
@@ -1057,6 +1449,147 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theTilesFillTheirRoom() {
+        for ((width, columns) in listOf(400 to 2, 500 to 3, 1000 to 6, 100 to 1)) {
+            val window = HeadlessWindow(width, 400) { Tiles(List(12) { "Tile $it" }) }
+            window.renderFrame()
+            val firstRow = window.boundsOfText("Tile 0").y
+            assertEquals(columns, (0 until 12).count { window.boundsOfText("Tile $it").y == firstRow }, "columns at $width")
+            window.dispose()
+        }
+    }
+
+    private fun HeadlessWindow.boundsOfText(text: String) = find { it.text == text }.single().bounds
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theReadersSettingsAreThereNextTime() {
+        val before = Kpui.settingsHost
+        Kpui.settingsHost = MemorySettingsHost()
+        try {
+            val first = HeadlessWindow(360, 240) { ReaderSettings() }
+            first.clickText("20 px")
+            first.dispose()
+            assertEquals(20, Kpui.settings.int("reader.size"))
+            val second = HeadlessWindow(360, 240) { ReaderSettings() }
+            second.clickText("Dark pages at night")
+            assertEquals(true, Kpui.settings.boolean("reader.night"))
+            Kpui.settings["reader.size"] = 14
+            second.renderFrame()
+            assertTrue(second.window.semantics().dump().contains("\"14 px\" checked"), second.window.semantics().dump())
+            second.dispose()
+        } finally {
+            Kpui.settingsHost = before
+        }
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theTokenIsKeptOrTheUserHearsThatItIsNot() {
+        val before = Kpui.secrets.host
+        val dispatcher = Kpui.uiDispatcher
+        try {
+            for ((host, says) in listOf(MemorySecrets() to "Signed in", Secrets.None to "Signed in until you close the app")) {
+                Kpui.secrets.host = host
+                val connected = ArrayList<String>()
+                val window = HeadlessWindow(360, 240, clock = VirtualClock()) { SignIn { connected += it } }
+                window.advance(0)
+                window.clickText("Access token")
+                window.window.textInput("t0k3n")
+                window.clickText("Sign in")
+                window.advance(0)
+                assertTrue(window.shows(says))
+                assertEquals(listOf("t0k3n"), connected)
+                window.dispose()
+            }
+            Kpui.secrets.host = MemorySecrets(mapOf("token" to "kept"))
+            val connected = ArrayList<String>()
+            val window = HeadlessWindow(360, 240, clock = VirtualClock()) { SignIn { connected += it } }
+            window.advance(0)
+            assertEquals(listOf("kept"), connected, "the next start signs in by itself")
+            window.dispose()
+        } finally {
+            Kpui.secrets.host = before
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @Test
+    fun theNoteOpensAFileAndSharesIt() {
+        val dispatcher = Kpui.uiDispatcher
+        val window = HeadlessWindow(360, 240, clock = VirtualClock()) { NoteFile() }
+        try {
+            window.clickText("Open…")
+            window.advance(0)
+            assertTrue(window.shows("Nothing open"), "nothing was picked")
+            window.answerRequests = { request ->
+                if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("list.txt", 4) { "Milk".encodeToByteArray() })) else request.fallback
+            }
+            window.clickText("Open…")
+            window.advance(0)
+            assertTrue(window.shows("list.txt") && window.shows("Milk"))
+            window.clickText("Share")
+            window.advance(0)
+            assertEquals("list.txt", (window.requests.last() as ShareFilesRequest).files.single().name)
+        } finally {
+            window.dispose()
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @Test
+    fun theBirthdaysSayWhyTheyAreMissing() {
+        val dispatcher = Kpui.uiDispatcher
+        val window = HeadlessWindow(500, 240, clock = VirtualClock()) { BirthdayList { listOf("Ada") } }
+        try {
+            window.answerRequests = {
+                if (it is PermissionRequest) PermissionAnswer(it.permissions.associateWith { PermissionState.Denied }) else it.fallback
+            }
+            window.clickText("Show birthdays from my contacts")
+            window.advance(0)
+            assertTrue(window.window.semantics().dump().contains("Without your contacts"))
+            window.answerRequests = { it.fallback }
+            window.clickText("Show birthdays from my contacts")
+            window.advance(0)
+            assertTrue(window.shows("Ada"))
+        } finally {
+            window.dispose()
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theTeaIsAnnouncedAndBrewedAgain() {
+        val before = Kpui.notifications.host
+        val shown = RecordedNotifications()
+        Kpui.notifications.host = shown
+        try {
+            var cups = 1
+            listenForTea { cups++ }
+            teaIsReady()
+            assertEquals("Your tea is ready", shown["tea"]?.title)
+            Kpui.notifications.respond(NotificationResponse("tea", "tea", action = "again"))
+            assertEquals(2, cups)
+        } finally {
+            Kpui.notifications.onResponse(teaChannel.id, null)
+            Kpui.notifications.host = before
+        }
+    }
+
+    @Test
+    fun aScreenReaderReadsAndChangesTheRating() {
+        val window = HeadlessWindow(360, 240) { Rating() }
+        window.renderFrame()
+        val slider = window.window.semantics().nodes.single { it.role == Role.Slider }
+        assertEquals("Rating" to "3 of 5 stars", slider.label to slider.value)
+        window.window.performAccessibilityAction(slider.id, AccessibilityAction.Increment)
+        window.renderFrame()
+        assertEquals("4 of 5 stars", window.window.semantics().nodes.single { it.role == Role.Slider }.value)
+        window.dispose()
+    }
+
+    @Test
     fun theOtherSamplesDraw() {
         for (root in listOf<() -> View>(
             { Toolbar() }, { Names(List(1000) { "Name $it" }) }, { Settings() }, { DarkPanel() },
@@ -1068,6 +1601,8 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
+        assertEquals(CornerStyle.Leaf, leafThemes().dark.metrics.cornerStyle)
+        assertTrue(materialThemes(rgb(0x1DAA61)).dark.isDark)
         assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }

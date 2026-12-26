@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.ImageRequest
+import dev.kpui.examples.apps.SaidException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -90,6 +91,13 @@ interface FileSource {
     /** What the storage is called: "Internal storage". */
     val name: String
 
+    /**
+     * Whether the files are made up for a demo ([SampleFiles]): names and sizes with nothing in
+     * them. The app then opens none of them in another program, which could only fail on an
+     * empty file, or start it.
+     */
+    val madeUp: Boolean get() = false
+
     /** The entries of the folder [path]; hidden ones too, the app filters them. */
     suspend fun list(path: String): List<FileItem>
 
@@ -146,13 +154,13 @@ interface FileSource {
      * Packs [paths], folders with all they hold, into the zip file [name] in the folder [into];
      * a name taken there gets a number. Returns the zip's path.
      */
-    suspend fun compress(paths: List<String>, into: String, name: String): String = throw IOException("Cannot make zip files here")
+    suspend fun compress(paths: List<String>, into: String, name: String): String = throw SaidException("Cannot make zip files here")
 
     /**
      * Unpacks the zip file [path] into a new folder beside it, named as the zip without
      * `.zip`, and returns the folder's path. An entry that would land outside it is refused.
      */
-    suspend fun extract(path: String): String = throw IOException("Cannot open zip files here")
+    suspend fun extract(path: String): String = throw SaidException("Cannot open zip files here")
 
     /** Moves [path] to the trash, as it was at [now]. */
     suspend fun trash(path: String, now: Long): TrashedFile
@@ -168,6 +176,29 @@ interface FileSource {
 }
 
 /**
+ * Whether a desktop that is asked to open [file] would start it instead of showing it: a
+ * program, an installer, a script. A file manager that hands every tapped file to the system
+ * (`Desktop.open`, `xdg-open`) must leave these out, or a tap runs what was only looked at; an
+ * `.apk` is among them, since a desktop that knows no Android takes the archive for a Java
+ * program. A file of no known kind counts when the disk marks it as a program.
+ */
+fun startsWhenOpened(file: File): Boolean {
+    val extension = file.name.substringAfterLast('.', "").lowercase()
+    if (extension in STARTED) return true
+    if (FileKind.of(file.name) == FileKind.Apk) return true
+    // Not by the mark alone: on a FAT or NTFS disk every photo carries it.
+    return FileKind.of(file.name) == FileKind.Other && !WINDOWS && file.isFile && file.canExecute()
+}
+
+private val STARTED = setOf(
+    "jar", "sh", "bash", "zsh", "fish", "run", "bin", "appimage", "desktop", "exe", "msi", "bat", "cmd", "com",
+    "ps1", "vbs", "scr", "lnk", "command", "app", "deb", "rpm", "flatpakref",
+)
+
+// There the mark says nothing: every file that can be read "can be executed".
+private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows")
+
+/**
  * A [FileSource] on a folder of the disk: the phone's storage with access to all files, a
  * folder on the desktop, a test's temporary folder. The trash is the hidden folder
  * `.kpui-trash` at the root: each file keeps its content under an id, with a line of text
@@ -176,7 +207,7 @@ interface FileSource {
 class DiskFiles(
     private val root: File,
     override val name: String = "Internal storage",
-    /** Where the disk is read and written; the tests pass `Dispatchers.Unconfined`, which does it at once. */
+    /** Where the disk is read and written; a test's `settle()` waits for it. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /**
      * Makes the picture of a file of a [FileKind]: the host's, which decodes it as its platform
@@ -184,6 +215,7 @@ class DiskFiles(
      * videos only.
      */
     private val pictures: ((File, FileKind) -> ImageRequest?)? = null,
+    override val madeUp: Boolean = false,
 ) : FileSource {
     private val trashDir = File(root, TRASH)
 
@@ -192,7 +224,7 @@ class DiskFiles(
         // A path is the app's own, but a name typed by the user must not lead out of the root.
         val canonical = f.canonicalFile
         val base = root.canonicalFile
-        if (canonical != base && !canonical.path.startsWith(base.path + File.separator)) throw IOException("Not in this storage")
+        if (canonical != base && !canonical.path.startsWith(base.path + File.separator)) throw SaidException("This place is outside the storage the app shows")
         return f
     }
 
@@ -206,7 +238,10 @@ class DiskFiles(
 
     override suspend fun list(path: String): List<FileItem> = withContext(io) {
         val dir = file(path)
-        val entries = dir.listFiles() ?: throw IOException("Cannot read ${path.ifEmpty { name }}")
+        val entries = dir.listFiles() ?: throw SaidException(
+            if (dir.exists()) "This folder cannot be opened. The system keeps some folders to itself"
+            else "This folder is no longer there. It may have been moved or deleted",
+        )
         entries.filter { !(path.isEmpty() && it.name == TRASH) }.map(::item)
     }
 
@@ -261,8 +296,8 @@ class DiskFiles(
     override suspend fun makeFolder(parent: String, name: String): String = withContext(io) {
         val clean = checkName(name)
         val dir = File(file(parent), clean)
-        if (dir.exists()) throw IOException("\"$clean\" is there already")
-        if (!dir.mkdir()) throw IOException("Could not make \"$clean\"")
+        if (dir.exists()) throw SaidException("\"$clean\" is there already")
+        if (!dir.mkdir()) throw SaidException("Could not make \"$clean\"")
         pathOf(dir)
     }
 
@@ -270,40 +305,46 @@ class DiskFiles(
         val clean = checkName(name)
         val from = file(path)
         val to = File(from.parentFile, clean)
-        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw IOException("\"$clean\" is there already")
-        if (!from.renameTo(to)) throw IOException("Could not rename \"${from.name}\"")
+        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw SaidException("\"$clean\" is there already")
+        if (!from.renameTo(to)) throw SaidException("Could not rename \"${from.name}\"")
         pathOf(to)
     }
 
     override suspend fun transfer(path: String, into: String, move: Boolean): String = withContext(io) {
         val from = file(path)
         val dir = file(into)
-        if (!dir.isDirectory) throw IOException("Not a folder")
+        if (!dir.isDirectory) throw SaidException("The folder to put it in is no longer there")
         val fromCanonical = from.canonicalFile
         val dirCanonical = dir.canonicalFile
         if (from.isDirectory && (dirCanonical == fromCanonical || dirCanonical.path.startsWith(fromCanonical.path + File.separator))) {
-            throw IOException("A folder cannot go into itself")
+            throw SaidException("A folder cannot go into itself")
         }
         if (move && from.parentFile?.canonicalFile == dirCanonical) return@withContext path
         val to = free(dir, from.name)
         if (move && from.renameTo(to)) return@withContext pathOf(to)
         // Across storages a rename fails: copy, then delete what was copied.
-        if (!from.copyRecursively(to, overwrite = false)) throw IOException("Could not copy \"${from.name}\"")
+        try {
+            if (!from.copyRecursively(to, overwrite = false)) throw SaidException("Could not copy \"${from.name}\"")
+        } catch (e: Exception) {
+            // Half a copy looks like a whole one, and takes the room that just ran out.
+            to.deleteRecursively()
+            throw e
+        }
         to.setLastModified(from.lastModified())
-        if (move && !from.deleteRecursively()) throw IOException("Copied, but could not remove \"${from.name}\"")
+        if (move && !from.deleteRecursively()) throw SaidException("Copied, but could not remove \"${from.name}\"")
         pathOf(to)
     }
 
     override suspend fun trash(path: String, now: Long): TrashedFile = withContext(io) {
         val from = file(path)
-        if (path.isEmpty() || !from.exists()) throw IOException("Nothing to delete")
+        if (path.isEmpty() || !from.exists()) throw SaidException("Nothing to delete")
         trashDir.mkdirs()
         val id = "$now-${from.name.hashCode().toUInt()}-${(0..9999).random()}"
         val to = File(trashDir, id)
         val folder = from.isDirectory
         val size = if (folder) from.walkTopDown().filter { it.isFile }.sumOf { it.length() } else from.length()
         if (!from.renameTo(to)) {
-            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw IOException("Could not delete \"${from.name}\"")
+            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw SaidException("Could not delete \"${from.name}\"")
         }
         File(trashDir, "$id.info").writeText("$now\n$folder\n$size\n$path\n")
         TrashedFile(id, path, folder, size, now)
@@ -325,7 +366,7 @@ class DiskFiles(
         val parent = file(file.from.substringBeforeLast('/', ""))
         parent.mkdirs()
         val to = free(parent, file.name)
-        if (!stored.renameTo(to)) throw IOException("Could not restore \"${file.name}\"")
+        if (!stored.renameTo(to)) throw SaidException("Could not restore \"${file.name}\"")
         File(trashDir, "${file.id}.info").delete()
         pathOf(to)
     }
@@ -368,7 +409,7 @@ class DiskFiles(
             // Half a zip is no zip: it goes, and the reason stays.
             zip.delete()
             if (e is IOException || e is CancellationException) throw e
-            throw IOException("Could not make \"${zip.name}\"", e)
+            throw SaidException("Could not make \"${zip.name}\"", e)
         }
         pathOf(zip)
     }
@@ -376,7 +417,7 @@ class DiskFiles(
     override suspend fun extract(path: String): String = withContext(io) {
         val archive = file(path)
         val folder = free(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
-        if (!folder.mkdir()) throw IOException("Could not make \"${folder.name}\"")
+        if (!folder.mkdir()) throw SaidException("Could not make \"${folder.name}\"")
         val base = folder.canonicalFile
         try {
             var entries = 0
@@ -388,7 +429,7 @@ class DiskFiles(
                     val to = File(folder, entry.name).canonicalFile
                     // "Zip slip": a name with ../ in it must not write outside the folder.
                     if (to != base && !to.path.startsWith(base.path + File.separator)) {
-                        throw IOException("\"${archive.name}\" holds a file outside its folder")
+                        throw SaidException("\"${archive.name}\" holds a file outside its folder")
                     }
                     if (entry.isDirectory) {
                         to.mkdirs()
@@ -400,11 +441,11 @@ class DiskFiles(
                 }
             }
             // A file that is no zip reads as one without entries.
-            if (entries == 0) throw IOException("\"${archive.name}\" is no zip file this app can open")
+            if (entries == 0) throw SaidException("\"${archive.name}\" is no zip file this app can open")
         } catch (e: Exception) {
             folder.deleteRecursively()
             if (e is IOException || e is CancellationException) throw e
-            throw IOException("\"${archive.name}\" is no zip file this app can open", e)
+            throw SaidException("\"${archive.name}\" is no zip file this app can open", e)
         }
         pathOf(folder)
     }
@@ -423,8 +464,8 @@ class DiskFiles(
 
     private fun checkName(name: String): String {
         val clean = name.trim()
-        if (clean.isEmpty()) throw IOException("A name cannot be empty")
-        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw IOException("A name cannot contain \"/\"")
+        if (clean.isEmpty()) throw SaidException("A name cannot be empty")
+        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain \"/\"")
         return clean
     }
 
@@ -432,20 +473,6 @@ class DiskFiles(
         /** The trash's folder at the root. */
         const val TRASH = ".kpui-trash"
     }
-}
-
-/** Sizes as a file manager shows them: `12 KB`, `3.4 MB`. */
-fun formatSize(bytes: Long): String {
-    if (bytes < 1000) return "$bytes B"
-    val units = listOf("KB", "MB", "GB", "TB")
-    var value = bytes / 1000.0
-    var unit = 0
-    while (value >= 1000 && unit < units.lastIndex) {
-        value /= 1000
-        unit++
-    }
-    val text = if (value >= 100) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString().removeSuffix(".0")
-    return "$text ${units[unit]}"
 }
 
 /**

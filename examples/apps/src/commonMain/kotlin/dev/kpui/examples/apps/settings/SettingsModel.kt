@@ -6,6 +6,7 @@ import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.StateSaver
+import dev.kpui.TimePart
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.messages.MessagePermissions
@@ -66,11 +67,20 @@ sealed interface SettingsScreen {
 
     /** One app of the all-apps page, by its [InstalledApp.id]. */
     data class App(val id: String) : SettingsScreen
+
+    /** The sounds to choose from for [kind]. */
+    data class Tones(val kind: ToneKind) : SettingsScreen
+
+    /** One of kpui's Do not disturb schedules, by its [QuietSchedule.id]; empty for a new one. */
+    data class Schedule(val id: String) : SettingsScreen
+
+    /** The shape and the colour of the kpui apps ([dev.kpui.examples.apps.AppLook]). */
+    data object Look : SettingsScreen
 }
 
-/** What a search found: the system's settings, the roles and the apps' switches that match. */
-class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>) {
-    val isEmpty: Boolean get() = settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
+/** What a search found: the system's settings, the roles, the apps' switches and their [look] that match. */
+class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>, val look: Boolean = false) {
+    val isEmpty: Boolean get() = !look && settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
 }
 
 /**
@@ -178,6 +188,88 @@ class SettingsModel(
             .take(BIGGEST_APPS)
     }
 
+    /** The sound set for each kind, as last read; a kind missing is not known (yet). */
+    var tonesSet: Map<ToneKind, Tone> by state(emptyMap())
+        private set
+
+    /** The sounds offered for the kind on the screen, empty until read. */
+    var tones: List<Tone> by state(emptyList())
+        private set
+
+    /** The sound picked last on the tones screen: it played, and is the one set unless that failed. */
+    var tonePicked: Tone? by state(null)
+        private set
+
+    /** What became of setting the last tone picked, `null` while nothing failed. */
+    var toneChange: Change? by state(null)
+        private set
+
+    /** kpui's own Do not disturb schedules, `null` until read or without Do not disturb access. */
+    var schedules: List<QuietSchedule>? by state(null)
+        private set
+
+    /** The schedule on the schedule screen, as changed there and not yet kept. */
+    var draft: QuietSchedule? by state(null)
+        private set
+
+    /** Whether the schedule screen's dial sets the end rather than the start. */
+    var draftEnd: Boolean by state(false)
+
+    /** What the schedule screen's dial shows, the hours or the minutes. */
+    var draftPart: TimePart by state(TimePart.Hours)
+
+    /** Whether Android refused the last schedule kept or removed; said until the next try. */
+    var scheduleRefused: Boolean by state(false)
+        private set
+
+    /** What the storage holds by kind, `null` until read or without usage access. */
+    var storageParts: StorageParts? by state(null)
+        private set
+
+    /** The apps that used the most mobile data in the last [DATA_DAYS] days, for its page. */
+    val dataApps: List<Pair<InstalledApp, AppUsage>> get() = topApps { it.mobileBytes }
+
+    /**
+     * The apps used the longest today, for the battery page: Android tells only itself what
+     * each app drew, so screen time is the nearest an app may show.
+     */
+    val busiestApps: List<Pair<InstalledApp, AppUsage>> get() = topApps { it.todayMillis }
+
+    private fun topApps(measure: (AppUsage) -> Long): List<Pair<InstalledApp, AppUsage>> {
+        val known = usage
+        return apps.mapNotNull { app -> known[app.id]?.takeIf { measure(it) > 0 }?.let { app to it } }
+            .sortedByDescending { measure(it.second) }
+            .take(BIGGEST_APPS)
+    }
+
+    /** What all the apps' caches take, `null` without usage access. */
+    val cacheBytes: Long? get() = usage.takeIf { it.isNotEmpty() }?.values?.sumOf { it.cacheBytes }
+
+    /**
+     * What the apps' caches in shared storage take, `null` without usage access: Android's dialog
+     * empties only those, an app's own cache only Android's page of that app.
+     */
+    val sharedCacheBytes: Long? get() = usage.takeIf { it.isNotEmpty() }?.values?.sumOf { it.sharedCacheBytes }
+
+    /** The Wi-Fi network the phone is on, as last read for the Wi-Fi page. */
+    var wifiDetails: WifiDetails? by state(null)
+        private set
+
+    /** Whether the caches were asked to be emptied and the system's dialog came up. */
+    var cachesAsked: Boolean by state(false)
+        private set
+
+    /** Asks the system to empty every app's cache, or shows what it needs first. */
+    fun clearCaches() {
+        launch {
+            when (val result = platform.clearCaches()) {
+                is Change.Needs -> nav.push(SettingsScreen.Unlock(result.grant))
+                Change.Asked, Change.Done -> cachesAsked = true
+                else -> {}
+            }
+        }
+    }
+
     /** Whether the sizes and the screen time could be shown after [Grant.UsageAccess]. */
     val needsUsageAccess: Boolean get() = platform.offers(Grant.UsageAccess) && Grant.UsageAccess !in grants
 
@@ -214,12 +306,24 @@ class SettingsModel(
         if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
         // Usage access granted on Android's page, whatever kpui shows now: the sizes and the
         // screen time follow the apps already read.
-        if (Grant.UsageAccess !in grants) usage = emptyMap()
-        else if (usage.isEmpty() && apps.isNotEmpty()) launch { usage = platform.usage(apps) }
+        // Back from the system's dialog: the sizes read again say what came of it.
+        cachesAsked = false
+        if (Grant.UsageAccess !in grants) {
+            usage = emptyMap()
+            storageParts = null
+        } else if (usage.isEmpty() && apps.isNotEmpty()) launch { usage = platform.usage(apps) }
         // The user may have allowed something, paired a device or uninstalled an app meanwhile.
         when (val top = nav.top) {
             is SettingsScreen.Page -> load(top.setting)
             is SettingsScreen.App -> load(PhoneSetting.AllApps)
+            is SettingsScreen.Tones -> loadTones(top.kind)
+            // Back on a schedule after Android dropped kpui: what was changed there is gone,
+            // the schedule as kept comes back.
+            is SettingsScreen.Schedule -> if (draft == null) launch {
+                schedules = platform.schedules()
+                draft = schedules?.firstOrNull { it.id == top.id } ?: QuietSchedule()
+                draftBefore = draft
+            }
             else -> {}
         }
     }
@@ -229,6 +333,133 @@ class SettingsModel(
         stopWatching?.invoke()
         stopWatching = null
         stopSearch()
+        platform.preview(ToneKind.Ringtone, null)
+    }
+
+    /** Shows the sounds for [kind]. */
+    fun openTones(kind: ToneKind) {
+        tones = emptyList()
+        tonePicked = null
+        toneChange = null
+        nav.push(SettingsScreen.Tones(kind))
+        loadTones(kind)
+    }
+
+    /** Leaves the tones screen, stopping what still plays. */
+    fun closeTones() {
+        platform.preview(ToneKind.Ringtone, null)
+        nav.pop()
+    }
+
+    private fun loadTones(kind: ToneKind) {
+        launch {
+            tones = platform.tones(kind)
+            platform.tone(kind)?.let { tonesSet = tonesSet + (kind to it) }
+        }
+    }
+
+    /**
+     * Plays [tone] and sets it for [kind], as the system's list does on a tap; silent only sets.
+     * Without "Modify system settings" it still plays, and [toneChange] says what is missing.
+     */
+    fun pickTone(kind: ToneKind, tone: Tone) {
+        tonePicked = tone
+        platform.preview(kind, tone.takeIf { it.id != Tone.SILENT })
+        launch {
+            val result = platform.setTone(kind, tone)
+            toneChange = result.takeIf { it != Change.Done }
+            if (result == Change.Done) tonesSet = tonesSet + (kind to tone)
+        }
+    }
+
+    /** Shows [schedule] to change it, or a new one. */
+    fun openSchedule(schedule: QuietSchedule?) {
+        val shown = schedule ?: QuietSchedule()
+        draft = shown
+        draftBefore = shown
+        draftEnd = false
+        draftPart = TimePart.Hours
+        scheduleRefused = false
+        nav.push(SettingsScreen.Schedule(shown.id))
+    }
+
+    /**
+     * Shows the schedule with [id] over the Do not disturb page, as when Android's own page of
+     * modes opens one of kpui's; it is read on the next [resume].
+     */
+    fun showSchedule(id: String) {
+        draft = null
+        draftEnd = false
+        draftPart = TimePart.Hours
+        scheduleRefused = false
+        nav.reset(listOf(SettingsScreen.List, SettingsScreen.Page(PhoneSetting.DoNotDisturb), SettingsScreen.Schedule(id)))
+    }
+
+    // The schedule as its screen opened on it.
+    private var draftBefore: QuietSchedule? = null
+
+    /** Whether something was changed on the schedule screen: leaving it would lose that. */
+    val draftChanged: Boolean get() = draft != null && draft != draftBefore
+
+    /** Leaves the schedule screen without keeping what was changed there. */
+    fun closeSchedule() {
+        nav.pop()
+        draft = null
+    }
+
+    /** Changes the schedule on the schedule screen; it is kept by [saveSchedule]. */
+    fun changeDraft(change: (QuietSchedule) -> QuietSchedule) {
+        draft = draft?.let(change)
+    }
+
+    /** Sets the time the dial shows, the start or the end, to [hour] and [minute]. */
+    fun setDraftTime(hour: Int, minute: Int) {
+        val minutes = hour * 60 + minute
+        changeDraft { if (draftEnd) it.copy(end = minutes) else it.copy(start = minutes) }
+    }
+
+    /** Turns the dial to the start or, with [end], the end, beginning with the hours. */
+    fun pickDraftTime(end: Boolean) {
+        draftEnd = end
+        draftPart = TimePart.Hours
+    }
+
+    /** Keeps the schedule on the screen and goes back to the list; a schedule on no day is not kept. */
+    fun saveSchedule() {
+        val schedule = draft ?: return
+        if (schedule.days == 0) return
+        keepSchedules { platform.saveSchedule(schedule) }
+    }
+
+    /** Removes the schedule on the screen and goes back to the list. */
+    fun removeSchedule() {
+        val id = draft?.id?.takeIf { it.isNotEmpty() } ?: return
+        keepSchedules { platform.removeSchedule(id) }
+    }
+
+    /** Switches [schedule] on or off, right in the list. */
+    fun switchSchedule(schedule: QuietSchedule, on: Boolean) {
+        keepSchedules { platform.saveSchedule(schedule.copy(enabled = on)) }
+    }
+
+    // Asks the platform for a change to the schedules, then reads them again; leaves the
+    // schedule screen once it is done.
+    private fun keepSchedules(ask: suspend () -> Change) {
+        launch {
+            val result = ask()
+            scheduleRefused = result == Change.Failed
+            when (result) {
+                is Change.Needs -> nav.push(SettingsScreen.Unlock(result.grant))
+                Change.Done -> {
+                    if (nav.top is SettingsScreen.Schedule) {
+                        nav.pop()
+                        draft = null
+                    }
+                    schedules = platform.schedules()
+                }
+                else -> {}
+            }
+        }
     }
 
     // A slider dragged here, or the volume keys held, change a setting many times a second:
@@ -238,6 +469,8 @@ class SettingsModel(
         refreshing?.cancel()
         refreshing = launch {
             delay(REFRESH_DELAY_MILLIS)
+            // Shizuku comes and goes while kpui shows.
+            grants = platform.grants()
             phone = platform.state()
             // The networks, devices and kinds of notification change with what changed
             // elsewhere (the Wi-Fi turned on, a device paired); the apps and the permissions
@@ -263,7 +496,10 @@ class SettingsModel(
     fun load(setting: PhoneSetting) {
         if (!platform.hasList(setting)) return
         when (setting) {
-            PhoneSetting.Wifi -> launch { wifi = platform.wifiNetworks(scan = false) }
+            PhoneSetting.Wifi -> launch {
+                wifiDetails = platform.wifiDetails()
+                wifi = platform.wifiNetworks(scan = false)
+            }
             PhoneSetting.Bluetooth -> launch {
                 val now = platform.pairedDevices()
                 // What a search found stays while it is not paired yet.
@@ -272,10 +508,19 @@ class SettingsModel(
             }
             PhoneSetting.Notifications -> launch { notifications = platform.notifications() }
             PhoneSetting.Permissions -> launch { permissions = readPermissions() }
-            PhoneSetting.AllApps, PhoneSetting.Storage -> launch {
+            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery -> launch {
                 val now = platform.apps()
                 apps = now
-                if (Grant.UsageAccess in grants) usage = platform.usage(now)
+                if (Grant.UsageAccess in grants) {
+                    usage = platform.usage(now)
+                    if (setting == PhoneSetting.Storage) storageParts = platform.storageParts(now)
+                }
+            }
+            PhoneSetting.DoNotDisturb -> launch { schedules = platform.schedules() }
+            PhoneSetting.Sound -> launch {
+                var now = tonesSet
+                for (kind in ToneKind.entries) platform.tone(kind)?.let { now = now + (kind to it) }
+                tonesSet = now
             }
             else -> {}
         }
@@ -450,6 +695,19 @@ class SettingsModel(
         platform.unlock(grant)
     }
 
+    /** Whether the last [unlockSecureSettings] did not go through. */
+    var unlockFailed: Boolean by state(false)
+        private set
+
+    /** Gives kpui what else only a computer gives, through the shell it already has. */
+    fun unlockSecureSettings() {
+        unlockFailed = false
+        launch {
+            unlockFailed = platform.unlockSecureSettings() != Change.Done
+            grants = platform.grants()
+        }
+    }
+
     /** Whether [switch] is on. */
     fun isOn(switch: AppSwitch): Boolean = values[switch] ?: switch.default
 
@@ -483,6 +741,7 @@ class SettingsModel(
             PhoneSetting.entries.filter { found(it.title, it.words, it.group.title) },
             roles.filter { found(it.title, it.app, it.words) },
             switches.filter { found(it.title, it.app, it.detail) },
+            look = found("Shape and colour", "look theme design accent button color corners drop material kpui"),
         )
     }
 
@@ -503,14 +762,20 @@ class SettingsModel(
                 is SettingsScreen.Page -> "page:${screen.setting.name}"
                 is SettingsScreen.Unlock -> "unlock:${screen.grant.name}"
                 is SettingsScreen.App -> "app:${screen.id}"
+                is SettingsScreen.Tones -> "tones:${screen.kind.name}"
+                is SettingsScreen.Schedule -> "schedule:${screen.id}"
+                SettingsScreen.Look -> "look"
             }
         },
         decode = { text ->
             when {
                 text == "list" -> SettingsScreen.List
+                text == "look" -> SettingsScreen.Look
                 text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
+                text.startsWith("tones:") -> ToneKind.entries.firstOrNull { it.name == text.removePrefix("tones:") }?.let { SettingsScreen.Tones(it) }
+                text.startsWith("schedule:") -> SettingsScreen.Schedule(text.removePrefix("schedule:"))
                 else -> null
             }
         },

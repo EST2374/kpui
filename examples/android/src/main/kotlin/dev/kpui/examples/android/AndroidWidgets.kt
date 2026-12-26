@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -21,6 +22,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherWidgets
 import dev.kpui.examples.apps.launcher.WidgetInfo
 import dev.kpui.examples.apps.launcher.WidgetProvider
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -34,9 +36,11 @@ import kotlin.math.ceil
  */
 class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private val manager = AppWidgetManager.getInstance(activity)
-    private val host = AppWidgetHost(activity, HOST_ID)
-    private val density = activity.resources.displayMetrics.density
-    private val iconSide = (36 * density).toInt()
+    private val host = Host(activity)
+
+    // Read each time: the activity lives on when the user picks another display size.
+    private val density get() = activity.resources.displayMetrics.density
+    private val iconSide get() = (36 * density).toInt()
 
     /** The view that shows the widgets; set once the activity has it. */
     var view: KpuiView? = null
@@ -140,6 +144,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
             host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQUEST_CONFIGURE, null)
         } catch (e: RuntimeException) {
             // Not exported or gone: the widget is not made.
+            tell(activity, "This widget cannot be set up. Its app may have been removed or turned off")
             finish(false)
         }
     }
@@ -217,7 +222,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         try {
             host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, REQUEST_RECONFIGURE, null)
         } catch (e: RuntimeException) {
-            // Gone or not startable: nothing to open.
+            tell(activity, "This widget's settings cannot be opened")
         }
     }
 
@@ -236,13 +241,75 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
             val info = manager.getAppWidgetInfo(appWidgetId) ?: continue
             val hostView = host.createView(activity, appWidgetId, info)
             // The widget lays itself out for the size it gets; it hears of it when the box changes.
-            hostView.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                    tellSize(v as AppWidgetHostView, (right - left) / density, (bottom - top) / density)
-                }
-            }
+            hostView.addOnLayoutChangeListener(SizeTeller(hostView))
             views[id] = hostView
             target.addPlatformView(LauncherModel.widgetKey(id), hostView)
+        }
+    }
+
+    /**
+     * Tells [view]'s app the size of its box, once that has settled. Each time asks the system
+     * twice, waits for the answers and has it wake the app: never while something moves
+     * (FEEDBACK.md, launcher 237).
+     */
+    private inner class SizeTeller(private val view: AppWidgetHostView) : View.OnLayoutChangeListener, Runnable {
+        private var toldWidth = 0
+        private var toldHeight = 0
+
+        override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
+            if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return
+            view.removeCallbacks(this)
+            view.postDelayed(this, SETTLED_MILLIS)
+        }
+
+        override fun run() {
+            val width = view.width
+            val height = view.height
+            // A pixel more or less is no size to draw anew for.
+            if (abs(width - toldWidth) <= 1 && abs(height - toldHeight) <= 1) return
+            toldWidth = width
+            toldHeight = height
+            tellSize(view, width / density, height / density)
+        }
+    }
+
+    /**
+     * Has the widget [id] of this app draw itself, with the message Android sends for that. When
+     * the app is updated Android empties its widgets and asks them to draw, but that message is
+     * lost where the launcher is this very app: Android stops the home screen's process for the
+     * update, more than once, and the message goes with it. The widget then stayed empty until
+     * its next half hour (FEEDBACK.md, launcher 237).
+     */
+    private fun askToDraw(id: Int, provider: ComponentName) {
+        activity.sendBroadcast(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(id)),
+        )
+    }
+
+    /** The host, whose views notice when they have nothing to show. */
+    private inner class Host(context: Context) : AppWidgetHost(context, HOST_ID) {
+        override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?): AppWidgetHostView = HostView(context)
+    }
+
+    /**
+     * A widget's view that asks a widget of this app to draw itself whenever Android has nothing
+     * for it: once it was made, and after each update of the app, whatever became of the message
+     * the system sends. Other apps are asked by Android and get theirs.
+     */
+    private inner class HostView(context: Context) : AppWidgetHostView(context), Runnable {
+        override fun updateAppWidget(views: RemoteViews?) {
+            super.updateAppWidget(views)
+            removeCallbacks(this)
+            // A moment later: a drawing of its own may be on its way, and an update of the app
+            // tells of its new providers one after the other.
+            if (views == null) postDelayed(this, EMPTY_MILLIS)
+        }
+
+        override fun run() {
+            val provider = appWidgetInfo?.provider ?: return
+            if (provider.packageName == context.packageName) askToDraw(appWidgetId, provider)
         }
     }
 
@@ -266,10 +333,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private companion object {
         /** The host's own id, which keeps its widgets apart from other hosts' in this app ("kp"). */
         const val HOST_ID = 0x6B70
+
+        /** How long a widget of this app may have nothing to show before it is asked to draw. */
+        const val EMPTY_MILLIS = 1_000L
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72
         const val REQUEST_RECONFIGURE = 0x6B73
+
+        /** How long a widget's box must have kept its size before the widget's app hears of it. */
+        const val SETTLED_MILLIS = 150L
 
         /** How tall a widget's row is taken to be, for one that does not say in cells. */
         const val ROW_DP = 90f

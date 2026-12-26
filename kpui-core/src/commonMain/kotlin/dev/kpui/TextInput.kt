@@ -15,7 +15,13 @@ private class EditState {
     /** What a single line read from the right leaves free at its left: where it starts unscrolled. */
     var room = 0f
     var blinkStart = 0L
+
+    /** The caret was last painted in a window that was not active, where it does not blink. */
+    var rested = false
     var initialised = false
+
+    /** The text at the last layout: what the caret's place refers to when the owner changes it. */
+    var known = ""
 
     /** The caret moved by an edit or a selection and should be scrolled into view when painted. */
     var reveal = false
@@ -32,7 +38,8 @@ private class EditState {
 
     /**
      * What an input method composes, shown in place of the selection but not part of the
-     * value, and where its caret is in it.
+     * value, and where its caret is in it. The caret is outside, below zero or past the end, while
+     * the input method marked a word that the caret had already left ([TextInput.imeCompose]).
      */
     var composition = ""
     var compositionCursor = 0
@@ -158,6 +165,10 @@ class TextInput internal constructor(
     private var selectsAllOnFocus = false
 
     private val composing: Boolean get() = edit.composition.isNotEmpty()
+
+    /** Where the caret is in [shown] while something is composed. */
+    private val composedCaret: Int
+        get() = (selectionStart + edit.compositionCursor).coerceIn(0, value.length - (selectionEnd - selectionStart) + edit.composition.length)
 
     /** What is on screen: the value, with what an input method composes in place of the selection. */
     private val shown: String
@@ -417,7 +428,7 @@ class TextInput internal constructor(
         val end = selectionEnd.coerceIn(start, v.length)
         if (!composing) return ImeText(v, start, end)
         val text = v.substring(0, start) + edit.composition + v.substring(end)
-        val caret = start + edit.compositionCursor
+        val caret = composedCaret
         return ImeText(text, caret, caret, start, start + edit.composition.length)
     }
 
@@ -426,7 +437,8 @@ class TextInput internal constructor(
 
     /**
      * Makes the text from [start] to [end] the composition, without changing the value, and
-     * returns it. The caret stays where it is if that is inside the range. Nothing is composed.
+     * returns it. The caret stays where it is, outside the range too: a keyboard marks the word
+     * it saw, and by then the next letter can be typed. Nothing is composed.
      */
     internal fun imeCompose(start: Int, end: Int): String {
         val v = value
@@ -435,7 +447,7 @@ class TextInput internal constructor(
         val caret = edit.cursor
         select(from, to)
         edit.composition = v.substring(from, to)
-        edit.compositionCursor = (caret - from).coerceIn(0, edit.composition.length)
+        edit.compositionCursor = caret - from
         reportComposition()
         return edit.composition
     }
@@ -594,6 +606,7 @@ class TextInput internal constructor(
     override fun prepare(cx: Window) {
         window = cx
         edit = cx.state(elementId).slot("kpui.edit") { EditState() }
+        val before = edit.pending ?: edit.known
         edit.pending = null
         edit.sent = null
         val live = edit.liveShown
@@ -611,7 +624,13 @@ class TextInput internal constructor(
             edit.initialised = true
             edit.cursor = value.length
             edit.anchor = value.length
+        } else if (value != before && !composing && edit.cursor == before.length && edit.anchor == edit.cursor) {
+            // Other text than was typed here: the owner formatted it, or it was typed in another
+            // field for the same value. A caret at the end stays there, where the next letter goes.
+            edit.cursor = value.length
+            edit.anchor = value.length
         }
+        edit.known = value
         if (edit.selectAll) {
             // What focus selected is all of the text shown now, once; the owner may have put
             // other text into the field in the handler that focused it.
@@ -1012,6 +1031,27 @@ class TextInput internal constructor(
     private val selectionEnd get() = max(edit.cursor, edit.anchor)
     private val hasSelection get() = edit.cursor != edit.anchor
 
+    /**
+     * Whether the caret of the focused field is lit in this frame; asks for the frame in which
+     * that changes. In a window the user is not working in ([Window.isWindowActive]) there is
+     * no caret and no such frame: a field left focused in a window behind another one would
+     * otherwise wake its program twice a second for as long as it runs. Back in front, the
+     * caret starts lit.
+     */
+    private fun caretLit(cx: Window): Boolean {
+        if (!cx.isWindowActive) {
+            edit.rested = true
+            return false
+        }
+        if (edit.rested) {
+            edit.rested = false
+            edit.blinkStart = cx.frameTimeNanos
+        }
+        val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
+        cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+        return (elapsed / BLINK_MILLIS) % 2L == 0L
+    }
+
     private fun restartBlink() {
         val cx = window ?: return
         edit.blinkStart = cx.nowNanos()
@@ -1073,7 +1113,16 @@ class TextInput internal constructor(
         return !event.propagating
     }
 
-    private fun singleLine(text: String): String = text.filter { it != '\n' && it != '\r' && it != '\t' }
+    /**
+     * What typing adds to a single line. A break at an end is an Enter and goes with nothing in
+     * its place; one between words comes from more than a key, such as a keyboard's clipboard or
+     * its suggestions, and becomes a space as in [pastedText].
+     */
+    private fun singleLine(text: String): String {
+        if (text.none { it == '\n' || it == '\r' || it == '\t' }) return text
+        val words = text.trim { it == '\n' || it == '\r' || it == '\t' }
+        return joinedLines(words).replace('\t', ' ')
+    }
 
     /** Line breaks as one line feed, as a text area keeps them, whatever the platform sends. */
     private fun lineFeeds(text: String): String =
@@ -1084,7 +1133,9 @@ class TextInput internal constructor(
 
     /** What pasting adds: on a single line, the lines of the pasted text with spaces between them. */
     private fun pastedText(text: String): String =
-        if (isMultiLine) lineFeeds(text) else text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+        if (isMultiLine) lineFeeds(text) else joinedLines(text)
+
+    private fun joinedLines(text: String): String = text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
 
     /**
      * What an input method composes replaces the selection on screen, not in the value: the
@@ -1460,7 +1511,7 @@ class TextInput internal constructor(
             val layout = cx.text.layout(text, textStyle)
             // While an input method composes, its caret is the one to show, inside the composition.
             val composed = selectionStart
-            val caret = if (composing) layout.caretX(Caret(composed + edit.compositionCursor, upstream = true))
+            val caret = if (composing) layout.caretX(Caret(composedCaret, upstream = true))
             else layout.caretX(Caret(edit.cursor, edit.upstream))
             // A line read from the right starts at the field's right edge, with room for the
             // caret before its first character; one too long for the field scrolls as any other.
@@ -1523,15 +1574,11 @@ class TextInput internal constructor(
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
             // A finger's selection shows its handles instead of a caret, as on Android.
-            if (focused && !(edit.touch && hasSelection)) {
-                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
-                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
-                    cx.scene.quad(
-                        Rect(cx.snap(textX + caret), bounds.y, CARET_WIDTH, bounds.height),
-                        Corners.Zero, caretColor ?: textStyle.color,
-                    )
-                }
-                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            if (focused && !(edit.touch && hasSelection) && caretLit(cx)) {
+                cx.scene.quad(
+                    Rect(cx.snap(textX + caret), bounds.y, CARET_WIDTH, bounds.height),
+                    Corners.Zero, caretColor ?: textStyle.color,
+                )
             }
             cx.popClip()
         }
@@ -1545,7 +1592,7 @@ class TextInput internal constructor(
             val text = displayed(shown)
             val layout = cx.text.layout(text, textStyle, wrapWidth)
             val composed = selectionStart
-            val at = if (composing) Caret(composed + edit.compositionCursor, upstream = true) else Caret(edit.cursor, edit.upstream)
+            val at = if (composing) Caret(composedCaret, upstream = true) else Caret(edit.cursor, edit.upstream)
             val caretX = layout.caretX(at)
             val line = layout.lineAt(at)
             val caretTop = layout.lineTop(line)
@@ -1593,12 +1640,8 @@ class TextInput internal constructor(
                 }
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, textY)
-            if (focused && !isReadOnly && !(edit.touch && hasSelection)) {
-                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
-                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
-                    cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
-                }
-                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            if (focused && !isReadOnly && !(edit.touch && hasSelection) && caretLit(cx)) {
+                cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
             }
             cx.popClip()
         }

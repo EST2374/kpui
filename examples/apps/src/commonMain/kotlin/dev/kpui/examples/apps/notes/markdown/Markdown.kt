@@ -91,16 +91,75 @@ object Markdown {
     private val bullet = Regex("^(\\s*)[-*+]\\s+(.*)$")
     private val ordered = Regex("^(\\s*)(\\d{1,9})[.)]\\s+(.*)$")
     private val task = Regex("^\\[([ xX])]\\s?(.*)$")
-    private val rule = Regex("^ {0,3}([-*_])(\\s*\\1){2,}\\s*$")
     private val fence = Regex("^ {0,3}(```+|~~~+)\\s*(\\S*).*$")
     private val image = Regex("^\\s*!\\[([^]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)\\s*$")
-    private val tableDivider = Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)*\\|?\\s*$")
     private val callout = Regex("^\\s*\\[!\\s*([A-Za-z]+)\\s*]\\s*(.*)$")
 
-    /** [text] as blocks. */
-    fun parse(text: String): List<MdBlock> = parseLines(text.split('\n'), 0)
+    /** Quotes in each other that are shown as quotes; mail that was answered back and forth has a dozen. */
+    private const val MAX_QUOTES = 32
 
-    private fun parseLines(lines: List<String>, offset: Int): List<MdBlock> {
+    /** Marks in each other (bold in a link in a highlight) that are read as marks. */
+    private const val MAX_MARKS = 32
+
+    // The lines below are told by hand and not by patterns: a pattern that repeats a group goes
+    // one call deeper with every repeat, and one with two runs of spaces side by side tries
+    // every way to share them out. A line of five thousand dashes ended the app, and a line of
+    // thirty thousand spaces under a table's header held it up for nine seconds.
+
+    /** What a pattern's `\s` is. */
+    internal fun isSpace(c: Char): Boolean = c == ' ' || c in '\t'..'\r'
+
+    /**
+     * Whether [line] is a thematic break: at most three spaces, then three or more of one of
+     * `-`, `*` and `_` with nothing but space between and after them; only blanks count as
+     * that space where [blanksOnly].
+     */
+    internal fun isRule(line: String, blanksOnly: Boolean = false): Boolean {
+        var i = 0
+        while (i < 3 && i < line.length && line[i] == ' ') i++
+        val mark = line.getOrNull(i) ?: return false
+        if (mark != '-' && mark != '*' && mark != '_') return false
+        var marks = 0
+        while (i < line.length) {
+            val c = line[i++]
+            if (c == mark) marks++ else if (if (blanksOnly) c != ' ' else !isSpace(c)) return false
+        }
+        return marks >= 3
+    }
+
+    /** Whether [line] is the line under a table's header: cells of dashes, each with a colon at either end or none. */
+    private fun isTableDivider(line: String): Boolean {
+        var i = 0
+        fun spaces() { while (i < line.length && isSpace(line[i])) i++ }
+        fun cell(): Boolean {
+            spaces()
+            if (i < line.length && line[i] == ':') i++
+            val dashes = i
+            while (i < line.length && line[i] == '-') i++
+            if (i == dashes) return false
+            if (i < line.length && line[i] == ':') i++
+            spaces()
+            return true
+        }
+        spaces()
+        if (i < line.length && line[i] == '|') i++
+        if (!cell()) return false
+        while (i < line.length && line[i] == '|') {
+            i++
+            // The pipe that closes the line has only space after it.
+            val closing = i
+            spaces()
+            if (i == line.length) return true
+            i = closing
+            if (!cell()) return false
+        }
+        return i == line.length
+    }
+
+    /** [text] as blocks. */
+    fun parse(text: String): List<MdBlock> = parseLines(text.split('\n'), 0, 0)
+
+    private fun parseLines(lines: List<String>, offset: Int, depth: Int): List<MdBlock> {
         val out = ArrayList<MdBlock>()
         var i = 0
         val para = ArrayList<String>()
@@ -129,7 +188,7 @@ object Markdown {
                 continue
             }
             // A line of dashes under text would be a heading in CommonMark; in a note it is a rule.
-            if (rule.matches(line)) {
+            if (isRule(line)) {
                 endPara()
                 out += MdBlock.Rule(at)
                 i++
@@ -142,7 +201,8 @@ object Markdown {
                 i++
                 continue
             }
-            if (line.trimStart().startsWith(">")) {
+            // A quote in a quote is read by this function again: beyond [MAX_QUOTES] the marks stay text.
+            if (depth < MAX_QUOTES && line.trimStart().startsWith(">")) {
                 endPara()
                 val quoted = ArrayList<String>()
                 var j = i
@@ -153,8 +213,9 @@ object Markdown {
                 // A quote that opens with a callout's marker is one; an unknown kind stays a quote.
                 val marked = quoted.firstOrNull()?.let { callout.find(it) }
                 val kind = marked?.groupValues?.get(1)?.let { name -> MdCallout.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
-                out += if (kind == null) MdBlock.Quote(at, parseLines(quoted, at))
-                else MdBlock.Callout(at, kind, marked!!.groupValues[2].trim(), parseLines(quoted.drop(1), at))
+                out += if (kind == null) MdBlock.Quote(at, parseLines(quoted, at, depth + 1))
+                // The marker has a line of its own: what follows starts on the next.
+                else MdBlock.Callout(at, kind, marked!!.groupValues[2].trim(), parseLines(quoted.drop(1), at + 1, depth + 1))
                 i = j
                 continue
             }
@@ -243,15 +304,23 @@ object Markdown {
     }
 
     /**
-     * [text] with the checklist item on [line] ticked or unticked; any other line is returned as
-     * it was, and so is the text when [line] holds no item.
+     * [text] with the checklist item on [line] ticked or unticked, also one in a quote or a
+     * callout (`> - [ ] text`); any other line is returned as it was, and so is the text when
+     * [line] holds no item.
      */
     fun toggleItem(text: String, line: Int): String {
         val lines = text.split('\n').toMutableList()
         val target = lines.getOrNull(line) ?: return text
-        val match = Regex("^(\\s*[-*+]\\s+\\[)([ xX])(].*)$").find(target) ?: return text
-        val mark = if (match.groupValues[2] == " ") "x" else " "
-        lines[line] = match.groupValues[1] + mark + match.groupValues[3]
+        // The marks of quotes and the space around them, a bullet, space, and the box.
+        var at = 0
+        while (at < target.length && (target[at] == '>' || isSpace(target[at]))) at++
+        if (at >= target.length || target[at] !in "-*+") return text
+        at++
+        val spaces = at
+        while (at < target.length && isSpace(target[at])) at++
+        if (at == spaces || at + 2 >= target.length || target[at] != '[' || target[at + 1] !in " xX" || target[at + 2] != ']') return text
+        val mark = if (target[at + 1] == ' ') "x" else " "
+        lines[line] = target.substring(0, at + 1) + mark + target.substring(at + 2)
         return lines.joinToString("\n")
     }
 
@@ -268,7 +337,7 @@ object Markdown {
     fun tableAt(lines: List<String>, start: Int): Pair<MdBlock.Table, Int>? {
         val header = lines.getOrNull(start) ?: return null
         val divider = lines.getOrNull(start + 1) ?: return null
-        if ('|' !in header || !tableDivider.matches(divider) || '|' !in divider + header) return null
+        if ('|' !in header || !isTableDivider(divider) || '|' !in divider + header) return null
         val align = cells(divider).map { alignOf(it) }
         val columns = cells(header)
         if (columns.size != align.size) return null
@@ -316,19 +385,22 @@ object Markdown {
     /** The inline Markdown of [text] as spans of one look each. */
     fun inline(text: String): List<MdSpan> {
         val out = ArrayList<MdSpan>()
-        inlineInto(text, MdSpan(""), out)
+        inlineInto(text, MdSpan(""), out, 0)
         return merge(out)
     }
 
     /** [text] without its Markdown: what a reader sees, for a card's preview and the search. */
     fun plain(text: String): String = inline(text).joinToString("") { it.text }
 
-    private fun inlineInto(text: String, look: MdSpan, out: MutableList<MdSpan>) {
+    // What stands between two marks is read by this function again: [depth] counts how often,
+    // and beyond [MAX_MARKS] marks stay text (thirty thousand tildes are fifteen thousand pairs).
+    private fun inlineInto(text: String, look: MdSpan, out: MutableList<MdSpan>, depth: Int) {
         val plain = StringBuilder()
         fun flush() {
             if (plain.isNotEmpty()) out += look.copy(text = plain.toString())
             plain.clear()
         }
+        var brackets: IntArray? = null
         var i = 0
         while (i < text.length) {
             val c = text[i]
@@ -339,8 +411,19 @@ object Markdown {
                 continue
             }
             if (c == '`' && !look.code) {
-                val ticks = run { var n = 0; while (i + n < text.length && text[i + n] == '`') n++; n }
-                val end = text.indexOf("`".repeat(ticks), i + ticks)
+                var ticks = run { var n = 0; while (i + n < text.length && text[i + n] == '`') n++; n }
+                var end = text.indexOf("`".repeat(ticks), i + ticks)
+                if (end < 0 && ticks > 1) {
+                    // No run this long closes it: the first ticks stay text, and the rest open
+                    // what the longest run after them closes. Found out once and not tick by
+                    // tick, which is long in a line of nothing but ticks.
+                    val closable = longestTicks(text, i + ticks)
+                    repeat(ticks - closable) { plain.append('`') }
+                    i += ticks - closable
+                    if (closable == 0) continue
+                    ticks = closable
+                    end = text.indexOf("`".repeat(ticks), i + ticks)
+                }
                 if (end > i) {
                     flush()
                     out += look.copy(text = text.substring(i + ticks, end).trim().ifEmpty { " " }, code = true)
@@ -349,7 +432,7 @@ object Markdown {
                 }
             }
             if (!look.code) {
-                val pair = when {
+                val pair = if (depth >= MAX_MARKS) null else when {
                     text.startsWith("***", i) || text.startsWith("___", i) -> text.substring(i, i + 3)
                     text.startsWith("**", i) || text.startsWith("__", i) || text.startsWith("~~", i) -> text.substring(i, i + 2)
                     // An equals pair marks a highlight; `a == b` opens on nothing and stays text.
@@ -369,19 +452,19 @@ object Markdown {
                             "*", "_" -> look.copy(italic = true)
                             else -> look.copy(bold = true, italic = true)
                         }
-                        inlineInto(inner, next, out)
+                        inlineInto(inner, next, out, depth + 1)
                         i = end + pair.length
                         continue
                     }
                 }
-                if (c == '[') {
-                    val close = matching(text, i)
+                if (c == '[' && depth < MAX_MARKS) {
+                    val close = (brackets ?: closings(text).also { brackets = it })[i]
                     if (close > 0 && close + 1 < text.length && text[close + 1] == '(') {
                         val end = text.indexOf(')', close + 2)
                         if (end > 0) {
                             flush()
                             val url = text.substring(close + 2, end).trim().substringBefore(' ')
-                            inlineInto(text.substring(i + 1, close), look.copy(link = url), out)
+                            inlineInto(text.substring(i + 1, close), look.copy(link = url), out, depth + 1)
                             i = end + 1
                             continue
                         }
@@ -438,15 +521,30 @@ object Markdown {
         }
     }
 
-    private fun matching(text: String, open: Int): Int {
+    // The longest run of backticks in [text] from [from] on.
+    private fun longestTicks(text: String, from: Int): Int {
+        var longest = 0
+        var run = 0
+        for (k in from until text.length) {
+            run = if (text[k] == '`') run + 1 else 0
+            if (run > longest) longest = run
+        }
+        return longest
+    }
+
+    // Where the bracket that opens at each place of [text] closes, or -1: all of them in one
+    // pass, since looking from every bracket on its own is long in a line of nothing else.
+    private fun closings(text: String): IntArray {
+        val closes = IntArray(text.length) { -1 }
+        val open = IntArray(text.length)
         var depth = 0
-        for (k in open until text.length) {
+        for (k in text.indices) {
             when (text[k]) {
-                '[' -> depth++
-                ']' -> if (--depth == 0) return k
+                '[' -> open[depth++] = k
+                ']' -> if (depth > 0) closes[open[--depth]] = k
             }
         }
-        return -1
+        return closes
     }
 
     private fun merge(spans: List<MdSpan>): List<MdSpan> {

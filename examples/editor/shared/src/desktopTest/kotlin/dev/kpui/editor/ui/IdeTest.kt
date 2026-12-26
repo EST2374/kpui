@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryFs
+import dev.kpui.editor.model.TestDisk
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -176,6 +177,215 @@ class IdeTest {
         assertFalse(ide.goToFileOpen)
         assertEquals("/work/kpui/src/test/AppTest.kt", ide.files.activePath)
         assertTrue(window.shows("class AppTest"))
+    }
+
+    private fun symbolProject() = MemoryFs(
+        "/work/kpui/build.gradle.kts" to "plugins {\n    kotlin(\"jvm\")\n}\n",
+        "/work/kpui/src/main/App.kt" to "fun main() {\n    println(\"Hello\")\n}\n",
+        "/work/kpui/src/main/KeyboardModel.kt" to "package demo\n\nclass KeyboardModel {\n    var shift = false\n\n    fun down(pointer: Int) {}\n}\n\nenum class KeyKind { Char, Space }\n",
+        "/work/kpui/src/main/MapCamera.kt" to "class MapCamera {\n    fun move(by: Int) {}\n}\n\nfun keyboardThemes() = 1\n",
+    )
+
+    @Test
+    fun goToClassFindsAClassOfTheProjectAndPutsTheCaretOnItsName() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("n", ctrl)
+        assertTrue(ide.goToSymbolOpen)
+        assertTrue(ide.symbolClassesOnly)
+        assertTrue(window.shows("Type the name of a class: KM finds KeyboardModel"))
+        for (c in "KM") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals(listOf("KeyboardModel"), ide.symbolMatches().map { it.symbol.name })
+        assertTrue(window.shows("src/main/KeyboardModel.kt"), "its file beside the name")
+        window.key(Keys.Enter)
+        assertFalse(ide.goToSymbolOpen)
+        assertEquals("/work/kpui/src/main/KeyboardModel.kt", ide.files.activePath)
+        assertTrue(window.shows("Ln 3, Col 7 · 10 lines"), "on the name, after 'class '")
+        // Back returns to where the jump came from: no file was open.
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        window.key("n", ctrl)
+        for (c in "down") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(ide.symbolMatches().isEmpty(), "a function is no class")
+        assertTrue(window.shows("No matching class"))
+    }
+
+    @Test
+    fun goToSymbolListsFunctionsWithTheirClassAndReadsOpenFilesAsTheyAre() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("n", Modifiers(control = true, alt = true, shift = true))
+        assertTrue(ide.goToSymbolOpen)
+        assertFalse(ide.symbolClassesOnly)
+        for (c in "move") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals(listOf("move"), ide.symbolMatches().map { it.symbol.name })
+        assertTrue(window.shows("in MapCamera"), "the class it is declared in")
+        window.clickText("in MapCamera")
+        settle(window)
+        assertEquals("/work/kpui/src/main/MapCamera.kt", ide.files.activePath)
+        assertTrue(window.shows("Ln 2, Col 9 · 6 lines"))
+
+        // A function typed into the open file is found before it is saved.
+        val code = ide.activeEditor!!.code
+        code.document.select(code.document.rope.length, code.document.rope.length)
+        code.typeText("fun zoomTo(level: Int) {}\n")
+        settle(window)
+        ide.openGoToSymbol()
+        ide.searchSymbol("zoomto")
+        settle(window)
+        assertEquals(listOf("zoomTo"), ide.symbolMatches().map { it.symbol.name })
+        // Ctrl+N while it is open narrows the same search to classes.
+        ide.searchSymbol("key")
+        settle(window)
+        assertEquals(listOf("KeyKind", "KeyboardModel", "keyboardThemes"), ide.symbolMatches().map { it.symbol.name }.sorted())
+        window.key("n", ctrl)
+        assertEquals(listOf("KeyKind", "KeyboardModel"), ide.symbolMatches().map { it.symbol.name })
+        window.key(Keys.Escape)
+        assertFalse(ide.goToSymbolOpen)
+    }
+
+    private fun HeadlessWindow.typed(text: String) {
+        for (c in text) window.textInput(c.toString())
+        settle(this)
+    }
+
+    private fun IdeView.hits(window: HeadlessWindow): List<String> = everywhereHits(window.window).map { hit ->
+        when (hit) {
+            is EverywhereHit.File -> "file ${hit.match.file.relative}"
+            is EverywhereHit.Symbol -> (if (hit.classLike) "class " else "symbol ") + hit.match.symbol.name
+            is EverywhereHit.Command -> "action ${hit.action.label}"
+        }
+    }
+
+    @Test
+    fun searchEverywhereFindsClassesFilesSymbolsAndActionsInOnePlace() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        ide.openSearchEverywhere()
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        assertEquals(SearchTab.All, ide.everywhereTab)
+        for (tab in SearchTab.entries) assertTrue(window.shows(tab.title), tab.title)
+        assertTrue(window.shows("Type a name. Tab goes on to classes, files, symbols and actions alone"))
+        // One word finds a class, its file, a function and nothing else.
+        window.typed("key")
+        assertEquals(
+            listOf("class KeyKind", "class KeyboardModel", "file src/main/KeyboardModel.kt", "symbol keyboardThemes"),
+            ide.hits(window),
+        )
+        window.typed("b")
+        assertEquals(listOf("class KeyboardModel", "file src/main/KeyboardModel.kt", "symbol keyboardThemes"), ide.hits(window))
+        for (title in listOf("Classes", "Files", "Symbols")) assertTrue(window.shows(title), title)
+        assertTrue(window.shows("src/main/MapCamera.kt"), "where keyboardThemes is")
+        // Enter takes the first line: the class, with the caret on its name.
+        window.key(Keys.Enter)
+        assertFalse(ide.everywhereOpen)
+        assertEquals("/work/kpui/src/main/KeyboardModel.kt", ide.files.activePath)
+        assertTrue(window.shows("Ln 3, Col 7 · 10 lines"))
+        // A command is found by its name and runs on what had the focus.
+        ide.open("/work/kpui/src/main/App.kt")
+        ide.open("/work/kpui/src/main/KeyboardModel.kt")
+        settle(window)
+        window.clickText("class KeyboardModel {")
+        ide.openSearchEverywhere()
+        settle(window)
+        window.typed("split r")
+        assertEquals(listOf("action Split right"), ide.hits(window))
+        assertTrue(window.shows("Actions") && window.shows("Ctrl+\\"))
+        window.key(Keys.Enter)
+        assertFalse(ide.everywhereOpen)
+        assertEquals(2, ide.groups.size, "the editor is split")
+    }
+
+    @Test
+    fun searchEverywhereHasATabForEachKindAndListsRecentFilesFirst() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/src/main/MapCamera.kt")
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        ide.openSearchEverywhere()
+        settle(window)
+        // Nothing typed: the files opened lately, without the one in front.
+        assertTrue(window.shows("Recent files"))
+        assertEquals(listOf("file src/main/MapCamera.kt"), ide.hits(window))
+        window.typed("m")
+        assertTrue(ide.hits(window).size > 3)
+        // Tab goes on to Classes, Files, Symbols and Actions; Shift+Tab goes back.
+        window.key(Keys.Tab)
+        assertEquals(SearchTab.Classes, ide.everywhereTab)
+        assertEquals(listOf("class MapCamera", "class KeyboardModel"), ide.hits(window))
+        window.key(Keys.Tab)
+        assertEquals(SearchTab.Files, ide.everywhereTab)
+        assertTrue(ide.hits(window).all { it.startsWith("file ") })
+        assertEquals("file src/main/MapCamera.kt", ide.hits(window).first())
+        window.key(Keys.Tab)
+        assertEquals(SearchTab.Symbols, ide.everywhereTab)
+        assertTrue("symbol move" in ide.hits(window) && "symbol main" in ide.hits(window))
+        window.key(Keys.Tab)
+        assertEquals(SearchTab.Actions, ide.everywhereTab)
+        assertTrue(ide.hits(window).all { it.startsWith("action ") })
+        window.key(Keys.Tab, Modifiers(shift = true))
+        assertEquals(SearchTab.Symbols, ide.everywhereTab)
+        // A click on a title shows that tab, and the field keeps the keys.
+        window.click("tab:Files")
+        settle(window)
+        assertEquals(SearchTab.Files, ide.everywhereTab)
+        window.typed("a")
+        assertEquals("file src/main/MapCamera.kt", ide.hits(window).first(), "typing went on in the field")
+        // The arrows move through the lines, Enter opens the one they are on.
+        val second = ide.hits(window)[1].removePrefix("file ")
+        window.key(Keys.Down)
+        window.key(Keys.Down)
+        window.key(Keys.Enter)
+        assertFalse(ide.everywhereOpen)
+        assertEquals("/work/kpui/$second", ide.files.activePath)
+        // Asked for again while it is open, as a second double Shift does, it goes on a tab.
+        ide.openSearchEverywhere()
+        ide.openSearchEverywhere()
+        settle(window)
+        assertEquals(SearchTab.Classes, ide.everywhereTab)
+        window.key(Keys.Escape)
+        assertFalse(ide.everywhereOpen)
+    }
+
+    @Test
+    fun searchEverywhereOpensFromThePaletteAndTheHintOfAnEmptyEditor() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        assertTrue(window.shows("Search everywhere"))
+        assertFalse(window.shows("Double Shift"), "no program listens for it here")
+        window.click("hint:SearchEverywhere")
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        window.key(Keys.Escape)
+        window.key("a", Modifiers(control = true, shift = true))
+        window.typed("search ev")
+        window.key(Keys.Enter)
+        assertTrue(ide.everywhereOpen)
+        assertFalse(ide.paletteOpen)
+        // Another search takes its place.
+        window.key("n", Modifiers(control = true, shift = true))
+        assertTrue(ide.goToFileOpen)
+        assertFalse(ide.everywhereOpen)
+    }
+
+    @Test
+    fun theCommandPaletteOffersGoToClassAndGoToSymbol() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("a", Modifiers(control = true, shift = true))
+        for (c in "go to class") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(window.shows("Go to class"))
+        assertTrue(window.shows("Ctrl+N"))
+        window.key(Keys.Enter)
+        assertTrue(ide.goToSymbolOpen)
+        assertTrue(ide.symbolClassesOnly)
+        assertFalse(ide.paletteOpen)
     }
 
     @Test
@@ -435,8 +645,8 @@ class IdeTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark(), "ide-replace-in-files" to Theme.light())) {
-            val ide = IdeView(project(), "/work/kpui")
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-go-to-symbol" to Theme.light(), "ide-go-to-class" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark(), "ide-replace-in-files" to Theme.light(), "ide-search-everywhere" to Theme.light(), "ide-search-everywhere-dark" to Theme.dark(), "ide-search-everywhere-actions" to Theme.light())) {
+            val ide = IdeView(if (name.startsWith("ide-go-to-symbol") || name == "ide-go-to-class" || name.startsWith("ide-search")) symbolProject() else project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
             settle(window)
@@ -454,6 +664,17 @@ class IdeTest {
                 ide.openGoToFile()
                 settle(window)
                 ide.searchFile("apt")
+                settle(window)
+            }
+            if (name.startsWith("ide-search-everywhere")) {
+                ide.openSearchEverywhere(if (name.endsWith("actions")) SearchTab.Actions else SearchTab.All)
+                settle(window)
+                window.typed(if (name.endsWith("actions")) "go" else "ke")
+            }
+            if (name == "ide-go-to-symbol" || name == "ide-go-to-class") {
+                ide.openGoToSymbol(classes = name == "ide-go-to-class")
+                settle(window)
+                ide.searchSymbol(if (name == "ide-go-to-class") "k" else "mo")
                 settle(window)
             }
             if (name == "ide-recent-files") {
@@ -552,6 +773,41 @@ class IdeTest {
         window.window.touchUp(0, drawer.right - 200f, 600f, time)
         window.after(400)
         assertFalse(ide.drawerOpen)
+    }
+
+    @Test
+    fun onAPhoneALongPressRenamesAndDeletesFiles() {
+        val out = File("build/editor").apply { mkdirs() }
+        val disk = TestDisk("/work/kpui/README.md" to "# kpui\n", "/work/kpui/src/App.kt" to "fun main() {}\n")
+        val ide = IdeView(disk, "/work/kpui")
+        val window = phone(ide, scale = 2f)
+        window.tap("Project")
+        fun hold(text: String) {
+            val at = window.find { it.text == text }.first().bounds.center
+            window.window.touchDown(0, at.x, at.y, time)
+            window.after(800)
+            window.window.touchUp(0, at.x, at.y, time)
+            window.after(400)
+        }
+        hold("README.md")
+        assertEquals(null, ide.files.activePath, "held, not tapped")
+        assertTrue(ide.drawerOpen, "the tree stays")
+        assertTrue(window.shows("Rename…") && window.shows("Delete…"))
+        window.screenshot(File(out, "ide-phone-tree-menu.png"))
+        window.tapText("Rename…")
+        assertEquals(IdeView.FilePrompt.Rename, ide.filePrompt)
+        window.screenshot(File(out, "ide-phone-rename.png"))
+        window.window.textInput("Notes.md")
+        window.window.keyDown(Keys.Enter)
+        window.after(400)
+        assertEquals(setOf("/work/kpui/Notes.md", "/work/kpui/src/App.kt"), disk.contents.keys.toSet())
+        hold("Notes.md")
+        window.tapText("Delete…")
+        window.screenshot(File(out, "ide-phone-delete.png"))
+        window.tap("deleteConfirm")
+        window.after(400)
+        assertEquals(listOf("/work/kpui/Notes.md"), disk.deleted)
+        assertFalse(window.shows("Notes.md"))
     }
 
     @Test

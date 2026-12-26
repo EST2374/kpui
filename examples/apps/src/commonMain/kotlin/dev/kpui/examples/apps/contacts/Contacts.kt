@@ -3,7 +3,7 @@ package dev.kpui.examples.apps.contacts
 import dev.kpui.Image
 import dev.kpui.Subscription
 
-/** One of a contact's numbers, with the label the phone gives it ("Mobile", "Work"). */
+/** One of a contact's numbers, or e-mail addresses, with the label the phone gives it ("Mobile", "Work"). */
 data class PhoneNumber(val number: String, val label: String = "")
 
 /**
@@ -16,6 +16,10 @@ data class Contact(
     val numbers: List<PhoneNumber>,
     val starred: Boolean = false,
     val photo: Image? = null,
+    /** The e-mail addresses with their labels, where the source lists them with the contact. */
+    val emails: List<PhoneNumber> = emptyList(),
+    /** As [Birthdays] has it, empty where it is not known. */
+    val birthday: String = "",
 ) {
     /** A colour for the initials that stays the same for the same name. */
     val hue: Float get() = ((name.hashCode() % 360 + 360) % 360).toFloat()
@@ -33,8 +37,8 @@ data class DraftEmail(val address: String, val label: String = "", val row: Long
 
 /**
  * A contact as kpui's own editor reads and writes it: the name, the numbers and e-mail
- * addresses with their labels and whether it is a favourite. [id] is `null` for a contact that
- * is not saved yet. Everything else a contact holds (a photo, an address, a birthday) is the
+ * addresses with their labels, whether it is a favourite, and the birthday. [id] is `null` for a
+ * contact that is not saved yet. Everything else a contact holds (a photo, an address) is the
  * platform editor's ([ContactSource.edit]) and stays as it is when this is saved.
  */
 data class ContactDraft(
@@ -43,6 +47,10 @@ data class ContactDraft(
     val numbers: List<DraftNumber> = emptyList(),
     val starred: Boolean = false,
     val emails: List<DraftEmail> = emptyList(),
+    /** As [Birthdays] has it, empty for none. */
+    val birthday: String = "",
+    /** Whether the birthday belongs to another app's account and cannot be changed here. */
+    val birthdayFixed: Boolean = false,
 )
 
 /** The platform names of what changing contacts asks for. */
@@ -57,7 +65,7 @@ object ContactPermissions {
  * runs off the UI thread.
  */
 interface ContactSource {
-    /** Every contact that has a phone number, sorted by name. */
+    /** Every contact, also one without a phone number, sorted by name. */
     suspend fun contacts(): List<Contact>
 
     /**
@@ -98,7 +106,8 @@ interface ContactSource {
 
     /**
      * Writes [draft]: a new contact when its id is `null`, else the changes to that contact,
-     * which are its name, the numbers that were changed, added or left out, and the favourite.
+     * which are its name, the numbers and addresses that were changed, added or left out, the
+     * favourite and the birthday.
      * Returns the contact's id, or `null` when nothing could be written. Needs
      * [ContactPermissions.Write] on Android; what was written comes back through [observe].
      */
@@ -185,10 +194,13 @@ object PhoneNumbers {
         val all = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
         return when {
             typed in all -> true
-            // "0151" typed, "+49 151 …" saved: "151" after the country code.
-            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in all
-            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
-            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in all.substring(1) }
+            // "0151" typed, "+49 151 …" saved: "151" right after the country code, which is one
+            // to three digits. Typed with its 0 the number is typed from its start, so 151
+            // further on, in "+49 30 2151234", is no match.
+            !international && typed.startsWith("0") -> typed.length > 2 && !storedNational &&
+                (1..3).any { all.startsWith(typed.substring(1), it) }
+            // "+49170" typed, "0170 …" saved: the same, the other way round.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && all.startsWith(typed.substring(it), 1) }
             else -> false
         }
     }
@@ -198,18 +210,27 @@ object PhoneNumbers {
      * network. Android asks the SIM and the network instead (`TelephonyManager`).
      */
     val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
+
+    /**
+     * The country numbers are written for, as two upper-case letters: the first of [candidates]
+     * that names one (on Android the network's, the SIM's, then the language's). Empty when none
+     * does, a phone without a SIM in a language without a region: numbers then stay as typed.
+     */
+    fun country(vararg candidates: String?): String =
+        candidates.firstOrNull { it != null && it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: ""
 }
 
 /**
  * Whether this contact matches what was typed in a search: words of its name that start with
- * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or one of its numbers
- * ([PhoneNumbers.contains]).
+ * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), the start of an e-mail address, or one
+ * of its numbers ([PhoneNumbers.contains]).
  */
 fun Contact.matches(query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
     val lower = q.lowercase()
     if (name.lowercase().split(' ', '-').any { it.startsWith(lower) }) return true
+    if (emails.any { it.number.startsWith(q, ignoreCase = true) }) return true
     if (q.any { it.isLetter() }) return false
     return numbers.any { PhoneNumbers.contains(it.number, q) }
 }
@@ -232,7 +253,7 @@ class SampleContacts(
     /** The contacts [delete] took away, oldest first. */
     val deleted = ArrayList<Long>()
 
-    // E-mail addresses by contact, since [Contact] carries only what the lists show.
+    // The e-mail addresses that were saved, by contact.
     private val emails = HashMap<Long, List<DraftEmail>>()
 
     /** The e-mail addresses contact [id] has. */
@@ -248,6 +269,7 @@ class SampleContacts(
             contact.numbers.mapIndexed { index, n -> DraftNumber(n.number, n.label, index.toLong()) },
             contact.starred,
             emails[contact.id].orEmpty().mapIndexed { index, e -> e.copy(row = index.toLong()) },
+            contact.birthday,
         )
     }
 
@@ -258,7 +280,7 @@ class SampleContacts(
         val id = draft.id ?: ((current.maxOfOrNull { it.id } ?: 0L) + 1L)
         val before = current.firstOrNull { it.id == id }
         if (draft.id != null && before == null) return null
-        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: "" }, numbers, draft.starred, before?.photo)
+        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: draft.emails.firstOrNull()?.address ?: "" }, numbers, draft.starred, before?.photo, birthday = draft.birthday)
         current = current.filter { it.id != id } + contact
         emails[id] = draft.emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label) }
         for (listener in listeners) listener()
@@ -282,6 +304,7 @@ class SampleContacts(
     }
 
     override suspend fun contacts(): List<Contact> = current.sortedBy { it.name.lowercase() }
+        .map { contact -> emails[contact.id]?.let { all -> contact.copy(emails = all.map { PhoneNumber(it.address, it.label) }) } ?: contact }
 
     override suspend fun lookup(number: String): Contact? =
         current.firstOrNull { contact -> contact.numbers.any { PhoneNumbers.same(it.number, number) } }

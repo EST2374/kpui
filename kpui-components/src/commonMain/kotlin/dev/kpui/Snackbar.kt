@@ -71,7 +71,7 @@ private fun buildSnackbar(
         }
         row(); itemsCenter(); gap(8.px)
         minH(48.px); pl(16.px); pr(if (action != null) 6.px else 16.px); py(6.px)
-        rounded(current.metrics.radius)
+        corners(current.metrics.radius)
         bg(background); textColor(foreground)
         shadow(rgba(0, 0, 0, 0.3f), 12.px)
         // A tap on the message must not reach the list item under it.
@@ -80,6 +80,8 @@ private fun buildSnackbar(
         val lines = Div()
         lines.apply {
             col(); flex1(); minW(0.px); gap(2.px); py(8.px)
+            // Said by a screen reader when it comes, as the user's eyes may be elsewhere.
+            liveRegion()
             text(message) { maxLines(2); ellipsis() }
             content()
         }
