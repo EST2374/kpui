@@ -506,6 +506,8 @@ private suspend fun checkMerges(git: Git, root: String, run: (command: String) -
     assertEquals(true to GitChange.Conflicted, now().let { it.merging to it.of("$root/Both.kt") })
     assertEquals("base\n", git.beforeConflict("$root/Both.kt"))
     assertNull(git.beforeConflict("$root/Topic.kt"), "not in conflict")
+    assertEquals("ours\n" to "theirs\n", git.sidesOfConflict("$root/Both.kt"))
+    assertNull(git.sidesOfConflict("$root/Topic.kt"))
     assertNull(git.abortMerge(root))
     assertNull(git.beforeConflict("$root/Both.kt"))
     assertEquals(false to emptyMap(), now().let { it.merging to it.changes })

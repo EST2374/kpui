@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.ChangedLine
 import dev.kpui.editor.model.CommitFate
+import dev.kpui.editor.model.Conflict
 import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
@@ -198,6 +199,14 @@ class GitCommandsTest {
         private var beforeMerge = ""
 
         override suspend fun beforeConflict(path: String): String? = baseText
+
+        // What comes in has one line more at the end, which the merge took over.
+        override suspend fun sidesOfConflict(path: String): Pair<String, String>? {
+            if (baseText == null || status.changes[path] != GitChange.Conflicted) return null
+            val text = disk.contents.getValue(path)
+            fun side(side: ConflictSide) = Conflict.allIn(text).foldRight(text) { conflict, all -> all.replaceRange(conflict.start, conflict.end, conflict.keep(side)) }
+            return side(ConflictSide.Mine).removeSuffix("}\n") + "    // mine\n}\n" to side(ConflictSide.Theirs)
+        }
 
         override suspend fun abortMerge(root: String): String? {
             asked += "abort"
@@ -1023,6 +1032,81 @@ class GitCommandsTest {
     }
 
     // Both sides made the file, or the computer's editor is older: nobody can say it.
+    @Test
+    fun showsTheSidesOfAConflictBesideEachOther() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") && window.shows("Side by side") }
+        val code = ide.editorOf(cart)!!.code
+        window.click("threeSides")
+        window.renderFrame()
+        assertTrue(window.shows("Conflict 1 of 2") && window.shows("Theirs, fix/cart-total") && window.shows("Result"))
+        assertTrue(window.find { it.key == "beforeConflict" }.isEmpty(), "it is in the middle already")
+        assertFalse(window.shows("<<<<<<< HEAD"))
+        assertEquals(2, window.find { it.key == "takeMine" }.size)
+        // The arrows go from one to the other, as the bar does.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        assertTrue(window.shows("Conflict 2 of 2"))
+        // The arrow at the lines of a side takes them, wherever the caret is.
+        window.find { it.key == "takeTheirs" }.minBy { it.bounds.y }.center.let { window.window.click(it.x, it.y) }
+        window.renderFrame()
+        assertTrue("class Cart {\n    val items = LinkedHashSet<Item>()\n\n" in code.rope.toString())
+        assertTrue(window.shows("Conflict 1 of 1"))
+        window.window.keyDown("z", Modifiers(control = true))
+        window.renderFrame()
+        assertEquals(2, code.conflicts().size)
+        window.window.keyDown("z", Modifiers(control = true, shift = true))
+        window.renderFrame()
+        // On to the one that is left, and both of it with the bar.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        window.click("keepBoth")
+        assertTrue(window.shows("No conflict left in this file"))
+        assertTrue(window.find { it.key == "takeMine" }.isEmpty())
+        // What came of it stays to be looked at, until the text is asked for.
+        assertTrue(window.shows("Theirs, fix/cart-total"))
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertFalse(window.shows("Theirs, fix/cart-total"))
+        assertTrue(code.focus.isFocused)
+        val text = code.rope.toString()
+        window.window.textInput("x")
+        assertEquals(text.length + 1, code.rope.length, "the keyboard is in the text again")
+    }
+
+    @Test
+    fun movesLongLinesOfAllSidesTogether() {
+        val long = "    val names = listOf(${(1..40).joinToString { "\"name $it\"" }})\n"
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        disk.contents[cart] = disk.contents.getValue(cart).replace("    fun isEmpty", long + "    fun isEmpty")
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("Side by side") }
+        window.click("threeSides")
+        window.renderFrame()
+        val before = window.find { it.text == "class Cart {" }.map { it.bounds.x }
+        assertEquals(3, before.size)
+        val at = window.boundsOf("sideLines").center
+        window.window.scroll(at.x, at.y, 20f, 0f)
+        window.renderFrame()
+        assertEquals(before.map { it - 20f }, window.find { it.text == "class Cart {" }.map { it.bounds.x })
+        repeat(200) { window.window.keyDown(Keys.Right) }
+        window.renderFrame()
+        val ends = window.find { it.text?.endsWith("\"name 40\")") == true }.map { it.bounds.right }
+        val third = window.boundsOf("sideLines").width / 3f
+        assertEquals(listOf(true, true, true), ends.mapIndexed { index, end -> end in window.boundsOf("sideLines").x + index * third..window.boundsOf("sideLines").x + (index + 1) * third }, "the ends are in view: $ends")
+        window.window.keyDown(Keys.Left)
+        repeat(200) { window.window.keyDown(Keys.Left) }
+        window.renderFrame()
+        assertEquals(before, window.find { it.text == "class Cart {" }.map { it.bounds.x })
+    }
+
     @Test
     fun offersNoTextBeforeWhereThereIsNone() {
         git.baseText = null
@@ -1855,6 +1939,11 @@ class GitCommandsTest {
             window.window.mouseMove(600f, 700f)
             pass(window, 300)
             window.screenshot(File(out, "conflicts-before-$name.png"))
+            window.click("threeSides")
+            window.window.mouseMove(600f, 700f)
+            pass(window, 300)
+            window.screenshot(File(out, "conflicts-sides-$name.png"))
+            window.click("threeSides")
             window.click("beforeConflict")
             runBlocking { git.abortMerge(root) }
             ide.closeCommit()

@@ -191,7 +191,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
 
     private val front: FocusHandle
-        get() = if (picture != null) pictureView.focus else if (pdf != null) pdfView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
+        get() = if (showsSides) sidesView.focus else if (picture != null) pictureView.focus else if (pdf != null) pdfView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
 
     /** Whether the keyboard is in what shows of the file. */
     val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true
@@ -224,6 +224,27 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     /** Makes the commit that a merge waits for, once no conflict is left in the text; `null` offers nothing. */
     internal var onSolved: (() -> Unit)? by state(null)
+
+    // The sides of a merge beside each other, in the place of the text. A phone has no room for three.
+    private val sidesView = ThreeSidesView(code) { fileName }
+    private val showsSides: Boolean get() = code.showsSides && hasRoom && !isNoText && code.threeSides() != null
+    private var hasRoom: Boolean = false
+
+    /** Shows the text again where the sides of a merge showed. */
+    internal fun leaveSides() {
+        val had = sidesView.focus.isFocused
+        code.showsSides = false
+        sidesView.reset()
+        if (had) code.focus.focus()
+    }
+
+    private fun toggleSides() {
+        if (code.showsSides) return leaveSides()
+        code.showsSides = true
+        // Which one the buttons mean is to be seen from the start.
+        if (code.conflictAtCaret() == null) code.goToConflict()
+        sidesView.focus.focus()
+    }
 
     // Colours the file as it was before a merge.
     private var beforeCode: Highlighter? = null
@@ -1030,10 +1051,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             } else {
                 if (code.inConflict) {
                     conflictBar(this)
-                    if (code.showsBefore) beforeConflict(this)
+                    if (code.showsBefore && !showsSides) beforeConflict(this)
                 }
                 val asPage = beside
-                if (asPage == null) child(code) else sides(this, asPage)
+                if (showsSides) child(sidesView) else if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
                 if (code.wantsExtraKeys) extraKeys(code)
             }
@@ -1095,6 +1116,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 onClick { press() }
             }
             val done = onSolved
+            hasRoom = !phone
+            fun sides() {
+                if (!phone && code.threeSides() != null) act("threeSides", "Side by side", if (code.showsSides) "Show the text again" else "Show mine, the result and theirs beside each other", on = code.showsSides) { toggleSides() }
+            }
             text(
                 when {
                     all.isEmpty() -> "No conflict left in this file"
@@ -1103,10 +1128,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 },
             ) { medium(); maxLines(1); ellipsis(); flex1(); minW(0.px); if (all.isNotEmpty()) textColor(colors.warning) }
             if (all.isEmpty()) {
+                if (code.showsSides) sides()
                 if (done != null) act("commitMerge", if (code.inRebase) "Continue rebase…" else "Commit…", if (code.inRebase) "Show what the commit has now" else "Show what goes into the commit") { done() }
                 return@div
             }
-            if (all.any { code.beforeConflict(it) != null }) act("beforeConflict", "Before", if (code.showsBefore) "Hide what stood here before" else "Show what stood here before both changed it", on = code.showsBefore) { code.showsBefore = !code.showsBefore }
+            sides()
+            if (!showsSides && all.any { code.beforeConflict(it) != null }) act("beforeConflict", "Before", if (code.showsBefore) "Hide what stood here before" else "Show what stood here before both changed it", on = code.showsBefore) { code.showsBefore = !code.showsBefore }
             act("previousConflict", "↑", "Previous conflict") { code.goToConflict(forward = false) }
             act("nextConflict", "↓", "Next conflict") { code.goToConflict() }
             // The colour of each side's lines in the text.

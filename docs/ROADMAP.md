@@ -3452,7 +3452,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     are still open and which are solved. "Before" in the bar shows what stood in the place of the
     conflict at the caret before both sides changed it, from the text that Git keeps of it while
     the merge waits, or from the marks where Git was told to write it there (`merge.conflictStyle`).
-    Not done: a view of the three side by side. Pictures `conflicts-*`, `git-phone-solve-*`,
+    "Side by side" shows mine, the result and theirs beside each other in the place of the text
+    (`ThreeSides`), each place on the same rows in all three: an arrow at a side's lines takes them,
+    and what came of the merge can be compared with both sides until it is committed. Not done:
+    typing in the middle there, a phone. Pictures `conflicts-*`, `git-phone-solve-*`,
     `git-phone-before-*`.
   - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
     a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does

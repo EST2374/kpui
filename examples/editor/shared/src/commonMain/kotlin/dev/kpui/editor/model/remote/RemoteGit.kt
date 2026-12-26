@@ -46,6 +46,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
             "gitCommitted" -> (last ?: ask(git))?.let { git.committed(below(path), it) }
             "gitCommittedBytes" -> (last ?: ask(git))?.let { git.committedBytes(below(path), it) }?.let { Base64.encode(it) }
             "gitBeforeConflict" -> git.beforeConflict(below(path))
+            "gitSidesOfConflict" -> git.sidesOfConflict(below(path))?.toList()
             "gitCommit" -> {
                 val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
                 val status = ask(git, all = true) ?: return NO_REPOSITORY
@@ -180,8 +181,15 @@ internal class RemoteGit(
 
     override suspend fun committedBytes(path: String, status: GitStatus): ByteArray? = bytes("gitCommittedBytes", mapOf("path" to path))
 
-    override suspend fun beforeConflict(path: String): String? = try {
-        request("gitBeforeConflict", mapOf("path" to path)).asString()
+    override suspend fun beforeConflict(path: String): String? = ofConflict("gitBeforeConflict", path).asString()
+
+    override suspend fun sidesOfConflict(path: String): Pair<String, String>? {
+        val sides = ofConflict("gitSidesOfConflict", path).asList() ?: return null
+        return (sides.getOrNull(0).asString() ?: return null) to (sides.getOrNull(1).asString() ?: return null)
+    }
+
+    private suspend fun ofConflict(method: String, path: String): Any? = try {
+        request(method, mapOf("path" to path))
     } catch (unknown: LspException) {
         // A computer with an older editor does not know the question.
         if (unknown.code == LspException.METHOD_NOT_FOUND) null else throw unknown

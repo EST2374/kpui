@@ -25,6 +25,12 @@ interface Git {
      */
     suspend fun beforeConflict(path: String): String? = null
 
+    /**
+     * The file at [path], which is in conflict, as the branch has it that is checked out, and as what
+     * comes in has it; `null` where one of them has no such file. In a rebase the second one is mine.
+     */
+    suspend fun sidesOfConflict(path: String): Pair<String, String>? = null
+
     /** As [committed], for what is no text: the file as it is, or `null`. Fails for one larger than [PictureFile.MAX_BYTES]. */
     suspend fun committedBytes(path: String, status: GitStatus): ByteArray? = null
 
@@ -537,8 +543,12 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     }
 
     // While a file is in conflict Git has three texts of it: this one, ours and theirs.
-    override suspend fun beforeConflict(path: String): String? =
-        git(PathText.parent(path) ?: return null, "cat-file", "blob", ":1:./" + PathText.name(path))
+    override suspend fun beforeConflict(path: String): String? = inConflict(path, 1)
+
+    override suspend fun sidesOfConflict(path: String): Pair<String, String>? = (inConflict(path, 2) ?: return null) to (inConflict(path, 3) ?: return null)
+
+    private suspend fun inConflict(path: String, which: Int): String? =
+        git(PathText.parent(path) ?: return null, "cat-file", "blob", ":$which:./" + PathText.name(path))
 
     override val commits: Boolean get() = true
 

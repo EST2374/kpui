@@ -798,9 +798,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val merge = if (editor.code.inConflict) "${status?.commit} ${status?.rebasing?.step}" else null
         if (merge != editor.beforeMergeOf) {
             val before = if (merge == null) null else git.beforeConflict(path)
+            val sides = if (merge == null) null else git.sidesOfConflict(path)?.let { (ours, theirs) -> if (status?.rebasing != null) theirs to ours else ours to theirs }
             if (editors[path] !== editor) return
             editor.beforeMergeOf = merge
             editor.code.beforeMerge = before?.let { Rope.of(it.replace("\r\n", "\n")) }
+            editor.code.mergeSides = sides?.let { (mine, theirs) -> Rope.of(mine.replace("\r\n", "\n")) to Rope.of(theirs.replace("\r\n", "\n")) }
+            if (sides == null) editor.leaveSides()
         }
         // Read again only for another commit, or another name in it.
         val version = if (status?.commit == null || !PathText.isInside(path, root)) null

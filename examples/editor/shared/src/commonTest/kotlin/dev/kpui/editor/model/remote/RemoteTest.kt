@@ -387,6 +387,7 @@ class RemoteTest {
         val unknown: suspend (String, Map<String, Any?>) -> Any? = { method, _ -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method") }
         val git = RemoteGit(commits = true, splits = true, unknown, unknown)
         assertNull(git.beforeConflict("/work/app/A.kt"))
+        assertNull(git.sidesOfConflict("/work/app/A.kt"))
         assertEquals("The editor on the computer is an older one, which cannot do that", git.rewrite("/work/app", null, emptyList()))
         val refused = assertFailsWith<RemoteException> { git.bytesAt("/work/app", "/work/app/logo.png", "c1") }
         assertEquals("The editor on the computer is an older one, which cannot do that", refused.message)
@@ -411,6 +412,8 @@ class RemoteTest {
             }
 
             override suspend fun beforeConflict(path: String): String? = "zero\n".takeIf { path == app }
+
+            override suspend fun sidesOfConflict(path: String): Pair<String, String>? = ("one\n" to "").takeIf { path == app }
         }
         val files = object : ProjectFs by disk {
             override val git: Git get() = git
@@ -427,6 +430,8 @@ class RemoteTest {
         assertFailsWith<LspException> { far.status("/work") }
         assertEquals("zero\n" to null, far.beforeConflict(app) to far.beforeConflict("/work/app/new/A.kt"))
         assertFailsWith<LspException> { far.beforeConflict("/work/secret.txt") }
+        assertEquals(("one\n" to "") to null, far.sidesOfConflict(app) to far.sidesOfConflict("/work/app/new/A.kt"))
+        assertFailsWith<LspException> { far.sidesOfConflict("/work/secret.txt") }
 
         // Git's folder may be watched, the others outside the project not; also after the
         // connection was lost.

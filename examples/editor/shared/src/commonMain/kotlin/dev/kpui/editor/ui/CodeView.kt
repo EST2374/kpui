@@ -51,6 +51,7 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
+import dev.kpui.editor.model.ThreeSides
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.TypeHeaders
 import dev.kpui.editor.model.Tokens
@@ -379,6 +380,32 @@ class CodeView : View() {
         return before.getOrNull(all.indexOf(conflict))
     }
 
+    /** The file as each side of the merge has it, mine and theirs, with plain line breaks, or `null` where that is not known: see [threeSides]. */
+    var mergeSides: Pair<Rope, Rope>? by state(null)
+
+    /** Whether the sides of the merge are to be seen beside each other in the place of the text. */
+    var showsSides: Boolean by state(false)
+
+    // How they lie beside each other, once per text.
+    private var laid: ThreeSides? = null
+    private var laidFor: Triple<List<Conflict>, Rope, Pair<Rope, Rope>>? = null
+    private var laidBase: Rope? = null
+
+    /** The two sides of the merge with the text between them, or `null` where Git does not know them or they are too long. */
+    fun threeSides(): ThreeSides? {
+        val all = conflicts()
+        val text = document.rope
+        val sides = mergeSides?.takeIf { maxOf(it.first.length, it.second.length, text.length) <= MAX_COMPARED }
+        if (!inConflict || sides == null) return null
+        val known = laidFor
+        if (known == null || known.first !== all || known.second !== text || known.third !== sides || laidBase !== beforeMerge) {
+            laid = ThreeSides.of(text.toString(), all, all.map { beforeConflict(it) }, sides.first, sides.second)
+            laidFor = Triple(all, text, sides)
+            laidBase = beforeMerge
+        }
+        return laid
+    }
+
     /** The conflict that the caret is in, or `null`. */
     fun conflictAtCaret(): Conflict? {
         val all = conflicts()
@@ -394,10 +421,11 @@ class CodeView : View() {
         val line = document.rope.lineOf(document.primary.head)
         val target = if (forward) all.firstOrNull { it.fromLine > line } ?: all.first()
         else all.lastOrNull { it.toLine <= line } ?: all.last()
-        showConflict(target)
+        goTo(target)
     }
 
-    private fun showConflict(conflict: Conflict) {
+    /** Puts the caret into [conflict], one of [conflicts]. */
+    internal fun goTo(conflict: Conflict) {
         document.setCaret(document.rope.lineStart(conflict.fromLine))
         refresh(reveal = true)
     }
@@ -409,7 +437,7 @@ class CodeView : View() {
         document.replaceRanges(listOf(conflict.start until conflict.end), listOf(conflict.keep(side)))
         val rest = conflicts()
         val next = rest.firstOrNull { it.start >= conflict.start } ?: rest.firstOrNull()
-        if (next != null) return showConflict(next)
+        if (next != null) return goTo(next)
         document.setCaret(conflict.start)
         refresh(reveal = true)
     }
