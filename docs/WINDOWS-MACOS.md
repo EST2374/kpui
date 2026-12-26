@@ -130,8 +130,8 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
    machines without Vulkan draw with (with `--rerun` for the tests, which Gradle otherwise
    takes as done). On macOS `KPUI_RENDERER=gpu` still says it cannot draw there and falls
    back to Skia.
-7. **Not expected to work yet:** the native editor (M6 part 6), and on macOS `examples:native`
-   (`kpui-native` has no macOS target yet). On Windows `examples:native` works: see
+7. **Not expected to work yet:** on macOS `examples:native` and the native editor
+   (`kpui-native` has no macOS target yet). On Windows both work: see
    [below](#kotlinnative-on-windows).
 
 Whatever goes wrong becomes an issue with the OS, its version, the screen's scale and a
@@ -185,3 +185,24 @@ DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean o
 channel and checks no single pixel. Screen readers reach the native windows through AccessKit's
 Windows adapter (UI Automation): `accesskit.dll` goes into the zip and on the tests' `PATH`; see
 [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
+The native editor is built the same way, and packed as the gallery is, into
+`examples\editor\native\build\dist\kpui-editor-windows-x86_64.zip`:
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:editor:shared:mingwX64Test :examples:editor:native:windowsZip
+```
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:editor:native:runReleaseExecutableMingwX64 "-PrunArgs=C:\path\to\project"
+```
+
+Its Windows parts are in `examples/editor/shared/src/mingwMain`: files through Win32 (a deleted
+file goes to the recycle bin; a folder is watched with `ReadDirectoryChangesW`), language
+servers and Git as programs over pipes, and the terminal's PowerShell (`pwsh` where it is
+installed) at a pseudo-console, which Windows 10 has since 1809; without one the terminal
+says it has no shell. Programs start through `winproc.def`, which hands each child only its
+own handles. `mingwTest` checks them against the real system: junctions, read-only files,
+names that differ only in case, Git for Windows' own `sh` for the shared Git tests, a console of
+the size asked for that is typed at, resized and hung up on. The `native-windows` job runs them
+and packs the editor too.

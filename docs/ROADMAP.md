@@ -1123,7 +1123,11 @@ host.
   and set on FreeType's face and HarfBuzz's font; bold code text was drawn regular before
   (`WindowsFontsTest`). A fallback font gets the bold or oblique the system makes of it, as a
   family's face does. The zip carries the licences of all it ships in `licenses/`, MSYS2's
-  read from its package database. Open on Windows: IME with a real input method (M7).
+  read from its package database. The native editor runs on Windows too
+  (`examples/editor/shared/src/mingwMain`): files and their watching through Win32, Git and
+  language servers as programs, PowerShell in the terminal at a pseudo-console; packed as
+  the gallery, by the same `gradle/windows-zip.gradle.kts`. Open on Windows: IME with a real
+  input method (M7).
 
 ### M7 · IME
 
