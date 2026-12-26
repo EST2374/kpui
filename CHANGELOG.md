@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `zoomPan` zooms with a mouse and a touchpad. Ctrl and the wheel zoom about the
+  pointer, a notch a quarter more or a fifth less; a touchpad's pinch does where the platform
+  sends it as the wheel with Ctrl (a browser); a double click does what a double tap does.
+  Zoomed, the wheel alone moves the content, and what it cannot move goes on to what is around.
+  Until now only two fingers and a double tap zoomed, so on a computer nothing did.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
