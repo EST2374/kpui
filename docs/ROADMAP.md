@@ -3488,6 +3488,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the older the fewer, in `~/.local/state/kpui-editor/history/` or in the app's own folder. Not
     done: the web page; from a phone those of a project on a computer, which the computer keeps.
     Pictures `history-*`.
+  - [x] Templates behind a value, IntelliJ's postfix completion (`Postfixes`): `users.for` and Tab
+    write a loop over `users`, `a == b.if` an `if`, `load().val` a variable with a name that fits.
+    For Kotlin, Java, C#, C and C++, JavaScript and TypeScript, Go, Rust and Python; those that
+    make a statement are offered only where the value is one. What stands before the dot is read
+    from the tokens, no types are known: `count.for` is offered as well. Picture `postfix-dark`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

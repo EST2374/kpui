@@ -14,6 +14,8 @@ import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
+import dev.kpui.editor.model.PostfixUse
+import dev.kpui.editor.model.Postfixes
 import dev.kpui.editor.model.CSharpCode
 import dev.kpui.editor.model.CSharpTokenizer
 import dev.kpui.editor.model.CsClass
@@ -1917,7 +1919,9 @@ class CodeView : View() {
         val rope = document.rope
         val keywords = languageAtCaret().keywords
         val prefix = rope.substring(start, caret)
+        // Behind a dot stands a name; `for` there is what makes a loop of the value.
         val words = Words.complete(prefix, rope, start, otherFiles(), keywords, languageAtCaret().hasDashedNames)
+            .filter { start == 0 || rope[start - 1] != '.' || it !in keywords }
         return words.map { word ->
             CompletionItem(word, null, if (word in keywords) KEYWORD_KIND else TEXT_KIND, word, null, word, word)
         } + importProposals(prefix, start, words.toHashSet())
@@ -2196,12 +2200,24 @@ class CodeView : View() {
         val templates = if (prefix.length < 2 || !templatesAt(list.start)) emptyList() else Templates.of(tokenizer).filter { it.abbreviation.startsWith(prefix) }.map {
             CompletionItem(it.abbreviation, it.description, SNIPPET_KIND, it.abbreviation, null, TEMPLATE_SORT, it.abbreviation)
         }
-        val (exact, others) = templates.partition { it.label == prefix }
+        val (exact, others) = (templates + postfixes(list.start, caret).filter { p -> starting.none { it.filterText == p.label } })
+            .partition { it.label == prefix }
         val shown = exact + starting + containing + others
         // Nothing but what is typed already, as a name written before is once it is typed in
         // full: Enter then breaks the line instead of choosing it again, as in IntelliJ.
         if (shown.isEmpty() || shown.all { it.filterText == prefix }) return null
         return Completion(list.at, list.start, list.all, list.incomplete, shown, 0, 0, list.width)
+    }
+
+    // What can be made of the value before the dot at [start], as `items.for` a loop.
+    private fun postfixes(start: Int, caret: Int): List<CompletionItem> = postfixUses(start, caret).map {
+        CompletionItem(it.postfix.name, it.postfix.example, SNIPPET_KIND, it.postfix.name, null, POSTFIX_SORT, it.postfix.name)
+    }
+
+    private fun postfixUses(start: Int, caret: Int): List<PostfixUse> {
+        val rope = document.rope
+        if (start == 0 || caret <= start || rope[start - 1] != '.' || inCommentOrString(start - 1)) return emptyList()
+        return Postfixes.at(currentHighlighter(), start - 1, caret)
     }
 
     // After typing: the list follows the name, a trigger character (`.`) opens it, and so does
@@ -2282,6 +2298,10 @@ class CodeView : View() {
         closeCompletion()
         if (item.kind == SNIPPET_KIND && item.sortText == TEMPLATE_SORT) {
             Templates.find(tokenizer, item.label)?.let { expand(it, list.start, document.primary.head) }
+            return
+        }
+        if (item.kind == SNIPPET_KIND && item.sortText == POSTFIX_SORT) {
+            postfixUses(list.start, document.primary.head).firstOrNull { it.postfix.name == item.label }?.let { expand(it) }
             return
         }
         val rope = document.rope
@@ -2937,8 +2957,9 @@ class CodeView : View() {
     private fun generates(): Boolean = importLanguage.let { it != null && it != ImportLanguage.C }
 
     /**
-     * Writes out the live template whose abbreviation is the word before the caret, as Tab
-     * does in IntelliJ, and goes to its first stop; false when there is none.
+     * Writes out the live template whose abbreviation is the word before the caret, or the
+     * postfix template of that name behind a value, as Tab does in IntelliJ, and goes to its
+     * first stop; false when there is none.
      */
     fun expandTemplate(): Boolean {
         val doc = document
@@ -2946,6 +2967,11 @@ class CodeView : View() {
         val caret = doc.primary.head
         val start = nameStart(caret)
         if (start >= caret || caret < doc.rope.length && isNamePart(doc.rope[caret])) return false
+        val postfix = postfixUses(start, caret).firstOrNull { it.postfix.name == doc.rope.substring(start, caret) }
+        if (postfix != null) {
+            expand(postfix)
+            return true
+        }
         if (!templatesAt(start)) return false
         val template = Templates.find(tokenizer, doc.rope.substring(start, caret)) ?: return false
         expand(template, start, caret)
@@ -2970,6 +2996,15 @@ class CodeView : View() {
         val expansion = Templates.expand(template, indent, doc.indentUnit, Generate.lineBreakOf(rope), className)
         doc.replaceRanges(listOf(start until end), listOf(expansion.text))
         visit(expansion.stops.map { (start + it.first)..(start + it.last) }, start + expansion.end)
+    }
+
+    private fun expand(postfix: PostfixUse) {
+        val doc = document
+        val rope = doc.rope
+        val indent = rope.line(rope.lineOf(postfix.from)).takeWhile { it == ' ' || it == '\t' }
+        val expansion = postfix.expand(indent, doc.indentUnit, Generate.lineBreakOf(rope))
+        doc.replaceRanges(listOf(postfix.from until postfix.until), listOf(expansion.text))
+        visit(expansion.stops.map { (postfix.from + it.first)..(postfix.from + it.last) }, postfix.from + expansion.end)
     }
 
     // Starts at the first of the [stops] of what was just written; without one the caret goes to its [end].
@@ -4692,6 +4727,9 @@ class CodeView : View() {
 
         // The sort text that marks a proposal as a live template of the editor's own.
         const val TEMPLATE_SORT = "\u0000template"
+
+        // And one that is written behind a value.
+        const val POSTFIX_SORT = "\u0000postfix"
         val SEVERITIES = Severity.entries.toTypedArray()
         const val CHARACTER = 0
         const val WORD = 1
