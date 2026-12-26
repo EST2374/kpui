@@ -3172,6 +3172,11 @@ that "remind me on that day to do this" rings.
   others, chosen in the editor; for one time of a series too. Files name it as other programs do (`COLOR` of
   RFC 7986), so it syncs with them; on a phone it is the event's colour in the phone's calendars, for an
   account with colours of its own, like Google's, the closest of these.
+- [x] **Once more, later** (`RemindLater`): a notification has a button that shows it again, in ten minutes
+  for an event with a time, in an hour for a task or a whole day; pressed again, it puts it off again. On a
+  phone that holds for the events of the phone's calendars too, of which Android reminds only once, and after a
+  restart; on a computer the timer is set for it. An event that was moved, deleted or ticked off meanwhile
+  stays quiet.
 - [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
   "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
   field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of

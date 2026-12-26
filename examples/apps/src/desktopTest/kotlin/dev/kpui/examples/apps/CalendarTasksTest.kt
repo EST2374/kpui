@@ -251,7 +251,8 @@ class CalendarTasksTest {
         assertFalse(widget(calendars.events(today, today)).isEmpty())
         // The button on its notification; pressed again on an old one it does nothing.
         val note = CalendarNotes.of(calendars.tasks().single(), today, true)
-        assertEquals(listOf(CalendarNotes.DONE), note.actions.map { it.id })
+        assertEquals(listOf("Done", "Remind in an hour"), note.actions.map { it.label })
+        assertEquals(CalendarNotes.DONE, note.actions.first().id)
         val link = note.target!!.removePrefix(CalendarNotes.TARGET)
         assertFalse(CalendarNotes.done(calendars, CalendarRings.link(id, at(today - 1, 19))))
         assertTrue(CalendarNotes.done(calendars, link))

@@ -56,7 +56,7 @@ object CalendarAlarms {
         // The app's own calendars remind by themselves: after a restart nothing would wake them.
         val own = OwnCalendars.of(context)
         val rings = CalendarRings(settings).any
-        if (!rings && !own.showsAny) return
+        if (!rings && !own.showsAny && !own.remindsLater) return
         if (!rings) {
             val pending = receiver.goAsync()
             own.remind { pending.finish() }

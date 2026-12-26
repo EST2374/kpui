@@ -134,7 +134,10 @@ object CalendarNotes {
 
     fun id(event: CalendarEvent): String = "calendar-${event.id}-${event.start}"
 
-    /** The notification for [event]; a tap on it leads to `event/<link>`, and one of a task has a button that ticks it off ([DONE]). */
+    /**
+     * The notification for [event]; a tap on it leads to `event/<link>`. One of a task has a button that
+     * ticks it off ([DONE]), and each has one that shows it once more a little later ([RemindLater]).
+     */
     fun of(event: CalendarEvent, today: Long, is24Hour: Boolean): Notification {
         val day = when (event.firstDay - today) {
             0L -> if (event.allDay) "Today" else ""
@@ -146,7 +149,10 @@ object CalendarNotes {
             id = id(event), channel = channel, title = event.title.ifBlank { "Untitled" },
             text = listOf(listOf(day, time).filter { it.isNotEmpty() }.joinToString(", "), event.location).filter { it.isNotBlank() }.joinToString(" · "),
             target = TARGET + CalendarRings.link(event.id, event.start),
-            actions = if (event.task != null) listOf(NotificationAction(DONE, "Done")) else emptyList(),
+            actions = listOfNotNull(
+                if (event.task != null) NotificationAction(DONE, "Done") else null,
+                RemindLater.minutes(event).let { NotificationAction(RemindLater.action(it), if (it == 60) "Remind in an hour" else "Remind in $it min") },
+            ),
         )
     }
 
