@@ -74,9 +74,9 @@ class WgpuRendererTest {
     /**
      * The GPU against the CPU, within 2 per channel. [edgePixels] may differ by more: GPUs snap
      * the corners of triangles to a fraction of a pixel, so the centre of a pixel that close to
-     * the edge of a triangle can fall on either side of it.
+     * the edge of a triangle can fall on either side of it. Those may differ by up to [edgeWorst].
      */
-    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0, edgeWorst: Int = 255) {
         val context = context ?: return println("WGPU no adapter: $name skipped")
         val renderer = renderer!!
         val frame = GpuFrame()
@@ -93,7 +93,7 @@ class WgpuRendererTest {
         val difference = compare(cpu, gpu)
         println("WGPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
         assertTrue(
-            difference.worst <= 2 || difference.over <= edgePixels,
+            difference.worst <= 2 || difference.over <= edgePixels && difference.worst <= edgeWorst,
             "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
         )
     }
@@ -183,7 +183,14 @@ class WgpuRendererTest {
             popLayer()
         }
         for (scale in listOf(1f, 1.5f)) {
-            check("blended-layers-$scale", scene, (320 * scale).toInt(), (200 * scale).toInt(), scale)
+            val width = (320 * scale).toInt()
+            val height = (200 * scale).toInt()
+            // A GPU may take a gradient one step off the CPU's (an AMD card does, within check's
+            // 2), and some modes make more of that step: Hue gives what is under it the hue of the
+            // gradient, which is hardly any near its grey middle, so a step there moves the hue
+            // a long way (by 9 on that card in 27 pixels at scale 1); Color Dodge does the same at
+            // its knee. A few such pixels may differ, by a little; a wrong mode differs in many.
+            check("blended-layers-$scale", scene, width, height, scale, edgePixels = width * height / 1000, edgeWorst = 16)
         }
     }
 
