@@ -227,6 +227,7 @@ class RemoteProjectTest {
         val theirs = same("the other branch") { it.log(root, 9, branch = side, onlyNew = true) }
         assertEquals(1, theirs.size)
         assertEquals(theirs, same("all of it") { it.log(root, 9, branch = side) }.take(1))
+        assertTrue(theirs[0] in same("all branches") { it.log(root, 99, everywhere = true) })
         assertEquals(false, same("whether it is here") { it.has(root, theirs[0]) })
         val seen = answer { far.files(root) }!!
         assertTrue(answer { far.apply(root, theirs[0], GitApply.CherryPick) }.orEmpty().contains("App.kt"))

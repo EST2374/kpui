@@ -118,8 +118,9 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
                 val skip = (params["skip"].asInt() ?: 0).coerceAtLeast(0)
                 val file = path.takeIf { params["file"].asBoolean() == true }?.let(below)
                 // One that was deleted meanwhile has no commits.
-                val branch = if (method == "gitLog") null else branch(git, params) ?: return emptyList<Any?>()
-                git.log(root, count, skip, params["search"].asString().orEmpty(), file, branch, params["onlyNew"].asBoolean() == true).map { GitMessages.write(it) }
+                val everywhere = params["everywhere"].asBoolean() == true
+                val branch = if (method == "gitLog" || everywhere) null else branch(git, params) ?: return emptyList<Any?>()
+                git.log(root, count, skip, params["search"].asString().orEmpty(), file, branch, params["onlyNew"].asBoolean() == true, everywhere).map { GitMessages.write(it) }
             }
             "gitAnnotate" -> (last ?: ask(git))?.let { git.annotate(root, below(path), it) }?.let { lines ->
                 // A commit wrote many lines, and is sent once.
@@ -265,10 +266,12 @@ internal class RemoteGit(
 
     override suspend fun exchange(root: String, what: GitExchange): String? = change("gitExchange", mapOf("path" to root, "what" to what.name))
 
-    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> {
-        val asked = mapOf("path" to (path ?: root), "file" to (path != null), "count" to count, "skip" to skip, "search" to search, "onlyNew" to onlyNew)
+    override suspend fun log(
+        root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean, everywhere: Boolean,
+    ): List<GitCommit> {
+        val asked = mapOf("path" to (path ?: root), "file" to (path != null), "count" to count, "skip" to skip, "search" to search, "onlyNew" to onlyNew, "everywhere" to everywhere)
         // By another name, since an older editor would answer with the commits of the branch it is on.
-        val answer = if (branch == null) request("gitLog", asked) else known("gitBranchLog", asked + mapOf("name" to branch.name, "remote" to branch.isRemote))
+        val answer = if (branch == null && !everywhere) request("gitLog", asked) else known("gitBranchLog", asked + mapOf("name" to branch?.name, "remote" to (branch?.isRemote == true)))
         return answer.asList().orEmpty().mapNotNull { GitMessages.commit(it) }
     }
 

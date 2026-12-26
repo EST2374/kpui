@@ -3475,8 +3475,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     renames. Another branch's commits show too, all of them or only those that the current one
     does not have ("Show its commits" at a branch, or the list in the log). A commit can be taken
     back ("Revert", also a merge) or brought over from another branch ("Cherry-pick"), each in a new
-    commit; one that does not fit goes on in the commit's panel, as a merge does. Not done: the
-    lines between the commits, several commits at once. Pictures `log-*`.
+    commit; one that does not fit goes on in the commit's panel, as a merge does. Lines beside the
+    commits lead from each to those before it (`CommitLines`), and "All branches" in the list
+    shows those of every branch and tag in one. Not done: several commits at once. Pictures
+    `log-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

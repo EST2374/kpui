@@ -96,8 +96,8 @@ class GitCommandsTest {
 
         // More than one page of them.
         var story = listOf(
-            GitCommit("a1b2c3d4e5", listOf("b1", "b2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
-            GitCommit("b1c2d3e4f5", listOf("c1"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
+            GitCommit("a1b2c3d4e5", listOf("b1c2d3e4f5", "d2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
+            GitCommit("b1c2d3e4f5", listOf("c1d2e3f4a5"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
             GitCommit("c1d2e3f4a5", listOf("d1"), "Jon", "3 days ago", listOf("main", "v1.2"), "Name the items of the cart"),
         ) + (1..220).map { GitCommit("d$it", listOf("d${it + 1}"), "Jon", "$it weeks ago", subject = "Step $it") }
 
@@ -130,8 +130,8 @@ class GitCommandsTest {
             return null
         }
 
-        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> =
-            (if (branch?.name == "origin/feat/coupons") if (onlyNew) coupons else coupons + story.drop(2) else if (onlyNew) emptyList() else story).filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
+        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean, everywhere: Boolean): List<GitCommit> =
+            (if (everywhere) story.take(2) + coupons + story.drop(2) else if (branch?.name == "origin/feat/coupons") if (onlyNew) coupons else coupons + story.drop(2) else if (onlyNew) emptyList() else story).filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
                 .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
 
         var own = 2
@@ -1346,6 +1346,38 @@ class GitCommandsTest {
     }
 
     @Test
+    fun drawsTheLinesBetweenTheCommits() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        assertEquals(log.commits.size, log.lines.size)
+        assertEquals(1, log.lines.last().lower.size, "there are more")
+        window.click("logBranch")
+        pass(window, 300)
+        window.clickText("All branches")
+        until(window, "all of them") { log.everywhere && log.commits.any { it.id == "e1f2a3b4c5" } }
+        assertEquals(listOf(0, 0, 2, 2, 0, 0), log.lines.take(6).map { it.column })
+        // One that only another branch has can be brought over, one from here taken back.
+        window.clickText("Add the coupon")
+        until(window, "where it is") { log.isHere == false }
+        log.select(log.commits.first { it.subject == "Name the items of the cart" })
+        until(window, "where that is") { log.isHere == true }
+        // What is found is not all, so no line leads from one to the next.
+        log.search("coupon")
+        until(window, "what is found") { log.commits.size == 3 }
+        assertEquals(0, log.lines.size)
+        window.renderFrame()
+        log.choose(null)
+        until(window, "the current one") { !log.everywhere && log.commits.none { it.id == "e1f2a3b4c5" } }
+        // A file's history is none of all branches.
+        log.chooseAll()
+        ide.openLog(cart)
+        until(window, "the file's") { log.file == cart && log.commits.isNotEmpty() && log.lines.isEmpty() }
+        assertFalse(log.everywhere)
+    }
+
+    @Test
     fun showsWhoWroteALine() {
         val (ide, window) = open(commit = false)
         ide.open(cart)
@@ -1912,6 +1944,12 @@ class GitCommandsTest {
             until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
             pass(window, 600)
             window.screenshot(File(out, "log-branch-$name.png"))
+            ide.log!!.chooseAll()
+            until(window, "all branches") { ide.log!!.commits.size == 200 }
+            ide.log!!.select(ide.log!!.commits[2])
+            until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            pass(window, 600)
+            window.screenshot(File(out, "log-all-$name.png"))
             ide.log!!.choose(null)
             window.click("closeBottom")
             window.window.dispatch(ToggleAuthors)

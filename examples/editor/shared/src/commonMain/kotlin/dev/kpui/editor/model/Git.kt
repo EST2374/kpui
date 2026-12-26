@@ -202,9 +202,11 @@ interface Git {
      * one whose id starts so; with a [path] only those that changed this file, under the names it
      * had before, too. With a [branch] they are those that led to that one, and with [onlyNew]
      * none of them that the current branch has, itself or its change in a commit of its own.
+     * With [everywhere] they are those of all branches, here and of the remotes, and of the tags.
      */
     suspend fun log(
         root: String, count: Int, skip: Int = 0, search: String = "", path: String? = null, branch: GitBranch? = null, onlyNew: Boolean = false,
+        everywhere: Boolean = false,
     ): List<GitCommit> = emptyList()
 
     /**
@@ -875,7 +877,9 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         return said?.let { lockedOut(it) }
     }
 
-    override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean): List<GitCommit> {
+    override suspend fun log(
+        root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean, everywhere: Boolean,
+    ): List<GitCommit> {
         val arguments = ArrayList<String>()
         // A signature is printed in between where the user's settings ask for it.
         arguments += listOf("log", "-z", "--no-show-signature", "--max-count=$count", "--skip=$skip", LOG_FORMAT)
@@ -884,6 +888,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         val from = if (branch == null) "HEAD" else full(branch)
         // Nor one whose change was brought over, which is another commit there.
         arguments += if (onlyNew) listOf("--cherry-pick", "--right-only", "HEAD...$from") else listOf(from)
+        if (everywhere) arguments += listOf("--branches", "--remotes", "--tags")
         arguments += "--"
         if (path != null) arguments += spec(root, path)
         val found = logged(root, git(root, *arguments.toTypedArray()).orEmpty())

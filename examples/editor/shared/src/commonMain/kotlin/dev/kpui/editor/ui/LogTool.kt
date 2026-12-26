@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.CommitLines
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitApply
@@ -48,6 +49,14 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
 
     /** The branch whose commits show, or `null` for the current one. */
     var branch: GitBranch? by state(null)
+        private set
+
+    /** Whether the commits of all branches show, whatever [branch] is. */
+    var everywhere: Boolean by state(false)
+        private set
+
+    /** The lines between [commits], one entry for each; none where not all of them show, as in a search. */
+    var lines: List<CommitLines> by state(emptyList())
         private set
 
     /** Whether of [branch] only the commits show that the current branch does not have. */
@@ -132,6 +141,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         if (path != file || commits.isEmpty()) {
             file = path
             branch = null
+            everywhere = false
             query = ""
             select(null)
             read(0)
@@ -154,8 +164,19 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
 
     /** Shows the commits of [other], the current branch for `null`; with [new] only those that the current branch does not have. */
     fun choose(other: GitBranch?, new: Boolean = false) {
+        everywhere = false
         branch = other?.takeIf { !it.isCurrent }
         onlyNew = new && branch != null
+        wanted = null
+        select(null)
+        read(0)
+    }
+
+    /** Shows the commits of all branches. */
+    fun chooseAll() {
+        everywhere = true
+        branch = null
+        onlyNew = false
         wanted = null
         select(null)
         read(0)
@@ -188,6 +209,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         tabSize = settings.tabSize
         file = null
         branch = null
+        everywhere = false
         done = null
         query = commit.shortId
         readBranches()
@@ -220,10 +242,12 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             try {
                 val count = maxOf(PAGE, atLeast)
                 // One more than shows says whether there are more.
-                val found = git.log(root, count + 1, skip, query.trim(), file, branch, onlyNew)
+                val typed = query.trim()
+                val found = git.log(root, count + 1, skip, typed, file, branch, onlyNew, everywhere)
                 problem = null
                 commits = commits.take(skip) + found.take(count)
                 more = found.size > count
+                lines = if (typed.isEmpty() && file == null) CommitLines.of(commits, more) else emptyList()
                 val now = selected
                 val asked = wanted
                 wanted = null
@@ -272,7 +296,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         placing?.cancel()
         val typed = query.trim()
         // One that is found by its id may be from anywhere.
-        if (branch == null && (typed.isEmpty() || !commit.id.startsWith(typed, ignoreCase = true))) isHere = true
+        if (branch == null && !everywhere && (typed.isEmpty() || !commit.id.startsWith(typed, ignoreCase = true))) isHere = true
         else placing = launch {
             try {
                 isHere = git.has(root, commit)
@@ -432,25 +456,31 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         val all = branches
         if (all.size < 2) return
         val now = branch
-        val shown = if (now == null) all.firstOrNull { it.isCurrent } else all.firstOrNull { it.isSame(now) } ?: now
+        val shown = if (everywhere) ALL else if (now == null) all.firstOrNull { it.isCurrent } else all.firstOrNull { it.isSame(now) } ?: now
         // Not every branch of a large project becomes elements; the list of the branches finds the others.
-        val first = all.take(MOST_BRANCHES).let { if (shown == null || shown in it) it else it + shown }
+        val first = listOf(ALL) + all.take(MOST_BRANCHES).let { if (shown == null || shown === ALL || shown in it) it else it + shown }
         box.select(
             first, shown, choosing, { choosing = it }, label = { it.name }, placeholder = "The current commit", name = "Commits of",
             style = { id("logBranch"); if (phone) { flex1(); minW(0.px) } else { w(180.px); h(26.px); shrink0(); textSize(12.px) } },
-        ) { choose(it) }
+        ) { if (it === ALL) chooseAll() else choose(it) }
         if (now != null) box.checkbox(onlyNew, "Not in ${here()}", style = { id("onlyNew"); shrink0(); maxW(240.px); if (phone) h(44.px) }) { choose(now, it) }
     }
 
     private fun commitList(box: Div, phone: Boolean = false) {
         val palette = theme.palette
         val byId = commits.associateBy { it.id }
+        // Of another list while the next one is read.
+        val beside = lines.takeIf { it.size == commits.size }
+        val rowOf = HashMap<Any, Int>()
+        if (beside != null) for ((number, commit) in commits.withIndex()) rowOf[commit.id] = number
+        val colors = if (theme.isDark) DARK_LINES else LIGHT_LINES
+        val height = if (phone) 56.px else 24.px
         val rows = commits.map { TreeRow(it.id, "", 0) } + if (more) listOf(TreeRow(MORE, "", 0)) else emptyList()
         box.tree(
             rows, selected?.id,
             onSelect = { row -> if (row.key == MORE) read(commits.size) else select(byId[row.key]) },
             onToggle = {},
-            rowHeight = if (phone) 56.px else 24.px,
+            rowHeight = height,
             style = { id("commits"); flex1(); trackFocus(list); label("Commits") },
         ) { row ->
             val commit = byId[row.key]
@@ -458,6 +488,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 text(if (reading) "Asking Git…" else "Show more") { textColor(palette.accent) }
                 return@tree
             }
+            rowOf[row.key]?.let { beside?.get(it) }?.let { drawLines(this, it, height, colors) }
             if (phone) {
                 div {
                     col(); gap(2.px); flex1(); minW(0.px)
@@ -475,6 +506,29 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             text(commit.subject) { maxLines(1); ellipsis(); flex1(); minW(0.px); if (commit.parents.size > 1) textColor(palette.textMuted) }
             text(commit.author) { textColor(palette.textMuted); maxLines(1); ellipsis(); w(120.px); shrink0() }
             text(commit.age) { textColor(palette.textMuted); maxLines(1); ellipsis(); w(100.px); shrink0() }
+        }
+    }
+
+    // The commit as a dot, and the lines that lead to it and past it, from edge to edge of the row.
+    private fun drawLines(row: Div, lines: CommitLines, height: Px, colors: List<Color>) {
+        // The room that the tree keeps for an arrow holds the first of them.
+        row.canvas({ ml((-24).px); w((minOf(lines.width, MOST_LINES) * LINE_STEP).px); h(height); shrink0() }) {
+            // Those that find no room run in the last column.
+            fun x(column: Int) = (minOf(column, MOST_LINES - 1) + 0.5f) * LINE_STEP
+            val middle = this.height / 2f
+            fun half(all: List<CommitLines.Line>, top: Float) {
+                for (line in all) {
+                    val from = x(line.from)
+                    val to = x(line.to)
+                    val color = colors[line.color % colors.size]
+                    // Without the round ends of a stroke, which would show twice where two rows meet.
+                    if (from == to) quad(Rect(from - LINE_WIDTH / 2f, top, LINE_WIDTH, middle), color)
+                    else path(Path().moveTo(from, top).cubicTo(from, top + middle * 0.6f, to, top + middle * 0.4f, to, top + middle), stroke = color, strokeWidth = LINE_WIDTH)
+                }
+            }
+            half(lines.upper, 0f)
+            half(lines.lower, middle)
+            circle(x(lines.column), middle, DOT, colors[lines.color % colors.size])
         }
     }
 
@@ -553,6 +607,19 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         const val MOST_NAMES = 4
         const val TYPING_MILLIS = 250L
         const val MOST_BRANCHES = 200
+
+        // So wide is a column of the lines between the commits, and so many of them show.
+        const val LINE_STEP = 12f
+        const val LINE_WIDTH = 2f
+        const val DOT = 4f
+        const val MOST_LINES = 12
+
+        // Stands in the list for all of them; no branch has a space in its name.
+        val ALL = GitBranch("All branches")
+
+        // One after the other for the lines, so that those side by side differ.
+        val LIGHT_LINES = listOf(rgb(0x2B65AD), rgb(0xB5521B), rgb(0x22764A), rgb(0x8A3FA0), rgb(0x9A7400), rgb(0xB8325F), rgb(0x157A86))
+        val DARK_LINES = listOf(rgb(0x7FB0EE), rgb(0xF0A070), rgb(0x74C795), rgb(0xCB98DE), rgb(0xDDBB55), rgb(0xF08CAB), rgb(0x66C3CF))
 
         // The key of the row under the commits, which is no commit's id.
         const val MORE = "more"

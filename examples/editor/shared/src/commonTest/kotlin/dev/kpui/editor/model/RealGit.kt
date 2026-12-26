@@ -548,6 +548,7 @@ private suspend fun checkApplied(git: Git, root: String, run: (command: String) 
     assertEquals(listOf("Another line", "Something new", "base"), git.log(root, 3, branch = side).map { it.subject })
     assertEquals(listOf("Something new"), git.log(root, 9, path = "$root/Side.kt", branch = side).map { it.subject })
     assertEquals(emptyList(), git.log(root, 9, branch = GitBranch("nowhere")))
+    assertEquals(setOf("Our line", "Another line", "Something new", "base"), git.log(root, 4, everywhere = true).map { it.subject }.toSet())
     val (line, new) = there
     assertEquals(listOf(false, true), listOf(git.has(root, new), git.has(root, last())))
 
