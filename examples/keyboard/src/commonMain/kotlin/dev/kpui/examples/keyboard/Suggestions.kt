@@ -573,6 +573,53 @@ class WordList private constructor(
         return false
     }
 
+    /**
+     * [typed] with the capital German gives it, where it was written small and is a compound
+     * the list lacks whose last word is a noun ("winterjacke" for "Winterjacke"): that word
+     * says what the whole is. `null` for any other, and for one that ends as adjectives and
+     * verbs do ("folgende" is no "Ende", "politisch" no "Tisch").
+     */
+    fun joinedNoun(typed: String): String? {
+        if (typed.length < 2 * SHORT_PART || typed != typed.lowercase() || typed.any { !it.isLetter() } || frequency(typed) >= 0) return null
+        return if (endsInNoun(typed)) typed.replaceFirstChar { it.uppercaseChar() } else null
+    }
+
+    /**
+     * Whether [small] reads as words of the list ([isJoined]) of which the last is a noun. The
+     * list has many nouns small, where the word is a verb or an adjective too ("Regen",
+     * "Essen", "Fest"): such a one counts after a noun ("Schneeregen", but "aufessen"). A word
+     * of three letters before it must be a noun too: "ein", "aus" and "vor" begin verbs.
+     */
+    internal fun endsInNoun(small: String, from: Int = 0, before: Int = 0, afterNoun: Boolean = false): Boolean {
+        for (end in from + SHORT_PART..small.length) {
+            if (end == small.length) {
+                if (before == 0 || !isPart(small, from, end)) return false
+                val last = small.substring(from)
+                return afterNoun && last in NOUN_AFTER_NOUN || capitalFor(last) != null && NO_NOUN.none { small.endsWith(it) }
+            }
+            if (before == MOST_PARTS - 1 || small.length - end < SHORT_PART) continue
+            // Whether what stands before the next word is a word, and whether a noun.
+            var word = false
+            var noun = false
+            for (joint in JOINTS) {
+                val stem = end - joint.length
+                if (stem - from < SHORT_PART || !small.startsWith(joint, stem)) continue
+                val whole = small.substring(from, stem)
+                if (isPart(small, from, stem)) {
+                    val named = capitalFor(whole) != null
+                    if (named || stem - from >= PART) word = true
+                    if (named) noun = true
+                }
+                if (stem - from >= PART) for (ending in DROPPED) if (frequency(whole + ending) >= 1) {
+                    word = true
+                    if (capitalFor(whole + ending) != null) noun = true
+                }
+            }
+            if (word && endsInNoun(small, end, before + 1, noun)) return true
+        }
+        return false
+    }
+
     /** Whether [small] from [from] to [to] is a word as it stands before another: as it is, with what joins the two, or without its ending. */
     private fun begins(small: String, from: Int, to: Int): Boolean = JOINTS.any { joint ->
         val stem = to - joint.length
@@ -800,6 +847,23 @@ class WordList private constructor(
         private const val PART_SURE = 0.5f
         private const val PART_SLIP = 0.6f
         private const val PART_ALONE = 0.8f
+
+        // How words end that are no nouns, whatever noun their last letters spell: participles,
+        // adjectives made of nouns, verbs from other languages.
+        private val NO_NOUN = listOf("end", "isch", "ig", "lich", "haft", "sam", "bar", "los", "iv", "wert", "reich", "gleich", "voll", "arm", "ös")
+            .flatMap { ending -> listOf("", "e", "en", "er", "es", "em").map { ending + it } } +
+            listOf("ieren", "iert", "ierte", "ierten", "fach", "mal", "weise", "wegs", "esten", "este", "ester", "estes", "stand", "standen",
+                "ellen", "elle", "eller", "elles", "ehen", "farben", "abel", "samt", "erhand", "orts")
+
+        // Nouns of every day that are the last word of many compounds, and that the list has
+        // small, as the verb or adjective they are too, or that end as adjectives do.
+        private val NOUN_AFTER_NOUN = setOf(
+            "abend", "abende", "teig", "honig", "könig", "käfig",
+            "essen", "regen", "suche", "decke", "fest", "platte", "tasse", "fahrt", "reisen", "spiele", "frage", "rede", "sorge",
+            "leben", "wissen", "treffen", "training", "rennen", "turnen", "schwimmen", "kochen", "backen", "weg", "zeug", "kabel", "mittel",
+            "block", "ticket", "manager", "stifte", "spitzer", "code", "schloss", "creme", "dose", "box", "preis", "kosten", "baby", "fliege",
+            "roller", "laden", "note", "ball", "socken", "rock", "schal", "ring", "öl", "wette", "schau", "gas", "morgen",
+        )
 
         /** Whether [typed] is [meant] with two letters next to each other the wrong way round. */
         private fun swapped(typed: String, meant: String): Boolean {

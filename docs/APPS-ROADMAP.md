@@ -2911,6 +2911,15 @@ among what replaces Samsung's apps; this builds it.
   its own, and no second word is as near; offered in the strip otherwise ("Schneehode": "Hose" or "Hofe"). Only where German is
   written. Simulated messages full of such words, typed by scattering thumbs: 102 wrong words of 1,528 where there were 168,
   none where every key was hit, and none more in everyday German, English and mixed messages (`CompoundSlipsTest`).
+- **Capitals for words put together** (2026-12-26, sprint 8). A noun of the list gets its capital by itself ("haus"), one
+  the list lacks stayed small ("winterjacke"), among words that all had theirs. A word that reads as words of the list
+  (`WordList.isJoined`) and ends in a noun now gets it too (`WordList.joinedNoun`): the last word says what the whole is, so
+  "steinalt" and "weiterschlafen" stay small. Two things stand in the way and are met by hand. The list has many nouns small,
+  for the verb or adjective they are too ("regen", "essen", "fest", "kabel"): some sixty of every day count as nouns after a
+  noun ("Schneeregen", but "aufregen"). And many words end in letters that spell a noun ("folgende" in "Ende", "politisch" in
+  "Tisch"): a word with an adjective's or a participle's ending gets none. Measured on the list itself: of 221 compounds from
+  messages that it lacks 184 get their capital (of the other 37, twelve are no nouns), and of its 27,752 usual small words
+  131 would, were they not in it (0.5 %).
 
 ### W11 · Log viewer and database client
 
