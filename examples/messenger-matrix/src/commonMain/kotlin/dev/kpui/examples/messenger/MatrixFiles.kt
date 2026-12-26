@@ -46,7 +46,11 @@ internal class MatrixFiles(private val client: MatrixClient) {
             if (kind == ChatFile.Kind.Video && isMp4(bytes) && !forgetOrigin(bytes)) {
                 throw ChatProblem("${file.name} may say where it was taken, and that can't be taken out. You can still send it as a file.")
             }
-            return@withContext ReadyFile(ChatFile(file.name, kind, type, bytes.size.toLong()), bytes)
+            // Made of what goes, after the place was taken out of it.
+            val still = if (kind == ChatFile.Kind.Video) videoStill(bytes) else null
+            val about = ChatFile(file.name, kind, type, bytes.size.toLong())
+            return@withContext if (still == null) ReadyFile(about, bytes)
+            else ReadyFile(about.copy(width = sideOf(still.width), height = sideOf(still.height), still = true, millis = still.millis.coerceAtLeast(0)), bytes, small(still.image))
         }
         val picture = readPicture(bytes, SIDE, SIDE) ?: throw ChatProblem("${file.name} can't be shown here. Send it as a file.")
         // One that moves would stand still. No camera makes them, so none says where it was.
@@ -109,7 +113,10 @@ internal class MatrixFiles(private val client: MatrixClient) {
                 body, content, fileName = about.name, type = type, size = size, height = about.height, width = about.width,
                 thumbnail = small?.bytes?.toByteArrayFlow(), thumbnailInfo = small?.let { ThumbnailInfo(width = it.image.width, height = it.image.height, mimeType = it.type, size = it.bytes.size.toLong()) },
             )
-            ChatFile.Kind.Video -> video(body, content, fileName = about.name, type = type, size = size)
+            ChatFile.Kind.Video -> video(
+                body, content, fileName = about.name, type = type, size = size, height = about.height.takeIf { it > 0 }, width = about.width.takeIf { it > 0 }, duration = about.millis.takeIf { it > 0 },
+                thumbnail = small?.bytes?.toByteArrayFlow(), thumbnailInfo = small?.let { ThumbnailInfo(width = it.image.width, height = it.image.height, mimeType = it.type, size = it.bytes.size.toLong()) },
+            )
             ChatFile.Kind.Sound -> audio(body, content, fileName = about.name, type = type, size = size, formattedBody = voice?.packed(), duration = voice?.millis)
             ChatFile.Kind.Other -> file(body, content, fileName = about.name, type = type, size = size)
         }
@@ -124,6 +131,8 @@ internal class MatrixFiles(private val client: MatrixClient) {
 
     /** The picture of [content], or the small one that came along with it. */
     suspend fun picture(content: FileBased, whole: Boolean, width: Int, height: Int): Image? = withContext(Dispatchers.Default) {
+        // A video has no other picture than the small one that came along.
+        if (content !is FileBased.Image) return@withContext smallBytes(content)?.let { readPicture(it, width, height) }
         val bytes = (if (whole) null else smallBytes(content))
             // Without a small one, only what doesn't take long comes without being asked for.
             ?: if (whole || (content.info?.size ?: 0) <= MOST_UNASKED) bytes(content) else return@withContext null
@@ -135,8 +144,13 @@ internal class MatrixFiles(private val client: MatrixClient) {
     suspend fun again(content: FileBased): ReadyFile = withContext(Dispatchers.Default) {
         val bytes = bytes(content)
         val about = about(content).copy(size = bytes.size.toLong())
-        val small = if (about.kind == ChatFile.Kind.Picture) readPicture(bytes, SMALL_SIDE, SMALL_SIDE)?.let(::small) else null
-        ReadyFile(about, bytes, small)
+        val small = when {
+            about.kind == ChatFile.Kind.Picture -> readPicture(bytes, SMALL_SIDE, SMALL_SIDE)?.let(::small)
+            // Written anew: whoever made it may have left more in it than the picture.
+            about.still -> smallBytes(content)?.let { readPicture(it, SMALL_SIDE, SMALL_SIDE) }?.let(::small)
+            else -> null
+        }
+        ReadyFile(if (small == null) about.copy(still = false) else about, bytes, small)
     }
 
     private suspend fun smallBytes(content: FileBased): ByteArray? {
@@ -175,6 +189,9 @@ internal class MatrixFiles(private val client: MatrixClient) {
         private const val MOST_SMALL = 5_000_000L
         private const val MOST_UNASKED = 10_000_000L
 
+        /** No video is longer than a week, whatever its message says. */
+        private const val MOST_MILLIS = 7 * 86_400_000L
+
         /** What [content] says of its file. */
         fun about(content: FileBased): ChatFile {
             val info = content.info
@@ -187,7 +204,11 @@ internal class MatrixFiles(private val client: MatrixClient) {
                 is FileBased.Audio -> ChatFile.Kind.Sound
                 else -> ChatFile.Kind.Other
             }
-            return ChatFile(nameOf(content.fileName ?: content.body, kind), kind, type, info?.size?.takeIf { it >= 0 }, sideOf(picture?.width), sideOf(picture?.height))
+            val video = (info as? VideoInfo)?.takeIf { kind == ChatFile.Kind.Video }
+            return ChatFile(
+                nameOf(content.fileName ?: content.body, kind), kind, type, info?.size?.takeIf { it >= 0 }, sideOf(picture?.width ?: video?.width), sideOf(picture?.height ?: video?.height),
+                still = video != null && (video.thumbnailFile != null || video.thumbnailUrl != null), millis = video?.duration?.takeIf { it in 1..MOST_MILLIS } ?: 0,
+            )
         }
 
         private fun sideOf(said: Int?): Int = said?.takeIf { it in 1..100_000 } ?: 0

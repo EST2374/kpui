@@ -703,6 +703,26 @@ private fun appShots(shot: Shot) {
         model.send("2")
         window.advance(130)
     }
+    // A video with its picture and how long it plays, beside one that nobody here could look into.
+    val shown = decodeImage(lake())
+    val films = ChatModel(FakeChatBackend(still = { file -> shown.takeIf { file.name == "lake.mp4" } }))
+    shot("chat-phone-video", 390, 844, ThemeMode.Light, { ChatView(films, chatThemes(it)) }) { window ->
+        films.select("2")
+        for (name in listOf("lake.mp4", "evening.webm")) {
+            films.attach("2", listOf(PickedFile(name, 12_400_000) { ByteArray(12_400_000) }), originals = false)
+            while (films.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+            films.send("2")
+            window.advance(1_000)
+        }
+        val id = films.chats.first { it.id == "2" }.messages.last { it.file?.still == true }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+    }
     shot("chat-drop", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
         window.window.dragFiles(800f, 400f)
         window.advance(300)

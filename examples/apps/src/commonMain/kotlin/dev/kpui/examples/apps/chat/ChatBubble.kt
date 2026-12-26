@@ -85,6 +85,18 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
         message.file?.kind == ChatFile.Kind.Picture -> pictureBody(message, time, heightOf(message.file), "Picture", meta, headed, first, actions) {
             chatPicture(model, model.picture(chat.id, message, whole = false))
         }
+        message.file?.still == true -> pictureBody(message, time, heightOf(message.file), "Video", meta, headed, first, actions, video = message.file, saves = model.saves) {
+            val picture = model.picture(chat.id, message, whole = false)
+            chatPicture(model, picture)
+            // Not over the ring of one on its way, nor over the words that say the picture is not here.
+            if (!message.uploads && !Kpui.images.hasFailed(picture.key)) div {
+                absolute(); inset(0.px); center()
+                div {
+                    size(52.px); roundedFull(); row(); center(); bg(rgba(0, 0, 0, 0.55f))
+                    icon(AppIcons.Play) { size(22.px); color(Color.White) }
+                }
+            }
+        }
         message.file != null -> fileBody(model, message, message.file, time, meta, headed, actions)
         message.poll != null -> pollBody(model, chat, message, time, message.poll, meta, headed, actions != null)
         else -> div { textBody(message, time, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
@@ -163,19 +175,33 @@ internal fun Div.chatPicture(model: ChatModel, picture: ChatPicture, fit: Object
     img(picture) { absolute(); inset(0.px); fit(fit); bg(theme.palette.text.withAlpha(0.06f)) }
 }
 
+/** A picture, or the picture of a [video], which a tap saves as it does other files. */
 private fun Div.pictureBody(
-    message: Message, time: String, height: Float, label: String, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?, draw: Div.() -> Unit,
+    message: Message, time: String, height: Float, label: String, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?,
+    video: ChatFile? = null, saves: Boolean = false, draw: Div.() -> Unit,
 ) {
     div {
-        id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h(height.px); overflowHidden()
+        id(if (video == null) "picture" else "video"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h(height.px); overflowHidden()
         bubbleCorners(message.mine, first || headed, BUBBLE_ROUND.toFloat(), inset = 4f)
-        role(Role.Image); label(label)
-        if (actions != null) {
-            cursorPointer(); keepFocus()
-            onClick { actions.view(message) }
+        if (video == null) {
+            role(Role.Image); label(label)
+            if (actions != null) {
+                cursorPointer(); keepFocus()
+                onClick { actions.view(message) }
+            }
+        } else if (actions != null && saves && message.isOut) {
+            role(Role.Button); label("Save ${video.name}, ${video.details}"); cursorPointer(); focusable(); keepFocus()
+            active { opacity(0.7f) }
+            onClick { actions.save(message, it.window) }
+        } else {
+            role(Role.Image); label("${video.name}, ${video.details}")
         }
         draw()
         if (message.uploads) div { absolute(); inset(0.px); center(); onItsWay(message, actions, 52f) }
+        if (video != null) div {
+            id("video-length"); absolute(); left(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))
+            text(if (video.millis > 0) clock((video.millis / 1_000).toInt()) else video.details) { size(11.px); color(Color.White) }
+        }
         if (message.text.isEmpty()) {
             div {
                 absolute(); right(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))

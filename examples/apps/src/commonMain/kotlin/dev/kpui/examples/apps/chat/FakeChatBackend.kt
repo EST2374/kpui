@@ -26,8 +26,10 @@ import kotlinx.coroutines.withContext
  * The other side takes its time: a message is read a second after it was sent, and answered
  * three seconds after. That is real time in the app; tests and screenshots run on a
  * [dev.kpui.VirtualClock], which moves only when they say so.
+ *
+ * It can't look into a video. [still] says what one shows, where a test or a screenshot wants its picture.
  */
-class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatBackend {
+class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private val still: ((PickedFile) -> Image?)? = null) : ChatBackend {
     private val held = MutableStateFlow(
         ChatState(
             signedIn = signedIn, locked = if (locked) Locked(byKey = true, byDevice = true) else null, me = SamplePeople.me, chats = sampleChats(), invites = listOf(Invite("nora", SamplePeople.nora)), people = SamplePeople.here, contacts = SamplePeople.contacts,
@@ -109,6 +111,11 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
         val bytes = file.read()
         val kind = if (original) ChatFile.Kind.Other else ChatFile.kindOf(type)
         val image = if (kind == ChatFile.Kind.Picture) withContext(Dispatchers.Default) { runCatching { decodeImage(bytes) }.getOrNull() } else null
+        val shown = if (kind == ChatFile.Kind.Video) still?.invoke(file) else null
+        if (shown != null) {
+            val about = ChatFile(file.name, kind, type, bytes.size.toLong(), shown.width, shown.height, still = true, millis = SAMPLE_VIDEO)
+            return ReadyFile(about, bytes, ReadyFile.Small("image/png", ByteArray(0), shown))
+        }
         val about = ChatFile(file.name, kind, type, bytes.size.toLong(), image?.width ?: 0, image?.height ?: 0)
         return ReadyFile(about, bytes, image?.let { ReadyFile.Small(type!!, bytes, it) })
     }
@@ -359,6 +366,9 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
 
     private companion object {
         const val PARTS = 5
+
+        /** How long a video with a picture says it plays. */
+        const val SAMPLE_VIDEO = 12_000L
 
         val replies = listOf(
             "Sounds good 👍",

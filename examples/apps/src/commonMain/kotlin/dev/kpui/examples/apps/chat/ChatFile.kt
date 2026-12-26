@@ -12,9 +12,13 @@ data class ChatFile(
     val type: String? = null,
     /** How large it is, in bytes. */
     val size: Long? = null,
-    /** How large a [Kind.Picture] is, in pixels; 0 where nobody said. */
+    /** How large a [Kind.Picture] is, or what a [Kind.Video] shows, in pixels; 0 where nobody said. */
     val width: Int = 0,
     val height: Int = 0,
+    /** Whether a picture of a [Kind.Video] came along with it, which [ChatBackend.picture] has. */
+    val still: Boolean = false,
+    /** How long a [Kind.Video] plays, in milliseconds; 0 where nobody said. */
+    val millis: Long = 0,
 ) {
     enum class Kind(val label: String) { Picture("Picture"), Video("Video"), Sound("Sound"), Other("File") }
 

@@ -317,6 +317,15 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
   where action cameras and drones write the place. Pictures and sound stay the same to the byte, and
   subtitles go. A file that is built in another way is not sent as a video, only as a file. Other kinds,
   such as WebM, come from programs and go as they are.
+- **A video goes with a picture of itself**, taken a second in (the first one is often black), and says
+  how large and how long it is. The chat shows that picture as wide as a photo, with a play sign and the
+  length; a tap saves the video as it saves other files. The picture is made from what is sent, after
+  the place was taken out, and drawn anew like a photo, also when one from another app goes on to
+  another chat. On the phone Android reads the video. The JVM has nothing that can, so the desktop asks
+  `ffmpeg` where it is installed, for MP4, QuickTime, 3GP, Matroska and WebM only, tells it which of
+  those it gets and to open nothing else (`Videos.desktop.kt`). A video without a picture, from the
+  desktop without ffmpeg or from another app, is a card with its name as before, and is not loaded to
+  look for one.
 - In an encrypted room Trixnity encrypts each file, and the small picture beside it, with a key of its
   own that is in the message. The server sees who uploads a file and how large it is, not what is in
   it.
@@ -336,8 +345,9 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 - Traps in Trixnity 5.13: its own store for media is in memory, so what waited was gone after a start,
   and a message whose file is gone holds up every one behind it for ever (`MatrixRooms.dropLost`).
 - Left:
-  - A video has no picture in the chat.
   - Sounds and videos are saved, not played.
+  - A video from a desktop without ffmpeg has no picture. Nothing was tried on a phone yet: Android's
+    part was built, not run.
   - HEIC from another app's user shows only its small picture on the desktop; what kpui sends is JPEG or PNG.
 - Check: a photo with a place in it from the phone to the desktop, and a PDF back (`ServerFilesTest`,
   and by hand on an Android 11 emulator).

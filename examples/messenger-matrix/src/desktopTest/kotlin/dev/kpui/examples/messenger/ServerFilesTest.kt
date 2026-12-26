@@ -52,10 +52,13 @@ class ServerFilesTest {
     @Volatile
     private var left = 0L
 
+    private val videoTool = VideoTool.program
+
     @AfterTest
     fun close() {
         open.forEach { it.close() }
         folder.deleteRecursively()
+        VideoTool.program = videoTool
     }
 
     private fun device(vault: MemoryVault = MemoryVault(), store: ChatStore = NoChatStore): MatrixChats {
@@ -155,6 +158,45 @@ class ServerFilesTest {
         val cut = PickedFile("cut.mp4", null, "video/mp4") { film().read().let { it.copyOf(it.size - 30) } }
         assertTrue("can still send it as a file" in assertFailsWith<ChatProblem> { anna.prepare(cut, original = false) }.message.orEmpty())
         assertEquals(ChatFile.Kind.Other, anna.prepare(cut, original = true).about.kind)
+    }
+
+    @Test
+    fun aVideoComesWithItsPicture() = runBlocking<Unit> {
+        // Only where there is an ffmpeg, which the desktop needs for it.
+        val bytes = filmed("-f", "lavfi", "-i", "testsrc=s=640x360:d=3:r=10", "-c:v", "mpeg4", "-metadata", "location=+48.2082+016.3738/", "lake.mp4") ?: return@runBlocking
+        fun film(name: String) = PickedFile(name, null, "video/mp4") { bytes.copyOf() }
+        val anna = device().signedIn(account(address, "anna"))
+        val ben = device().signedIn(account(address, "ben"))
+        val id = anna.meet(ben)
+
+        val ready = anna.prepare(film("lake.mp4"), original = false)
+        assertEquals(ChatFile("lake.mp4", ChatFile.Kind.Video, "video/mp4", bytes.size.toLong(), 640, 360, still = true, millis = 3_000), ready.about)
+        assertEquals(listOf(640, 360), ready.small?.image?.let { listOf(it.width, it.height) })
+        anna.send(id, NewMessage("", file = ready))
+        val got = ben.withFile(id, "lake.mp4")
+        assertEquals(ready.about, got.file)
+        val small = assertNotNull(ben.picture(id, got.id, whole = false, 300, 300))
+        assertEquals(listOf(533, 300), listOf(small.width, small.height))
+        assertNotNull(anna.picture(id, anna.withFile(id, "lake.mp4").id, whole = false, 300, 300))
+        assertEquals(-1, ben.file(id, got.id).indexOf("+48.2082".toByteArray()))
+        assertEquals(2, uploads.size, "the video and its picture")
+        for (upload in uploads) assertFalse(pictureType(upload) != null || isMp4(upload), "the server got it as it is")
+
+        // It goes on to another chat with its picture, and as a file without one.
+        val again = ben.again(id, got.id)
+        assertEquals(got.file, again.about)
+        assertEquals(listOf(640, 360), again.small?.image?.let { listOf(it.width, it.height) })
+        assertEquals(ChatFile("lake.mp4", ChatFile.Kind.Other, "video/mp4", bytes.size.toLong()), anna.prepare(film("lake.mp4"), original = true).about)
+
+        // Without ffmpeg it is a file with a name, and nobody loads it to look for a picture.
+        VideoTool.program = null
+        val plain = anna.prepare(film("plain.mp4"), original = false)
+        assertEquals(ChatFile("plain.mp4", ChatFile.Kind.Video, "video/mp4", bytes.size.toLong()), plain.about)
+        anna.send(id, NewMessage("", file = plain))
+        val bare = ben.withFile(id, "plain.mp4")
+        assertEquals(plain.about, bare.file)
+        assertEquals(null, ben.picture(id, bare.id, whole = false, 300, 300))
+        assertEquals(null, ben.again(id, bare.id).small)
     }
 
     @Test

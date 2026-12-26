@@ -2112,6 +2112,60 @@ class ChatTest {
     }
 
     @Test
+    fun aVideoShowsItsPictureAndHowLongItIs() {
+        val shown = decodeImage(picture(320, 180))
+        val folder = Folder()
+        val model = ChatModel(FakeChatBackend(still = { file -> shown.takeIf { file.name == "lake.mp4" } }), place = folder)
+        val window = open { ChatView(model) }
+        model.select("2")
+        fun last() = model.chats.first { it.id == "2" }.messages.last()
+
+        model.attach("2", listOf(PickedFile("lake.mp4", null) { byteArrayOf(1, 2, 3) }), originals = false)
+        window.until("the video") { !model.attaching("2") }
+        window.renderPng()
+        // Beside the draft it is its picture, as a photo is.
+        assertEquals(72f, window.find { it.key == "attached-${model.attached("2").single().id}" }.single().bounds.width)
+        model.send("2")
+        window.advance(130)
+        window.renderPng()
+        assertTrue(window.has("video") && window.has("stop-sending") && !window.has("file"))
+        window.advance(500)
+        window.until("its picture") { Kpui.images.cached(ChatPicture.Key(last().id, whole = false)) != null }
+        window.renderPng()
+        File("build/chat").mkdirs()
+        File("build/chat/video.png").writeBytes(window.renderPng())
+        assertEquals(ChatFile("lake.mp4", ChatFile.Kind.Video, "video/mp4", 3, 320, 180, still = true, millis = 12_000), last().file)
+        assertTrue(window.shows("0:12") && !window.has("stop-sending") && !window.shows("lake.mp4"))
+        // As wide as a photo, and as flat as the video.
+        val bounds = window.find { it.key == "video" }.single().bounds
+        assertEquals(bounds.width * 180 / 320, bounds.height, 0.5f)
+
+        // A tap saves it, as it does other files: nothing here plays one.
+        window.tap("video")
+        window.until("that it is saved") { folder.files.isNotEmpty() }
+        assertContentEquals(byteArrayOf(1, 2, 3), folder.files["lake.mp4"])
+
+        // It goes on to another chat with its picture.
+        model.forward(last())
+        model.forwardTo("1")
+        assertEquals(last().file, model.chats.first { it.id == "1" }.messages.last().file)
+        model.select("2")
+
+        // As a file, and where nobody can look into it, it is a name as before.
+        for (originals in listOf(true, false)) {
+            val name = if (originals) "lake.mp4" else "sea.mp4"
+            model.attach("2", listOf(PickedFile(name, null) { byteArrayOf(1, 2, 3) }), originals)
+            window.until("the video") { !model.attaching("2") }
+            model.send("2")
+            window.advance(500)
+            window.renderPng()
+            assertEquals(false, last().file?.still, name)
+            assertEquals(1, window.find { it.key == "video" }.size)
+        }
+        assertTrue(window.shows("sea.mp4"))
+    }
+
+    @Test
     fun aFileIsSavedForwardedAndGoesIntoTheExport() {
         val folder = Folder()
         val model = ChatModel(place = folder)
