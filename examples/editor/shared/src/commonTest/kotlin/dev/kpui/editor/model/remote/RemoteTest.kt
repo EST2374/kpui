@@ -388,6 +388,8 @@ class RemoteTest {
         val git = RemoteGit(commits = true, splits = true, unknown, unknown)
         assertNull(git.beforeConflict("/work/app/A.kt"))
         assertEquals("The editor on the computer is an older one, which cannot do that", git.rewrite("/work/app", null, emptyList()))
+        val refused = assertFailsWith<RemoteException> { git.bytesAt("/work/app", "/work/app/logo.png", "c1") }
+        assertEquals("The editor on the computer is an older one, which cannot do that", refused.message)
     }
 
     @Test

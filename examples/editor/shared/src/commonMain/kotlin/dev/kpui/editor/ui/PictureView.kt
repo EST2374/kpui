@@ -67,7 +67,11 @@ internal class Picture private constructor(
             if (VectorPicture.canRead(PathText.name(path))) {
                 return of(files.readBytes(path, VectorPicture.MAX_BYTES).decodeToString()) ?: throw IllegalStateException("This is no picture that the editor can show")
             }
-            val bytes = files.readBytes(path, PictureFile.MAX_BYTES)
+            return of(files.readBytes(path, PictureFile.MAX_BYTES))
+        }
+
+        /** The same for the [bytes] of a PNG, JPEG, WebP or GIF file. */
+        fun of(bytes: ByteArray): Picture? {
             val header = PictureFile.header(bytes)
             if (header == null) {
                 if (0.toByte() in bytes) throw IllegalStateException("This is no picture that the editor can show")
@@ -101,9 +105,13 @@ internal class Picture private constructor(
  * A picture in place of a file's code: as large as it is, or as much smaller as it takes to be
  * seen whole, over squares that show where it can be seen through. The buttons over it, Ctrl
  * with the wheel, two fingers and the keys `+`, `-`, `0` and `1` make it larger and smaller; a
- * large one is scrolled, or pulled along with the mouse.
+ * large one is scrolled, or pulled along with the mouse. One that is not to [takeFocus] leaves
+ * the keyboard where it is, and has no keys.
  */
-internal class PictureView : View() {
+internal class PictureView(private val takeFocus: Boolean = true) : View() {
+    /** What stands before the size and the like, where more than one picture shows. */
+    var heading: String? by state(null)
+
     private var picture: Picture? by state(null)
     private var name: String by state("")
     private var problem: String? by state(null)
@@ -200,8 +208,9 @@ internal class PictureView : View() {
     override fun render(): Element {
         val palette = theme.palette
         val shown = picture ?: return div {
-            flex1(); center(); p(16.px)
-            problem?.let { text(it) { textColor(palette.textMuted) } }
+            col(); flex1(); minH(0.px); minW(0.px)
+            heading?.let { bar(this) { text(it) { medium() } } }
+            div { flex1(); center(); p(16.px); problem?.let { text(it) { textCenter(); textColor(palette.textMuted) } } }
         }
         val size = area
         val at = zoom
@@ -209,9 +218,9 @@ internal class PictureView : View() {
         val height = shown.height * at
         return div {
             col(); flex1(); minH(0.px); minW(0.px)
-            trackFocus(focus)
+            if (takeFocus) trackFocus(focus) else keepFocus()
             onFocusChange { if (it) onFocus?.invoke() }
-            onKeyDown { event ->
+            if (takeFocus) onKeyDown { event ->
                 val m = event.modifiers
                 when (event.key.takeIf { !m.primary && !m.alt }) {
                     "+", "=" -> step(larger = true)
@@ -259,7 +268,7 @@ internal class PictureView : View() {
                         // Not with `onDrag`: that one would take a finger's too, which scrolls and
                         // goes on after it was lifted.
                         onMouseDown { event ->
-                            focus.focus()
+                            if (takeFocus) focus.focus()
                             if (event.pointer == PointerKind.Touch) return@onMouseDown event.propagate()
                             pulledFrom = event.position
                         }
@@ -270,7 +279,7 @@ internal class PictureView : View() {
                             pulledFrom = event.position
                         }
                         div {
-                            id("pictureItself"); role(Role.Image); label("$name, ${shown.size.replace("×", "by")} pixels"); shrink0()
+                            id("pictureItself"); role(Role.Image); label("${heading?.let { "$it: " }.orEmpty()}$name, ${shown.size.replace("×", "by")} pixels"); shrink0()
                             shown.addTo(this, width, height)
                         }
                     }
@@ -279,15 +288,25 @@ internal class PictureView : View() {
         }
     }
 
+    private fun bar(box: Div, content: Div.() -> Unit) {
+        val palette = theme.palette
+        val height = if (windowSizeClass() == SizeClass.Compact) 48.px else 32.px
+        box.div {
+            id("pictureBar")
+            row(); itemsCenter(); gap(2.px); h(height); pl(12.px); pr(6.px); shrink0()
+            bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
+            content()
+        }
+    }
+
     private fun bar(box: Div, shown: Picture) {
         val palette = theme.palette
         val phone = windowSizeClass() == SizeClass.Compact
+        val name = heading
         val all = chosen == null
         val percent = zoom * 100f
-        box.div {
-            id("pictureBar")
-            row(); itemsCenter(); gap(2.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0()
-            bg(palette.surface); borderB(1.px); borderColor(palette.border); textSize(12.px)
+        bar(box) {
+            if (name != null) text(name) { medium(); shrink0(); mr(6.px) }
             text(shown.facts) { flex1(); minW(0.px); maxLines(1); ellipsis(); textColor(palette.textMuted) }
             fun act(key: String, name: String, says: String, on: Boolean = false, press: () -> Unit) = button(name, ButtonVariant.Ghost) {
                 id(key); h(if (phone) 44.px else 24.px); minW(if (phone) 44.px else 28.px); px(8.px); shrink0(); label(says); tooltip(says); keepFocus()

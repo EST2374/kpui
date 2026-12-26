@@ -25,6 +25,9 @@ interface Git {
      */
     suspend fun beforeConflict(path: String): String? = null
 
+    /** As [committed], for what is no text: the file as it is, or `null`. Fails for one larger than [PictureFile.MAX_BYTES]. */
+    suspend fun committedBytes(path: String, status: GitStatus): ByteArray? = null
+
     /** Whether [commit], [rollback], [switch], [merge] and the others that change something work here; `false` by default. */
     val commits: Boolean get() = false
 
@@ -192,6 +195,9 @@ interface Git {
     /** The text of the file at [path] in the project at [root] as the commit [id] has it, or `null` when it has no such file. */
     suspend fun textAt(root: String, path: String, id: String): String? = null
 
+    /** As [textAt], for what is no text: the file as it is, or `null`. Fails for one larger than [PictureFile.MAX_BYTES]. */
+    suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = null
+
     /** The message of the last commit of the project at [root], or `null` before the first. */
     suspend fun lastMessage(root: String): String? = null
 }
@@ -266,11 +272,23 @@ data class GitStash(val id: String, val parents: List<String>, val branch: Strin
 
     /** The text of [file], one of [files], before the change, empty for a new one. */
     suspend fun before(git: Git, root: String, file: GitCommitFile): String =
-        if (file.change == GitChange.Added || file.change == GitChange.Untracked) "" else git.textAt(root, file.was ?: file.path, parents.first()).orEmpty()
+        if (isNew(file)) "" else git.textAt(root, file.was ?: file.path, parents.first()).orEmpty()
 
     /** The text of [file], one of [files], as it was put away, empty for one that was deleted. */
     suspend fun after(git: Git, root: String, file: GitCommitFile): String =
-        if (file.change == GitChange.Deleted) "" else git.textAt(root, file.path, if (file.change == GitChange.Untracked) untracked ?: id else id).orEmpty()
+        if (file.change == GitChange.Deleted) "" else git.textAt(root, file.path, commitOf(file)).orEmpty()
+
+    /** As [before], for what is no text; `null` for a new file. */
+    suspend fun bytesBefore(git: Git, root: String, file: GitCommitFile): ByteArray? =
+        if (isNew(file)) null else git.bytesAt(root, file.was ?: file.path, parents.first())
+
+    /** As [after], for what is no text; `null` for a file that was deleted. */
+    suspend fun bytesAfter(git: Git, root: String, file: GitCommitFile): ByteArray? =
+        if (file.change == GitChange.Deleted) null else git.bytesAt(root, file.path, commitOf(file))
+
+    private fun isNew(file: GitCommitFile): Boolean = file.change == GitChange.Added || file.change == GitChange.Untracked
+
+    private fun commitOf(file: GitCommitFile): String = if (file.change == GitChange.Untracked) untracked ?: id else id
 }
 
 /** A file that a commit changed, and the path it had before when it was renamed. */
@@ -415,8 +433,13 @@ data class GitRebase(val onto: String, val step: Int, val count: Int)
 /** A push: its [name] for a button, the [command] for a shell, and whether it [isForced], which replaces what is there. */
 class GitPush(val name: String, val command: String, val isForced: Boolean = false)
 
-/** How a run of `git` ended: whether it [succeeded], and what it [printed]. */
-class GitAnswer(val succeeded: Boolean, val printed: String)
+/** How a run of `git` ended: whether it [succeeded], and the [bytes] it printed. */
+class GitAnswer(val succeeded: Boolean, val bytes: ByteArray) {
+    constructor(succeeded: Boolean, printed: String) : this(succeeded, printed.encodeToByteArray())
+
+    /** What it printed, as text. */
+    val printed: String by lazy { bytes.decodeToString() }
+}
 
 /**
  * A run of `git` with [arguments]: whether what it complains about stands between what it prints
@@ -464,10 +487,20 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
     private fun steps(list: String): Int = list.lines().count { it.isNotBlank() && !it.startsWith('#') && !it.startsWith("exec ") && !it.startsWith("drop ") }
 
-    override suspend fun committed(path: String, status: GitStatus): String? {
-        val name = status.renamedFrom[path] ?: ("./" + PathText.name(path))
-        // The blob as it was committed: `git show` would run a filter that the repository names.
-        return git(PathText.parent(path) ?: return null, "cat-file", "blob", "HEAD:$name")
+    // The blob as it was committed: `git show` would run a filter that the repository names.
+    override suspend fun committed(path: String, status: GitStatus): String? =
+        git(PathText.parent(path) ?: return null, "cat-file", "blob", inLastCommit(path, status))
+
+    override suspend fun committedBytes(path: String, status: GitStatus): ByteArray? =
+        blob(PathText.parent(path) ?: return null, inLastCommit(path, status))
+
+    private fun inLastCommit(path: String, status: GitStatus): String = "HEAD:" + (status.renamedFrom[path] ?: ("./" + PathText.name(path)))
+
+    // Asks for the size first: a video that somebody called a picture is not read into memory.
+    private suspend fun blob(folder: String, name: String): ByteArray? {
+        val size = git(folder, "cat-file", "-s", name)?.trim()?.toLongOrNull() ?: return null
+        if (size > PictureFile.MAX_BYTES) throw IllegalStateException("Cannot read this: ${largerThan(PictureFile.MAX_BYTES)}")
+        return answer(folder, "cat-file", "blob", name)?.bytes
     }
 
     // While a file is in conflict Git has three texts of it: this one, ours and theirs.
@@ -859,6 +892,8 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     override suspend fun textAt(root: String, path: String, id: String): String? =
         git(root, "cat-file", "blob", id + ":./" + relative(root, path))
 
+    override suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = blob(root, id + ":./" + relative(root, path))
+
     override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
 
     // A file as Git's commands take it: by its name, in which a star is a star.
@@ -867,7 +902,10 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     private fun relative(root: String, path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
 
     private suspend fun git(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? =
-        run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }?.printed
+        answer(folder, *arguments, input = input, environment = environment)?.printed
+
+    private suspend fun answer(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): GitAnswer? =
+        run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }
 
     // Runs a command that changes something; what it says when it fails, else null.
     private suspend fun refusal(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? {

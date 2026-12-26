@@ -154,6 +154,10 @@ class RemoteProjectTest {
         assertEquals(listOf("$root/Read ü.md", "$root/README.md"), same("history") { it.log(root, 10, path = "$root/Read ü.md") }.map { it.path })
         for (commit in commits) same("changes of ${commit.subject}") { it.changes(root, commit) }
         same("text") { it.textAt(root, app, commits[2].id) }
+        same("bytes") { git -> git.bytesAt(root, app, commits[2].id)!!.toList() }
+        same("committed bytes") { git -> git.committedBytes("$root/Read ü.md", status)!!.toList() }
+        assertNull(answer { far.bytesAt(root, "$root/New.kt", commits[2].id) })
+        assertFailsWith<LspException> { answer { far.bytesAt(root, app, "--batch") } }
         assertEquals(3, same("authors") { it.annotate(root, app, status) }!!.size)
         same("message") { it.lastMessage(root) }
 

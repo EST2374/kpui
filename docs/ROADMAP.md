@@ -3439,6 +3439,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     where nobody else pushed since (`--force-with-lease --force-if-includes`). A branch on the
     remote can be deleted there, always after a question. Pictures `branches-*`, `rebase-*`,
     `force-push-*`.
+  - [x] A changed picture shows as one (PNG, JPEG, WebP, GIF): what it was beside what it is, on a
+    phone one over the other, each with its size and the buttons of a picture; in the commit, in a
+    stash and in the log, also from a phone. Where Git LFS keeps one, whose place Git fills with a
+    text, that side says so. An SVG file still shows the lines that changed. Not done: one over the
+    other to slide between, both looked at closer in one go. Pictures `git-pictures-*`.
   - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
     Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
     text goes from one place to the next and keeps mine, theirs or both of the one at the caret

@@ -7,11 +7,18 @@ import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * One of the two sides of a comparison: its [text], empty where the file is not there, and its
+ * [bytes] for what is no text, `null` there.
+ */
+internal class DiffSide(val text: suspend () -> String, val bytes: suspend () -> ByteArray?)
 
 /** Whoever has a file with two texts to compare in a [DiffView]. */
 internal interface DiffSource {
@@ -41,13 +48,15 @@ internal interface DiffSource {
 /**
  * What differs between two texts of a file, over the editors: the lines that are gone and
  * those in their place one under the other, with the number of each in the old and the new text.
- * Lines far from a change are left out behind a row that shows them with a click.
+ * Lines far from a change are left out behind a row that shows them with a click. Two pictures
+ * show beside each other instead, or one over the other on a phone.
  */
 internal class DiffView(private val source: DiffSource) : View() {
     /** What shows, or `null` until it is there. */
     var diff: FileDiff? by state(null)
         private set
     private var said: String? by state(null)
+    private var pictures: Pictures? by state(null)
     private var opened: Set<Int> by state(emptySet())
     private var rows: List<DiffRow> = emptyList()
     private var oldCode: Highlighter? = null
@@ -58,19 +67,28 @@ internal class DiffView(private val source: DiffSource) : View() {
     // The line that was put in or left out last: with Shift, all from there on follow it.
     private var last: ChangedLine? = null
 
+    // Those of the two sides; where the file was added or deleted, only one of them shows.
+    private class Pictures(val old: PictureView, val new: PictureView, val hasOld: Boolean, val hasNew: Boolean)
+
     fun clear() {
         diff = null
         said = null
+        pictures = null
     }
 
     /**
-     * Reads both texts of the file [name] and shows how they differ, or says why it cannot. What
+     * Reads both sides of the file [name] and shows how they differ, or says why it cannot. What
      * showed stays until then. [keepOpened] leaves the rows open that were opened.
      */
-    suspend fun compare(name: String, keepOpened: Boolean, old: suspend () -> String, new: suspend () -> String) {
+    suspend fun compare(name: String, keepOpened: Boolean, old: DiffSide, new: DiffSide) {
         try {
-            val before = old()
-            val after = new()
+            if (PictureFile.isPicture(name)) {
+                val before = look(old)
+                val after = look(new)
+                if (!before.isText || !after.isText) return show(before, after, name)
+            }
+            val before = old.text()
+            val after = new.text()
             if ('\u0000' in before || '\u0000' in after) return say("Not a text")
             show(withContext(Dispatchers.Default) { FileDiff(before, after) }, name, keepOpened)
         } catch (cancelled: CancellationException) {
@@ -80,8 +98,40 @@ internal class DiffView(private val source: DiffSource) : View() {
         }
     }
 
+    // What a side is where the name says that it is a picture: that, or none with what is wrong,
+    // or a text in spite of its name; nothing is that as well.
+    private class Look(val picture: Picture? = null, val problem: String? = null, val isThere: Boolean = true) {
+        val isText: Boolean get() = picture == null && problem == null
+    }
+
+    private suspend fun look(side: DiffSide): Look = try {
+        val bytes = side.bytes()
+        if (bytes == null) Look(isThere = false) else Look(withContext(Dispatchers.Default) { Picture.of(bytes) })
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Look(problem = failure.message ?: "It could not be read")
+    }
+
+    private fun show(before: Look, after: Look, name: String) {
+        if (before.picture != null && after.picture?.isSameAs(before.picture) == true) return say("The picture is the same")
+        // The same views as before a save, which keep what was looked at closely.
+        val (old, new) = pictures?.let { it.old to it.new } ?: (PictureView(takeFocus = false) to PictureView(takeFocus = false))
+        fun fill(view: PictureView, look: Look, heading: String) {
+            view.heading = heading
+            if (look.picture != null) view.show(look.picture, name)
+            else view.showProblem(look.problem ?: "A text is here in its place, as Git LFS leaves one")
+        }
+        fill(old, before, if (after.isThere) "Before" else "Deleted")
+        fill(new, after, if (before.isThere) "After" else "New")
+        diff = null
+        said = null
+        pictures = Pictures(old, new, before.isThere, after.isThere)
+    }
+
     private fun say(text: String) {
         diff = null
+        pictures = null
         said = text
     }
 
@@ -95,6 +145,7 @@ internal class DiffView(private val source: DiffSource) : View() {
         }
         rows = found.rows(opened = opened)
         said = if (rows.isEmpty()) "The text is the same" else null
+        pictures = null
         diff = found
     }
 
@@ -122,6 +173,7 @@ internal class DiffView(private val source: DiffSource) : View() {
         val path = source.path
         val found = diff
         val note = said
+        val looks = pictures
         opened
         val phone = windowSizeClass() == SizeClass.Compact
         return div {
@@ -141,8 +193,23 @@ internal class DiffView(private val source: DiffSource) : View() {
                 source.buttons(this, if (phone) 40.px else 26.px)
                 button("×", ButtonVariant.Ghost) { id("closeComparison"); label("Back"); if (phone) { size(44.px); textSize(20.px) } else h(26.px); shrink0(); onClick { source.close() } }
             }
-            if (found != null && rows.isNotEmpty()) lines(this, found)
+            if (looks != null) pictures(this, looks, phone)
+            else if (found != null && rows.isNotEmpty()) lines(this, found)
             else if (note != null) div { flex1(); center(); text(note) { textColor(palette.textMuted) } }
+        }
+    }
+
+    private fun pictures(box: Div, looks: Pictures, phone: Boolean) {
+        val palette = theme.palette
+        box.div {
+            if (phone) col() else row()
+            flex1(); minH(0.px); minW(0.px)
+            if (looks.hasOld) div { id("before"); col(); flex1(); minH(0.px); minW(0.px); child(looks.old) }
+            if (looks.hasNew) div {
+                id("after"); col(); flex1(); minH(0.px); minW(0.px)
+                if (looks.hasOld) { if (phone) borderT(1.px) else borderL(1.px); borderColor(palette.border) }
+                child(looks.new)
+            }
         }
     }
 

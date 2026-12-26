@@ -1,8 +1,10 @@
 package dev.kpui.editor.model
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Asks a real `git` through [fs] about a repository in the empty folder [root], whose commands
@@ -36,6 +38,18 @@ internal suspend fun checkGit(fs: ProjectFs, root: String, shell: (String) -> Un
     assertEquals("a\nb\nc\nd\ne\nf\n", git.committed("$app/New.kt", status), "under the name it had")
     assertNull(git.committed("$app/more/Loose.kt", status))
     assertNull(git.committed("$app/Gone.kt", status))
+    // What is no text comes as it is: these are no letters in UTF-8.
+    run("printf '\\377\\000\\200\\n' > app/one.png && git add app/one.png && git commit -q -m picture -- app/one.png && git mv app/one.png app/two.png")
+    val later = assertNotNull(git.status(app))
+    val bytes = listOf<Byte>(-1, 0, -128, 10)
+    assertEquals(bytes, git.committedBytes("$app/two.png", later)?.toList(), "under the name it had")
+    assertEquals(bytes, git.bytesAt(app, "$app/one.png", later.commit!!)?.toList())
+    assertNull(git.bytesAt(app, "$app/two.png", later.commit!!))
+    assertNull(git.committedBytes("$app/more/Loose.kt", later))
+    // Too large for a picture, which is known before it is read.
+    run("dd if=/dev/zero of=app/huge.png bs=1048576 count=17 2> /dev/null && git add app/huge.png && git commit -q -m huge -- app/huge.png")
+    val refused = assertFailsWith<IllegalStateException> { git.committedBytes("$app/huge.png", later) }
+    assertTrue("larger than 16.8 MB" in refused.message.orEmpty(), refused.message)
 }
 
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
@@ -323,6 +337,9 @@ private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (comm
     assertEquals("Edited\n2\n3\n" to "Edited\nmine\n3\n", files.getValue("Edited.kt").let { half.before(git, root, it) to half.after(git, root, it) })
     assertEquals("" to "new\n", files.getValue("New.kt").let { half.before(git, root, it) to half.after(git, root, it) })
     assertEquals("Gone\n2\n3\n" to "", files.getValue("Gone.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("Edited\n2\n3\n" to "Edited\nmine\n3\n", files.getValue("Edited.kt").let { half.bytesBefore(git, root, it)?.decodeToString() to half.bytesAfter(git, root, it)?.decodeToString() })
+    assertEquals(null to "new\n", files.getValue("New.kt").let { half.bytesBefore(git, root, it) to half.bytesAfter(git, root, it)?.decodeToString() })
+    assertNull(half.bytesAfter(git, root, files.getValue("Gone.kt")))
     assertEquals(files.keys, half.files(git, app).map { it.path.substringAfterLast('/') }.toSet(), "the project is a folder of the repository")
 
     // Another one without a message; the first is found although its number is another now.

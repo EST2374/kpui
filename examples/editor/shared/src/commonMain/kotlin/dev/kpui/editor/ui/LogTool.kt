@@ -177,11 +177,15 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             val before = commit.parents.firstOrNull()
             comparison.compare(
                 PathText.name(changed.path), keepOpened = false,
-                old = { if (before == null || changed.change == GitChange.Added) "" else git.textAt(root, changed.was ?: changed.path, before).orEmpty() },
-                new = { if (changed.change == GitChange.Deleted) "" else git.textAt(root, changed.path, commit.id).orEmpty() },
+                old = side(changed.was ?: changed.path, before.takeUnless { changed.change == GitChange.Added }),
+                new = side(changed.path, commit.id.takeUnless { changed.change == GitChange.Deleted }),
             )
         }
     }
+
+    // The file at [path] as the commit [id] has it; nothing without one.
+    private fun side(path: String, id: String?) =
+        DiffSide({ id?.let { git.textAt(root, path, it) }.orEmpty() }, { id?.let { git.bytesAt(root, path, it) } })
 
     /** Goes back by one step on a phone, where the changes, the commit and the list fill the screen in turn. */
     internal fun back() = if (shown != null) show(null) else if (selected != null) select(null) else onClose()

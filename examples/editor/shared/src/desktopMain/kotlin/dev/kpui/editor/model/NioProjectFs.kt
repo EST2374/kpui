@@ -188,7 +188,7 @@ object NioProjectFs : ProjectFs {
                 // What reads something says nothing before it has all of it.
                 process.outputStream.use { input -> call.input?.let { input.write(it.encodeToByteArray()) } }
                 val printed = process.inputStream.readBytes()
-                GitAnswer(process.waitFor() == 0, printed.decodeToString())
+                GitAnswer(process.waitFor() == 0, printed)
             } catch (failure: IOException) {
                 // Not installed.
                 null

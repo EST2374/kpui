@@ -322,7 +322,7 @@ object PosixProjectFs : ProjectFs {
 
     private fun answerOf(program: String, call: GitCall): GitAnswer? =
         printed(program, call.arguments, call.input?.encodeToByteArray(), call.complaints, call.environment)
-            ?.let { GitAnswer(it.isFine, it.bytes.decodeToString()) }
+            ?.let { GitAnswer(it.isFine, it.bytes) }
 
     /** Starts [program], the path of one, and waits for its end: what it printed, or `null` when it does not start. */
     internal fun printed(

@@ -12,6 +12,7 @@ import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -276,16 +277,20 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             val change = now.changes[path]
             comparison.compare(
                 PathText.name(path), keepOpened = same,
-                old = { committed(path, now) },
-                new = { if (change == GitChange.Deleted) "" else fs.read(path) },
+                old = DiffSide({ committed(path, now) }, { if (isNew(path, now)) null else git.committedBytes(path, now) }),
+                new = DiffSide(
+                    { if (change == GitChange.Deleted) "" else fs.read(path) },
+                    { if (change == GitChange.Deleted) null else fs.readBytes(path, PictureFile.MAX_BYTES) },
+                ),
             )
             if (shown == path) chooseAgain(path)
         }
     }
 
-    // What the last commit has of the file: nothing of a new one, also where another of its name was there.
-    private suspend fun committed(path: String, now: GitStatus): String =
-        if (now.changes[path] == GitChange.Untracked || now.changes[path] == GitChange.Added) "" else git.committed(path, now).orEmpty()
+    private suspend fun committed(path: String, now: GitStatus): String = if (isNew(path, now)) "" else git.committed(path, now).orEmpty()
+
+    // The last commit has nothing of a new file, also where another of its name was there.
+    private fun isNew(path: String, now: GitStatus): Boolean = now.changes[path] == GitChange.Untracked || now.changes[path] == GitChange.Added
 
     /** Shows the editors again in the place of what changed in a file. */
     fun closeComparison() {
@@ -346,7 +351,11 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         comparison.clear()
         comparing?.cancel()
         comparing = launch {
-            comparison.compare(PathText.name(file.path), keepOpened = false, old = { stash.before(git, root, file) }, new = { stash.after(git, root, file) })
+            comparison.compare(
+                PathText.name(file.path), keepOpened = false,
+                old = DiffSide({ stash.before(git, root, file) }, { stash.bytesBefore(git, root, file) }),
+                new = DiffSide({ stash.after(git, root, file) }, { stash.bytesAfter(git, root, file) }),
+            )
         }
     }
 

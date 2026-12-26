@@ -19,6 +19,7 @@ import dev.kpui.editor.model.lsp.asList
 import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlin.io.encoding.Base64
 
 /**
  * The host's side of Git in [RemoteProtocol]: answers the requests whose names start with "git"
@@ -42,6 +43,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
         return when (method) {
             "gitStatus" -> ask(git, params["all"].asBoolean() == true)?.let { GitMessages.write(it) }
             "gitCommitted" -> (last ?: ask(git))?.let { git.committed(below(path), it) }
+            "gitCommittedBytes" -> (last ?: ask(git))?.let { git.committedBytes(below(path), it) }?.let { Base64.encode(it) }
             "gitBeforeConflict" -> git.beforeConflict(below(path))
             "gitCommit" -> {
                 val paths = params["paths"].asList().orEmpty().map { below(it.asString() ?: throw invalid("No path")) }
@@ -120,6 +122,7 @@ internal class GitHost(private val root: String, private val fs: ProjectFs, priv
             }
             "gitChanges" -> git.changes(root, GitCommit(id(params["id"]), params["parents"].asList().orEmpty().map { id(it) })).map { GitMessages.write(it) }
             "gitTextAt" -> git.textAt(root, below(path), id(params["id"]))
+            "gitBytesAt" -> git.bytesAt(root, below(path), id(params["id"]))?.let { Base64.encode(it) }
             "gitLastMessage" -> git.lastMessage(root)
             else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
         }
@@ -163,6 +166,8 @@ internal class RemoteGit(
     override suspend fun files(root: String): GitStatus? = GitMessages.status(request("gitStatus", mapOf("path" to root, "all" to true)))
 
     override suspend fun committed(path: String, status: GitStatus): String? = request("gitCommitted", mapOf("path" to path)).asString()
+
+    override suspend fun committedBytes(path: String, status: GitStatus): ByteArray? = bytes("gitCommittedBytes", mapOf("path" to path))
 
     override suspend fun beforeConflict(path: String): String? = try {
         request("gitBeforeConflict", mapOf("path" to path)).asString()
@@ -242,6 +247,14 @@ internal class RemoteGit(
         request("gitChanges", mapOf("path" to root, "id" to commit.id, "parents" to commit.parents)).asList().orEmpty().mapNotNull { GitMessages.file(it) }
 
     override suspend fun textAt(root: String, path: String, id: String): String? = request("gitTextAt", mapOf("path" to path, "id" to id)).asString()
+
+    override suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = bytes("gitBytesAt", mapOf("path" to path, "id" to id))
+
+    private suspend fun bytes(method: String, params: Map<String, Any?>): ByteArray? = try {
+        request(method, params).asString()?.let { Base64.decode(it) }
+    } catch (failure: LspException) {
+        throw if (failure.code == LspException.METHOD_NOT_FOUND) RemoteException(OLDER_HOST) else failure
+    }
 
     override suspend fun lastMessage(root: String): String? = request("gitLastMessage", mapOf("path" to root)).asString()
 
