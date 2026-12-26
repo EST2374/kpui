@@ -387,9 +387,10 @@ Built: `ChatFaces` (pictures, the profile's dialog, `PeoplePicker`) and the grou
 `GroupNotes`, `MatrixRooms` and `MatrixFiles.face` in `examples/messenger-matrix`. Starting a chat, making
 a group, invites and leaving came with C3.
 
-- **Pictures** of the user, of others and of groups. One that is picked is made smaller, without what the
-  camera wrote into it. Matrix keeps these pictures unencrypted, and the dialog says that the server
-  sees them. Only addresses of chat servers (`mxc://`) are ever asked for one.
+- **Pictures** of the user, of others and of groups, also while a group is made: then it is part of
+  making it, and if it can't be sent there is no group either. One that is picked is made smaller,
+  without what the camera wrote into it. Matrix keeps these pictures unencrypted, and the dialog says
+  that the server sees them. Only addresses of chat servers (`mxc://`) are ever asked for one.
 - **A group's page** changes its name and picture, adds people (from the user's chats or the server's
   search), removes them, takes invites back, and makes admins or ends that. It offers only what the
   server would allow (`GroupRights`, from the room's power levels). Who is the only admin reads so before
@@ -403,7 +404,6 @@ a group, invites and leaving came with C3.
 - Checked: `ChatTest` and `ChatLogTest` without a server; `ServerGroupsTest` with three and four accounts: a
   group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves.
 - Left:
-  - A picture for a group while it is made; it is chosen on its page afterwards.
   - Groups that anybody may join, links to them, and asking to be let in.
   - Banning somebody, and levels between member and admin: other apps' moderators may do here what
     their level allows, but are not named.

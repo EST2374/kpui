@@ -723,9 +723,12 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         return arrived(id)
     }
 
-    suspend fun newGroup(name: String, people: List<Person>): String = arrived(
-        client.api.room.createRoom(name = name, invite = people.mapTo(LinkedHashSet()) { UserId(it.address) }, isDirect = false, preset = CreateRoom.Request.Preset.PRIVATE, initialState = LOCKED + FROM_THEN_ON).getOrThrow(),
-    )
+    suspend fun newGroup(name: String, people: List<Person>, picture: PickedFile?): String {
+        // Part of making it, so that nobody is asked into a group that has none yet, and none is left without one if this fails.
+        val face = picture?.let { InitialStateEvent(AvatarEventContent(files.uploadFace(it)), stateKey = "") }
+        val state = LOCKED + FROM_THEN_ON + listOfNotNull(face)
+        return arrived(client.api.room.createRoom(name = name, invite = people.mapTo(LinkedHashSet()) { UserId(it.address) }, isDirect = false, preset = CreateRoom.Request.Preset.PRIVATE, initialState = state).getOrThrow())
+    }
 
     suspend fun renameGroup(chatId: String, name: String) = change(chatId, NameEventContent(name)) { it.name == name }
 

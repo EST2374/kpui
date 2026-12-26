@@ -15,8 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -857,10 +859,39 @@ class ChatModel(
     /** Opens the chat with [person], a new one if there is none yet. */
     fun write(person: Person) = ask { showChat(backend.chatWith(person)) }
 
-    /** Makes a group of [people] and opens it. */
+    /** The picture of the group that is about to be made. */
+    var groupPicture by state<ReadyFile?>(null)
+        private set
+
+    /** Whether [groupPicture] is being read. */
+    val readingGroupPicture: Boolean get() = readingGroup != null
+
+    private var readingGroup by state<Job?>(null)
+
+    /** Has the user pick a picture over [window] for the group that is about to be made. */
+    fun pickGroupPicture(window: Window) = ask {
+        val file = window.pickFiles(listOf("image/*"), multiple = false).firstOrNull() ?: return@ask
+        dropGroupPicture()
+        readingGroup = currentCoroutineContext().job
+        try {
+            groupPicture = backend.prepare(file, original = false).takeIf { it.small != null } ?: throw ChatProblem("${file.name} can't be shown here. Choose another picture.")
+        } finally {
+            if (readingGroup == currentCoroutineContext().job) readingGroup = null
+        }
+    }
+
+    fun dropGroupPicture() {
+        readingGroup?.cancel()
+        readingGroup = null
+        groupPicture = null
+    }
+
+    /** Makes a group of [people], with the picture that was picked for it, and opens it. */
     fun newGroup(name: String, people: List<Person>) {
         if (people.isEmpty()) return
-        ask { showChat(backend.newGroup(name.trim().ifEmpty { people.joinToString(", ") { it.firstName } }, people)) }
+        val picture = groupPicture?.run { PickedFile(about.name, about.size, about.type) { bytes } }
+        dropGroupPicture()
+        ask { showChat(backend.newGroup(name.trim().ifEmpty { people.joinToString(", ") { it.firstName } }, people, picture)) }
     }
 
     fun renameGroup(chatId: String, name: String) {

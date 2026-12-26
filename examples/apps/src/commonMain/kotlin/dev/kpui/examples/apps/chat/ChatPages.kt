@@ -29,6 +29,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     row(); gap(8.px); px(12.px); flexNone()
                     if (writes) tile("New group", ChatIcons.People, "new-group") {
                         groupName = ""
+                        model.dropGroupPicture()
                         picker.begin()
                         grouping = true
                     }
@@ -91,18 +92,50 @@ internal class PeopleView(private val model: ChatModel) : View() {
 
     private fun Div.groupDialog() = dialog(grouping, onClose = { grouping = false }, title = "New group", style = { w(360.px) }) {
         id("group-form")
-        textField(groupName, placeholder = "Name of the group", style = { id("group-name"); h(CONTROL.px); px(16.px); bg(theme.palette.window) }) { groupName = it }
+        div {
+            row(); itemsCenter(); gap(14.px)
+            groupPicture()
+            textField(groupName, placeholder = "Name of the group", style = { id("group-name"); h(CONTROL.px); px(16.px); flex1(); minW(0.px); bg(theme.palette.window) }) { groupName = it }
+        }
+        if (model.groupPicture != null) text("Everybody in the group sees the picture, and so does your server.") {
+            size(13.px); lineHeight(1.4f); color(theme.palette.textMuted)
+        }
         with(picker) { people(emptySet()) { notify() } }
         div {
             row(); justifyEnd(); gap(8.px)
             button("Cancel") { id("group-cancel"); onClick { grouping = false } }
-            button("Make group", ButtonVariant.Primary, enabled = picker.chosen.isNotEmpty()) {
+            button("Make group", ButtonVariant.Primary, enabled = picker.chosen.isNotEmpty() && !model.readingGroupPicture) {
                 id("group-make")
                 onClick {
                     grouping = false
                     model.newGroup(groupName, picker.chosen)
                 }
             }
+        }
+    }
+
+    /** A tap picks the picture of the group, and a cross takes it away again. */
+    private fun Div.groupPicture() = div {
+        val palette = theme.palette
+        val image = model.groupPicture?.small?.image
+        relative(); size(56.px); flexNone()
+        div {
+            id("group-picture"); size(56.px); roundedFull(); overflowHidden(); relative(); row(); center(); bg(palette.window)
+            role(Role.Button); label(if (image == null) "Pick a picture" else "Pick another picture"); cursorPointer(); focusable(); keepFocus()
+            hover { bg(palette.window.mix(palette.text, 0.05f)) }
+            active { bg(palette.window.mix(palette.text, 0.10f)) }
+            onClick { model.pickGroupPicture(it.window) }
+            when {
+                image != null -> img(image) { absolute(); inset(0.px); roundedFull(); fit(ObjectFit.Cover) }
+                model.readingGroupPicture -> progressCircle()
+                else -> icon(AppIcons.Photo) { size(22.px); stroke(1.8f); color(palette.accent) }
+            }
+        }
+        if (image != null) div {
+            id("group-no-picture"); absolute(); top((-4).px); right((-4).px); size(26.px); roundedFull(); row(); center(); cursorPointer(); focusable(); keepFocus()
+            role(Role.Button); label("No picture"); bg(palette.surface); border(1.px, palette.border)
+            onClick { model.dropGroupPicture() }
+            icon(AppIcons.Close) { size(14.px); stroke(2.4f); color(palette.text) }
         }
     }
 }

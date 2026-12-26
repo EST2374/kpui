@@ -109,6 +109,19 @@ class ServerGroupsTest {
     }
 
     @Test
+    fun aGroupHasItsPictureFromTheStart() = runBlocking<Unit> {
+        val (anna, ben) = people("Anna", "Ben")
+        val id = anna.newGroup("Hikers", listOf(ben.me), picture("peak.jpg"))
+        val shown = assertNotNull(anna.chat(id, "the picture") { it.picture != null }.picture)
+        assertEquals(listOf("You made this group", "You asked Ben to join"), anna.said(id, "You asked Ben to join").notes.map { it.text })
+        ben.join(id)
+        assertEquals(shown, ben.chat(id, "the picture") { it.picture != null }.picture)
+        assertNotNull(ben.face(shown, 96))
+        assertFailsWith<ChatProblem> { anna.newGroup("Swimmers", listOf(ben.me), PickedFile("notes.txt", 1, "text/plain") { byteArrayOf(1) }) }
+        assertEquals(listOf(id), anna.state.value.chats.map { it.id }, "no group is left without its picture")
+    }
+
+    @Test
     fun whoeverComesLaterSeesOnlyWhatIsWrittenFromThenOn() = runBlocking<Unit> {
         val (anna, ben, dora) = people("Anna", "Ben", "Dora")
         val id = anna.newGroup("Hikers", listOf(ben.me))

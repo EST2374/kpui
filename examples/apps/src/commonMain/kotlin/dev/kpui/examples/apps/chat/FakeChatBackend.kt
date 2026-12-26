@@ -221,13 +221,15 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
             ?: add(Chat(newId(), person.name, person.hue, emptyList(), people = listOf(person)))
 
     // The colour is the group's own, from its name: the same group looks the same wherever it is made.
-    override suspend fun newGroup(name: String, people: List<Person>): String =
-        add(
+    override suspend fun newGroup(name: String, people: List<Person>, picture: PickedFile?): String {
+        val face = picture?.let { keepFace(it) }
+        return add(
             Chat(
                 newId(), name, (name.fold(0) { sum, char -> (sum * 31 + char.code) and 0xFFFF } % 360).toFloat(), emptyList(), group = true, people = people,
-                notes = listOf(Note(newId(), "You made this group", dates.now())), rights = ownRights(people),
+                notes = listOf(Note(newId(), "You made this group", dates.now())), rights = ownRights(people), picture = face,
             ),
         )
+    }
 
     // In the samples nobody has to be asked twice: whoever is added is there.
     override suspend fun addPeople(chatId: String, people: List<Person>) = note(chatId, "You added ${people.joinToString(" and ") { it.firstName }}") {

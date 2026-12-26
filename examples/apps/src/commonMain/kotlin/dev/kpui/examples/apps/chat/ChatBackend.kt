@@ -118,8 +118,8 @@ interface ChatBackend {
     /** The id of the chat with [person], a new one if there is none yet. */
     suspend fun chatWith(person: Person): String
 
-    /** Makes a group of [people] and the user, and returns its id. */
-    suspend fun newGroup(name: String, people: List<Person>): String
+    /** Makes a group of [people] and the user, with the picture in [picture] if there is one, and returns its id. */
+    suspend fun newGroup(name: String, people: List<Person>, picture: PickedFile? = null): String
 
     // What follows is for whom [Chat.rights] allows it.
 

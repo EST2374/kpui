@@ -656,7 +656,7 @@ class MatrixChats(
     override suspend fun setMuted(chatId: String, muted: Boolean) = inRooms { setMuted(chatId, muted) }
     override suspend fun findPeople(query: String): List<Person> = inRooms { findPeople(query) }
     override suspend fun chatWith(person: Person): String = inRooms { chatWith(person) }
-    override suspend fun newGroup(name: String, people: List<Person>): String = inRooms { newGroup(name, people) }
+    override suspend fun newGroup(name: String, people: List<Person>, picture: PickedFile?): String = inRooms { newGroup(name, people, picture) }
     override suspend fun leave(chatId: String) = inRooms { leave(chatId) }
     override suspend fun loadPeople(chatId: String) = inRooms { loadPeople(chatId) }
     override suspend fun renameGroup(chatId: String, name: String) = inRooms { renameGroup(chatId, name) }

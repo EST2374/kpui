@@ -1088,6 +1088,45 @@ class ChatTest {
         assertTrue(window.shows("Only the 3 people here can read this chat"))
     }
 
+    @Test
+    fun aGroupIsMadeWithAPicture() {
+        val window = open()
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.click("new-group")
+        window.renderPng()
+        window.pick(listOf(PickedFile("notes.txt", null) { byteArrayOf(1) }))
+        window.click("group-picture")
+        assertEquals("notes.txt can't be shown here. Choose another picture.", model.said)
+        assertNull(model.groupPicture)
+
+        window.pick(listOf(PickedFile("peak.png", null) { picture() }))
+        window.click("group-picture")
+        window.until("the picture") { model.groupPicture != null }
+        window.renderPng()
+        assertTrue(window.shows("Everybody in the group sees the picture, and so does your server."))
+        window.click("group-no-picture")
+        window.renderPng()
+        assertFalse(window.shows("Everybody in the group sees the picture, and so does your server."))
+        window.click("group-picture")
+        window.until("the picture again") { model.groupPicture != null }
+        window.renderPng()
+        window.click("pick-@maya")
+        window.click("group-make")
+        window.until("the group") { model.selected?.picture != null }
+        assertEquals("Maya", model.selected!!.name)
+        assertEquals(listOf("You made this group"), model.selected!!.notes.map { it.text })
+
+        // The next one starts without it.
+        model.closeChat()
+        window.renderPng()
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.click("new-group")
+        window.renderPng()
+        assertNull(model.groupPicture)
+    }
+
     /** A phone, tall enough to show all of it, with the page about the group [id] open. */
     private fun openGroup(id: String): HeadlessWindow {
         val window = open(height = 1_400)

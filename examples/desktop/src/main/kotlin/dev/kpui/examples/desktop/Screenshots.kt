@@ -740,6 +740,23 @@ private fun appShots(shot: Shot) {
         model.setDraft("2", "Welcome! We meet at nine.")
         model.send("2")
     }
+    phone("chat-phone-group-new") { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.click("new-group")
+        window.renderPng()
+        window.click("group-picture")
+        while (model.groupPicture == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.renderPng()
+        window.clickText("Name of the group")
+        window.window.textInput("Lake Crew")
+        window.click("pick-@maya")
+        window.advance(1_000)
+    }
     phone("chat-phone-group-add") { window, model ->
         model.select("2")
         model.open(ChatPage.Info)
