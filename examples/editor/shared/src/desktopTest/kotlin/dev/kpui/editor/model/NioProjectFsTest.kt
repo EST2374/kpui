@@ -191,6 +191,9 @@ class NioProjectFsTest {
             root.toFile().deleteRecursively()
             Files.createDirectory(root)
             checkCommits(NioProjectFs, root.toString(), shell)
+            root.toFile().deleteRecursively()
+            Files.createDirectory(root)
+            checkWorktrees(NioProjectFs, root.toString(), shell)
         } finally {
             root.toFile().deleteRecursively()
         }

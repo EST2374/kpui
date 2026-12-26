@@ -891,6 +891,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onLog = { branch -> logTool()?.open(branch, settings) }
             branches = it
         }
+        picker.onOpen = onOpenRecent
         paletteOpen = false
         picker.open()
     }

@@ -52,6 +52,54 @@ internal suspend fun checkGit(fs: ProjectFs, root: String, shell: (String) -> Un
     assertTrue("larger than 16.8 MB" in refused.message.orEmpty(), refused.message)
 }
 
+/** Checks branches out in folders of their own, beside a repository in the new folder "shop" of the empty [folder]. */
+internal suspend fun checkWorktrees(fs: ProjectFs, folder: String, shell: (String) -> Unit) {
+    val git = assertNotNull(fs.git)
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+    val root = "$folder/shop"
+    val app = "$root/app"
+    run("mkdir -p shop/app && cd shop && git init -q -b main && git config user.name T && git config user.email t@example.org && echo one > app/One.kt && git add . && git commit -q -m first && git branch feat/x")
+    assertTrue(git.hasWorktrees)
+    val alone = git.worktrees(app).single()
+    assertEquals(listOf(root, "main", app), listOf(alone.folder, alone.branch, alone.project))
+    assertTrue(alone.isMain && alone.isCurrent && alone.commit.length == 40)
+
+    fun branch(name: String, isRemote: Boolean = false) = GitBranch(name, isRemote = isRemote)
+    assertNull(git.addWorktree(app, "$folder/shop feat-x", branch("feat/x")))
+    assertNull(git.addWorktree(app, "$folder/shop-new", branch("main"), "new"))
+    // Each knows of all, and which one it is itself.
+    val trees = git.worktrees("$folder/shop feat-x/app")
+    assertEquals(listOf("main", "feat/x", "new"), trees.map { it.branch })
+    assertEquals(listOf(true, false, false), trees.map { it.isMain })
+    assertEquals("$folder/shop feat-x/app", trees.single { it.isCurrent }.project)
+    assertEquals("one", fs.read("$folder/shop feat-x/app/One.kt").trim())
+    assertEquals("feat/x", git.status("$folder/shop feat-x")?.branch)
+    // Git has the last word: a branch is in one folder only, and a folder with files stays as it is.
+    assertTrue("feat/x" in git.addWorktree(app, "$folder/shop-2", branch("feat/x")).orEmpty())
+    assertTrue("already exists" in git.addWorktree(app, app, branch("main"), "other").orEmpty())
+
+    // What is in no commit is not lost by the way.
+    fs.write("$folder/shop feat-x/app/One.kt", "two\n")
+    assertNotNull(git.removeWorktree(app, trees[1]))
+    assertEquals("two\n", fs.read("$folder/shop feat-x/app/One.kt"))
+    assertNull(git.removeWorktree(app, trees[1], changesToo = true))
+    assertNull(fs.isFolder("$folder/shop feat-x"))
+    // Deleted by somebody else, only the note about it is left.
+    run("rm -r shop-new")
+    val gone = git.worktrees(app).single { it.branch == "new" }
+    assertTrue(gone.isGone)
+    assertNull(git.removeWorktree(app, gone))
+    assertEquals(listOf("main"), git.worktrees(app).map { it.branch })
+
+    // One of a remote is followed by the branch it gets here.
+    run("git clone -q shop clone")
+    assertNull(git.addWorktree("$folder/clone", "$folder/clone-x", branch("origin/feat/x", isRemote = true)))
+    assertEquals("origin/feat/x", git.status("$folder/clone-x")?.upstream)
+    run("cd clone-x && git checkout -q --detach")
+    val detached = git.worktrees("$folder/clone").last()
+    assertEquals(null to "$folder/clone-x", detached.branch to detached.folder)
+}
+
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
 internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -> Unit) {
     val git = assertNotNull(fs.git)

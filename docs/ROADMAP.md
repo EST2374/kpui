@@ -3546,6 +3546,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     undo and the rest go across the files; each change goes to the file's own editor, which saves
     it, and what changes there comes back. The files' names cannot be changed; a click on one, or
     Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
+  - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
+    folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
+    one that starts there. Deleting such a folder asks first where something in it is in no commit.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

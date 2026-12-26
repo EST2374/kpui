@@ -165,6 +165,27 @@ interface Git {
     suspend fun deleteBranch(root: String, branch: GitBranch): String? =
         throw UnsupportedOperationException("Branches cannot be deleted here")
 
+    /** Whether other branches can be checked out in folders of their own ([addWorktree]). */
+    val hasWorktrees: Boolean get() = false
+
+    /** The folders in which a branch of the repository of the project at [root] is checked out, the one with the repository first. */
+    suspend fun worktrees(root: String): List<GitWorktree> = emptyList()
+
+    /**
+     * Checks [branch] out in the new folder [folder], beside the one of the project at [root], whose
+     * files stay as they are; with a [name] a new branch of that name, which starts at [branch]. One
+     * of a remote gets a branch here that follows it. Returns what Git said against it, or `null`.
+     */
+    suspend fun addWorktree(root: String, folder: String, branch: GitBranch, name: String? = null): String? =
+        throw UnsupportedOperationException("No other folder can be made here")
+
+    /**
+     * Deletes the folder of [tree]; its branch stays. Where files in it were changed since the last
+     * commit nothing happens, but with [changesToo]. Returns what Git said against it, or `null`.
+     */
+    suspend fun removeWorktree(root: String, tree: GitWorktree, changesToo: Boolean = false): String? =
+        throw UnsupportedOperationException("No folder can be deleted here")
+
     /**
      * Does [what] with the repository that the branch follows, without a terminal: a password
      * that no helper of Git's knows cannot be asked for, and is what Git then has against it.
@@ -259,6 +280,23 @@ enum class GitExchange {
     /** Looks what is there, and changes nothing in the files. */
     Fetch,
 }
+
+/**
+ * A [folder] in which a repository is checked out, which can have several of them, each with a
+ * branch of its own (`git worktree`): the [branch] in it, or `null` where a [commit] is checked
+ * out alone, whether it is the folder with the repository itself ([isMain]), the one of the
+ * project ([isCurrent]) and whether its files [isGone]. The project is [project] there, the
+ * same folder of the repository as here.
+ */
+data class GitWorktree(
+    val folder: String,
+    val branch: String?,
+    val commit: String = "",
+    val isMain: Boolean = false,
+    val isCurrent: Boolean = false,
+    val isGone: Boolean = false,
+    val project: String = folder,
+)
 
 /**
  * A branch by its [name] ("main", or "origin/main" where it [isRemote], which is as it was
@@ -804,6 +842,51 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         // Deleted there already: then only what is known of it here is left.
         val left = git(root, *silent, "ls-remote", "--heads", remote, there)
         return if (left != null && left.isBlank()) refusal(root, "branch", "--quiet", "--delete", "--remotes", "--", branch.name) else lockedOut(said)
+    }
+
+    override val hasWorktrees: Boolean get() = true
+
+    override suspend fun worktrees(root: String): List<GitWorktree> {
+        val (top, prefix) = git(root, "rev-parse", "--show-toplevel", "--show-prefix")?.split('\n') ?: return emptyList()
+        val here = PathText.normalize(top)
+        // An empty line after each; the first is the one with the repository.
+        return git(root, "worktree", "list", "--porcelain").orEmpty().split("\n\n").mapIndexedNotNull { index, part ->
+            val lines = part.lines()
+            fun said(name: String): String? = lines.firstOrNull { it.startsWith("$name ") }?.substring(name.length + 1)
+            val folder = PathText.normalize(said("worktree") ?: return@mapIndexedNotNull null)
+            // One without files is only a repository.
+            if ("bare" in lines) return@mapIndexedNotNull null
+            GitWorktree(
+                folder, said("branch")?.removePrefix(HEADS), said("HEAD").orEmpty(), isMain = index == 0, isCurrent = folder == here,
+                isGone = lines.any { it == "prunable" || it.startsWith("prunable ") },
+                project = if (prefix.isEmpty()) folder else PathText.normalize(PathText.child(folder, prefix)),
+            )
+        }
+    }
+
+    override suspend fun addWorktree(root: String, folder: String, branch: GitBranch, name: String?): String? {
+        val how = when {
+            name != null -> arrayOf("--no-track", "-b", name)
+            // Only now has it a name here.
+            branch.isRemote -> arrayOf("--track", "-b", localName(root, branch))
+            else -> emptyArray()
+        }
+        // By its short name: given in full, Git would check out its commit alone.
+        return refusal(root, "worktree", "add", "--quiet", *how, "--", folder, if (branch.isRemote || name != null) full(branch) else branch.name)
+    }
+
+    private suspend fun localName(root: String, branch: GitBranch): String {
+        // A remote's name may have a slash in it as well.
+        val remote = remotes(root).filter { branch.name.startsWith("$it/") }.maxByOrNull { it.length }
+        return if (remote == null) branch.name.substringAfter('/') else branch.name.substring(remote.length + 1)
+    }
+
+    override suspend fun removeWorktree(root: String, tree: GitWorktree, changesToo: Boolean): String? {
+        // Without its folder there is only Git's note about it.
+        if (tree.isGone) return refusal(root, "worktree", "prune")
+        // Twice also deletes one that is locked, which nobody asked for.
+        val force = if (changesToo) arrayOf("--force") else emptyArray()
+        return refusal(root, "worktree", "remove", *force, "--", tree.folder)
     }
 
     override suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? {

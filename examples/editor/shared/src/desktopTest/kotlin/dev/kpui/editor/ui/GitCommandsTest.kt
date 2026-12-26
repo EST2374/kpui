@@ -17,6 +17,7 @@ import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.GitRebase
 import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.GitWorktree
 import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
@@ -187,6 +188,27 @@ class GitCommandsTest {
         )
 
         override suspend fun branches(root: String): List<GitBranch> = all
+
+        override val hasWorktrees: Boolean get() = true
+        var trees = listOf(GitWorktree(root, "feat/discount", isMain = true, isCurrent = true))
+
+        // Something was changed in the folder of "main".
+        override suspend fun files(root: String): GitStatus = if (root == "/work/shop-main") GitStatus("main", "c3", "", mapOf("$root/a" to GitChange.Modified)) else status
+
+        override suspend fun worktrees(root: String): List<GitWorktree> = trees
+
+        override suspend fun addWorktree(root: String, folder: String, branch: GitBranch, name: String?): String? {
+            against?.let { return it }
+            asked += "folder $folder ${branch.name} $name"
+            trees = trees + GitWorktree(folder, name ?: branch.name)
+            return null
+        }
+
+        override suspend fun removeWorktree(root: String, tree: GitWorktree, changesToo: Boolean): String? {
+            asked += "no folder ${tree.folder} $changesToo"
+            trees = trees - tree
+            return null
+        }
 
         // One of them is changed in the same lines, one has nothing new.
         override suspend fun merge(root: String, branch: GitBranch): String? {
@@ -733,6 +755,67 @@ class GitCommandsTest {
         window.press(Keys.Enter)
         until(window, "the second") { git.asked.size == 2 && !picker.isOpen }
         assertEquals(listOf("new fix/cart", "new try-something"), git.asked)
+    }
+
+    @Test
+    fun checksBranchesOutInFoldersOfTheirOwn() {
+        val (ide, window) = open(commit = false, scale = 2f)
+        val opened = ArrayList<String>()
+        val out = File("build/editor").apply { mkdirs() }
+        ide.onOpenRecent = { opened += it }
+        git.trees += listOf(GitWorktree("/work/shop-main", "main"), GitWorktree("/work/shop-old", null, "c1d2e3f4a5"))
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the folders") { picker.folders.isNotEmpty() }
+        window.advance(400)
+        // The list says where each one is, and goes there: Git has a branch in one folder only.
+        assertTrue(window.shows("in shop-main") && window.shows("in shop-old"))
+        window.screenshot(File(out, "branch-folders.png"))
+        window.click("branch:main")
+        assertEquals(listOf("/work/shop-main"), opened)
+        assertTrue(git.asked.isEmpty() && !picker.isOpen)
+        ide.openBranches()
+        window.advance(400)
+        window.click("folder:/work/shop-old")
+        assertEquals("/work/shop-old", opened.last())
+
+        // Another branch, in a folder that is named after it.
+        ide.openBranches()
+        picker.commands(picker.branches.single { it.name == "fix/cart-total" })
+        window.advance(400)
+        window.click("beside")
+        window.renderFrame()
+        window.press(Keys.Enter)
+        until(window, "the project there") { opened.size == 3 }
+        assertEquals("folder /work/shop-fix-cart-total fix/cart-total null", git.asked.last())
+        assertEquals("/work/shop-fix-cart-total", opened.last())
+
+        // The one that is here needs a new branch for a second folder, whose name follows the branch's.
+        ide.openBranches()
+        picker.commands(picker.branches.single { it.isCurrent })
+        window.advance(400)
+        window.click("beside")
+        window.renderFrame()
+        for (c in "try it") window.window.textInput("$c")
+        window.renderFrame()
+        assertTrue(window.shows("/work/shop-try-it"))
+        window.screenshot(File(out, "branch-new-folder.png"))
+        window.click("folderYes")
+        until(window, "the new branch") { opened.size == 4 }
+        assertEquals("folder /work/shop-try-it feat/discount try-it", git.asked.last())
+
+        // Its folder goes, after a question where something would be lost; the branch stays.
+        ide.openBranches()
+        until(window, "the folders") { picker.folders.size == 5 }
+        picker.commands(picker.branches.single { it.name == "main" })
+        window.advance(400)
+        assertTrue(window.find { it.key == "delete" }.isEmpty())
+        window.click("deleteFolder")
+        until(window, "the question") { window.shows("1 file in it is changed or new, in no commit, and lost with /work/shop-main.") }
+        window.click("deleteFolderYes")
+        until(window, "the end of it") { picker.done == "Deleted /work/shop-main" }
+        assertEquals("no folder /work/shop-main true", git.asked.last())
+        assertNull(picker.folderOf(GitBranch("main")))
     }
 
     @Test
