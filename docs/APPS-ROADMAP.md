@@ -3048,6 +3048,16 @@ among what replaces Samsung's apps; this builds it.
   be, the one written there before counts as likelier by how often (`NextWords.likelier`): "mit mur" is "mit mir" to who
   writes that, whatever "nur" is to the list. In the same simulation that is up to 6 wrong words fewer in a run, and 3 to
   20 with thumbs that scatter 12 pixels, where more words have two slips; one word came out wrong that was right before.
+- **"ss" for "ß"** (2026-12-26, sprint 8). The "ß" is a long press on the s, so who is in a hurry types "ss" for it, as the
+  Swiss always do. To the corrections that was a letter too many and a wrong one, as far as any slip: of 45 everyday words
+  typed so 17 came out with their "ß", 27 stayed as they were ("fuss", "süss", "heissen", "ausserdem", "strassenbahn") and
+  "weisst" became "weist". Now two s for the one "ß" cost what dots left out cost (`KeyNeighbours.SHARP_S`, in
+  `Slips.put`), so the word with the "ß" is the nearest by far. A word the list knows as the Swiss write it gives way to
+  the one with the "ß" where that is far more usual (`WordList.withSharpS`: "gross", "Strasse", "Spass", "weiss", "ausser",
+  thirty in the list), and stays where it is a word of its own ("Masse" and "Maße", "floss" and "Floß", "Busse"). Of the
+  45, 44 come out with their "ß" now, all but the rare "Stoß". Taken back once, a word stays as it was typed, so who
+  writes as the Swiss do says so once a word; a setting for that is not built. Messages typed by the simulation come out
+  as before, but for "weißt" (`SharpSTest`).
 
 ### W11 · Log viewer and database client
 
