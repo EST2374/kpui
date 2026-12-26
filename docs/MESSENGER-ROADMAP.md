@@ -311,7 +311,12 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
   moment, it is deleted for everyone instead.
 - **A photo tells nothing but itself.** It is drawn anew with at most 2048 pixels on its longer side,
   so the place, the time and the camera in it stay behind. "Files, as they are" sends the original,
-  and a video or a picture that moves goes as it is as well.
+  and a picture that moves goes as it is as well.
+- **A video neither** (`VideoOrigin.kt`): in an MP4, QuickTime or 3GP file all that a player does not
+  need is filled with zeros, and so are the times and every track besides pictures and sound, which is
+  where action cameras and drones write the place. Pictures and sound stay the same to the byte, and
+  subtitles go. A file that is built in another way is not sent as a video, only as a file. Other kinds,
+  such as WebM, come from programs and go as they are.
 - In an encrypted room Trixnity encrypts each file, and the small picture beside it, with a key of its
   own that is in the message. The server sees who uploads a file and how large it is, not what is in
   it.
@@ -331,7 +336,7 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 - Traps in Trixnity 5.13: its own store for media is in memory, so what waited was gone after a start,
   and a message whose file is gone holds up every one behind it for ever (`MatrixRooms.dropLost`).
 - Left:
-  - A video keeps what the camera wrote into it, and has no picture in the chat.
+  - A video has no picture in the chat.
   - Sounds and videos are saved, not played.
   - HEIC from another app's user shows only its small picture on the desktop; what kpui sends is JPEG or PNG.
 - Check: a photo with a place in it from the phone to the desktop, and a PDF back (`ServerFilesTest`,

@@ -42,6 +42,10 @@ internal class MatrixFiles(private val client: MatrixClient) {
         val kind = if (original) ChatFile.Kind.Other else ChatFile.kindOf(type)
         if (kind != ChatFile.Kind.Picture) {
             fits(file.name, bytes.size.toLong(), original = true)
+            // Other kinds come from programs, not from cameras.
+            if (kind == ChatFile.Kind.Video && isMp4(bytes) && !forgetOrigin(bytes)) {
+                throw ChatProblem("${file.name} may say where it was taken, and that can't be taken out. You can still send it as a file.")
+            }
             return@withContext ReadyFile(ChatFile(file.name, kind, type, bytes.size.toLong()), bytes)
         }
         val picture = readPicture(bytes, SIDE, SIDE) ?: throw ChatProblem("${file.name} can't be shown here. Send it as a file.")

@@ -138,6 +138,26 @@ class ServerFilesTest {
     }
 
     @Test
+    fun aVideoArrivesWithoutWhereItWasTaken() = runBlocking<Unit> {
+        val anna = device().signedIn(account(address, "anna"))
+        val ben = device().signedIn(account(address, "ben"))
+        val id = anna.meet(ben)
+        val seen = Random(1).nextBytes(50_000)
+        fun film() = PickedFile("lake.mp4", null, "video/mp4") { aVideo(seen, Random(2).nextBytes(900)) }
+
+        anna.send(id, NewMessage("", file = anna.prepare(film(), original = false)))
+        val got = ben.file(id, ben.withFile(id, "lake.mp4").id)
+        assertEquals(emptyList(), SAID.filter { got.indexOf(it.toByteArray()) >= 0 })
+        assertTrue(got.indexOf(seen) > 0)
+
+        // As a file it goes as it is, and one that can't be cleaned goes in no other way.
+        assertContentEquals(film().read(), anna.prepare(film(), original = true).bytes)
+        val cut = PickedFile("cut.mp4", null, "video/mp4") { film().read().let { it.copyOf(it.size - 30) } }
+        assertTrue("can still send it as a file" in assertFailsWith<ChatProblem> { anna.prepare(cut, original = false) }.message.orEmpty())
+        assertEquals(ChatFile.Kind.Other, anna.prepare(cut, original = true).about.kind)
+    }
+
+    @Test
     fun aFileOnItsWayShowsHowFarItIsAndCanBeStopped() = runBlocking<Unit> {
         val anna = device().signedIn(account(address, "anna"))
         val ben = device().signedIn(account(address, "ben"))
