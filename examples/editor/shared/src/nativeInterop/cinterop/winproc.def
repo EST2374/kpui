@@ -1,0 +1,146 @@
+# Programs started by the native editor on Windows: language servers, git, and shells at a
+# pseudo-console (ConPTY). Kotlin/Native's Windows bindings are made for Windows 7, which has no
+# pseudo-console, so its functions are looked up in kernel32 at run time (Windows 10 1809 on);
+# and every program gets only the handles meant for it (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), so a
+# language server started at the same time as git does not keep git's output open.
+headerFilter = kpui_winproc_glue_only
+
+---
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#ifndef PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+#define PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE 0x00020016
+#endif
+
+typedef HRESULT (WINAPI *kpui_create_console)(COORD, HANDLE, HANDLE, DWORD, void **);
+typedef HRESULT (WINAPI *kpui_resize_console)(void *, COORD);
+typedef void (WINAPI *kpui_close_console)(void *);
+
+static kpui_create_console kpui_console_create(void) {
+    return (kpui_create_console) (void *) GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreatePseudoConsole");
+}
+
+/* Whether this Windows has pseudo-consoles (10 1809 on). */
+static int kpui_has_pseudo_console(void) {
+    return kpui_console_create() != NULL;
+}
+
+/*
+ * Starts commandLine (changed by Windows in place, so a copy) in directory with environment (a
+ * block of UTF-16 "name=value" strings, or NULL for the editor's own). Either its standard
+ * handles are input, output and errors, which it alone inherits (NULL for none), or it runs at
+ * console, a pseudo-console. Returns the process's handle, or NULL with GetLastError's reason.
+ */
+static HANDLE kpui_spawn(wchar_t *commandLine, const wchar_t *directory, wchar_t *environment,
+                         HANDLE input, HANDLE output, HANDLE errors, void *console) {
+    STARTUPINFOEXW info;
+    PROCESS_INFORMATION process;
+    SIZE_T size = 0;
+    HANDLE inherited[3];
+    DWORD count = 0;
+    BOOL ok;
+    ZeroMemory(&info, sizeof info);
+    ZeroMemory(&process, sizeof process);
+    info.StartupInfo.cb = sizeof info;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+    info.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST) HeapAlloc(GetProcessHeap(), 0, size);
+    if (!info.lpAttributeList) return NULL;
+    if (!InitializeProcThreadAttributeList(info.lpAttributeList, 1, 0, &size)) {
+        HeapFree(GetProcessHeap(), 0, info.lpAttributeList);
+        return NULL;
+    }
+    if (console) {
+        /* Without this a program whose parent's output goes to a pipe writes there, not to the
+           console: standard handles that are no console's are handed down whatever is asked. */
+        info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        ok = UpdateProcThreadAttribute(info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, sizeof console, NULL, NULL);
+    } else {
+        info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        info.StartupInfo.hStdInput = input;
+        info.StartupInfo.hStdOutput = output;
+        info.StartupInfo.hStdError = errors;
+        /* The same handle twice is one entry: Windows refuses a list with doubles. */
+        if (input) inherited[count++] = input;
+        if (output && output != input) inherited[count++] = output;
+        if (errors && errors != input && errors != output) inherited[count++] = errors;
+        for (DWORD i = 0; i < count; i++) SetHandleInformation(inherited[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        ok = count == 0 || UpdateProcThreadAttribute(info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, count * sizeof(HANDLE), NULL, NULL);
+    }
+    if (ok) {
+        /* A program at a pseudo-console must not get a console of its own, which CREATE_NO_WINDOW
+           would make (a hidden one); one with pipes gets that, so no window flashes up for it. */
+        ok = CreateProcessW(NULL, commandLine, NULL, NULL, count > 0,
+                            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | (console ? 0 : CREATE_NO_WINDOW),
+                            environment, directory, &info.StartupInfo, &process);
+    }
+    DWORD error = GetLastError();
+    for (DWORD i = 0; i < count; i++) SetHandleInformation(inherited[i], HANDLE_FLAG_INHERIT, 0);
+    DeleteProcThreadAttributeList(info.lpAttributeList);
+    HeapFree(GetProcessHeap(), 0, info.lpAttributeList);
+    if (!ok) {
+        SetLastError(error);
+        return NULL;
+    }
+    CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
+/*
+ * A pseudo-console of columns by rows. The editor writes to *input and reads from *output, which
+ * is opened for overlapped reading, so that one thread can wait for the shell's output, for the
+ * editor's input and for a wake-up at once. Returns 0, or GetLastError's reason.
+ */
+static DWORD kpui_console_open(int columns, int rows, void **console, HANDLE *input, HANDLE *output) {
+    static LONG serial = 0;
+    kpui_create_console create = kpui_console_create();
+    wchar_t name[96];
+    HANDLE inputRead = NULL, outputWrite = NULL;
+    COORD size;
+    if (!create) return ERROR_CALL_NOT_IMPLEMENTED;
+    if (!CreatePipe(&inputRead, input, NULL, 0)) return GetLastError();
+    wsprintfW(name, L"\\\\.\\pipe\\kpui-editor-console-%lu-%ld", GetCurrentProcessId(), InterlockedIncrement(&serial));
+    *output = CreateNamedPipeW(name, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                               PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 64 * 1024, 0, NULL);
+    if (*output == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        CloseHandle(inputRead);
+        CloseHandle(*input);
+        return error;
+    }
+    outputWrite = CreateFileW(name, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (outputWrite == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        CloseHandle(inputRead);
+        CloseHandle(*input);
+        CloseHandle(*output);
+        return error;
+    }
+    size.X = (SHORT) columns;
+    size.Y = (SHORT) rows;
+    HRESULT made = create(size, inputRead, outputWrite, 0, console);
+    /* The console holds its own copies. */
+    CloseHandle(inputRead);
+    CloseHandle(outputWrite);
+    if (FAILED(made)) {
+        CloseHandle(*input);
+        CloseHandle(*output);
+        return (DWORD) made;
+    }
+    return 0;
+}
+
+static void kpui_console_resize(void *console, int columns, int rows) {
+    kpui_resize_console resize = (kpui_resize_console) (void *) GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ResizePseudoConsole");
+    COORD size;
+    size.X = (SHORT) columns;
+    size.Y = (SHORT) rows;
+    if (resize) resize(console, size);
+}
+
+/* Ends the pseudo-console, which ends the programs at it. */
+static void kpui_console_close(void *console) {
+    kpui_close_console close = (kpui_close_console) (void *) GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ClosePseudoConsole");
+    if (close) close(console);
+}

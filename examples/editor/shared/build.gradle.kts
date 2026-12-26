@@ -27,6 +27,16 @@ kotlin {
     // (editorScroll), and so that the model's tests run on Kotlin/Native as well.
     linuxX64()
     linuxArm64()
+    // Windows only with -Pkpui.allNativeTargets, as the libraries': the native editor there
+    // (roadmap M6 part 6). Its programs and shells start through winproc.def.
+    if (providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)) {
+        mingwX64 {
+            compilations.getByName("main").cinterops.create("winproc") {
+                definitionFile.set(project.file("src/nativeInterop/cinterop/winproc.def"))
+                packageName("dev.kpui.editor.winproc")
+            }
+        }
+    }
 
     // The editor as a web page (examples/editor/web).
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
