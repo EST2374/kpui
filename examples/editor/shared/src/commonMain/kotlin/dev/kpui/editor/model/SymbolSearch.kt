@@ -30,18 +30,14 @@ class SymbolMatch(val symbol: ProjectSymbol, val score: Int, val positions: IntA
  * The declarations of a whole project, for IntelliJ's Go to Class (Ctrl+N) and Go to Symbol
  * (Ctrl+Alt+Shift+N): every file the editor reads an [Outline] of, without a language server,
  * so it is there at once and for a project no server was started for. It knows what
- * [Outline] knows: classes, functions and properties of Kotlin, Java, C#, C and C++, not what a function
- * declares inside its body.
+ * [Outline] knows: classes, functions and properties, not what a function declares inside its body.
  */
 object ProjectSymbols {
     /** A file longer than this is generated or data: its declarations are left out. */
     const val MAX_FILE_CHARS = 1_000_000
 
     /** Whether files named [name] have declarations to list. */
-    fun reads(name: String): Boolean {
-        val tokenizer = Tokenizer.forFile(name)
-        return tokenizer === KotlinTokenizer || tokenizer === JavaTokenizer || tokenizer === CSharpTokenizer || tokenizer === CTokenizer
-    }
+    fun reads(name: String): Boolean = Outline.reads(Tokenizer.forFile(name))
 
     /** The declarations of [rope], the text of [file]. */
     fun of(file: FileIndex.File, rope: Rope): List<ProjectSymbol> {

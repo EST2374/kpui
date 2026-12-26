@@ -108,7 +108,7 @@ internal class FileWish(private val base: String?, pattern: String, private val 
 /**
  * Tells what changes on the disk below [root], whoever does it: another branch, a build that
  * writes sources, a package manager. Every folder is watched through [ProjectFs.watch] but those
- * that a search leaves out, too ([FileIndex.skipped]). What happened to a file is worked out by
+ * that a search leaves out, too ([FileIndex.leavesOut]). What happened to a file is worked out by
  * looking, not by trusting the order of the events: a file that is written by replacing it was
  * changed, one that came and went was nothing. [onChanges] hears of all that happened within
  * [pauseMillis] at once, in [scope].
@@ -124,8 +124,8 @@ internal class ProjectWatch(
     private val watches = HashMap<String, AutoCloseable>()
     private val known = HashMap<String, Map<String, Boolean>>()
 
-    // Folders somewhere else that a link leads to: not gone through, since a link can lead back up.
-    private val links = HashSet<String>()
+    // Folders that are not gone through: what a search leaves out, and what a link leads to, since that can be back up.
+    private val left = HashSet<String>()
 
     // The watcher reports on a thread of its own; everything else here is on the scope's.
     private val events = Channel<String>(Channel.UNLIMITED)
@@ -208,8 +208,9 @@ internal class ProjectWatch(
     }
 
     private suspend fun list(folder: String): Map<String, Boolean>? = try {
-        fs.list(folder).associate { entry ->
-            if (entry.isLink) links += entry.path else links -= entry.path
+        val entries = fs.list(folder)
+        entries.associate { entry ->
+            if (entry.isLink || entry.isDirectory && FileIndex.leavesOut(entry.name, entries)) left += entry.path else left -= entry.path
             entry.path to entry.isDirectory
         }
     } catch (cancelled: CancellationException) {
@@ -218,8 +219,7 @@ internal class ProjectWatch(
         null
     }
 
-    private fun isFollowed(folder: String) =
-        folder !in links && folder.substring(folder.lastIndexOfAny(charArrayOf('/', '\\')) + 1) !in FileIndex.skipped
+    private fun isFollowed(folder: String) = folder !in left
 
     private fun parentOf(path: String): String {
         val end = path.lastIndexOfAny(charArrayOf('/', '\\'))

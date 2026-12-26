@@ -29,6 +29,15 @@ class FileSearchTest {
     }
 
     @Test
+    fun theIndexLeavesOutWhatOtherLanguagesBuild() = runTest {
+        val files = MemoryFs(
+            "/p/Cargo.toml" to "", "/p/target/debug/made.rs" to "", "/p/src/target/aim.rs" to "",
+            "/p/tools/.venv/lib/site.py" to "", "/p/tools/__pycache__/run.pyc" to "", "/p/tools/run.py" to "",
+        )
+        assertEquals(listOf("Cargo.toml", "src/target/aim.rs", "tools/run.py"), FileIndex(files, "/p").apply { scan() }.files.map { it.relative }.sorted())
+    }
+
+    @Test
     fun theIndexKnowsTheFoldersToo() = runTest {
         val index = index()
         assertEquals(listOf("docs", "src", "src/main", "src/test"), index.folders.map { it.relative }.sorted())

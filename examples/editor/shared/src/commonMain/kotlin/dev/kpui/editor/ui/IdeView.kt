@@ -48,6 +48,7 @@ import dev.kpui.editor.model.ProjectSearchResult
 import dev.kpui.editor.model.ProjectSymbol
 import dev.kpui.editor.model.ProjectSymbols
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.PythonTokenizer
 import dev.kpui.editor.model.QuickDoc
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
@@ -2061,7 +2062,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (symbol.offset > text.length) continue
             val range = LspRange(text.positionOf(symbol.offset), text.positionOf(minOf(text.length, symbol.offset + name.length)))
             val where = listOfNotNull(kindName(symbol.kind), symbol.container?.let { "in $it" }).joinToString(" ") + " · " + symbol.file.relative
-            out += Declared(symbol.file.path == from, symbol.offset, LspLocation(languages.uriOf(symbol.file.path), range), where, QuickDoc.of(text, symbol.offset))
+            out += Declared(symbol.file.path == from, symbol.offset, LspLocation(languages.uriOf(symbol.file.path), range), where, QuickDoc.of(text, symbol.offset, isPython = Tokenizer.forFile(symbol.file.name) === PythonTokenizer))
         }
         return out
     }

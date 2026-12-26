@@ -3112,7 +3112,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
+    outline (`ProjectSymbols`), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
@@ -3125,6 +3125,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     its shape; of an `#if` and its `#else` a half function counts once. Compared with
     `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
     names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
+  - [x] The same for JavaScript, TypeScript, Python, Rust and Go (`ScriptOutline`, `PythonOutline`,
+    `RustOutline`, `GoOutline`, on `CodeTokens`). What an `impl` or a function with a receiver holds
+    knows its type; a constant that holds a function is one; Ctrl+Q reads a Python function's own
+    string. A project's packages and what Cargo and Maven build (`.venv`, `target`) are not listed.
+    Compared on 2,000 files with `typescript`, `ast`, `go/ast` and rust-analyzer: what is missing
+    are second statements on a line in Python, Go fields named like a built-in type, and on
+    purpose `mod a;` and an `impl`'s own types. Pictures `ide-structure-ts-light`, `ide-structure-rs-dark`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
