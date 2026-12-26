@@ -29,6 +29,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -98,6 +99,8 @@ internal class VideoExport(
 
     private val MediaFormat.mime: String get() = getString(MediaFormat.KEY_MIME) ?: ""
     private fun MediaFormat.int(key: String, otherwise: Int): Int = if (containsKey(key)) runCatching { getInteger(key) }.getOrDefault(otherwise) else otherwise
+    private val MediaFormat.isHdr: Boolean
+        get() = int(MediaFormat.KEY_COLOR_TRANSFER, 0).let { it == MediaFormat.COLOR_TRANSFER_HLG || it == MediaFormat.COLOR_TRANSFER_ST2084 }
     private val MediaFormat.rotation: Int get() = int(MediaFormat.KEY_ROTATION, 0)
 
     // Copying.
@@ -165,8 +168,9 @@ internal class VideoExport(
 
         // The decoder would turn the pictures itself, but not every phone's does: [corners] has the turn.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
-        if (Build.VERSION.SDK_INT >= 31) {
-            // HDR as the encoder's colours can show it, not washed out.
+        if (Build.VERSION.SDK_INT >= 31 && format.isHdr) {
+            // HDR as the encoder's colours can show it, not washed out. Only for HDR: Qualcomm's
+            // decoder, asked for it with any other video, gives up at the first picture.
             format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         }
         val decoder = MediaCodec.createDecoderByType(format.mime).closedBy { release() }
@@ -258,7 +262,9 @@ internal class VideoExport(
 
     private fun Int.alignedTo(step: Int): Int = maxOf(step, this / step * step)
 
-    // As many bits for each pixel as the source has, more where its format needed fewer.
+    // As many bits for each pixel as the source has, more where its format needed fewer. Twice the
+    // pictures a second get about 1.4 times the bits and not twice: each is seen half as long,
+    // and ten seconds of 4K would take 170 MB.
     private fun bitRate(encoder: MediaCodec, format: MediaFormat, pixels: Int, rate: Int, shape: Shape, outRate: Int): Int {
         var source = format.int(MediaFormat.KEY_BIT_RATE, 0).toDouble()
         if (source <= 0) {
@@ -267,8 +273,10 @@ internal class VideoExport(
             if (bytes > 0 && length > 0) source = bytes * 8e6 / length
         }
         val out = shape.width.toDouble() * shape.height * outRate
-        val better = if (format.mime == MediaFormat.MIMETYPE_VIDEO_AVC) 1.2 else 1.7
-        val wanted = (source * better * out / (pixels.toDouble() * rate)).coerceIn(out * 0.06, out * 0.25)
+        val better = if (format.mime == MediaFormat.MIMETYPE_VIDEO_AVC) 1.0 else 1.6
+        val faster = outRate.toDouble() / rate
+        val pictures = if (faster > 1) sqrt(faster) else faster
+        val wanted = (source * better * shape.width * shape.height / pixels * pictures).coerceIn(out * 0.06, out * 0.25)
         val can = encoder.codecInfo.getCapabilitiesForType(OUTPUT).videoCapabilities!!.bitrateRange
         return wanted.toInt().coerceIn(can.lower, can.upper)
     }

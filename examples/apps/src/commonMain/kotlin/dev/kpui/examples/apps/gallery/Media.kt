@@ -111,6 +111,12 @@ interface MediaSource {
     /** Whether [frames] and [saveVideo] work: a video has an editor only then. */
     val canEditVideos: Boolean get() = false
 
+    /**
+     * Whether the storage has too little room for an edited copy of [item]: asked after a save
+     * failed, to say so only where it is so.
+     */
+    suspend fun lacksRoom(item: MediaItem): Boolean = false
+
     /** An image to show [pixels] with, or `null` where this source cannot make one. */
     fun image(pixels: Pixels): Image? = null
 

@@ -118,6 +118,10 @@ class PhotoEditor(
     var saveFailed: Boolean by state(false)
         private set
 
+    /** Whether it failed with the storage full. */
+    var storageFull: Boolean by state(false)
+        private set
+
     /** Whether [saveOver] works on this photo, and not only [save]. */
     val canReplace: Boolean = source.canReplace(item)
 
@@ -822,12 +826,15 @@ class PhotoEditor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // No room, or a picture too large for the memory: the edit stays, to try again.
+                // No room, a picture too large for the memory, a codec that gives up: the edit stays, to try again.
                 null
             } finally {
                 saving = false
             }
-            if (id != null) onSaved(id) else if (!refused) saveFailed = true
+            if (id != null) onSaved(id) else if (!refused) {
+                storageFull = source.lacksRoom(item)
+                saveFailed = true
+            }
         }
     }
 

@@ -392,6 +392,10 @@ class AndroidMedia(
         }
     }
 
+    override suspend fun lacksRoom(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+        android.os.Environment.getExternalStorageDirectory().usableSpace < item.bytes + SPARE_ROOM
+    }
+
     // Where a video says it was taken: "+48.2082+016.3738/", with a height after it or without.
     private fun placeOf(item: MediaItem): Pair<Float, Float>? {
         val video = MediaMetadataRetriever()
@@ -882,6 +886,9 @@ class AndroidMedia(
         const val READ_IMAGES = "android.permission.READ_MEDIA_IMAGES"
         const val READ_VIDEO = "android.permission.READ_MEDIA_VIDEO"
         const val ACCESS_MEDIA_LOCATION = "android.permission.ACCESS_MEDIA_LOCATION"
+
+        // What an edited copy may take beyond the size of what it was made from.
+        const val SPARE_ROOM = 64L shl 20
 
         // What an edited copy takes from its original: which camera, how, and where. Not the
         // orientation nor a size, which are the pixels' own now, and no thumbnail of the old picture.
