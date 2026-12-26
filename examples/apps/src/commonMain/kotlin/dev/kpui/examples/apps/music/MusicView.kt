@@ -494,18 +494,19 @@ class MusicView(
             col(); flex1(); itemsCenter(); gap(6.px); maxW(720.px)
             div {
                 row(); itemsCenter(); gap(20.px)
-                toggleIcon("shuffle", AppIcons.Shuffle, model.shuffle) { model.shuffle = !model.shuffle }
-                controlIcon("previous", AppIcons.Previous) { model.previous() }
+                toggleIcon("shuffle", AppIcons.Shuffle, "Shuffle", model.shuffle) { model.shuffle = !model.shuffle }
+                controlIcon("previous", AppIcons.Previous, "Previous track") { model.previous() }
                 div {
                     id("play")
                     size(36.px); roundedFull(); row(); center(); cursorPointer()
+                    label(if (model.playing) "Pause" else "Play")
                     bg(theme.palette.text)
                     hover { bg(theme.palette.text.withAlpha(0.85f)) }
                     onClick { model.togglePlay() }
                     icon(if (model.playing) AppIcons.Pause else AppIcons.Play) { size(16.px); color(colors.bar) }
                 }
-                controlIcon("next", AppIcons.Next) { model.next() }
-                toggleIcon("repeat", AppIcons.Repeat, model.repeat) { model.repeat = !model.repeat }
+                controlIcon("next", AppIcons.Next, "Next track") { model.next() }
+                toggleIcon("repeat", AppIcons.Repeat, "Repeat", model.repeat) { model.repeat = !model.repeat }
             }
             div {
                 row(); itemsCenter(); gap(8.px); wFull()
@@ -523,9 +524,11 @@ class MusicView(
         }
     }
 
-    // The player's icons have no label; [key] names them for tests, like "play" and "mini-play".
-    private fun ParentElement.controlIcon(key: String, path: String, action: () -> Unit) = div {
+    // The player's icons show no words: [key] names them for tests, like "play" and "mini-play",
+    // and [name] for a screen reader.
+    private fun ParentElement.controlIcon(key: String, path: String, name: String, action: () -> Unit) = div {
         id(key)
+        label(name)
         size(32.px); row(); center(); cursorPointer()
         onClick { action() }
         // The colour is the box's, which the icon takes: a colour of the icon's own would not
@@ -535,8 +538,9 @@ class MusicView(
         icon(path) { size(18.px) }
     }
 
-    private fun ParentElement.toggleIcon(key: String, path: String, on: Boolean, action: () -> Unit) = div {
+    private fun ParentElement.toggleIcon(key: String, path: String, name: String, on: Boolean, action: () -> Unit) = div {
         id(key)
+        label(name); checked(on)
         size(32.px); col(); center(); cursorPointer()
         onClick { action() }
         val color = if (on) theme.palette.accent else theme.palette.textMuted
@@ -562,6 +566,7 @@ class MusicView(
                 div {
                     id("mini-play")
                     size(40.px); row(); center(); cursorPointer()
+                    label(if (model.playing) "Pause" else "Play")
                     onClick { model.togglePlay() }
                     icon(if (model.playing) AppIcons.Pause else AppIcons.Play) { size(22.px) }
                 }

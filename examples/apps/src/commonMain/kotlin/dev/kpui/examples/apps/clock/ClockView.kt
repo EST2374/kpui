@@ -471,7 +471,8 @@ class ClockView(
     private fun ParentElement.bigButton(key: String, label: String, primary: Boolean, enabled: Boolean = true, onTap: () -> Unit) = div {
         val palette = theme.palette
         id(key); flex1(); h(60.px); row(); center()
-        label(label)
+        // Also while it is off: a screen reader then says that it is there and cannot be used yet.
+        role(Role.Button); label(label); enabled(enabled)
         // Off is neutral, as the components' disabled buttons are, not a faded accent with
         // text that no longer reads on it.
         drop(if (!enabled) palette.track else if (primary) palette.accent else palette.surface, 22f)

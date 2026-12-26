@@ -227,6 +227,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                     // A tap on a link follows it; anywhere else it is the page's (a double tap zooms).
                     div {
                         id("links"); absolute(); inset(0.px)
+                        // Not a button: it would be one without a name, as large as the page.
+                        role(Role.None)
                         onClick { event ->
                             val paper = fitted(page, event.bounds.width, event.bounds.height)
                             val x = (event.localPosition.x - paper.x) / paper.width * page.width

@@ -368,6 +368,7 @@ class CalculatorView(
             row(); justifyEnd(); py(2.px)
             div {
                 id("swap"); size(40.px); row(); center(); cursorPointer(); roundedFull(); flexNone()
+                label("Swap the units")
                 active { bg(palette.surfacePressed) }
                 onClick { converter.swap() }
                 icon(AppIcons.Convert) { size(22.px); stroke(1.8f); color(palette.accent) }

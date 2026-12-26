@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.settings.formatUse
+import dev.kpui.examples.apps.steps.RING_NAME
 import dev.kpui.examples.apps.steps.StepsIcons
 import dev.kpui.examples.apps.steps.StepsScreen
 import dev.kpui.examples.apps.steps.StepsView
@@ -109,7 +110,7 @@ class HealthView(
                             else "of ${steps.number(steps.goal)}, ${steps.distance(today)}",
                         )
                     }
-                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px)
+                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px) { label(RING_NAME) }
                 }
             }
         }

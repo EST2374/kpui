@@ -750,6 +750,23 @@ class GalleryModel(
         else -> dates.shortDate(day)
     }
 
+    /**
+     * What a screen reader says of [item]'s cell, which shows only the picture: what it is, the
+     * day it was taken, and what the cell's small signs tell: "Video, 2:07, 24 Dec, favourite".
+     * In the trash it says when the item goes for good.
+     */
+    fun spoken(item: MediaItem): String = buildString {
+        append(if (item.video) "Video" else "Photo")
+        if (item.video && item.durationMillis > 0) append(", ").append(durationOf(item.durationMillis))
+        append(", ").append(dayLabel(dates.day(item.taken)))
+        if (item.expires > 0) {
+            val left = daysLeft(item)
+            append(if (left == "Today") ", deleted today" else ", deleted in $left")
+        } else if (item.favorite) {
+            append(", favourite")
+        }
+    }
+
     /** A video's length as its cell shows it: "0:07", "12:40", "1:02:03". */
     fun durationOf(millis: Long): String {
         val seconds = (millis + 500) / 1000

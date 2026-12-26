@@ -816,6 +816,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id("fast-scroller")
             absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
+            // For a finger only: a screen reader scrolls the list itself, and the cells under
+            // the strip are its buttons.
+            role(Role.None)
             // A finger moving along the edge scrubs instead of scrolling the list beneath.
             onDrag { drag ->
                 if (drag.phase == GesturePhase.End) {
@@ -927,6 +930,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id("media-${item.id}")
             w(side.px); h(side.px); flexNone()
             cursorPointer()
+            // A picture has no words of its own: without these a screen reader reads a grid of
+            // nameless buttons.
+            role(Role.Button); label(model.spoken(item))
+            if (model.selecting && onSelectStart != null) selected(selected)
             onClick { if (model.selecting && onSelectStart != null) model.toggleSelected(item) else openFromCell(item, it) }
             if (onSelectStart != null) {
                 onLongPress { onSelectStart(it) }
